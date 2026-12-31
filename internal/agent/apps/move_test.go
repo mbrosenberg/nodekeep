@@ -83,11 +83,21 @@ volumes: {other: {}, db_18: {}}
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			move := DatabaseMove{Service: "db", Image: "postgres:18.1", Before: "postgres:14.20", From: "/var/lib/postgresql/data", To: "/var/lib/postgresql", Volume: test.volume, Rename: rename}
-			compose, volume, values, err := move.Move(test.before, map[string]string{"DATA": "/srv/db"})
-			if err != nil || compose != test.after || volume != "db_18" || values != nil {
-				t.Errorf("Move() = %s, %q, %v, %v", compose, volume, values, err)
+			compose, volume, err := move.Move(test.before, map[string]string{"DATA": "/srv/db"})
+			if err != nil || compose != test.after || volume != "db_18" {
+				t.Errorf("Move() = %s, %q, %v", compose, volume, err)
 			}
 		})
+	}
+}
+
+// TestMoveDatabaseInSecrets checks that a version among the secrets stays there, because the old version
+// of the Compose file would not bring it back.
+func TestMoveDatabaseInSecrets(t *testing.T) {
+	move := DatabaseMove{Service: "db", Image: "postgres:18.1", Before: "postgres:14.20", From: "/var/lib/postgresql/data", To: "/var/lib/postgresql", Volume: "db", Rename: func(string) string { return "db_18" }}
+	const file = "services:\n  db:\n    image: postgres:${VERSION}\n    volumes: [\"db:/var/lib/postgresql/data\"]\nvolumes:\n  db:\n"
+	if compose, _, err := move.Move(file, map[string]string{"VERSION": "14.20"}); err == nil || !strings.Contains(err.Error(), "is in Secrets") {
+		t.Errorf("Move() = %s, %v", compose, err)
 	}
 }
 
@@ -101,7 +111,7 @@ volumes:
 `
 	for _, mount := range []string{"/var/lib/postgresql/data", "${NAME}:/var/lib/postgresql/data", "db:${FOLDER}", "db:/elsewhere"} {
 		move := DatabaseMove{Service: "db", Image: "postgres:18.1", Before: "postgres:14.20", From: "/var/lib/postgresql/data", To: "/var/lib/postgresql", Volume: "db", Rename: func(string) string { return "db_18" }}
-		if compose, _, _, err := move.Move(strings.Replace(file, "MOUNT", mount, 1), map[string]string{"NAME": "db", "FOLDER": "/var/lib/postgresql/data"}); err == nil {
+		if compose, _, err := move.Move(strings.Replace(file, "MOUNT", mount, 1), map[string]string{"NAME": "db", "FOLDER": "/var/lib/postgresql/data"}); err == nil {
 			t.Errorf("%s: Move() = %s", mount, compose)
 		}
 	}

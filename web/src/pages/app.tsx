@@ -107,7 +107,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
         { title: 'Container', cell: (container) => <ContainerName container={container} /> },
         { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
         { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
-        { title: 'Newest version', below: true, cell: (container) => <NewestVersion container={container.name} /> },
+        { title: 'Newest version', below: true, cell: (container) => <NewestVersion workload={app.name} container={container.name} /> },
         {
           title: 'Memory',
           wide: 'very',
@@ -117,7 +117,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
           title: '',
           cell: (container) => (
             <Actions>
-              {!ended.includes(container.name) && <ChangeVersion app={app.name} container={container.name} />}
+              {!ended.includes(container.name) && <ChangeVersion workload={app.name} container={container.name} />}
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>
           ),

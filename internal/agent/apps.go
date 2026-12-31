@@ -103,7 +103,7 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 		result.Routes = append(result.Routes, routeToProto(route))
 	}
 	// The composition says what is wrong with a file that cannot be read.
-	if definition, err := s.Apps.Definition(ctx, name, a.app); err == nil {
+	if _, definition, err := s.Apps.Define(ctx, name, a.app.Compose, a.values); err == nil {
 		if result.Databases, err = s.databases(ctx, name, a.app, definition); err != nil {
 			return nil, err
 		}
@@ -410,6 +410,18 @@ func (s *service) appStep(title, name string, app apps.App, undo *apps.App) chan
 	return step
 }
 
+// usedPins returns the pins without those of images that an app does not use any more, because they would
+// come back with the name of such an image.
+func usedPins(images map[string]platform.Pin, definition apps.Definition) map[string]platform.Pin {
+	used := map[string]platform.Pin{}
+	for _, service := range definition.Services {
+		if pin, ok := images[service.Image]; ok {
+			used[service.Image] = pin
+		}
+	}
+	return used
+}
+
 func restoreVersion(name string, version int) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreAppVersion{RestoreAppVersion: &nodekeepv1.RestoreAppVersion{Name: name, Version: int32(version)}}} //nolint:gosec // It counts up from one.
 }
@@ -462,11 +474,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err != nil {
 		return nil, err
 	}
-	// A pin of an image that the app does not use any more would come back with its name.
-	after.Images = maps.Clone(after.Images)
-	maps.DeleteFunc(after.Images, func(image string, _ platform.Pin) bool {
-		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
-	})
+	after.Images = usedPins(after.Images, definition)
 	if missing := apps.Missing(file, values); len(missing) > 0 {
 		if slices.Contains(missing, apps.HostVariable) {
 			return nil, fault.Newf("%s needs an address first, because ${%s} stands for it. Add one under Routing.", before.Title, apps.HostVariable)

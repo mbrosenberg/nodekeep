@@ -10,5 +10,5 @@ export const useApp = (name: string) =>
       if (!app) throw new ConnectError('There is no such app', Code.NotFound)
       return app
     },
-    { topics: [Topic.WORKLOADS], enabled: name !== '' },
+    { topics: [Topic.WORKLOADS, Topic.SECURITY], enabled: name !== '' },
   )

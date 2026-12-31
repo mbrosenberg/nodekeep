@@ -80,7 +80,7 @@ func TestVersionChecks(t *testing.T) {
 	if got := b.checked(recipesImage); got.GetState() != nodekeepv1.VersionState_VERSION_STATE_COMPARED || got.GetCheckTime() == nil || got.GetReason() != "" {
 		t.Errorf("recipes = %v", got)
 	}
-	if got := b.checked("postgres:18.1"); got.GetOtherData() != "PostgreSQL 19 is there. Its data does not fit." || !got.GetMovable() {
+	if got := b.checked("postgres:18.1").GetDatabaseOffers(); len(got) != 1 || got[0].GetApp() != "photos" || got[0].GetText() != "PostgreSQL 19 is there. Its data does not fit." {
 		t.Errorf("postgres = %v", got)
 	}
 

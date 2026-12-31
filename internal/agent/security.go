@@ -248,7 +248,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	containers = slices.DeleteFunc(containers, func(c docker.Container) bool { return c.Stack == postgres.Project })
+	containers = slices.DeleteFunc(containers, postgres.Owns)
 	apps, services, _, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, err
@@ -398,10 +398,6 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 	if view.threats, err = store.OptionalFact[map[string]scan.Threat](ctx, s.Store, factThreats, "all"); err != nil {
 		return nil, err
 	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, err
-	}
 	newer := map[*target]newerImage{}
 	for _, target := range view.targets {
 		if target.image == "" || len(target.workloads) == 0 {
@@ -416,9 +412,6 @@ func (s *service) security(ctx context.Context) (*securityView, error) {
 		}
 		if target.versions, err = store.OptionalFact[versionCheck](ctx, s.Store, factVersions, target.image); err != nil {
 			return nil, err
-		}
-		if len(target.versions.Majors) > 0 {
-			target.versions.OtherData = target.supported(all)
 		}
 		newer[target] = image
 	}
@@ -766,6 +759,7 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 	}
 	if t.canUpdate() {
 		result.VersionCheck = t.versions.proto(t.image)
+		result.VersionCheck.DatabaseOffers = t.databaseOffers()
 	}
 	return result
 }

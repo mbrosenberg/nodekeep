@@ -1,12 +1,12 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
-const compose = (title: string) => `name: ${title.toLowerCase()}
+const compose = (title: string, version: string) => `name: ${title.toLowerCase()}
 services:
   web:
     image: ghcr.io/example/recipes:1.9.2
   db:
-    image: postgres:14.20 # with the accounts
+    image: postgres:${version} # with the accounts
     environment:
       POSTGRES_USER: budget
       POSTGRES_PASSWORD: \${DB_PASSWORD}
@@ -16,19 +16,39 @@ volumes:
   db:
 `
 
-test('moves a database to a newer version, and back', async ({ page }) => {
-  await signIn(page, '/add-app')
+async function add(page: Page, title: string, version: string) {
+  await page.goto('/add-app')
   await page.getByRole('radio', { name: /^A Compose file/ }).check()
-  await page.getByRole('textbox', { name: 'compose.yaml' }).fill(compose('Budget'))
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill(compose(title, version))
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('checkbox', { name: /^People open it in the browser/ }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Add Budget')
-  await page.goto('/apps')
-  await page.getByRole('button', { name: 'Check for new versions' }).click()
-  await ended(page, 'Look for new versions')
+  await ended(page, `Add ${title}`)
+}
 
+async function check(page: Page) {
+  await page.getByRole('button', { name: 'Check for new versions' }).last().click()
+  await ended(page, 'Look for new versions')
+  await ok(page)
+}
+
+async function remove(page: Page, title: string) {
+  await page.goto(`/apps/${title.toLowerCase()}/configuration`)
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: `Remove ${title}` }).click()
+  await agree(page, `Remove ${title}?`)
+  await ended(page, `Remove ${title}`)
+}
+
+test('moves a database to a newer version, and back', async ({ page }) => {
+  await signIn(page, '/apps')
+  await add(page, 'Budget', '14.20')
+  await page.goto('/apps/budget/database?container=budget-db')
+  await expect(page.getByText('Nodekeep has not looked for a newer version yet')).toBeVisible()
   await page.goto('/apps/budget')
+  await expect(page.getByText('Nodekeep has not looked for a newer version yet.')).toBeVisible()
+  await check(page)
+  await expect(page.getByText('Nodekeep can move the data of budget-db to PostgreSQL 19.')).toBeVisible()
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toBeVisible()
   // The note has the button, so the list of containers has none.
   await page.getByRole('link', { name: 'Update the database budget-db' }).click()
@@ -64,22 +84,23 @@ test('moves a database to a newer version, and back', async ({ page }) => {
   await page.goto('/apps/budget')
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toBeVisible()
 
-  await page.goto('/apps/budget/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
-  await page.getByRole('button', { name: 'Remove Budget' }).click()
-  await agree(page, 'Remove Budget?')
-  await ended(page, 'Remove Budget')
+  await remove(page, 'Budget')
 })
 
 test('leads from the line about a newer version to the update', async ({ page }) => {
   await signIn(page, '/apps')
-  await page.getByRole('button', { name: 'Check for new versions' }).click()
-  await ended(page, 'Look for new versions')
-  await ok(page)
-  const database = page.getByRole('row', { name: /photos-db/ })
+  await add(page, 'Ledger', '18.2')
+  await page.goto('/apps')
+  await check(page)
+  const database = page.getByRole('row', { name: /ledger-db/ })
   await expect(database).toContainText('PostgreSQL 19 is there. Its data does not fit.')
-  await database.getByRole('link', { name: 'Update the database photos-db' }).click()
+  await database.getByRole('link', { name: 'Update the database ledger-db' }).click()
   await expect(page.getByText('Another major version cannot read its files, so Nodekeep moves the data.')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page).toHaveURL(/\/apps$/)
+  // Update means the smaller version there, so nothing with the same name leads to the other one.
+  const smaller = page.getByRole('row', { name: /photos-db/ })
+  await expect(smaller).toContainText('PostgreSQL 19 is there. Its data does not fit.')
+  await expect(smaller.getByRole('link', { name: 'Update the database photos-db' })).toHaveCount(0)
+  await remove(page, 'Ledger')
 })

@@ -22,6 +22,62 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type DatabaseProblemPlace int32
+
+const (
+	DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_UNSPECIFIED DatabaseProblemPlace = 0
+	DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP         DatabaseProblemPlace = 1
+	DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_COMPOSE     DatabaseProblemPlace = 2
+	// The volume that the new version should get.
+	DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_VOLUME  DatabaseProblemPlace = 3
+	DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_STORAGE DatabaseProblemPlace = 4
+)
+
+// Enum value maps for DatabaseProblemPlace.
+var (
+	DatabaseProblemPlace_name = map[int32]string{
+		0: "DATABASE_PROBLEM_PLACE_UNSPECIFIED",
+		1: "DATABASE_PROBLEM_PLACE_APP",
+		2: "DATABASE_PROBLEM_PLACE_COMPOSE",
+		3: "DATABASE_PROBLEM_PLACE_VOLUME",
+		4: "DATABASE_PROBLEM_PLACE_STORAGE",
+	}
+	DatabaseProblemPlace_value = map[string]int32{
+		"DATABASE_PROBLEM_PLACE_UNSPECIFIED": 0,
+		"DATABASE_PROBLEM_PLACE_APP":         1,
+		"DATABASE_PROBLEM_PLACE_COMPOSE":     2,
+		"DATABASE_PROBLEM_PLACE_VOLUME":      3,
+		"DATABASE_PROBLEM_PLACE_STORAGE":     4,
+	}
+)
+
+func (x DatabaseProblemPlace) Enum() *DatabaseProblemPlace {
+	p := new(DatabaseProblemPlace)
+	*p = x
+	return p
+}
+
+func (x DatabaseProblemPlace) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DatabaseProblemPlace) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_database_proto_enumTypes[0].Descriptor()
+}
+
+func (DatabaseProblemPlace) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_database_proto_enumTypes[0]
+}
+
+func (x DatabaseProblemPlace) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DatabaseProblemPlace.Descriptor instead.
+func (DatabaseProblemPlace) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_database_proto_rawDescGZIP(), []int{0}
+}
+
 type DatabaseCheckState int32
 
 const (
@@ -59,11 +115,11 @@ func (x DatabaseCheckState) String() string {
 }
 
 func (DatabaseCheckState) Descriptor() protoreflect.EnumDescriptor {
-	return file_nodekeep_v1_database_proto_enumTypes[0].Descriptor()
+	return file_nodekeep_v1_database_proto_enumTypes[1].Descriptor()
 }
 
 func (DatabaseCheckState) Type() protoreflect.EnumType {
-	return &file_nodekeep_v1_database_proto_enumTypes[0]
+	return &file_nodekeep_v1_database_proto_enumTypes[1]
 }
 
 func (x DatabaseCheckState) Number() protoreflect.EnumNumber {
@@ -72,7 +128,7 @@ func (x DatabaseCheckState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DatabaseCheckState.Descriptor instead.
 func (DatabaseCheckState) EnumDescriptor() ([]byte, []int) {
-	return file_nodekeep_v1_database_proto_rawDescGZIP(), []int{0}
+	return file_nodekeep_v1_database_proto_rawDescGZIP(), []int{1}
 }
 
 // AppDatabase is a PostgreSQL of an app. A version with another first number cannot read its files.
@@ -89,7 +145,9 @@ type AppDatabase struct {
 	// When its last version came. Absent as long as it gets fixes.
 	LastFixTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_fix_time,json=lastFixTime,proto3" json:"last_fix_time,omitempty"`
 	// What an upgrade has left. Absent if there is nothing any more.
-	Old           *OldDatabase `protobuf:"bytes,6,opt,name=old,proto3" json:"old,omitempty"`
+	Old *OldDatabase `protobuf:"bytes,6,opt,name=old,proto3" json:"old,omitempty"`
+	// Whether Nodekeep has looked for newer versions.
+	Looked        bool `protobuf:"varint,7,opt,name=looked,proto3" json:"looked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -164,6 +222,13 @@ func (x *AppDatabase) GetOld() *OldDatabase {
 		return x.Old
 	}
 	return nil
+}
+
+func (x *AppDatabase) GetLooked() bool {
+	if x != nil {
+		return x.Looked
+	}
+	return false
 }
 
 // OldDatabase is the data of a database from before its upgrade.
@@ -287,7 +352,9 @@ type GetDatabaseUpgradeResponse struct {
 	// The last test with these two versions. Absent if there was none.
 	Test *DatabaseTest `protobuf:"bytes,7,opt,name=test,proto3" json:"test,omitempty"`
 	// Zero if the database does not run.
-	SizeBytes     uint64 `protobuf:"varint,8,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	SizeBytes uint64 `protobuf:"varint,8,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Where somebody can solve the problem.
+	ProblemPlace  DatabaseProblemPlace `protobuf:"varint,9,opt,name=problem_place,json=problemPlace,proto3,enum=nodekeep.v1.DatabaseProblemPlace" json:"problem_place,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -376,6 +443,13 @@ func (x *GetDatabaseUpgradeResponse) GetSizeBytes() uint64 {
 		return x.SizeBytes
 	}
 	return 0
+}
+
+func (x *GetDatabaseUpgradeResponse) GetProblemPlace() DatabaseProblemPlace {
+	if x != nil {
+		return x.ProblemPlace
+	}
+	return DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_UNSPECIFIED
 }
 
 // DatabaseVersion is a database before or after an upgrade.
@@ -666,20 +740,21 @@ var File_nodekeep_v1_database_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_database_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/database.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdd\x01\n" +
+	"\x1anodekeep/v1/database.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf5\x01\n" +
 	"\vAppDatabase\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x1c\n" +
 	"\tcontainer\x18\x02 \x01(\tR\tcontainer\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x14\n" +
 	"\x05newer\x18\x04 \x01(\tR\x05newer\x12>\n" +
 	"\rlast_fix_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\vlastFixTime\x12*\n" +
-	"\x03old\x18\x06 \x01(\v2\x18.nodekeep.v1.OldDatabaseR\x03old\";\n" +
+	"\x03old\x18\x06 \x01(\v2\x18.nodekeep.v1.OldDatabaseR\x03old\x12\x16\n" +
+	"\x06looked\x18\a \x01(\bR\x06looked\";\n" +
 	"\vOldDatabase\x12\x16\n" +
 	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"G\n" +
 	"\x19GetDatabaseUpgradeRequest\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x18\n" +
-	"\aservice\x18\x02 \x01(\tR\aservice\"\xd3\x02\n" +
+	"\aservice\x18\x02 \x01(\tR\aservice\"\x9b\x03\n" +
 	"\x1aGetDatabaseUpgradeResponse\x12\x1b\n" +
 	"\tapp_title\x18\x01 \x01(\tR\bappTitle\x124\n" +
 	"\bdatabase\x18\x02 \x01(\v2\x18.nodekeep.v1.AppDatabaseR\bdatabase\x12.\n" +
@@ -689,7 +764,8 @@ const file_nodekeep_v1_database_proto_rawDesc = "" +
 	"\x06backup\x18\x06 \x01(\bR\x06backup\x12-\n" +
 	"\x04test\x18\a \x01(\v2\x19.nodekeep.v1.DatabaseTestR\x04test\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\b \x01(\x04R\tsizeBytes\"U\n" +
+	"size_bytes\x18\b \x01(\x04R\tsizeBytes\x12F\n" +
+	"\rproblem_place\x18\t \x01(\x0e2!.nodekeep.v1.DatabaseProblemPlaceR\fproblemPlace\"U\n" +
 	"\x0fDatabaseVersion\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x16\n" +
@@ -710,7 +786,13 @@ const file_nodekeep_v1_database_proto_rawDesc = "" +
 	"\x0fDatabaseUpgrade\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x14\n" +
-	"\x05image\x18\x03 \x01(\tR\x05image*\x9f\x01\n" +
+	"\x05image\x18\x03 \x01(\tR\x05image*\xc9\x01\n" +
+	"\x14DatabaseProblemPlace\x12&\n" +
+	"\"DATABASE_PROBLEM_PLACE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aDATABASE_PROBLEM_PLACE_APP\x10\x01\x12\"\n" +
+	"\x1eDATABASE_PROBLEM_PLACE_COMPOSE\x10\x02\x12!\n" +
+	"\x1dDATABASE_PROBLEM_PLACE_VOLUME\x10\x03\x12\"\n" +
+	"\x1eDATABASE_PROBLEM_PLACE_STORAGE\x10\x04*\x9f\x01\n" +
 	"\x12DatabaseCheckState\x12$\n" +
 	" DATABASE_CHECK_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19DATABASE_CHECK_STATE_SAME\x10\x01\x12 \n" +
@@ -729,35 +811,37 @@ func file_nodekeep_v1_database_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_database_proto_rawDescData
 }
 
-var file_nodekeep_v1_database_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_nodekeep_v1_database_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_nodekeep_v1_database_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_nodekeep_v1_database_proto_goTypes = []any{
-	(DatabaseCheckState)(0),            // 0: nodekeep.v1.DatabaseCheckState
-	(*AppDatabase)(nil),                // 1: nodekeep.v1.AppDatabase
-	(*OldDatabase)(nil),                // 2: nodekeep.v1.OldDatabase
-	(*GetDatabaseUpgradeRequest)(nil),  // 3: nodekeep.v1.GetDatabaseUpgradeRequest
-	(*GetDatabaseUpgradeResponse)(nil), // 4: nodekeep.v1.GetDatabaseUpgradeResponse
-	(*DatabaseVersion)(nil),            // 5: nodekeep.v1.DatabaseVersion
-	(*DatabaseTest)(nil),               // 6: nodekeep.v1.DatabaseTest
-	(*DatabaseCheck)(nil),              // 7: nodekeep.v1.DatabaseCheck
-	(*DatabaseUpgrade)(nil),            // 8: nodekeep.v1.DatabaseUpgrade
-	(*timestamppb.Timestamp)(nil),      // 9: google.protobuf.Timestamp
+	(DatabaseProblemPlace)(0),          // 0: nodekeep.v1.DatabaseProblemPlace
+	(DatabaseCheckState)(0),            // 1: nodekeep.v1.DatabaseCheckState
+	(*AppDatabase)(nil),                // 2: nodekeep.v1.AppDatabase
+	(*OldDatabase)(nil),                // 3: nodekeep.v1.OldDatabase
+	(*GetDatabaseUpgradeRequest)(nil),  // 4: nodekeep.v1.GetDatabaseUpgradeRequest
+	(*GetDatabaseUpgradeResponse)(nil), // 5: nodekeep.v1.GetDatabaseUpgradeResponse
+	(*DatabaseVersion)(nil),            // 6: nodekeep.v1.DatabaseVersion
+	(*DatabaseTest)(nil),               // 7: nodekeep.v1.DatabaseTest
+	(*DatabaseCheck)(nil),              // 8: nodekeep.v1.DatabaseCheck
+	(*DatabaseUpgrade)(nil),            // 9: nodekeep.v1.DatabaseUpgrade
+	(*timestamppb.Timestamp)(nil),      // 10: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_database_proto_depIdxs = []int32{
-	9, // 0: nodekeep.v1.AppDatabase.last_fix_time:type_name -> google.protobuf.Timestamp
-	2, // 1: nodekeep.v1.AppDatabase.old:type_name -> nodekeep.v1.OldDatabase
-	1, // 2: nodekeep.v1.GetDatabaseUpgradeResponse.database:type_name -> nodekeep.v1.AppDatabase
-	5, // 3: nodekeep.v1.GetDatabaseUpgradeResponse.now:type_name -> nodekeep.v1.DatabaseVersion
-	5, // 4: nodekeep.v1.GetDatabaseUpgradeResponse.newer:type_name -> nodekeep.v1.DatabaseVersion
-	6, // 5: nodekeep.v1.GetDatabaseUpgradeResponse.test:type_name -> nodekeep.v1.DatabaseTest
-	9, // 6: nodekeep.v1.DatabaseTest.create_time:type_name -> google.protobuf.Timestamp
-	7, // 7: nodekeep.v1.DatabaseTest.checks:type_name -> nodekeep.v1.DatabaseCheck
-	0, // 8: nodekeep.v1.DatabaseCheck.state:type_name -> nodekeep.v1.DatabaseCheckState
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	10, // 0: nodekeep.v1.AppDatabase.last_fix_time:type_name -> google.protobuf.Timestamp
+	3,  // 1: nodekeep.v1.AppDatabase.old:type_name -> nodekeep.v1.OldDatabase
+	2,  // 2: nodekeep.v1.GetDatabaseUpgradeResponse.database:type_name -> nodekeep.v1.AppDatabase
+	6,  // 3: nodekeep.v1.GetDatabaseUpgradeResponse.now:type_name -> nodekeep.v1.DatabaseVersion
+	6,  // 4: nodekeep.v1.GetDatabaseUpgradeResponse.newer:type_name -> nodekeep.v1.DatabaseVersion
+	7,  // 5: nodekeep.v1.GetDatabaseUpgradeResponse.test:type_name -> nodekeep.v1.DatabaseTest
+	0,  // 6: nodekeep.v1.GetDatabaseUpgradeResponse.problem_place:type_name -> nodekeep.v1.DatabaseProblemPlace
+	10, // 7: nodekeep.v1.DatabaseTest.create_time:type_name -> google.protobuf.Timestamp
+	8,  // 8: nodekeep.v1.DatabaseTest.checks:type_name -> nodekeep.v1.DatabaseCheck
+	1,  // 9: nodekeep.v1.DatabaseCheck.state:type_name -> nodekeep.v1.DatabaseCheckState
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_database_proto_init() }
@@ -770,7 +854,7 @@ func file_nodekeep_v1_database_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_database_proto_rawDesc), len(file_nodekeep_v1_database_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,

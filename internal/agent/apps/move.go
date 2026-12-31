@@ -26,29 +26,32 @@ type DatabaseMove struct {
 }
 
 // Move returns a Compose file with the new version of a database, and what the file calls the new
-// volume. The old volume is not in the file any more, but it stays on the node. values are nil if
-// the secrets of the app stay as they are.
-func (m DatabaseMove) Move(text string, current map[string]string) (compose, volume string, values map[string]string, err error) {
-	text, values, err = replaceImages(text, current, map[string]string{m.Before: m.Image}, m.Service)
+// volume. The old volume is not in the file any more, but it stays on the node. current are the
+// secrets of the app, which stay as they are.
+func (m DatabaseMove) Move(text string, current map[string]string) (compose, volume string, err error) {
+	text, values, err := replaceImages(text, current, map[string]string{m.Before: m.Image}, m.Service)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", err
+	}
+	if values != nil {
+		return "", "", fault.New("the version of its image is in Secrets. Write it into the compose.yaml first")
 	}
 	file, err := Parse(text)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", err
 	}
 	service, err := file.service(m.Service)
 	if err != nil {
-		return "", "", nil, err
+		return "", "", err
 	}
 	item := mountAt(value(service, "volumes"), m.From, current)
 	if item == nil {
-		return "", "", nil, fault.Newf("the compose.yaml does not say clearly what %s mounts at %s. Name a volume there", m.Service, m.From)
+		return "", "", fault.Newf("the compose.yaml does not say clearly what %s mounts at %s. Name a volume there", m.Service, m.From)
 	}
 	volume = m.Rename(cmp.Or(m.Volume, m.Service))
 	declared := value(file.root.Content[0], "volumes")
 	if value(declared, volume) != nil {
-		return "", "", nil, fault.Newf("the compose.yaml has a volume %s already", volume)
+		return "", "", fault.Newf("the compose.yaml has a volume %s already", volume)
 	}
 	if m.Volume == "" {
 		*item = *scalar(volume + ":" + m.To)
@@ -57,14 +60,14 @@ func (m DatabaseMove) Move(text string, current map[string]string) (compose, vol
 			set(file.root.Content[0], "volumes", declared)
 		}
 		set(declared, volume, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle})
-		return file.String(), volume, values, nil
+		return file.String(), volume, nil
 	}
 	places := map[*yaml.Node]string{}
 	if item.Kind == yaml.ScalarNode {
 		source, rest, _ := strings.Cut(item.Value, ":")
 		target, options, more := strings.Cut(rest, ":")
 		if source != m.Volume || strings.Contains(target, "$") {
-			return "", "", nil, unclearVolume(m.Volume)
+			return "", "", unclearVolume(m.Volume)
 		}
 		places[item] = volume + ":" + m.To
 		if more {
@@ -79,7 +82,7 @@ func (m DatabaseMove) Move(text string, current map[string]string) (compose, vol
 			target = cmp.Or(value(item, "destination"), value(item, "dst"))
 		}
 		if source == nil || target == nil || source.Value != m.Volume || strings.Contains(target.Value, "$") {
-			return "", "", nil, unclearVolume(m.Volume)
+			return "", "", unclearVolume(m.Volume)
 		}
 		places[source], places[target] = volume, m.To
 	}
@@ -88,18 +91,18 @@ func (m DatabaseMove) Move(text string, current map[string]string) (compose, vol
 		i = find(declared, m.Volume)
 	}
 	if i < 0 {
-		return "", "", nil, unclearVolume(m.Volume)
+		return "", "", unclearVolume(m.Volume)
 	}
 	places[declared.Content[i]] = volume
 	if name := value(declared.Content[i+1], "name"); name != nil {
 		if strings.Contains(name.Value, "$") {
-			return "", "", nil, unclearVolume(m.Volume)
+			return "", "", unclearVolume(m.Volume)
 		}
 		places[name] = m.Rename(name.Value)
 	}
 	// What stays the same needs no place, and can have an anchor.
 	maps.DeleteFunc(places, func(node *yaml.Node, value string) bool { return node.Value == value })
-	return file.replace(text, places), volume, values, nil
+	return file.replace(text, places), volume, nil
 }
 
 func unclearVolume(volume string) error {

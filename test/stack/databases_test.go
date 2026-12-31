@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -309,13 +311,13 @@ func TestDatabaseTestIsInterrupted(t *testing.T) {
 
 func TestDatabaseUpgradeIsRefused(t *testing.T) {
 	s, b := withDatabase(t)
-	problem := func(want string) {
+	problem := func(want string, place nodekeepv1.DatabaseProblemPlace) {
 		t.Helper()
 		if got := b.refused(upgradeDatabase(photosDatabase)); !strings.Contains(got, want) {
 			t.Errorf("refused = %q, want %q", got, want)
 		}
-		if got := b.database(); !strings.Contains(got.GetProblem(), want) {
-			t.Errorf("problem = %q, want %q", got.GetProblem(), want)
+		if got := b.database(); !strings.Contains(got.GetProblem(), want) || got.GetProblemPlace() != place {
+			t.Errorf("problem = %q at %v, want %q at %v", got.GetProblem(), got.GetProblemPlace(), want, place)
 		}
 	}
 	for want, request := range map[string]*nodekeepv1.DatabaseUpgrade{
@@ -333,19 +335,19 @@ func TestDatabaseUpgradeIsRefused(t *testing.T) {
 	}
 
 	s.Engine.Grow(1 << 50)
-	problem("of space, but the disk has only")
+	problem("of space, but the disk has only", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_STORAGE)
 	s.Engine.Grow(1 << 20)
 
 	s.Engine.Attach("recipes-web", oldData)
-	problem("The volume photos_data belongs to recipes-web too")
+	problem("The volume photos_data belongs to recipes-web too", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_COMPOSE)
 	s.Engine.Find("recipes-web").Volumes = nil
 
 	s.Engine.Refuse("'administrator'", "the database system is starting up")
-	problem("The database system is starting up.")
+	problem("The database system is starting up.", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP)
 	s.Engine.Refuse("'administrator'", "")
 
 	b.must(stop("photos", "photos-db"))
-	problem("does not run")
+	problem("does not run", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP)
 }
 
 // TestDatabaseVolumeExists checks that nothing gets into a volume with the data of somebody else.
@@ -362,6 +364,9 @@ func TestDatabaseVolumeExists(t *testing.T) {
 	b.photosRun()
 	if got := b.refused(upgradeDatabase(photosDatabase)); !strings.Contains(got, "There is a volume photos_data_19 already.") {
 		t.Errorf("refused = %q", got)
+	}
+	if got := b.database(); got.GetProblemPlace() != nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_VOLUME || got.GetNewer().GetVolume() != newData {
+		t.Errorf("database = %v", got)
 	}
 }
 
@@ -396,15 +401,27 @@ func TestDatabaseLimits(t *testing.T) {
 	const compose = "services:\n  server:\n    image: ghcr.io/example/photos:2.4.0\n  database:\n    image: postgres:14.20\n    environment: {POSTGRES_PASSWORD: \"${PASSWORD}\"}\n    volumes: [\"data:/var/lib/postgresql/data\"]\nvolumes: {data: {}}\n"
 	s.tags("docker.io/library/postgres", "14.20", "18.1", "18.2", "19.0")
 	b.must(addApp(&nodekeepv1.AddApp{Name: "files", Template: "nextcloud", Compose: compose, Values: []*nodekeepv1.SecretValue{{Name: "PASSWORD"}}}))
+	if databases := b.app("files").GetDatabases(); len(databases) != 1 || databases[0].GetLooked() || databases[0].GetNewer() != "" {
+		t.Errorf("before the first look, databases = %v", databases)
+	}
+	// Another app with the same image has no limit.
+	b.must(addApp(&nodekeepv1.AddApp{Name: "budget", Compose: compose, Values: []*nodekeepv1.SecretValue{{Name: "PASSWORD"}}}))
 	b.scan(lookForVersions)
 	databases := b.app("files").GetDatabases()
-	if len(databases) != 1 || databases[0].GetNewer() != "PostgreSQL 18" {
+	if len(databases) != 1 || databases[0].GetNewer() != "PostgreSQL 18" || !databases[0].GetLooked() {
 		t.Fatalf("databases = %v", databases)
 	}
 	if last := databases[0].GetLastFixTime(); last == nil || last.AsTime().Format(time.DateOnly) != "2026-11-12" {
 		t.Errorf("last fix = %v", last)
 	}
-	if got := b.checked("postgres:14.20").GetOtherData(); got != "PostgreSQL 18 is there. Its data does not fit." {
+	offers := map[string]string{}
+	for _, offer := range b.checked("postgres:14.20").GetDatabaseOffers() {
+		offers[offer.GetApp()] = offer.GetText()
+	}
+	if want := map[string]string{"files": "PostgreSQL 18 is there. Its data does not fit.", "budget": "PostgreSQL 19 is there. Its data does not fit."}; !maps.Equal(offers, want) {
+		t.Errorf("offers = %v, want %v", offers, want)
+	}
+	if got := b.checked("postgres:14.20").GetOtherData(); got != "" {
 		t.Errorf("other data = %q", got)
 	}
 	// From PostgreSQL 18 on, the volume is one folder higher.
@@ -415,6 +432,80 @@ func TestDatabaseLimits(t *testing.T) {
 	b.must(removeApp("files", true))
 	if got := b.volumes(); slices.ContainsFunc(got, func(name string) bool { return strings.HasPrefix(name, "files_") }) {
 		t.Errorf("after %v, volumes = %v", run, got)
+	}
+}
+
+// TestDatabaseOffersPerApp checks that an app which supports nothing newer does not hide what another
+// one with the same image can get.
+func TestDatabaseOffersPerApp(t *testing.T) {
+	s, b := admin(t)
+	const compose = "services:\n  database:\n    image: postgres:18.7\n    environment: {POSTGRES_PASSWORD: \"${PASSWORD}\"}\n    volumes: [\"data:/var/lib/postgresql\"]\nvolumes: {data: {}}\n"
+	s.tags("docker.io/library/postgres", "18.7", "19.0")
+	for name, template := range map[string]string{"files": "nextcloud", "budget": ""} {
+		b.must(addApp(&nodekeepv1.AddApp{Name: name, Template: template, Compose: compose, Values: []*nodekeepv1.SecretValue{{Name: "PASSWORD"}}}))
+	}
+	b.scan(lookForVersions)
+	if got := b.checked("postgres:18.7").GetDatabaseOffers(); len(got) != 1 || got[0].GetApp() != "budget" || got[0].GetText() != "PostgreSQL 19 is there. Its data does not fit." {
+		t.Errorf("offers = %v", got)
+	}
+	if got := b.app("files").GetDatabases()[0]; got.GetNewer() != "" || !got.GetLooked() {
+		t.Errorf("database = %v", got)
+	}
+}
+
+// TestAppWithOldDatabaseWithoutDocker checks that the page of an app opens also while nobody knows
+// whether its old data is still there.
+func TestAppWithOldDatabaseWithoutDocker(t *testing.T) {
+	s, b := withDatabase(t)
+	b.must(upgradeDatabase(photosDatabase))
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "docker") {
+			return errors.New("no answer")
+		}
+		return nil
+	})
+	if got := b.app("photos").GetDatabases(); len(got) != 1 || got[0].GetTitle() != "PostgreSQL 19" || got[0].GetOld() != nil {
+		t.Errorf("without Docker, databases = %v", got)
+	}
+	s.life.onEvent(nil)
+	if got := b.app("photos").GetDatabases(); got[0].GetOld().GetVolume() != oldData {
+		t.Errorf("databases = %v", got)
+	}
+}
+
+// TestDatabaseIsWrittenMeanwhile checks that an update stops if something writes into the old data after
+// it was written out, and that a test does not mind.
+func TestDatabaseIsWrittenMeanwhile(t *testing.T) {
+	s, b := withDatabase(t)
+	s.life.onEvent(func(event string) error {
+		if strings.Contains(event, "--project-name nodekeep-upgrade ") && strings.Contains(event, composeUp) {
+			s.Engine.Insert(oldData)
+		}
+		return nil
+	})
+	b.must(testDatabase(photosDatabase))
+	if got := b.database().GetTest(); got.GetProblem() != "" {
+		t.Errorf("test = %v", got)
+	}
+	run, _ := b.apply(upgradeDatabase(photosDatabase))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "has written into the database in the meantime.") {
+		t.Errorf("run = %v", run)
+	}
+	s.life.onEvent(nil)
+	b.databaseAsBefore()
+}
+
+// TestLabelHidesNothing checks that an image cannot hide its containers with the label of the one that
+// moves data.
+func TestLabelHidesNothing(t *testing.T) {
+	s, b := admin(t)
+	s.Engine.Find("wiki").Project = "nodekeep-upgrade"
+	response, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(response.Msg.GetUnmanaged(), func(c *nodekeepv1.Container) bool { return c.GetName() == "wiki" }) {
+		t.Errorf("unmanaged = %v", response.Msg.GetUnmanaged())
 	}
 }
 

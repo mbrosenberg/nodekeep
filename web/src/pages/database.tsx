@@ -2,13 +2,14 @@ import { useParams, useSearch } from '@tanstack/react-router'
 import { api, Topic, useCall } from '../api'
 import type { App } from '../gen/nodekeep/v1/app_pb'
 import type { GetContainerResponse } from '../gen/nodekeep/v1/container_pb'
-import { type AppDatabase, type DatabaseCheck, DatabaseCheckState, type DatabaseTest, type DatabaseVersion, type GetDatabaseUpgradeResponse } from '../gen/nodekeep/v1/database_pb'
+import { type AppDatabase, type DatabaseCheck, DatabaseCheckState, DatabaseProblemPlace, type DatabaseTest, type DatabaseVersion, type GetDatabaseUpgradeResponse } from '../gen/nodekeep/v1/database_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, dayInText, duration, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Empty, Item, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { pathOf } from './container-path'
+import { CheckVersions } from './update'
 import { stepsOf } from './upgrade-steps'
 
 /** Moves the data of a database to a newer version that cannot read its files. */
@@ -36,6 +37,7 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
   const { propose, cancel } = useForm({ to: '/apps/$name', params: { name: app } }, () => undefined)
   const change = { app, service: database?.service, image: newer?.image }
   const moves = 'Another major version cannot read its files, so Nodekeep moves the data.'
+  if (!newer && !database?.looked) return <NotLooked container={container} />
   if (!newer) return <Empty>{database?.title || container} is the newest version that Nodekeep knows for {appTitle}.</Empty>
   return (
     <>
@@ -52,7 +54,7 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
         <Version title="Then" version={newer} isNew />
       </div>
       {problem ? (
-        <Note title="Nodekeep cannot move the data" action={<ButtonLink word="Show" label={`Show ${appTitle}`} to="/apps/$name" params={{ name: app }} />}>
+        <Note title="Nodekeep cannot move the data" action={<ProblemAction app={app} upgrade={upgrade} />}>
           {problem}
         </Note>
       ) : (
@@ -78,6 +80,28 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
       </div>
     </>
   )
+}
+
+function NotLooked({ container }: { container: string }) {
+  return (
+    <Note tone="calm" title="Nodekeep has not looked for a newer version yet" action={<CheckVersions containers={[container]} />}>
+      It does so every hour.
+    </Note>
+  )
+}
+
+/** Solves what keeps the data from moving, or leads to where somebody can do that. */
+function ProblemAction({ app, upgrade: { appTitle, newer, problemPlace } }: { app: string; upgrade: GetDatabaseUpgradeResponse }) {
+  switch (problemPlace) {
+    case DatabaseProblemPlace.COMPOSE:
+      return <ButtonLink word="Change" label={`Change the compose.yaml of ${appTitle}`} to="/apps/$name/compose" params={{ name: app }} />
+    case DatabaseProblemPlace.VOLUME:
+      return <ChangeButton word="Remove" subject={`the volume ${newer?.volume}`} change={{ case: 'removeVolume', value: { name: newer?.volume } }} />
+    case DatabaseProblemPlace.STORAGE:
+      return <ButtonLink word="Show" label="Show the storage of the node" to="/nodes/storage" />
+    default:
+      return <ButtonLink word="Show" label={`Show ${appTitle}`} to="/apps/$name" params={{ name: app }} />
+  }
 }
 
 function Version({ title, version, isNew }: { title: string; version?: DatabaseVersion; isNew?: boolean }) {
@@ -159,16 +183,16 @@ export function DatabaseNotes({ app }: { app: App }) {
   ))
 }
 
-function DatabaseNote({ app, database: { container, title, newer, lastFixTime, old } }: { app: App; database: AppDatabase }) {
+function DatabaseNote({ app, database: { container, title, newer, looked, lastFixTime, old } }: { app: App; database: AppDatabase }) {
   return (
     <>
       {lastFixTime && (
         <Note
           tone="high"
           title={`${title} gets no more security fixes`}
-          action={newer && <ButtonLink word="Update" label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app.name }} search={{ container }} />}
+          action={newer ? <ButtonLink word="Update" label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app.name }} search={{ container }} /> : !looked && <CheckVersions containers={[container]} />}
         >
-          Its last version came on {dayInText(lastFixTime)}. {newer ? `Nodekeep can move the data of ${container} to ${newer}.` : `Nodekeep knows no newer version that ${app.title} supports.`}
+          Its last version came on {dayInText(lastFixTime)}. {newer ? `Nodekeep can move the data of ${container} to ${newer}.` : looked ? `Nodekeep knows no newer version that ${app.title} supports.` : 'Nodekeep has not looked for a newer version yet.'}
         </Note>
       )}
       {old && (

@@ -54,8 +54,9 @@ type versionCheck struct {
 	Unclear string `json:"unclear,omitempty"`
 	// OtherData says that there is a version that the data of a database does not fit.
 	OtherData string `json:"other_data,omitempty"`
-	// Majors are the best tags of a PostgreSQL with another first number, the newest one last.
-	Majors []string `json:"majors,omitempty"`
+	// Majors are the best tags of a PostgreSQL with another first number, the newest one last. It is
+	// nil if Nodekeep has not looked for them.
+	Majors []string `json:"majors"`
 
 	// Since is when the registry has not answered for the first time since then. Failures counts
 	// how often, and Why and Problem say what was wrong the last time.
@@ -114,7 +115,7 @@ func nameOfRegistry(r registry.Reference) string {
 
 // proto returns the check for the page of an image.
 func (c versionCheck) proto(image string) *nodekeepv1.VersionCheck {
-	result := &nodekeepv1.VersionCheck{State: nodekeepv1.VersionState_VERSION_STATE_COMPARED, OtherData: c.OtherData, Movable: c.OtherData != "" && len(c.Majors) > 0}
+	result := &nodekeepv1.VersionCheck{State: nodekeepv1.VersionState_VERSION_STATE_COMPARED, OtherData: c.OtherData}
 	if !c.At.IsZero() {
 		result.CheckTime = timestamppb.New(c.At)
 	}
@@ -171,17 +172,15 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 	}
 	after := registry.After(reference.Tag, tags)
 	next := after.Same
-	if choosable && after.Major != "" {
-		if hasDatabase(target.image) {
-			check.OtherData = otherData(target.image, registry.First(after.Major))
-		} else {
-			next = cmp.Or(next, after.Major)
-		}
-	}
 	if choosable && listed {
-		if check.Majors = postgres.Newer(target.image, tags); len(check.Majors) > 0 {
-			check.OtherData = otherData(target.image, majorOf(target.image, check.Majors[len(check.Majors)-1]))
-		}
+		check.Majors = postgres.Newer(target.image, tags)
+	}
+	switch {
+	case !choosable || after.Major == "" || len(check.Majors) > 0: // Which of them to offer depends on the app.
+	case hasDatabase(target.image):
+		check.OtherData = otherData(target.image, registry.First(after.Major))
+	default:
+		next = cmp.Or(next, after.Major)
 	}
 	if next != "" {
 		wanted, err := registry.Parse(reference.With(next))
@@ -191,7 +190,7 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 		digest, err := asked.Digest(ctx, wanted)
 		return newerImage{Image: reference.With(next), Digest: digest}, check, err
 	}
-	if choosable && listed && check.OtherData == "" {
+	if choosable && listed && check.OtherData == "" && len(check.Majors) == 0 {
 		check.Unclear = unclear(reference.Tag, tags, all)
 	}
 	if reference.Tag == "" {

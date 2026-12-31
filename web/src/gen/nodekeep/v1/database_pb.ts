@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/database.proto.
  */
 export const file_nodekeep_v1_database: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9kYXRhYmFzZS5wcm90bxILbm9kZWtlZXAudjEiqQEKC0FwcERhdGFiYXNlEg8KB3NlcnZpY2UYASABKAkSEQoJY29udGFpbmVyGAIgASgJEg0KBXRpdGxlGAMgASgJEg0KBW5ld2VyGAQgASgJEjEKDWxhc3RfZml4X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiUKA29sZBgGIAEoCzIYLm5vZGVrZWVwLnYxLk9sZERhdGFiYXNlIiwKC09sZERhdGFiYXNlEg4KBnZvbHVtZRgBIAEoCRINCgV0aXRsZRgCIAEoCSI5ChlHZXREYXRhYmFzZVVwZ3JhZGVSZXF1ZXN0EgsKA2FwcBgBIAEoCRIPCgdzZXJ2aWNlGAIgASgJIpECChpHZXREYXRhYmFzZVVwZ3JhZGVSZXNwb25zZRIRCglhcHBfdGl0bGUYASABKAkSKgoIZGF0YWJhc2UYAiABKAsyGC5ub2Rla2VlcC52MS5BcHBEYXRhYmFzZRIpCgNub3cYAyABKAsyHC5ub2Rla2VlcC52MS5EYXRhYmFzZVZlcnNpb24SKwoFbmV3ZXIYBCABKAsyHC5ub2Rla2VlcC52MS5EYXRhYmFzZVZlcnNpb24SDwoHcHJvYmxlbRgFIAEoCRIOCgZiYWNrdXAYBiABKAgSJwoEdGVzdBgHIAEoCzIZLm5vZGVrZWVwLnYxLkRhdGFiYXNlVGVzdBISCgpzaXplX2J5dGVzGAggASgEIj8KD0RhdGFiYXNlVmVyc2lvbhINCgV0aXRsZRgBIAEoCRINCgVpbWFnZRgCIAEoCRIOCgZ2b2x1bWUYAyABKAkiwgEKDERhdGFiYXNlVGVzdBIvCgtjcmVhdGVfdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHcHJvYmxlbRgCIAEoCRIqCgZjaGVja3MYAyADKAsyGi5ub2Rla2VlcC52MS5EYXRhYmFzZUNoZWNrEhUKDXdyaXRlX3NlY29uZHMYBCABKA0SFAoMcmVhZF9zZWNvbmRzGAUgASgNEhcKD2NvbXBhcmVfc2Vjb25kcxgGIAEoDSJqCg1EYXRhYmFzZUNoZWNrEg0KBXRpdGxlGAEgASgJEgsKA25vdxgCIAEoCRINCgVuZXdlchgDIAEoCRIuCgVzdGF0ZRgEIAEoDjIfLm5vZGVrZWVwLnYxLkRhdGFiYXNlQ2hlY2tTdGF0ZSI+Cg9EYXRhYmFzZVVwZ3JhZGUSCwoDYXBwGAEgASgJEg8KB3NlcnZpY2UYAiABKAkSDQoFaW1hZ2UYAyABKAkqnwEKEkRhdGFiYXNlQ2hlY2tTdGF0ZRIkCiBEQVRBQkFTRV9DSEVDS19TVEFURV9VTlNQRUNJRklFRBAAEh0KGURBVEFCQVNFX0NIRUNLX1NUQVRFX1NBTUUQARIgChxEQVRBQkFTRV9DSEVDS19TVEFURV9XUklUVEVOEAISIgoeREFUQUJBU0VfQ0hFQ0tfU1RBVEVfRElGRkVSRU5UEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chpub2Rla2VlcC92MS9kYXRhYmFzZS5wcm90bxILbm9kZWtlZXAudjEiuQEKC0FwcERhdGFiYXNlEg8KB3NlcnZpY2UYASABKAkSEQoJY29udGFpbmVyGAIgASgJEg0KBXRpdGxlGAMgASgJEg0KBW5ld2VyGAQgASgJEjEKDWxhc3RfZml4X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiUKA29sZBgGIAEoCzIYLm5vZGVrZWVwLnYxLk9sZERhdGFiYXNlEg4KBmxvb2tlZBgHIAEoCCIsCgtPbGREYXRhYmFzZRIOCgZ2b2x1bWUYASABKAkSDQoFdGl0bGUYAiABKAkiOQoZR2V0RGF0YWJhc2VVcGdyYWRlUmVxdWVzdBILCgNhcHAYASABKAkSDwoHc2VydmljZRgCIAEoCSLLAgoaR2V0RGF0YWJhc2VVcGdyYWRlUmVzcG9uc2USEQoJYXBwX3RpdGxlGAEgASgJEioKCGRhdGFiYXNlGAIgASgLMhgubm9kZWtlZXAudjEuQXBwRGF0YWJhc2USKQoDbm93GAMgASgLMhwubm9kZWtlZXAudjEuRGF0YWJhc2VWZXJzaW9uEisKBW5ld2VyGAQgASgLMhwubm9kZWtlZXAudjEuRGF0YWJhc2VWZXJzaW9uEg8KB3Byb2JsZW0YBSABKAkSDgoGYmFja3VwGAYgASgIEicKBHRlc3QYByABKAsyGS5ub2Rla2VlcC52MS5EYXRhYmFzZVRlc3QSEgoKc2l6ZV9ieXRlcxgIIAEoBBI4Cg1wcm9ibGVtX3BsYWNlGAkgASgOMiEubm9kZWtlZXAudjEuRGF0YWJhc2VQcm9ibGVtUGxhY2UiPwoPRGF0YWJhc2VWZXJzaW9uEg0KBXRpdGxlGAEgASgJEg0KBWltYWdlGAIgASgJEg4KBnZvbHVtZRgDIAEoCSLCAQoMRGF0YWJhc2VUZXN0Ei8KC2NyZWF0ZV90aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwcm9ibGVtGAIgASgJEioKBmNoZWNrcxgDIAMoCzIaLm5vZGVrZWVwLnYxLkRhdGFiYXNlQ2hlY2sSFQoNd3JpdGVfc2Vjb25kcxgEIAEoDRIUCgxyZWFkX3NlY29uZHMYBSABKA0SFwoPY29tcGFyZV9zZWNvbmRzGAYgASgNImoKDURhdGFiYXNlQ2hlY2sSDQoFdGl0bGUYASABKAkSCwoDbm93GAIgASgJEg0KBW5ld2VyGAMgASgJEi4KBXN0YXRlGAQgASgOMh8ubm9kZWtlZXAudjEuRGF0YWJhc2VDaGVja1N0YXRlIj4KD0RhdGFiYXNlVXBncmFkZRILCgNhcHAYASABKAkSDwoHc2VydmljZRgCIAEoCRINCgVpbWFnZRgDIAEoCSrJAQoURGF0YWJhc2VQcm9ibGVtUGxhY2USJgoiREFUQUJBU0VfUFJPQkxFTV9QTEFDRV9VTlNQRUNJRklFRBAAEh4KGkRBVEFCQVNFX1BST0JMRU1fUExBQ0VfQVBQEAESIgoeREFUQUJBU0VfUFJPQkxFTV9QTEFDRV9DT01QT1NFEAISIQodREFUQUJBU0VfUFJPQkxFTV9QTEFDRV9WT0xVTUUQAxIiCh5EQVRBQkFTRV9QUk9CTEVNX1BMQUNFX1NUT1JBR0UQBCqfAQoSRGF0YWJhc2VDaGVja1N0YXRlEiQKIERBVEFCQVNFX0NIRUNLX1NUQVRFX1VOU1BFQ0lGSUVEEAASHQoZREFUQUJBU0VfQ0hFQ0tfU1RBVEVfU0FNRRABEiAKHERBVEFCQVNFX0NIRUNLX1NUQVRFX1dSSVRURU4QAhIiCh5EQVRBQkFTRV9DSEVDS19TVEFURV9ESUZGRVJFTlQQA0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * AppDatabase is a PostgreSQL of an app. A version with another first number cannot read its files.
@@ -60,6 +60,13 @@ export type AppDatabase = Message<"nodekeep.v1.AppDatabase"> & {
    * @generated from field: nodekeep.v1.OldDatabase old = 6;
    */
   old?: OldDatabase | undefined;
+
+  /**
+   * Whether Nodekeep has looked for newer versions.
+   *
+   * @generated from field: bool looked = 7;
+   */
+  looked: boolean;
 };
 
 /**
@@ -172,6 +179,13 @@ export type GetDatabaseUpgradeResponse = Message<"nodekeep.v1.GetDatabaseUpgrade
    * @generated from field: uint64 size_bytes = 8;
    */
   sizeBytes: bigint;
+
+  /**
+   * Where somebody can solve the problem.
+   *
+   * @generated from field: nodekeep.v1.DatabaseProblemPlace problem_place = 9;
+   */
+  problemPlace: DatabaseProblemPlace;
 };
 
 /**
@@ -333,6 +347,44 @@ export const DatabaseUpgradeSchema: GenMessage<DatabaseUpgrade> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_database, 7);
 
 /**
+ * @generated from enum nodekeep.v1.DatabaseProblemPlace
+ */
+export enum DatabaseProblemPlace {
+  /**
+   * @generated from enum value: DATABASE_PROBLEM_PLACE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: DATABASE_PROBLEM_PLACE_APP = 1;
+   */
+  APP = 1,
+
+  /**
+   * @generated from enum value: DATABASE_PROBLEM_PLACE_COMPOSE = 2;
+   */
+  COMPOSE = 2,
+
+  /**
+   * The volume that the new version should get.
+   *
+   * @generated from enum value: DATABASE_PROBLEM_PLACE_VOLUME = 3;
+   */
+  VOLUME = 3,
+
+  /**
+   * @generated from enum value: DATABASE_PROBLEM_PLACE_STORAGE = 4;
+   */
+  STORAGE = 4,
+}
+
+/**
+ * Describes the enum nodekeep.v1.DatabaseProblemPlace.
+ */
+export const DatabaseProblemPlaceSchema: GenEnum<DatabaseProblemPlace> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_database, 0);
+
+/**
  * @generated from enum nodekeep.v1.DatabaseCheckState
  */
 export enum DatabaseCheckState {
@@ -363,5 +415,5 @@ export enum DatabaseCheckState {
  * Describes the enum nodekeep.v1.DatabaseCheckState.
  */
 export const DatabaseCheckStateSchema: GenEnum<DatabaseCheckState> = /*@__PURE__*/
-  enumDesc(file_nodekeep_v1_database, 0);
+  enumDesc(file_nodekeep_v1_database, 1);
 

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -104,6 +106,20 @@ func (e *Engine) run(w http.ResponseWriter, id string) {
 	_, _ = w.Write(append(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text))), text...)) //nolint:gosec // Short.
 }
 
+// unreadable says why the user of a container cannot read a file in one of its folders, or nothing.
+func (c *Container) unreadable(target, name string) string {
+	for folder, at := range c.targets {
+		if at != target {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(folder, name)); err != nil || info.Mode().Perm()&0o004 == 0 {
+			return "Permission denied"
+		}
+		return ""
+	}
+	return "No such file or directory"
+}
+
 // answer returns what a script writes, and changes what the database has.
 func (e *Engine) answer(program program) string {
 	c, volume := e.find(program.container), ""
@@ -145,6 +161,10 @@ func (e *Engine) answer(program program) string {
 		}
 		return lines + line(map[string]any{"table": "public.albums", "rows": rows}) + line(map[string]any{"table": "public.empty", "rows": 0}) + line(map[string]any{"objects": 0})
 	case strings.Contains(script, "--file=/nodekeep/dump.sql"):
+		if problem := c.unreadable("/nodekeep", "dump.sql"); problem != "" {
+			e.databases.refusals["--file=/nodekeep/dump.sql"] = problem
+			return ""
+		}
 		e.databases.rows[volume] = e.databases.dumped
 	case strings.Contains(script, "dump"):
 		e.databases.dumped = e.rowsOf(volume)

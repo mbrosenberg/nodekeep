@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/security.proto.
  */
 export const file_nodekeep_v1_security: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9zZWN1cml0eS5wcm90bxILbm9kZWtlZXAudjEiGwoZR2V0U2VjdXJpdHlTdW1tYXJ5UmVxdWVzdCLfAQoaR2V0U2VjdXJpdHlTdW1tYXJ5UmVzcG9uc2USKAoHdGFyZ2V0cxgBIAMoCzIXLm5vZGVrZWVwLnYxLlNjYW5UYXJnZXQSFAoMbm9kZV9wYXRjaGVzGAQgASgFEhkKEWNvbnRhaW5lcl9wYXRjaGVzGAUgASgFEi0KCXNjYW5fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoGdG90YWxzGAcgASgLMhsubm9kZWtlZXAudjEuU2VjdXJpdHlUb3RhbHNKBAgCEANKBAgDEAQiXgoOU2VjdXJpdHlUb3RhbHMSDAoEcmlzaxgBIAEoBRIUCgxwYXRjaGVkX3Jpc2sYAiABKAUSFwoPdnVsbmVyYWJpbGl0aWVzGAMgASgFEg8KB2ZpeGFibGUYBCABKAUiHAoaTGlzdFZ1bG5lcmFiaWxpdGllc1JlcXVlc3Qi2wIKG0xpc3RWdWxuZXJhYmlsaXRpZXNSZXNwb25zZRIoCgd0YXJnZXRzGAEgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIzCg92dWxuZXJhYmlsaXRpZXMYAiADKAsyGi5ub2Rla2VlcC52MS5WdWxuZXJhYmlsaXR5EiMKB3BhdGNoZXMYAyADKAsyEi5ub2Rla2VlcC52MS5QYXRjaBI0CghhY2NlcHRlZBgEIAMoCzIiLm5vZGVrZWVwLnYxLkFjY2VwdGVkVnVsbmVyYWJpbGl0eRItCglzY2FuX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKBGRheXMYBiADKAsyGC5ub2Rla2VlcC52MS5TZWN1cml0eURheRIrCgZ0b3RhbHMYByABKAsyGy5ub2Rla2VlcC52MS5TZWN1cml0eVRvdGFscyJeCgtTZWN1cml0eURheRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyaXNrGAIgASgFEhcKD3Z1bG5lcmFiaWxpdGllcxgDIAEoBSLBAwoKU2NhblRhcmdldBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIRCgl3b3JrbG9hZHMYAyADKAkSEgoKY29udGFpbmVycxgEIAMoCRIhCgVyZWFjaBgFIAEoDjISLm5vZGVrZWVwLnYxLlJlYWNoEi0KCXNjYW5fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHcHJvYmxlbRgHIAEoCRIQCghwYWNrYWdlcxgIIAEoBRIlCgRraW5kGAkgASgOMhcubm9kZWtlZXAudjEuVGFyZ2V0S2luZBINCgVpbWFnZRgKIAEoCRIQCghjcml0aWNhbBgLIAEoBRIMCgRoaWdoGAwgASgFEg4KBm1lZGl1bRgNIAEoBRILCgNsb3cYDiABKAUSIgoGdXBkYXRlGA8gASgLMhIubm9kZWtlZXAudjEuUGF0Y2gSDAoEcmlzaxgQIAEoBRIUCgxwYXRjaGVkX3Jpc2sYESABKAUSDwoHc2lnbmVycxgSIAMoCRIwCg12ZXJzaW9uX2NoZWNrGBMgASgLMhkubm9kZWtlZXAudjEuVmVyc2lvbkNoZWNrItsBCgxWZXJzaW9uQ2hlY2sSKAoFc3RhdGUYASABKA4yGS5ub2Rla2VlcC52MS5WZXJzaW9uU3RhdGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJZmFpbF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZyZWFzb24YBCABKAkSDQoFdG9rZW4YBSABKAgSEgoKb3RoZXJfZGF0YRgGIAEoCRIPCgdtb3ZhYmxlGAcgASgIIo4CCg1WdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnRhcmdldBgDIAEoCRIPCgdwYWNrYWdlGAQgASgJEhEKCWluc3RhbGxlZBgFIAEoCRINCgVmaXhlZBgGIAEoCRIPCgdyZWZ1c2VkGAcgASgIEicKCHNldmVyaXR5GAggASgOMhUubm9kZWtlZXAudjEuU2V2ZXJpdHkSDQoFc2NvcmUYCSABKAESEQoJZXhwbG9pdGVkGAogASgIEhIKCmxpa2VsaWhvb2QYCyABKAESDwoHbGlicmFyeRgMIAEoCBIQCghwYXRjaF9pZBgNIAEoCRIMCgRyaXNrGA4gASgFIqsCCgVQYXRjaBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZ0YXJnZXQYAyABKAkSDAoEZnJvbRgEIAEoCRIKCgJ0bxgFIAEoCRIkCgRraW5kGAYgASgOMhYubm9kZWtlZXAudjEuUGF0Y2hLaW5kEhAKCGNyaXRpY2FsGAcgASgFEgwKBGhpZ2gYCCABKAUSDgoGbWVkaXVtGAkgASgFEgsKA2xvdxgKIAEoBRIRCglleHBsb2l0ZWQYCyABKAgSDQoFbWFqb3IYDCABKAgSDAoEcmlzaxgNIAEoBRIWCg5yZW1haW5pbmdfcmlzaxgOIAEoBRIQCghoYXJtbGVzcxgPIAEoCBIRCglub3Rlc191cmwYECABKAkSDQoFZG91YnQYESABKAkiJQoXR2V0VnVsbmVyYWJpbGl0eVJlcXVlc3QSCgoCaWQYASABKAkingEKGEdldFZ1bG5lcmFiaWxpdHlSZXNwb25zZRIsCgZwbGFjZXMYASADKAsyHC5ub2Rla2VlcC52MS5WdWxuZXJhYmxlUGxhY2USEwoLZGVzY3JpcHRpb24YAiABKAkSDQoFbGlua3MYAyADKAkSMAoMcHVibGlzaF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLtAgoPVnVsbmVyYWJsZVBsYWNlEjEKDXZ1bG5lcmFiaWxpdHkYASABKAsyGi5ub2Rla2VlcC52MS5WdWxuZXJhYmlsaXR5EicKBnRhcmdldBgCIAEoCzIXLm5vZGVrZWVwLnYxLlNjYW5UYXJnZXQSIQoFcGF0Y2gYAyABKAsyEi5ub2Rla2VlcC52MS5QYXRjaBI0CghhY2NlcHRlZBgEIAEoCzIiLm5vZGVrZWVwLnYxLkFjY2VwdGVkVnVsbmVyYWJpbGl0eRINCgVwYXJ0cxgFIAMoCRINCgVob3N0cxgGIAMoCRIMCgRyb290GAcgASgIEjMKD2ZpcnN0X3NlZW5fdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNc2NvcmVfcGVyY2VudBgJIAEoBRIWCg5hdHRhY2tfcGVyY2VudBgKIAEoBRIVCg1yZWFjaF9wZXJjZW50GAsgASgFIi4KBFNjYW4SDwoHdGFyZ2V0cxgBIAMoCRIVCg12ZXJzaW9uc19vbmx5GAIgASgIIiEKDEFwcGx5UGF0Y2hlcxIRCglwYXRjaF9pZHMYASADKAkiIgoPUmVzdG9yZVBhY2thZ2VzEg8KB2tlcHRfaWQYASABKAkiMgoOUmVzdG9yZVJlbGVhc2USDwoHc2VydmljZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFInIKE0FjY2VwdFZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDwoHdGFyZ2V0cxgCIAMoCRIOCgZyZWFzb24YAyABKAkSLgoKdW50aWxfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiwQEKFUFjY2VwdGVkVnVsbmVyYWJpbGl0eRIKCgJpZBgBIAEoCRIOCgZ0YXJnZXQYAiABKAkSFAoMdGFyZ2V0X3RpdGxlGAMgASgJEg4KBnJlYXNvbhgEIAEoCRINCgVhY3RvchgFIAEoCRIuCgp1bnRpbF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBInCghzZXZlcml0eRgHIAEoDjIVLm5vZGVrZWVwLnYxLlNldmVyaXR5KnUKCFNldmVyaXR5EhgKFFNFVkVSSVRZX1VOU1BFQ0lGSUVEEAASEAoMU0VWRVJJVFlfTE9XEAESEwoPU0VWRVJJVFlfTUVESVVNEAISEQoNU0VWRVJJVFlfSElHSBADEhUKEVNFVkVSSVRZX0NSSVRJQ0FMEAQqWAoFUmVhY2gSFQoRUkVBQ0hfVU5TUEVDSUZJRUQQABIUChBSRUFDSF9DT05UQUlORVJTEAESDgoKUkVBQ0hfSE9NRRACEhIKDlJFQUNIX0lOVEVSTkVUEAMqiQEKClRhcmdldEtpbmQSGwoXVEFSR0VUX0tJTkRfVU5TUEVDSUZJRUQQABIUChBUQVJHRVRfS0lORF9OT0RFEAESGAoUVEFSR0VUX0tJTkRfUExBVEZPUk0QAhITCg9UQVJHRVRfS0lORF9BUFAQAxIZChVUQVJHRVRfS0lORF9DT05UQUlORVIQBCq2AQoMVmVyc2lvblN0YXRlEh0KGVZFUlNJT05fU1RBVEVfVU5TUEVDSUZJRUQQABIVChFWRVJTSU9OX1NUQVRFX05FVxABEhoKFlZFUlNJT05fU1RBVEVfQ09NUEFSRUQQAhIbChdWRVJTSU9OX1NUQVRFX1VOQ0hFQ0tFRBADEh4KGlZFUlNJT05fU1RBVEVfSU5DT01QQVJBQkxFEAQSFwoTVkVSU0lPTl9TVEFURV9MT0NBTBAFKo0BCglQYXRjaEtpbmQSGgoWUEFUQ0hfS0lORF9VTlNQRUNJRklFRBAAEhYKElBBVENIX0tJTkRfUEFDS0FHRRABEhYKElBBVENIX0tJTkRfVkVSU0lPThACEhYKElBBVENIX0tJTkRfUkVCVUlMRBADEhwKGFBBVENIX0tJTkRfSU1BR0VfUEFDS0FHRRAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chpub2Rla2VlcC92MS9zZWN1cml0eS5wcm90bxILbm9kZWtlZXAudjEiGwoZR2V0U2VjdXJpdHlTdW1tYXJ5UmVxdWVzdCLfAQoaR2V0U2VjdXJpdHlTdW1tYXJ5UmVzcG9uc2USKAoHdGFyZ2V0cxgBIAMoCzIXLm5vZGVrZWVwLnYxLlNjYW5UYXJnZXQSFAoMbm9kZV9wYXRjaGVzGAQgASgFEhkKEWNvbnRhaW5lcl9wYXRjaGVzGAUgASgFEi0KCXNjYW5fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoGdG90YWxzGAcgASgLMhsubm9kZWtlZXAudjEuU2VjdXJpdHlUb3RhbHNKBAgCEANKBAgDEAQiXgoOU2VjdXJpdHlUb3RhbHMSDAoEcmlzaxgBIAEoBRIUCgxwYXRjaGVkX3Jpc2sYAiABKAUSFwoPdnVsbmVyYWJpbGl0aWVzGAMgASgFEg8KB2ZpeGFibGUYBCABKAUiHAoaTGlzdFZ1bG5lcmFiaWxpdGllc1JlcXVlc3Qi2wIKG0xpc3RWdWxuZXJhYmlsaXRpZXNSZXNwb25zZRIoCgd0YXJnZXRzGAEgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIzCg92dWxuZXJhYmlsaXRpZXMYAiADKAsyGi5ub2Rla2VlcC52MS5WdWxuZXJhYmlsaXR5EiMKB3BhdGNoZXMYAyADKAsyEi5ub2Rla2VlcC52MS5QYXRjaBI0CghhY2NlcHRlZBgEIAMoCzIiLm5vZGVrZWVwLnYxLkFjY2VwdGVkVnVsbmVyYWJpbGl0eRItCglzY2FuX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKBGRheXMYBiADKAsyGC5ub2Rla2VlcC52MS5TZWN1cml0eURheRIrCgZ0b3RhbHMYByABKAsyGy5ub2Rla2VlcC52MS5TZWN1cml0eVRvdGFscyJeCgtTZWN1cml0eURheRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyaXNrGAIgASgFEhcKD3Z1bG5lcmFiaWxpdGllcxgDIAEoBSLBAwoKU2NhblRhcmdldBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIRCgl3b3JrbG9hZHMYAyADKAkSEgoKY29udGFpbmVycxgEIAMoCRIhCgVyZWFjaBgFIAEoDjISLm5vZGVrZWVwLnYxLlJlYWNoEi0KCXNjYW5fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHcHJvYmxlbRgHIAEoCRIQCghwYWNrYWdlcxgIIAEoBRIlCgRraW5kGAkgASgOMhcubm9kZWtlZXAudjEuVGFyZ2V0S2luZBINCgVpbWFnZRgKIAEoCRIQCghjcml0aWNhbBgLIAEoBRIMCgRoaWdoGAwgASgFEg4KBm1lZGl1bRgNIAEoBRILCgNsb3cYDiABKAUSIgoGdXBkYXRlGA8gASgLMhIubm9kZWtlZXAudjEuUGF0Y2gSDAoEcmlzaxgQIAEoBRIUCgxwYXRjaGVkX3Jpc2sYESABKAUSDwoHc2lnbmVycxgSIAMoCRIwCg12ZXJzaW9uX2NoZWNrGBMgASgLMhkubm9kZWtlZXAudjEuVmVyc2lvbkNoZWNrIv8BCgxWZXJzaW9uQ2hlY2sSKAoFc3RhdGUYASABKA4yGS5ub2Rla2VlcC52MS5WZXJzaW9uU3RhdGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJZmFpbF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZyZWFzb24YBCABKAkSDQoFdG9rZW4YBSABKAgSEgoKb3RoZXJfZGF0YRgGIAEoCRIzCg9kYXRhYmFzZV9vZmZlcnMYByADKAsyGi5ub2Rla2VlcC52MS5EYXRhYmFzZU9mZmVyIioKDURhdGFiYXNlT2ZmZXISCwoDYXBwGAEgASgJEgwKBHRleHQYAiABKAkijgIKDVZ1bG5lcmFiaWxpdHkSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGdGFyZ2V0GAMgASgJEg8KB3BhY2thZ2UYBCABKAkSEQoJaW5zdGFsbGVkGAUgASgJEg0KBWZpeGVkGAYgASgJEg8KB3JlZnVzZWQYByABKAgSJwoIc2V2ZXJpdHkYCCABKA4yFS5ub2Rla2VlcC52MS5TZXZlcml0eRINCgVzY29yZRgJIAEoARIRCglleHBsb2l0ZWQYCiABKAgSEgoKbGlrZWxpaG9vZBgLIAEoARIPCgdsaWJyYXJ5GAwgASgIEhAKCHBhdGNoX2lkGA0gASgJEgwKBHJpc2sYDiABKAUiqwIKBVBhdGNoEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnRhcmdldBgDIAEoCRIMCgRmcm9tGAQgASgJEgoKAnRvGAUgASgJEiQKBGtpbmQYBiABKA4yFi5ub2Rla2VlcC52MS5QYXRjaEtpbmQSEAoIY3JpdGljYWwYByABKAUSDAoEaGlnaBgIIAEoBRIOCgZtZWRpdW0YCSABKAUSCwoDbG93GAogASgFEhEKCWV4cGxvaXRlZBgLIAEoCBINCgVtYWpvchgMIAEoCBIMCgRyaXNrGA0gASgFEhYKDnJlbWFpbmluZ19yaXNrGA4gASgFEhAKCGhhcm1sZXNzGA8gASgIEhEKCW5vdGVzX3VybBgQIAEoCRINCgVkb3VidBgRIAEoCSIlChdHZXRWdWxuZXJhYmlsaXR5UmVxdWVzdBIKCgJpZBgBIAEoCSKeAQoYR2V0VnVsbmVyYWJpbGl0eVJlc3BvbnNlEiwKBnBsYWNlcxgBIAMoCzIcLm5vZGVrZWVwLnYxLlZ1bG5lcmFibGVQbGFjZRITCgtkZXNjcmlwdGlvbhgCIAEoCRINCgVsaW5rcxgDIAMoCRIwCgxwdWJsaXNoX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIu0CCg9WdWxuZXJhYmxlUGxhY2USMQoNdnVsbmVyYWJpbGl0eRgBIAEoCzIaLm5vZGVrZWVwLnYxLlZ1bG5lcmFiaWxpdHkSJwoGdGFyZ2V0GAIgASgLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIhCgVwYXRjaBgDIAEoCzISLm5vZGVrZWVwLnYxLlBhdGNoEjQKCGFjY2VwdGVkGAQgASgLMiIubm9kZWtlZXAudjEuQWNjZXB0ZWRWdWxuZXJhYmlsaXR5Eg0KBXBhcnRzGAUgAygJEg0KBWhvc3RzGAYgAygJEgwKBHJvb3QYByABKAgSMwoPZmlyc3Rfc2Vlbl90aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1zY29yZV9wZXJjZW50GAkgASgFEhYKDmF0dGFja19wZXJjZW50GAogASgFEhUKDXJlYWNoX3BlcmNlbnQYCyABKAUiLgoEU2NhbhIPCgd0YXJnZXRzGAEgAygJEhUKDXZlcnNpb25zX29ubHkYAiABKAgiIQoMQXBwbHlQYXRjaGVzEhEKCXBhdGNoX2lkcxgBIAMoCSIiCg9SZXN0b3JlUGFja2FnZXMSDwoHa2VwdF9pZBgBIAEoCSIyCg5SZXN0b3JlUmVsZWFzZRIPCgdzZXJ2aWNlGAEgASgJEg8KB3ZlcnNpb24YAiABKAUicgoTQWNjZXB0VnVsbmVyYWJpbGl0eRIKCgJpZBgBIAEoCRIPCgd0YXJnZXRzGAIgAygJEg4KBnJlYXNvbhgDIAEoCRIuCgp1bnRpbF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLBAQoVQWNjZXB0ZWRWdWxuZXJhYmlsaXR5EgoKAmlkGAEgASgJEg4KBnRhcmdldBgCIAEoCRIUCgx0YXJnZXRfdGl0bGUYAyABKAkSDgoGcmVhc29uGAQgASgJEg0KBWFjdG9yGAUgASgJEi4KCnVudGlsX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEicKCHNldmVyaXR5GAcgASgOMhUubm9kZWtlZXAudjEuU2V2ZXJpdHkqdQoIU2V2ZXJpdHkSGAoUU0VWRVJJVFlfVU5TUEVDSUZJRUQQABIQCgxTRVZFUklUWV9MT1cQARITCg9TRVZFUklUWV9NRURJVU0QAhIRCg1TRVZFUklUWV9ISUdIEAMSFQoRU0VWRVJJVFlfQ1JJVElDQUwQBCpYCgVSZWFjaBIVChFSRUFDSF9VTlNQRUNJRklFRBAAEhQKEFJFQUNIX0NPTlRBSU5FUlMQARIOCgpSRUFDSF9IT01FEAISEgoOUkVBQ0hfSU5URVJORVQQAyqJAQoKVGFyZ2V0S2luZBIbChdUQVJHRVRfS0lORF9VTlNQRUNJRklFRBAAEhQKEFRBUkdFVF9LSU5EX05PREUQARIYChRUQVJHRVRfS0lORF9QTEFURk9STRACEhMKD1RBUkdFVF9LSU5EX0FQUBADEhkKFVRBUkdFVF9LSU5EX0NPTlRBSU5FUhAEKrYBCgxWZXJzaW9uU3RhdGUSHQoZVkVSU0lPTl9TVEFURV9VTlNQRUNJRklFRBAAEhUKEVZFUlNJT05fU1RBVEVfTkVXEAESGgoWVkVSU0lPTl9TVEFURV9DT01QQVJFRBACEhsKF1ZFUlNJT05fU1RBVEVfVU5DSEVDS0VEEAMSHgoaVkVSU0lPTl9TVEFURV9JTkNPTVBBUkFCTEUQBBIXChNWRVJTSU9OX1NUQVRFX0xPQ0FMEAUqjQEKCVBhdGNoS2luZBIaChZQQVRDSF9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSUEFUQ0hfS0lORF9QQUNLQUdFEAESFgoSUEFUQ0hfS0lORF9WRVJTSU9OEAISFgoSUEFUQ0hfS0lORF9SRUJVSUxEEAMSHAoYUEFUQ0hfS0lORF9JTUFHRV9QQUNLQUdFEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetSecuritySummaryRequest
@@ -392,11 +392,11 @@ export type VersionCheck = Message<"nodekeep.v1.VersionCheck"> & {
   otherData: string;
 
   /**
-   * Whether Nodekeep can move the data to that version.
+   * The apps for whose database there is a version to which Nodekeep can move the data.
    *
-   * @generated from field: bool movable = 7;
+   * @generated from field: repeated nodekeep.v1.DatabaseOffer database_offers = 7;
    */
-  movable: boolean;
+  databaseOffers: DatabaseOffer[];
 };
 
 /**
@@ -405,6 +405,32 @@ export type VersionCheck = Message<"nodekeep.v1.VersionCheck"> & {
  */
 export const VersionCheckSchema: GenMessage<VersionCheck> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_security, 7);
+
+/**
+ * DatabaseOffer is the newest version of a database that an app supports.
+ *
+ * @generated from message nodekeep.v1.DatabaseOffer
+ */
+export type DatabaseOffer = Message<"nodekeep.v1.DatabaseOffer"> & {
+  /**
+   * @generated from field: string app = 1;
+   */
+  app: string;
+
+  /**
+   * Says that it is there, such as "PostgreSQL 18 is there. Its data does not fit."
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.DatabaseOffer.
+ * Use `create(DatabaseOfferSchema)` to create a new message.
+ */
+export const DatabaseOfferSchema: GenMessage<DatabaseOffer> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_security, 8);
 
 /**
  * @generated from message nodekeep.v1.Vulnerability
@@ -507,7 +533,7 @@ export type Vulnerability = Message<"nodekeep.v1.Vulnerability"> & {
  * Use `create(VulnerabilitySchema)` to create a new message.
  */
 export const VulnerabilitySchema: GenMessage<Vulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 8);
+  messageDesc(file_nodekeep_v1_security, 9);
 
 /**
  * Patch is a newer version of one thing.
@@ -627,7 +653,7 @@ export type Patch = Message<"nodekeep.v1.Patch"> & {
  * Use `create(PatchSchema)` to create a new message.
  */
 export const PatchSchema: GenMessage<Patch> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 9);
+  messageDesc(file_nodekeep_v1_security, 10);
 
 /**
  * @generated from message nodekeep.v1.GetVulnerabilityRequest
@@ -644,7 +670,7 @@ export type GetVulnerabilityRequest = Message<"nodekeep.v1.GetVulnerabilityReque
  * Use `create(GetVulnerabilityRequestSchema)` to create a new message.
  */
 export const GetVulnerabilityRequestSchema: GenMessage<GetVulnerabilityRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 10);
+  messageDesc(file_nodekeep_v1_security, 11);
 
 /**
  * @generated from message nodekeep.v1.GetVulnerabilityResponse
@@ -678,7 +704,7 @@ export type GetVulnerabilityResponse = Message<"nodekeep.v1.GetVulnerabilityResp
  * Use `create(GetVulnerabilityResponseSchema)` to create a new message.
  */
 export const GetVulnerabilityResponseSchema: GenMessage<GetVulnerabilityResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 11);
+  messageDesc(file_nodekeep_v1_security, 12);
 
 /**
  * @generated from message nodekeep.v1.VulnerablePlace
@@ -757,7 +783,7 @@ export type VulnerablePlace = Message<"nodekeep.v1.VulnerablePlace"> & {
  * Use `create(VulnerablePlaceSchema)` to create a new message.
  */
 export const VulnerablePlaceSchema: GenMessage<VulnerablePlace> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 12);
+  messageDesc(file_nodekeep_v1_security, 13);
 
 /**
  * Scan looks for vulnerabilities and for patches. It changes nothing.
@@ -785,7 +811,7 @@ export type Scan = Message<"nodekeep.v1.Scan"> & {
  * Use `create(ScanSchema)` to create a new message.
  */
 export const ScanSchema: GenMessage<Scan> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 13);
+  messageDesc(file_nodekeep_v1_security, 14);
 
 /**
  * ApplyPatches installs patches.
@@ -804,7 +830,7 @@ export type ApplyPatches = Message<"nodekeep.v1.ApplyPatches"> & {
  * Use `create(ApplyPatchesSchema)` to create a new message.
  */
 export const ApplyPatchesSchema: GenMessage<ApplyPatches> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 14);
+  messageDesc(file_nodekeep_v1_security, 15);
 
 /**
  * RestorePackages brings back the packages of the node that a patch has replaced.
@@ -823,7 +849,7 @@ export type RestorePackages = Message<"nodekeep.v1.RestorePackages"> & {
  * Use `create(RestorePackagesSchema)` to create a new message.
  */
 export const RestorePackagesSchema: GenMessage<RestorePackages> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 15);
+  messageDesc(file_nodekeep_v1_security, 16);
 
 /**
  * RestoreRelease brings back an older release of a service of the platform.
@@ -849,7 +875,7 @@ export type RestoreRelease = Message<"nodekeep.v1.RestoreRelease"> & {
  * Use `create(RestoreReleaseSchema)` to create a new message.
  */
 export const RestoreReleaseSchema: GenMessage<RestoreRelease> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 16);
+  messageDesc(file_nodekeep_v1_security, 17);
 
 /**
  * AcceptVulnerability takes the risk of a vulnerability for a while.
@@ -883,7 +909,7 @@ export type AcceptVulnerability = Message<"nodekeep.v1.AcceptVulnerability"> & {
  * Use `create(AcceptVulnerabilitySchema)` to create a new message.
  */
 export const AcceptVulnerabilitySchema: GenMessage<AcceptVulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 17);
+  messageDesc(file_nodekeep_v1_security, 18);
 
 /**
  * @generated from message nodekeep.v1.AcceptedVulnerability
@@ -932,7 +958,7 @@ export type AcceptedVulnerability = Message<"nodekeep.v1.AcceptedVulnerability">
  * Use `create(AcceptedVulnerabilitySchema)` to create a new message.
  */
 export const AcceptedVulnerabilitySchema: GenMessage<AcceptedVulnerability> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_security, 18);
+  messageDesc(file_nodekeep_v1_security, 19);
 
 /**
  * @generated from enum nodekeep.v1.Severity

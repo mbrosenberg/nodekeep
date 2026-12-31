@@ -3,10 +3,9 @@ package agent
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,14 +64,14 @@ func majorOf(image, tag string) int {
 	return postgres.Major(readImage(image).With(tag))
 }
 
-// supports returns the newest one among versions of PostgreSQL that an app supports, or nothing.
-// Only the apps that Nodekeep knows say something about that.
-func supports(app apps.App, image string, tags []string) string {
+// supports returns the newest one among versions of PostgreSQL that an app from a template supports, or
+// nothing. Only the apps that Nodekeep knows say something about that.
+func supports(template, image string, tags []string) string {
 	limit := 0
-	if app.Template != "" {
-		// An app stays, also if this version of Nodekeep does not know it any more.
-		if template, err := findTemplate(app.Template); err == nil {
-			limit = template.Postgres
+	if template != "" {
+		// An app stays, also if this version of Nodekeep does not know its template any more.
+		if known, err := findTemplate(template); err == nil {
+			limit = known.Postgres
 		}
 	}
 	for _, tag := range slices.Backward(tags) {
@@ -83,20 +82,14 @@ func supports(app apps.App, image string, tags []string) string {
 	return ""
 }
 
-// supported says that there is a PostgreSQL with another first number, which each app with this image
-// supports, or nothing.
-func (t *target) supported(all map[string]apps.App) string {
-	newest := 0
+// databaseOffers returns what each app with this image supports.
+func (t *target) databaseOffers() (offers []*nodekeepv1.DatabaseOffer) {
 	for _, workload := range t.workloads {
-		tag := supports(all[workload.name], t.image, t.versions.Majors)
-		if tag == "" {
-			return ""
-		}
-		if major := majorOf(t.image, tag); newest == 0 || major < newest {
-			newest = major
+		if tag := supports(workload.template, t.image, t.versions.Majors); tag != "" {
+			offers = append(offers, &nodekeepv1.DatabaseOffer{App: workload.name, Text: otherData(t.image, majorOf(t.image, tag))})
 		}
 	}
-	return otherData(t.image, newest)
+	return offers
 }
 
 // databases returns each PostgreSQL of an app.
@@ -118,7 +111,9 @@ func (s *service) databases(ctx context.Context, name string, app apps.App, defi
 		if err != nil {
 			return nil, err
 		}
-		if tag := supports(app, service.Image, check.Majors); tag != "" {
+		// Without a version in its name, there is nothing to look for.
+		database.Looked = check.Majors != nil || check.Local || major == 0
+		if tag := supports(app.Template, service.Image, check.Majors); tag != "" {
 			database.Newer = fmt.Sprintf("PostgreSQL %d", majorOf(service.Image, tag))
 		}
 		if database.Old, err = s.oldDatabase(ctx, name, service.Name, definition); err != nil {
@@ -130,7 +125,8 @@ func (s *service) databases(ctx context.Context, name string, app apps.App, defi
 }
 
 // oldDatabase returns what the upgrade of a database has left, or nil if there is nothing any more, or
-// if the app uses it again.
+// if the app uses it again. Without an answer of Docker, nobody knows, and the page of the app works also
+// then.
 func (s *service) oldDatabase(ctx context.Context, name, service string, definition apps.Definition) (*nodekeepv1.OldDatabase, error) {
 	old, err := store.OptionalFact[oldDatabase](ctx, s.Store, factOldDatabase, databaseFact(name, service))
 	if err != nil || old.Volume == "" || slices.ContainsFunc(definition.Volumes, func(v apps.Volume) bool { return v.Name == old.Volume }) {
@@ -139,7 +135,10 @@ func (s *service) oldDatabase(ctx context.Context, name, service string, definit
 	if _, err := s.Docker.Volume(ctx, old.Volume); errors.Is(err, docker.ErrNotFound) {
 		return nil, nil //nolint:nilnil // Somebody has removed it.
 	} else if err != nil {
-		return nil, err
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "cannot look for the old data of a database", "volume", old.Volume, "error", err)
+		}
+		return nil, ctx.Err()
 	}
 	return &nodekeepv1.OldDatabase{Volume: old.Volume, Title: old.Title}, nil
 }
@@ -183,6 +182,7 @@ type upgrade struct {
 	name, service string
 	app           apps.App
 	version       int // of the app
+	definition    apps.Definition
 	// image is the new one, and empty if there is none.
 	before, image string
 	// source and volume are where the data is now, and where it will be. A source with a slash is a
@@ -208,11 +208,10 @@ func (s *service) findUpgrade(ctx context.Context, name, service string) (u upgr
 	if err != nil {
 		return u, nil, err
 	}
-	_, definition, err := s.Apps.Define(ctx, name, u.app.Compose, values)
-	if err != nil {
+	if _, u.definition, err = s.Apps.Define(ctx, name, u.app.Compose, values); err != nil {
 		return u, nil, err
 	}
-	database := definition.Service(service)
+	database := u.definition.Service(service)
 	if database == nil {
 		return u, nil, fault.Missing("%s has no service %s.", u.app.Title, service)
 	}
@@ -224,10 +223,10 @@ func (s *service) findUpgrade(ctx context.Context, name, service string) (u upgr
 	if err != nil {
 		return u, nil, err
 	}
-	if tag := supports(u.app, u.before, check.Majors); tag != "" {
+	if tag := supports(u.app.Template, u.before, check.Majors); tag != "" {
 		u.image = readImage(u.before).With(tag)
 	}
-	problem = s.fillUpgrade(ctx, &u, definition, *database, values)
+	problem = s.fillUpgrade(ctx, &u, *database, values)
 	if ctx.Err() != nil {
 		return u, nil, ctx.Err()
 	}
@@ -239,35 +238,26 @@ func (s *service) findUpgrade(ctx context.Context, name, service string) (u upgr
 	return u, problem, nil
 }
 
-// environment returns the variables that a Compose file gives to a service.
-func environment(resolved []byte, service string) (map[string]string, error) {
-	var app struct {
-		Services map[string]struct{ Environment map[string]*string }
-	}
-	if err := json.Unmarshal(resolved, &app); err != nil {
-		return nil, err
-	}
-	values := map[string]string{}
-	for name, value := range app.Services[service].Environment {
-		if value != nil {
-			values[name] = strings.ReplaceAll(*value, "$$", "$")
-		}
-	}
-	return values, nil
+// problemAt is why the data of a database cannot move, with the place where somebody can solve that.
+type problemAt struct {
+	error
+	place nodekeepv1.DatabaseProblemPlace
+}
+
+func (p problemAt) Unwrap() error { return p.error }
+
+func inApp(format string, args ...any) error {
+	return problemAt{fault.Newf(format, args...), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP}
+}
+
+func inCompose(format string, args ...any) error {
+	return problemAt{fault.Newf(format, args...), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_COMPOSE}
 }
 
 // fillUpgrade finds out where the data is, and where it goes. It returns why that is not possible.
-func (s *service) fillUpgrade(ctx context.Context, u *upgrade, definition apps.Definition, database apps.Service, values map[string]string) error {
-	resolved, err := s.Apps.Resolve(ctx, u.name, u.app.Compose, values)
-	if err != nil {
-		return err
-	}
-	variables, err := environment(resolved, u.service)
-	if err != nil {
-		return err
-	}
-	major := postgres.Major(u.before)
-	folder := postgres.DataFolder(major, variables["PGDATA"])
+func (s *service) fillUpgrade(ctx context.Context, u *upgrade, database apps.Service, values map[string]string) error {
+	major, pgdata := postgres.Major(u.before), database.Variable("PGDATA")
+	folder := postgres.DataFolder(major, pgdata)
 	mount := database.Mount(folder)
 	containers, err := s.Docker.List(ctx)
 	if err != nil {
@@ -279,14 +269,14 @@ func (s *service) fillUpgrade(ctx context.Context, u *upgrade, definition apps.D
 	}
 	var volume apps.Volume
 	if mount != nil && mount.Volume != "" {
-		volume = definition.Volumes[slices.IndexFunc(definition.Volumes, func(v apps.Volume) bool { return v.Key == mount.Volume })]
+		volume = u.definition.Volumes[slices.IndexFunc(u.definition.Volumes, func(v apps.Volume) bool { return v.Key == mount.Volume })]
 		u.source = volume.Name
 	}
 	if major == 0 {
-		return fault.New("The name of the image does not say which version it is. Write one into the compose.yaml first, such as postgres:17.")
+		return inCompose("The name of the image does not say which version it is. Write one into the compose.yaml first, such as postgres:17.")
 	}
 	if i < 0 || !runs(u.container) {
-		return fault.Newf("The container %s does not run. Start %s first.", database.Container, u.app.Title)
+		return inApp("The container %s does not run. Start %s first.", database.Container, u.app.Title)
 	}
 	detail, err := s.Docker.Inspect(ctx, u.container.ID)
 	if err != nil {
@@ -300,34 +290,34 @@ func (s *service) fillUpgrade(ctx context.Context, u *upgrade, definition apps.D
 	place := real.Mount(folder)
 	switch {
 	case mount == nil || place == nil || place.Target != mount.Target:
-		return fault.Newf("The compose.yaml has no volume at %s, where this PostgreSQL keeps its data.", folder)
+		return inCompose("The compose.yaml has no volume at %s, where this PostgreSQL keeps its data.", folder)
 	case mount.Volume == "":
 		u.source = place.Volume
 	case place.Volume != volume.Name:
-		return fault.New("The container uses another volume than the compose.yaml says. Restart the app first.")
+		return inApp("The container uses another volume than the compose.yaml says. Restart the app first.")
 	case mount.Part || volume.Placed:
-		return fault.Newf("The volume %s has options of its own, which a new one cannot have. Give the database a plain volume first.", volume.Name)
+		return inCompose("The volume %s has options of its own, which a new one cannot have. Give the database a plain volume first.", volume.Name)
 	}
 	if mount.Volume != "" {
 		for _, other := range usersOf(volume.Name, containers) {
 			if other.ID != u.container.ID {
-				return fault.Newf("The volume %s belongs to %s too, so its data cannot move.", volume.Name, other.Name)
+				return inCompose("The volume %s belongs to %s too, so its data cannot move.", volume.Name, other.Name)
 			}
 		}
 	}
-	if variables["POSTGRES_INITDB_WALDIR"] != "" {
-		return fault.New("This PostgreSQL has its log in a folder of its own, because of POSTGRES_INITDB_WALDIR. Nodekeep cannot move that.")
+	if database.Variable("POSTGRES_INITDB_WALDIR") != "" {
+		return inCompose("This PostgreSQL has its log in a folder of its own, because of POSTGRES_INITDB_WALDIR. Nodekeep cannot move that.")
 	}
 	if u.server, err = s.Databases.Look(ctx, u.container.ID); err != nil {
-		return fault.Newf("The container %s does not answer. %s", database.Container, text.Sentence(err.Error()))
+		return inApp("The container %s does not answer. %s", database.Container, text.Sentence(err.Error()))
 	}
 	if refused := u.server.Refused(); refused != "" {
-		return fault.New(refused)
+		return inApp("%s", refused)
 	}
 	if u.image == "" {
 		return nil
 	}
-	return s.fillAfter(ctx, u, mount, variables["PGDATA"], values)
+	return s.fillAfter(ctx, u, mount, pgdata, values)
 }
 
 // fillAfter makes the app with the new version, and what the move needs of it.
@@ -337,12 +327,9 @@ func (s *service) fillAfter(ctx context.Context, u *upgrade, mount *apps.Mount, 
 		Service: u.service, Image: u.image, Before: u.before, From: mount.Target, To: postgres.MountFolder(major, pgdata, mount.Target), Volume: mount.Volume,
 		Rename: func(name string) string { return postgres.VolumeName(name, major) },
 	}
-	changed, key, stored, err := move.Move(u.app.Compose, values)
+	changed, key, err := move.Move(u.app.Compose, values)
 	if err != nil {
-		return fault.New(text.Sentence(err.Error()))
-	}
-	if stored != nil {
-		return fault.New("The version of its image is in Secrets. Write it into the compose.yaml first.")
+		return inCompose("%s", text.Sentence(err.Error()))
 	}
 	u.after = u.app
 	u.after.Compose = changed
@@ -353,18 +340,18 @@ func (s *service) fillAfter(ctx context.Context, u *upgrade, mount *apps.Mount, 
 	database := definition.Service(u.service)
 	i := slices.IndexFunc(definition.Volumes, func(v apps.Volume) bool { return v.Key == key })
 	if database == nil || i < 0 {
-		return fault.New("The compose.yaml does not say clearly where the data is.")
+		return inCompose("The compose.yaml does not say clearly where the data is.")
 	}
 	place := database.Mount(postgres.DataFolder(major, pgdata))
 	if database.Image != u.image || place == nil || place.Volume != key {
-		return fault.New("The compose.yaml does not say clearly where the data is.")
+		return inCompose("The compose.yaml does not say clearly where the data is.")
 	}
 	u.volume = definition.Volumes[i].Name
 	if !definition.Volumes[i].External { // Compose has to know it as its own.
 		u.labels = map[string]string{"com.docker.compose.project": u.name, "com.docker.compose.volume": key}
 	}
 	if _, err := s.Docker.Volume(ctx, u.volume); err == nil {
-		return fault.Newf("There is a volume %s already. Remove it under Docker first if nobody needs it.", u.volume)
+		return problemAt{fault.Newf("There is a volume %s already. Remove it first if nobody needs it.", u.volume), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_VOLUME}
 	} else if !errors.Is(err, docker.ErrNotFound) {
 		return err
 	}
@@ -409,7 +396,7 @@ func (s *service) enoughSpace(u *upgrade) error {
 	for _, folder := range u.move.Disks {
 		disk, err := host.Statfs(folder)
 		if err == nil && disk.Available < need {
-			return fault.Newf("It needs %s of space, but the disk has only %s. Clean up the node, or make space in another way.", text.Size(need), text.Size(disk.Available))
+			return problemAt{fault.Newf("It needs %s of space, but the disk has only %s. Clean up the node, or make space in another way.", text.Size(need), text.Size(disk.Available)), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_STORAGE}
 		}
 	}
 	return nil
@@ -421,11 +408,7 @@ func (s *service) GetDatabaseUpgrade(ctx context.Context, req *connect.Request[n
 	if err != nil {
 		return nil, err
 	}
-	definition, err := s.Apps.Definition(ctx, name, u.app)
-	if err != nil {
-		return nil, err
-	}
-	databases, err := s.databases(ctx, name, u.app, definition)
+	databases, err := s.databases(ctx, name, u.app, u.definition)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +417,11 @@ func (s *service) GetDatabaseUpgrade(ctx context.Context, req *connect.Request[n
 		Database: databases[slices.IndexFunc(databases, func(d *nodekeepv1.AppDatabase) bool { return d.GetService() == service })],
 	}
 	if problem != nil {
-		response.Problem = text.Sentence(problem.Error())
+		response.Problem, response.ProblemPlace = text.Sentence(problem.Error()), nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP
+		var at problemAt
+		if errors.As(problem, &at) {
+			response.ProblemPlace = at.place
+		}
 	}
 	if u.image == "" {
 		return connect.NewResponse(response), nil
@@ -485,30 +472,9 @@ func (s *service) wantedUpgrade(ctx context.Context, request *nodekeepv1.Databas
 	if err != nil {
 		return u, pin, nil, err
 	}
-	digest, err := s.Apps.Registry.Digest(ctx, reference)
-	if err != nil {
+	if pin, warnings, err = s.trusted(ctx, u.name, u.before, reference); err != nil {
 		return u, pin, nil, err
 	}
-	if _, err := s.Apps.Registry.Config(ctx, reference); err != nil { // It can be for another processor.
-		return u, pin, nil, err
-	}
-	targets, err := s.scanTargets(ctx)
-	if err != nil {
-		return u, pin, nil, err
-	}
-	for _, target := range targets {
-		if target.image != u.before || !target.belongsTo(u.name) {
-			continue
-		}
-		doubt, err := s.doubt(ctx, target, newerImage{Image: u.image, Digest: digest}, false)
-		if doubt != "" {
-			return u, pin, nil, fault.New(doubt)
-		}
-		if err != nil {
-			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
-		}
-	}
-	pin = platform.Pin{Digest: digest}
 	u.move.Reference = pin.Reference(u.image)
 	return u, pin, warnings, nil
 }
@@ -590,17 +556,11 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 	}
 	name, title, move := u.name, u.app.Title, &u.move
 	old, newer := postgres.Title(u.before), postgres.Title(u.image)
-	u.after.Images = maps.Clone(u.after.Images)
-	if u.after.Images == nil {
-		u.after.Images = map[string]platform.Pin{}
-	}
 	definition, err := s.Apps.Definition(ctx, name, u.after)
 	if err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(u.after.Images, func(image string, _ platform.Pin) bool {
-		return !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Image == image })
-	})
+	u.after.Images = usedPins(u.after.Images, definition)
 	u.after.Images[u.image] = pin
 	plan := &change.Plan{
 		Title: "Update " + u.container.Name + " to " + newer, Subject: name, Warnings: warnings,
@@ -662,7 +622,15 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 			for _, check := range move.Checks() {
 				run.Logf("%s: %s, and %s", check.Title, check.Now, check.Newer)
 			}
-			return errors.Join(move.Finish(ctx), s.Databases.CleanUp(ctx))
+			if err := errors.Join(move.Finish(ctx), s.Databases.CleanUp(ctx)); err != nil {
+				return err
+			}
+			if err := move.Untouched(ctx); err != nil {
+				return err
+			}
+			// Now nobody can write into the old one any more.
+			stopped = append(stopped, u.container.Name)
+			return s.stop(u.container)(ctx, run)
 		}},
 		s.appStep("Start "+title+", and test it", name, u.after, &u.app),
 		{Title: "Save the new version", Settles: true, Do: func(ctx context.Context, _ *change.Run) error {

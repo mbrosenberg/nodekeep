@@ -7,9 +7,9 @@ import { newestVersionOf } from './versions'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
 
 /** Says whether a container has the newest version, or why nobody knows that. */
-export function NewestVersion({ container }: { container: string }) {
+export function NewestVersion({ workload, container }: { workload: string; container: string }) {
   const [target] = useTargetsOf([container])
-  const known = target && newestVersionOf(target)
+  const known = target && newestVersionOf(target, workload)
   if (!known) return null
   const { update } = target
   const noted = update && (update.doubt || update.major || update.notesUrl)
@@ -30,15 +30,15 @@ export function NewestVersion({ container }: { container: string }) {
 }
 
 /** Leads to what somebody can do about the version of a container, such as to move its data to a newer one. */
-export function ChangeVersion({ app, container }: { app: string; container: string }) {
+export function ChangeVersion({ workload, container }: { workload: string; container: string }) {
   const [target] = useTargetsOf([container])
-  switch (target && newestVersionOf(target)?.remedy) {
+  switch (target && newestVersionOf(target, workload)?.remedy) {
     case 'token':
       return <ButtonLink word="Change" label={`Change the access to GitHub for ${container}`} to="/settings" hash="github" />
     case 'tag':
       return <ButtonLink word="Change" label={`Change the version of ${container}`} to="/containers/$name/version" params={{ name: container }} />
     case 'database':
-      return <ButtonLink word="Update" quiet label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app }} search={{ container }} />
+      return <ButtonLink word="Update" quiet label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: workload }} search={{ container }} />
     default:
       return null
   }

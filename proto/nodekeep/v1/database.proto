@@ -20,6 +20,8 @@ message AppDatabase {
   google.protobuf.Timestamp last_fix_time = 5;
   // What an upgrade has left. Absent if there is nothing any more.
   OldDatabase old = 6;
+  // Whether Nodekeep has looked for newer versions.
+  bool looked = 7;
 }
 
 // OldDatabase is the data of a database from before its upgrade.
@@ -49,6 +51,17 @@ message GetDatabaseUpgradeResponse {
   DatabaseTest test = 7;
   // Zero if the database does not run.
   uint64 size_bytes = 8;
+  // Where somebody can solve the problem.
+  DatabaseProblemPlace problem_place = 9;
+}
+
+enum DatabaseProblemPlace {
+  DATABASE_PROBLEM_PLACE_UNSPECIFIED = 0;
+  DATABASE_PROBLEM_PLACE_APP = 1;
+  DATABASE_PROBLEM_PLACE_COMPOSE = 2;
+  // The volume that the new version should get.
+  DATABASE_PROBLEM_PLACE_VOLUME = 3;
+  DATABASE_PROBLEM_PLACE_STORAGE = 4;
 }
 
 // DatabaseVersion is a database before or after an upgrade.

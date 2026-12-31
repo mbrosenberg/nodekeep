@@ -98,7 +98,7 @@ const columns = (kind: string): Column<Row>[] => [
     below: true,
     cell: (row) => {
       const only = onlyOf(row)
-      return only && <NewestVersion container={only} />
+      return only && <NewestVersion workload={row.workload.name} container={only} />
     },
   },
   { title: 'CPU', wide: 'very', cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
@@ -110,7 +110,7 @@ const columns = (kind: string): Column<Row>[] => [
       const only = onlyOf(row)
       return (
         <Actions>
-          {only && <ChangeVersion app={workload.name} container={only} />}
+          {only && <ChangeVersion workload={workload.name} container={only} />}
           {!container && <UpdateButton subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power
             compact
