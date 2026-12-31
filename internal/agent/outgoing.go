@@ -149,6 +149,13 @@ func (d dockerNetworks) free(app string) []string {
 	return names
 }
 
+// connected reports whether the container with a name is in a network.
+func (d dockerNetworks) connected(name string, network docker.Network) bool {
+	return slices.ContainsFunc(d.containers, func(c docker.Container) bool {
+		return c.Name == name && slices.ContainsFunc(c.Networks, func(a docker.Attachment) bool { return a.NetworkID == network.ID })
+	})
+}
+
 // running returns the containers of an app that run.
 func (d dockerNetworks) running(app string) []docker.Container {
 	return slices.DeleteFunc(inState(d.containers, true), func(c docker.Container) bool { return c.Stack != app })
@@ -163,6 +170,14 @@ func (d dockerNetworks) shared(app string) []string {
 		}
 	}
 	return names
+}
+
+// atHome returns the networks of an app that do not lead through the node, but directly into the
+// home network, such as one with the driver macvlan.
+func (d dockerNetworks) atHome(app string) []docker.Network {
+	return slices.DeleteFunc(slices.Clone(d.networks), func(network docker.Network) bool {
+		return network.Interface != "" || network.Name == "host" || network.Name == "none" || !slices.Contains(d.users[network.ID], app)
+	})
 }
 
 // limits returns what the firewall has to know about the apps with a limit.
@@ -511,8 +526,16 @@ func (s *service) planSetOutgoing(ctx context.Context, user store.User, c *nodek
 			return nil, err
 		}
 		free, all := d.free(name), slices.DeleteFunc(slices.Clone(d.containers), func(c docker.Container) bool { return c.Stack != name })
+		home := d.atHome(name)
 		if len(free) > 0 && len(free) == len(all) {
+			if len(home) > 0 {
+				return nil, fault.Newf("Nodekeep cannot limit %s, because its network %s is directly in the home network.", app.Title, home[0].Name)
+			}
 			return nil, fault.Newf("Nodekeep cannot limit %s, because it has no network of its own. Remove network_mode from its Compose file first.", app.Title)
+		}
+		for _, network := range home {
+			plan.Warnings = append(plan.Warnings, "The network "+network.Name+" is directly in the home network. Containers there still connect to everything.")
+			free = slices.DeleteFunc(free, func(container string) bool { return d.connected(container, network) })
 		}
 		for _, container := range free {
 			plan.Warnings = append(plan.Warnings, container+" has no network of its own. It still connects to everything.")

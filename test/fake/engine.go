@@ -50,8 +50,9 @@ type Container struct {
 	started time.Time
 	stopped time.Time // by somebody
 	cpu     uint64
-	lines   []string // of its log, with the time in front
-	config  string   // from which it was made
+	lines   []string          // of its log, with the time in front
+	config  string            // from which it was made
+	drivers map[string]string // of its networks, by their name
 }
 
 // maxPiece is how much of a line the engine keeps in one entry of the log.
@@ -151,6 +152,7 @@ type Engine struct {
 	// Volumes is a folder with one folder for each volume.
 	Volumes  string
 	networks map[string]bool   // whether it is internal, by name
+	drivers  map[string]string // of a network, if it is not a bridge
 	execs    map[string]string // the container by the ID
 	// brokenDumps tells that no database can write what it has as SQL.
 	brokenDumps bool
@@ -164,7 +166,7 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, execs: map[string]string{}, Containers: []*Container{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, execs: map[string]string{}, Containers: []*Container{
 		container("traefik", "traefik:v3.8.3", "traefik", "traefik", 62),
 		container("coredns", "coredns/coredns:1.15.0", "coredns", "coredns", 28),
 		container("pocket-id", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", "pocket-id", 54),
@@ -287,7 +289,7 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 				if !strings.HasPrefix(network, project+"_") {
 					return fmt.Errorf("network %s declared as external, but could not be found", network)
 				}
-				e.networks[network] = false
+				e.networks[network], e.drivers[network] = false, c.drivers[network]
 			}
 		}
 		old := e.find(c.Name)
@@ -601,7 +603,7 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 		networks := []map[string]any{}
 		for _, network := range slices.Compact(names) {
 			project, _, _ := strings.Cut(network, "_")
-			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": "bridge", "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project}})
+			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": cmp.Or(e.drivers[network], "bridge"), "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project}})
 		}
 		respond(w, http.StatusOK, networks)
 		return
