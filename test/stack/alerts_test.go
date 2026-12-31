@@ -14,13 +14,16 @@ import (
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
+// others are the kinds of messages that these tests are not about.
+var others = []string{"problems", "hardware", "disk"}
+
 // alerted returns a node that sends messages, and knows what was there before.
 func alerted(t *testing.T) (*Stack, *browser) {
 	t.Helper()
 	s, b := admin(t)
 	// What has happened before somebody wants messages is no news.
 	signInFrom(t, s, fake.Alex, "203.0.113.9", safari)
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"problems", "disk"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: others}, ""))
 	s.Internet.Messages()
 	if got := s.told(b); len(got) != 0 {
 		t.Fatalf("the phone has %q", got)
@@ -85,13 +88,13 @@ func TestSecurityAlerts(t *testing.T) {
 
 	// Who does not want them hears nothing, and nothing of that later either.
 	settings := b.messages().GetSettings()
-	settings.Muted = []string{"problems", "disk", "security"}
+	settings.Muted = append([]string{"security"}, others...)
 	b.must(setMessages(settings, ""))
 	s.Internet.Messages()
 	s.ago(t, 20*time.Minute)
 	s.People.AddPasskey(fake.Sam.Subject, "Watch")
 	s.hears(b)
-	settings.Muted = []string{"problems", "disk"}
+	settings.Muted = others
 	b.must(setMessages(settings, ""))
 	s.Internet.Messages()
 	s.ago(t, 20*time.Minute)
