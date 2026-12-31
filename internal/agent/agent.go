@@ -94,6 +94,13 @@ type Options struct {
 	RelayPause  time.Duration
 	// StrainTime is how long the node has to be too hot, or short of memory, until that counts.
 	StrainTime time.Duration
+	// Recordings is the folder with those of the terminal of the node. TerminalTime is how long
+	// this terminal stays on. TerminalCheck is how often the agent looks whether somebody may still
+	// have it on the screen, and TerminalPatience how long a shell goes on when nobody has.
+	Recordings       string
+	TerminalTime     time.Duration
+	TerminalCheck    time.Duration
+	TerminalPatience time.Duration
 }
 
 type service struct {
@@ -103,6 +110,7 @@ type service struct {
 
 	calls         calls
 	terminals     terminals
+	nodeTerminal  nodeTerminal
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
 	// lastVisit is until when WatchVisitors has read the log of Traefik. It begins with the
@@ -127,8 +135,8 @@ type service struct {
 	// goesBack tells that the version from before is about to come back.
 	goesBack atomic.Bool
 	watch    watch
-	// alarms gets something when somebody has signed in from a new device, or an app has sent as
-	// many emails as it may.
+	// alarms gets something when somebody has signed in from a new device or can use the terminal of
+	// the node, or an app has sent as many emails as it may.
 	alarms chan struct{}
 	health health
 	// disksRead is locked while the agent asks the disks how they are.
@@ -165,14 +173,19 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
-	// FollowAlarms sends a message as soon as somebody signs in from a new device, or an app has
-	// sent too many emails.
+	// FollowAlarms sends a message as soon as somebody signs in from a new device or can use the
+	// terminal of the node, or an app has sent too many emails.
 	FollowAlarms func(context.Context) error
 	// WatchDisks asks the disks how they are, and HoldDisks mounts those in use that are there
 	// again.
 	WatchDisks, HoldDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
+	// EndShells ends the shells of root that another agent has left, and completes their
+	// recordings. It has to come before the first call.
+	EndShells func(context.Context) error
+	// ForgetRecordings removes the recordings that are too old, or too many.
+	ForgetRecordings func(context.Context) error
 	// HoldEmail lets apps hand their emails to Nodekeep while one of them may.
 	HoldEmail func(context.Context) error
 }
@@ -219,7 +232,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.HoldEmail}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

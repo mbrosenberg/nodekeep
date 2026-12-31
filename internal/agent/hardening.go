@@ -49,6 +49,8 @@ type ruleReport struct {
 	// Impossible tells that the node cannot fulfill the rule as it is, for the last of the problems.
 	Impossible bool     `json:"impossible,omitempty"`
 	Problems   []string `json:"problems,omitempty"`
+	// Terminal tells that the user has to do something on the node itself.
+	Terminal bool `json:"terminal,omitempty"`
 	// Effects are what the user has to know before a fix, and Lines what it changes.
 	Effects []string `json:"effects,omitempty"`
 	Lines   []string `json:"lines,omitempty"`
@@ -136,7 +138,7 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 		}
 		item := &nodekeepv1.HardeningRule{
 			Id: rule.ID, Group: rule.Group, Title: rule.Title, Why: rule.Why, State: found.state(decisions[rule.ID]),
-			CanFix: found.Fixable, Problems: found.Problems, Lines: found.Lines,
+			CanFix: found.Fixable, Problems: found.Problems, Lines: found.Lines, Terminal: found.Terminal,
 		}
 		if found.Fixable {
 			item.Effects = slices.Concat(rule.Notes(), found.Effects)
@@ -201,7 +203,7 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 	for _, finding := range findings {
 		found := ruleReport{
 			Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0,
-			Impossible: finding.Impossible, Problems: finding.Details,
+			Impossible: finding.Impossible, Problems: finding.Details, Terminal: finding.Terminal,
 		}
 		if finding.Blocked != "" {
 			found.Problems = append(found.Problems, finding.Blocked)

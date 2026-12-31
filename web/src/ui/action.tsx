@@ -56,6 +56,7 @@ const words = {
   Check: { icon: 'check' },
   Test: { icon: 'play' },
   Run: { icon: 'play' },
+  Play: { icon: 'play' },
   Restart: { icon: 'restart' },
   Renew: { icon: 'restart' },
   Stop: { icon: 'stop' },

@@ -291,12 +291,12 @@ var loginRules = []Rule{
 		case old != "":
 			d.add(Change{Kind: kindLine, Path: file, Before: old, After: line})
 		default:
-			d.Blocked = file + " is not that of Debian, so Nodekeep does not touch it. Add this line there: " + line
+			d.byHand(file + " is not that of Debian, so Nodekeep does not touch it. Add this line there: " + line)
 		}
 		// Whoever follows that without sudo cannot become root any more.
 		administrators, err := n.administrators()
 		if len(administrators) == 0 && (len(d.Changes) > 0 || d.Blocked != "") {
-			d.Blocked = "Nobody may use sudo yet, so su is the only way to root. Add somebody to the group sudo first."
+			d.byHand("Nobody may use sudo yet, so su is the only way to root. Add somebody to the group sudo first.")
 		}
 		return err
 	}},
@@ -472,7 +472,7 @@ func (d *Draft) needsAudit() error {
 		// Other options after it do not turn the audit log on again.
 		for _, option := range strings.Fields(options) {
 			if strings.EqualFold(option, "audit=0") || strings.EqualFold(option, "audit=off") {
-				d.Blocked = fmt.Sprintf("The node starts with %q, which turns off the audit log. Take it out of %s, and restart the node.", option, n.startOptions())
+				d.byHand(fmt.Sprintf("The node starts with %q, which turns off the audit log. Take it out of %s, and restart the node.", option, n.startOptions()))
 				break
 			}
 		}

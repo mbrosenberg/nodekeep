@@ -62,6 +62,7 @@ export const sections = {
       { title: 'System', link: { to: '/nodes/system' } },
       { title: 'Services', link: { to: '/nodes/services' } },
       { title: 'Storage', link: { to: '/nodes/storage' } },
+      { title: 'Terminal', link: { to: '/nodes/terminal' } },
       { title: 'Log', link: { to: '/nodes/log' } },
     ],
   },

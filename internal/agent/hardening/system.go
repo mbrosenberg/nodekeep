@@ -100,7 +100,7 @@ var serviceRules = []Rule{
 	}},
 	{ID: "file-watch", Group: Services, Title: "Find changed system files", Why: "You see it if somebody has replaced a program", Except: "It would read the whole disk each day, which wears out an SD card.", check: func(n *Node, d *Draft) error {
 		if !n.hasPackage("aide") {
-			d.Blocked = "Nodekeep does not do that yet. If you install AIDE yourself, this rule is fulfilled."
+			d.byHand("Nodekeep does not do that yet. If you install AIDE yourself, this rule is fulfilled.")
 		}
 		return nil
 	}},
@@ -411,7 +411,7 @@ func (d *Draft) mounted(path string, wanted ...string) error {
 			return err
 		}
 	case len(missing) > 0:
-		d.Blocked = "/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again."
+		d.byHand("/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again.")
 		return nil
 	}
 	if len(missing) > 0 {
@@ -502,7 +502,7 @@ var bootRules = []Rule{
 			d.Restart = true
 			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
 		default:
-			d.Blocked = fmt.Sprintf("Nodekeep does not know how this node starts. Add %q to the options of the kernel, and restart the node.", options)
+			d.byHand(fmt.Sprintf("Nodekeep does not know how this node starts. Add %q to the options of the kernel, and restart the node.", options))
 		}
 		return nil
 	}},
@@ -574,7 +574,7 @@ var dockerRules = []Rule{
 		containers, err := n.containers()
 		for _, container := range containers {
 			for _, problem := range container.Problems {
-				d.found("%s: %s. Change its compose.yaml.", container.Name, problem)
+				d.Details = append(d.Details, fmt.Sprintf("%s: %s. Change its compose.yaml.", container.Name, problem))
 			}
 		}
 		return err

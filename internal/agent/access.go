@@ -66,6 +66,10 @@ type caller struct {
 	admin bool
 	// session and device are empty for root on the host.
 	session, device string
+	// address is from where the browser has come, and tunnel tells that the request itself says
+	// that it has come through one. The agent hears both from nodekeep-server.
+	address string
+	tunnel  bool
 	// run is the one of a playbook whose module makes the call, or nil.
 	run *change.Run
 }
@@ -129,13 +133,15 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 	if err != nil {
 		return caller{}, err
 	}
-	who := caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID, device: session.Device}
+	who := caller{User: session.User, admin: isAdmin(session), session: session.ID, device: session.Device, address: r.Header.Get(agentclient.AddressHeader), tunnel: r.Header.Get(agentclient.TunnelHeader) != ""}
 	if need == accessAdmin && !who.admin {
 		s.recordDenial(r.Context(), who.User, r.URL.Path, "Only administrators may do this.")
 		return caller{}, connect.NewError(connect.CodePermissionDenied, errors.New("only administrators may do this"))
 	}
 	return who, nil
 }
+
+func isAdmin(session store.Session) bool { return session.In(platform.AdminGroup) }
 
 var errSignIn = connect.NewError(connect.CodeUnauthenticated, errors.New("sign in to continue"))
 
@@ -154,7 +160,22 @@ func (s *service) session(ctx context.Context, host, token string, used bool) (s
 	if token == "" {
 		return store.Session{}, errSignIn
 	}
-	session, err := s.Store.Session(ctx, hashToken(token))
+	session, err := s.validSession(ctx, host, hashToken(token))
+	if err != nil {
+		return store.Session{}, err
+	}
+	now := time.Now()
+	if _, idle := limits(host); used && session.IdleAt.Sub(now) < idle-idle/touchPart {
+		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
+			slog.Warn("cannot store the use of a session", "error", err)
+		}
+	}
+	return session, nil
+}
+
+// validSession returns the session with an ID, if it is for this host and has not ended.
+func (s *service) validSession(ctx context.Context, host, id string) (store.Session, error) {
+	session, err := s.Store.Session(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.Session{}, errSignIn
 	}
@@ -162,14 +183,8 @@ func (s *service) session(ctx context.Context, host, token string, used bool) (s
 		slog.Error("cannot read a session", "error", err)
 		return store.Session{}, connect.NewError(connect.CodeInternal, errors.New("the session cannot be read"))
 	}
-	now := time.Now()
-	if session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
+	if now := time.Now(); session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
 		return store.Session{}, errSignIn
-	}
-	if _, idle := limits(host); used && session.IdleAt.Sub(now) < idle-idle/touchPart {
-		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
-			slog.Warn("cannot store the use of a session", "error", err)
-		}
 	}
 	return session, nil
 }

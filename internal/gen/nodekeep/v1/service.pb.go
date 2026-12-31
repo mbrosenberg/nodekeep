@@ -28,7 +28,7 @@ var File_nodekeep_v1_service_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_service_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/service.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\x1a\x1cnodekeep/v1/automation.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x18nodekeep/v1/change.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/history.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x19nodekeep/v1/session.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto2\xb3-\n" +
+	"\x19nodekeep/v1/service.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\x1a\x1cnodekeep/v1/automation.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x18nodekeep/v1/change.proto\x1a\x1bnodekeep/v1/container.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x19nodekeep/v1/history.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x19nodekeep/v1/session.proto\x1a\x1anodekeep/v1/terminal.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto2\xfb.\n" +
 	"\x0fNodekeepService\x12R\n" +
 	"\n" +
 	"GetSession\x12\x1e.nodekeep.v1.GetSessionRequest\x1a\x1f.nodekeep.v1.GetSessionResponse\"\x03\x90\x02\x01\x12I\n" +
@@ -107,7 +107,9 @@ const file_nodekeep_v1_service_proto_rawDesc = "" +
 	"\tStreamRun\x12\x1d.nodekeep.v1.StreamRunRequest\x1a\x1e.nodekeep.v1.StreamRunResponse\"\x03\x90\x02\x010\x01\x12X\n" +
 	"\fGetRunResult\x12 .nodekeep.v1.GetRunResultRequest\x1a!.nodekeep.v1.GetRunResultResponse\"\x03\x90\x02\x01\x12[\n" +
 	"\x0eStreamTerminal\x12\".nodekeep.v1.StreamTerminalRequest\x1a#.nodekeep.v1.StreamTerminalResponse0\x01\x12V\n" +
-	"\rWriteTerminal\x12!.nodekeep.v1.WriteTerminalRequest\x1a\".nodekeep.v1.WriteTerminalResponse\x12W\n" +
+	"\rWriteTerminal\x12!.nodekeep.v1.WriteTerminalRequest\x1a\".nodekeep.v1.WriteTerminalResponse\x12a\n" +
+	"\x0fGetNodeTerminal\x12#.nodekeep.v1.GetNodeTerminalRequest\x1a$.nodekeep.v1.GetNodeTerminalResponse\"\x03\x90\x02\x01\x12c\n" +
+	"\x0fStreamRecording\x12#.nodekeep.v1.StreamRecordingRequest\x1a$.nodekeep.v1.StreamRecordingResponse\"\x03\x90\x02\x010\x01\x12W\n" +
 	"\vWatchEvents\x12\x1f.nodekeep.v1.WatchEventsRequest\x1a .nodekeep.v1.WatchEventsResponse\"\x03\x90\x02\x010\x012\xd9\x01\n" +
 	"\x0eGatewayService\x12A\n" +
 	"\x06SignIn\x12\x1a.nodekeep.v1.SignInRequest\x1a\x1b.nodekeep.v1.SignInResponse\x12D\n" +
@@ -180,79 +182,83 @@ var file_nodekeep_v1_service_proto_goTypes = []any{
 	(*GetRunResultRequest)(nil),         // 62: nodekeep.v1.GetRunResultRequest
 	(*StreamTerminalRequest)(nil),       // 63: nodekeep.v1.StreamTerminalRequest
 	(*WriteTerminalRequest)(nil),        // 64: nodekeep.v1.WriteTerminalRequest
-	(*WatchEventsRequest)(nil),          // 65: nodekeep.v1.WatchEventsRequest
-	(*SignInRequest)(nil),               // 66: nodekeep.v1.SignInRequest
-	(*SignOutRequest)(nil),              // 67: nodekeep.v1.SignOutRequest
-	(*VisitRequest)(nil),                // 68: nodekeep.v1.VisitRequest
-	(*GetSessionResponse)(nil),          // 69: nodekeep.v1.GetSessionResponse
-	(*GetLoadResponse)(nil),             // 70: nodekeep.v1.GetLoadResponse
-	(*GetHealthResponse)(nil),           // 71: nodekeep.v1.GetHealthResponse
-	(*ListWorkloadsResponse)(nil),       // 72: nodekeep.v1.ListWorkloadsResponse
-	(*GetContainerResponse)(nil),        // 73: nodekeep.v1.GetContainerResponse
-	(*ListSamplesResponse)(nil),         // 74: nodekeep.v1.ListSamplesResponse
-	(*StreamLogsResponse)(nil),          // 75: nodekeep.v1.StreamLogsResponse
-	(*GetAppResponse)(nil),              // 76: nodekeep.v1.GetAppResponse
-	(*GetDatabaseUpgradeResponse)(nil),  // 77: nodekeep.v1.GetDatabaseUpgradeResponse
-	(*ListAppVersionsResponse)(nil),     // 78: nodekeep.v1.ListAppVersionsResponse
-	(*ListImageTagsResponse)(nil),       // 79: nodekeep.v1.ListImageTagsResponse
-	(*ListRepositoriesResponse)(nil),    // 80: nodekeep.v1.ListRepositoriesResponse
-	(*ListAppTemplatesResponse)(nil),    // 81: nodekeep.v1.ListAppTemplatesResponse
-	(*DraftAppResponse)(nil),            // 82: nodekeep.v1.DraftAppResponse
-	(*CheckComposeResponse)(nil),        // 83: nodekeep.v1.CheckComposeResponse
-	(*ListSecretsResponse)(nil),         // 84: nodekeep.v1.ListSecretsResponse
-	(*GetSecretResponse)(nil),           // 85: nodekeep.v1.GetSecretResponse
-	(*ListSecretAccessResponse)(nil),    // 86: nodekeep.v1.ListSecretAccessResponse
-	(*ListSecretReadsResponse)(nil),     // 87: nodekeep.v1.ListSecretReadsResponse
-	(*GetVaultResponse)(nil),            // 88: nodekeep.v1.GetVaultResponse
-	(*ListImagesResponse)(nil),          // 89: nodekeep.v1.ListImagesResponse
-	(*ListVolumesResponse)(nil),         // 90: nodekeep.v1.ListVolumesResponse
-	(*GetVolumeSizesResponse)(nil),      // 91: nodekeep.v1.GetVolumeSizesResponse
-	(*ListVolumeFilesResponse)(nil),     // 92: nodekeep.v1.ListVolumeFilesResponse
-	(*GetNodeResponse)(nil),             // 93: nodekeep.v1.GetNodeResponse
-	(*ListServicesResponse)(nil),        // 94: nodekeep.v1.ListServicesResponse
-	(*GetStorageResponse)(nil),          // 95: nodekeep.v1.GetStorageResponse
-	(*GetAppSizesResponse)(nil),         // 96: nodekeep.v1.GetAppSizesResponse
-	(*GetBackupsResponse)(nil),          // 97: nodekeep.v1.GetBackupsResponse
-	(*GetBackupOptionsResponse)(nil),    // 98: nodekeep.v1.GetBackupOptionsResponse
-	(*GetBackupPartsResponse)(nil),      // 99: nodekeep.v1.GetBackupPartsResponse
-	(*ListBackupFilesResponse)(nil),     // 100: nodekeep.v1.ListBackupFilesResponse
-	(*DownloadBackupResponse)(nil),      // 101: nodekeep.v1.DownloadBackupResponse
-	(*ListJobsResponse)(nil),            // 102: nodekeep.v1.ListJobsResponse
-	(*ListPlaybooksResponse)(nil),       // 103: nodekeep.v1.ListPlaybooksResponse
-	(*GetPlaybookResponse)(nil),         // 104: nodekeep.v1.GetPlaybookResponse
-	(*ReadPlaybookResponse)(nil),        // 105: nodekeep.v1.ReadPlaybookResponse
-	(*GetMessagesResponse)(nil),         // 106: nodekeep.v1.GetMessagesResponse
-	(*GetEmailResponse)(nil),            // 107: nodekeep.v1.GetEmailResponse
-	(*ListEmailsResponse)(nil),          // 108: nodekeep.v1.ListEmailsResponse
-	(*GetReleaseResponse)(nil),          // 109: nodekeep.v1.GetReleaseResponse
-	(*ExportSettingsResponse)(nil),      // 110: nodekeep.v1.ExportSettingsResponse
-	(*ListHistoryResponse)(nil),         // 111: nodekeep.v1.ListHistoryResponse
-	(*GetSecuritySummaryResponse)(nil),  // 112: nodekeep.v1.GetSecuritySummaryResponse
-	(*ListVulnerabilitiesResponse)(nil), // 113: nodekeep.v1.ListVulnerabilitiesResponse
-	(*GetVulnerabilityResponse)(nil),    // 114: nodekeep.v1.GetVulnerabilityResponse
-	(*ListHardeningResponse)(nil),       // 115: nodekeep.v1.ListHardeningResponse
-	(*GetNetworkResponse)(nil),          // 116: nodekeep.v1.GetNetworkResponse
-	(*GetFirewallResponse)(nil),         // 117: nodekeep.v1.GetFirewallResponse
-	(*GetOutgoingResponse)(nil),         // 118: nodekeep.v1.GetOutgoingResponse
-	(*GetVpnResponse)(nil),              // 119: nodekeep.v1.GetVpnResponse
-	(*LookUpNameResponse)(nil),          // 120: nodekeep.v1.LookUpNameResponse
-	(*TestRouteResponse)(nil),           // 121: nodekeep.v1.TestRouteResponse
-	(*ListPeopleResponse)(nil),          // 122: nodekeep.v1.ListPeopleResponse
-	(*ListGroupsResponse)(nil),          // 123: nodekeep.v1.ListGroupsResponse
-	(*ListMyAppsResponse)(nil),          // 124: nodekeep.v1.ListMyAppsResponse
-	(*PlanChangeResponse)(nil),          // 125: nodekeep.v1.PlanChangeResponse
-	(*ApplyPlanResponse)(nil),           // 126: nodekeep.v1.ApplyPlanResponse
-	(*FindReleaseResponse)(nil),         // 127: nodekeep.v1.FindReleaseResponse
-	(*CancelRunResponse)(nil),           // 128: nodekeep.v1.CancelRunResponse
-	(*KeepRunResponse)(nil),             // 129: nodekeep.v1.KeepRunResponse
-	(*StreamRunResponse)(nil),           // 130: nodekeep.v1.StreamRunResponse
-	(*GetRunResultResponse)(nil),        // 131: nodekeep.v1.GetRunResultResponse
-	(*StreamTerminalResponse)(nil),      // 132: nodekeep.v1.StreamTerminalResponse
-	(*WriteTerminalResponse)(nil),       // 133: nodekeep.v1.WriteTerminalResponse
-	(*WatchEventsResponse)(nil),         // 134: nodekeep.v1.WatchEventsResponse
-	(*SignInResponse)(nil),              // 135: nodekeep.v1.SignInResponse
-	(*SignOutResponse)(nil),             // 136: nodekeep.v1.SignOutResponse
-	(*VisitResponse)(nil),               // 137: nodekeep.v1.VisitResponse
+	(*GetNodeTerminalRequest)(nil),      // 65: nodekeep.v1.GetNodeTerminalRequest
+	(*StreamRecordingRequest)(nil),      // 66: nodekeep.v1.StreamRecordingRequest
+	(*WatchEventsRequest)(nil),          // 67: nodekeep.v1.WatchEventsRequest
+	(*SignInRequest)(nil),               // 68: nodekeep.v1.SignInRequest
+	(*SignOutRequest)(nil),              // 69: nodekeep.v1.SignOutRequest
+	(*VisitRequest)(nil),                // 70: nodekeep.v1.VisitRequest
+	(*GetSessionResponse)(nil),          // 71: nodekeep.v1.GetSessionResponse
+	(*GetLoadResponse)(nil),             // 72: nodekeep.v1.GetLoadResponse
+	(*GetHealthResponse)(nil),           // 73: nodekeep.v1.GetHealthResponse
+	(*ListWorkloadsResponse)(nil),       // 74: nodekeep.v1.ListWorkloadsResponse
+	(*GetContainerResponse)(nil),        // 75: nodekeep.v1.GetContainerResponse
+	(*ListSamplesResponse)(nil),         // 76: nodekeep.v1.ListSamplesResponse
+	(*StreamLogsResponse)(nil),          // 77: nodekeep.v1.StreamLogsResponse
+	(*GetAppResponse)(nil),              // 78: nodekeep.v1.GetAppResponse
+	(*GetDatabaseUpgradeResponse)(nil),  // 79: nodekeep.v1.GetDatabaseUpgradeResponse
+	(*ListAppVersionsResponse)(nil),     // 80: nodekeep.v1.ListAppVersionsResponse
+	(*ListImageTagsResponse)(nil),       // 81: nodekeep.v1.ListImageTagsResponse
+	(*ListRepositoriesResponse)(nil),    // 82: nodekeep.v1.ListRepositoriesResponse
+	(*ListAppTemplatesResponse)(nil),    // 83: nodekeep.v1.ListAppTemplatesResponse
+	(*DraftAppResponse)(nil),            // 84: nodekeep.v1.DraftAppResponse
+	(*CheckComposeResponse)(nil),        // 85: nodekeep.v1.CheckComposeResponse
+	(*ListSecretsResponse)(nil),         // 86: nodekeep.v1.ListSecretsResponse
+	(*GetSecretResponse)(nil),           // 87: nodekeep.v1.GetSecretResponse
+	(*ListSecretAccessResponse)(nil),    // 88: nodekeep.v1.ListSecretAccessResponse
+	(*ListSecretReadsResponse)(nil),     // 89: nodekeep.v1.ListSecretReadsResponse
+	(*GetVaultResponse)(nil),            // 90: nodekeep.v1.GetVaultResponse
+	(*ListImagesResponse)(nil),          // 91: nodekeep.v1.ListImagesResponse
+	(*ListVolumesResponse)(nil),         // 92: nodekeep.v1.ListVolumesResponse
+	(*GetVolumeSizesResponse)(nil),      // 93: nodekeep.v1.GetVolumeSizesResponse
+	(*ListVolumeFilesResponse)(nil),     // 94: nodekeep.v1.ListVolumeFilesResponse
+	(*GetNodeResponse)(nil),             // 95: nodekeep.v1.GetNodeResponse
+	(*ListServicesResponse)(nil),        // 96: nodekeep.v1.ListServicesResponse
+	(*GetStorageResponse)(nil),          // 97: nodekeep.v1.GetStorageResponse
+	(*GetAppSizesResponse)(nil),         // 98: nodekeep.v1.GetAppSizesResponse
+	(*GetBackupsResponse)(nil),          // 99: nodekeep.v1.GetBackupsResponse
+	(*GetBackupOptionsResponse)(nil),    // 100: nodekeep.v1.GetBackupOptionsResponse
+	(*GetBackupPartsResponse)(nil),      // 101: nodekeep.v1.GetBackupPartsResponse
+	(*ListBackupFilesResponse)(nil),     // 102: nodekeep.v1.ListBackupFilesResponse
+	(*DownloadBackupResponse)(nil),      // 103: nodekeep.v1.DownloadBackupResponse
+	(*ListJobsResponse)(nil),            // 104: nodekeep.v1.ListJobsResponse
+	(*ListPlaybooksResponse)(nil),       // 105: nodekeep.v1.ListPlaybooksResponse
+	(*GetPlaybookResponse)(nil),         // 106: nodekeep.v1.GetPlaybookResponse
+	(*ReadPlaybookResponse)(nil),        // 107: nodekeep.v1.ReadPlaybookResponse
+	(*GetMessagesResponse)(nil),         // 108: nodekeep.v1.GetMessagesResponse
+	(*GetEmailResponse)(nil),            // 109: nodekeep.v1.GetEmailResponse
+	(*ListEmailsResponse)(nil),          // 110: nodekeep.v1.ListEmailsResponse
+	(*GetReleaseResponse)(nil),          // 111: nodekeep.v1.GetReleaseResponse
+	(*ExportSettingsResponse)(nil),      // 112: nodekeep.v1.ExportSettingsResponse
+	(*ListHistoryResponse)(nil),         // 113: nodekeep.v1.ListHistoryResponse
+	(*GetSecuritySummaryResponse)(nil),  // 114: nodekeep.v1.GetSecuritySummaryResponse
+	(*ListVulnerabilitiesResponse)(nil), // 115: nodekeep.v1.ListVulnerabilitiesResponse
+	(*GetVulnerabilityResponse)(nil),    // 116: nodekeep.v1.GetVulnerabilityResponse
+	(*ListHardeningResponse)(nil),       // 117: nodekeep.v1.ListHardeningResponse
+	(*GetNetworkResponse)(nil),          // 118: nodekeep.v1.GetNetworkResponse
+	(*GetFirewallResponse)(nil),         // 119: nodekeep.v1.GetFirewallResponse
+	(*GetOutgoingResponse)(nil),         // 120: nodekeep.v1.GetOutgoingResponse
+	(*GetVpnResponse)(nil),              // 121: nodekeep.v1.GetVpnResponse
+	(*LookUpNameResponse)(nil),          // 122: nodekeep.v1.LookUpNameResponse
+	(*TestRouteResponse)(nil),           // 123: nodekeep.v1.TestRouteResponse
+	(*ListPeopleResponse)(nil),          // 124: nodekeep.v1.ListPeopleResponse
+	(*ListGroupsResponse)(nil),          // 125: nodekeep.v1.ListGroupsResponse
+	(*ListMyAppsResponse)(nil),          // 126: nodekeep.v1.ListMyAppsResponse
+	(*PlanChangeResponse)(nil),          // 127: nodekeep.v1.PlanChangeResponse
+	(*ApplyPlanResponse)(nil),           // 128: nodekeep.v1.ApplyPlanResponse
+	(*FindReleaseResponse)(nil),         // 129: nodekeep.v1.FindReleaseResponse
+	(*CancelRunResponse)(nil),           // 130: nodekeep.v1.CancelRunResponse
+	(*KeepRunResponse)(nil),             // 131: nodekeep.v1.KeepRunResponse
+	(*StreamRunResponse)(nil),           // 132: nodekeep.v1.StreamRunResponse
+	(*GetRunResultResponse)(nil),        // 133: nodekeep.v1.GetRunResultResponse
+	(*StreamTerminalResponse)(nil),      // 134: nodekeep.v1.StreamTerminalResponse
+	(*WriteTerminalResponse)(nil),       // 135: nodekeep.v1.WriteTerminalResponse
+	(*GetNodeTerminalResponse)(nil),     // 136: nodekeep.v1.GetNodeTerminalResponse
+	(*StreamRecordingResponse)(nil),     // 137: nodekeep.v1.StreamRecordingResponse
+	(*WatchEventsResponse)(nil),         // 138: nodekeep.v1.WatchEventsResponse
+	(*SignInResponse)(nil),              // 139: nodekeep.v1.SignInResponse
+	(*SignOutResponse)(nil),             // 140: nodekeep.v1.SignOutResponse
+	(*VisitResponse)(nil),               // 141: nodekeep.v1.VisitResponse
 }
 var file_nodekeep_v1_service_proto_depIdxs = []int32{
 	0,   // 0: nodekeep.v1.NodekeepService.GetSession:input_type -> nodekeep.v1.GetSessionRequest
@@ -320,81 +326,85 @@ var file_nodekeep_v1_service_proto_depIdxs = []int32{
 	62,  // 62: nodekeep.v1.NodekeepService.GetRunResult:input_type -> nodekeep.v1.GetRunResultRequest
 	63,  // 63: nodekeep.v1.NodekeepService.StreamTerminal:input_type -> nodekeep.v1.StreamTerminalRequest
 	64,  // 64: nodekeep.v1.NodekeepService.WriteTerminal:input_type -> nodekeep.v1.WriteTerminalRequest
-	65,  // 65: nodekeep.v1.NodekeepService.WatchEvents:input_type -> nodekeep.v1.WatchEventsRequest
-	66,  // 66: nodekeep.v1.GatewayService.SignIn:input_type -> nodekeep.v1.SignInRequest
-	67,  // 67: nodekeep.v1.GatewayService.SignOut:input_type -> nodekeep.v1.SignOutRequest
-	68,  // 68: nodekeep.v1.GatewayService.Visit:input_type -> nodekeep.v1.VisitRequest
-	69,  // 69: nodekeep.v1.NodekeepService.GetSession:output_type -> nodekeep.v1.GetSessionResponse
-	70,  // 70: nodekeep.v1.NodekeepService.GetLoad:output_type -> nodekeep.v1.GetLoadResponse
-	71,  // 71: nodekeep.v1.NodekeepService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
-	72,  // 72: nodekeep.v1.NodekeepService.ListWorkloads:output_type -> nodekeep.v1.ListWorkloadsResponse
-	73,  // 73: nodekeep.v1.NodekeepService.GetContainer:output_type -> nodekeep.v1.GetContainerResponse
-	74,  // 74: nodekeep.v1.NodekeepService.ListSamples:output_type -> nodekeep.v1.ListSamplesResponse
-	75,  // 75: nodekeep.v1.NodekeepService.StreamLogs:output_type -> nodekeep.v1.StreamLogsResponse
-	76,  // 76: nodekeep.v1.NodekeepService.GetApp:output_type -> nodekeep.v1.GetAppResponse
-	77,  // 77: nodekeep.v1.NodekeepService.GetDatabaseUpgrade:output_type -> nodekeep.v1.GetDatabaseUpgradeResponse
-	78,  // 78: nodekeep.v1.NodekeepService.ListAppVersions:output_type -> nodekeep.v1.ListAppVersionsResponse
-	79,  // 79: nodekeep.v1.NodekeepService.ListImageTags:output_type -> nodekeep.v1.ListImageTagsResponse
-	80,  // 80: nodekeep.v1.NodekeepService.ListRepositories:output_type -> nodekeep.v1.ListRepositoriesResponse
-	81,  // 81: nodekeep.v1.NodekeepService.ListAppTemplates:output_type -> nodekeep.v1.ListAppTemplatesResponse
-	82,  // 82: nodekeep.v1.NodekeepService.DraftApp:output_type -> nodekeep.v1.DraftAppResponse
-	83,  // 83: nodekeep.v1.NodekeepService.CheckCompose:output_type -> nodekeep.v1.CheckComposeResponse
-	84,  // 84: nodekeep.v1.NodekeepService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
-	85,  // 85: nodekeep.v1.NodekeepService.GetSecret:output_type -> nodekeep.v1.GetSecretResponse
-	86,  // 86: nodekeep.v1.NodekeepService.ListSecretAccess:output_type -> nodekeep.v1.ListSecretAccessResponse
-	87,  // 87: nodekeep.v1.NodekeepService.ListSecretReads:output_type -> nodekeep.v1.ListSecretReadsResponse
-	88,  // 88: nodekeep.v1.NodekeepService.GetVault:output_type -> nodekeep.v1.GetVaultResponse
-	89,  // 89: nodekeep.v1.NodekeepService.ListImages:output_type -> nodekeep.v1.ListImagesResponse
-	90,  // 90: nodekeep.v1.NodekeepService.ListVolumes:output_type -> nodekeep.v1.ListVolumesResponse
-	91,  // 91: nodekeep.v1.NodekeepService.GetVolumeSizes:output_type -> nodekeep.v1.GetVolumeSizesResponse
-	92,  // 92: nodekeep.v1.NodekeepService.ListVolumeFiles:output_type -> nodekeep.v1.ListVolumeFilesResponse
-	93,  // 93: nodekeep.v1.NodekeepService.GetNode:output_type -> nodekeep.v1.GetNodeResponse
-	94,  // 94: nodekeep.v1.NodekeepService.ListServices:output_type -> nodekeep.v1.ListServicesResponse
-	95,  // 95: nodekeep.v1.NodekeepService.GetStorage:output_type -> nodekeep.v1.GetStorageResponse
-	96,  // 96: nodekeep.v1.NodekeepService.GetAppSizes:output_type -> nodekeep.v1.GetAppSizesResponse
-	97,  // 97: nodekeep.v1.NodekeepService.GetBackups:output_type -> nodekeep.v1.GetBackupsResponse
-	98,  // 98: nodekeep.v1.NodekeepService.GetBackupOptions:output_type -> nodekeep.v1.GetBackupOptionsResponse
-	99,  // 99: nodekeep.v1.NodekeepService.GetBackupParts:output_type -> nodekeep.v1.GetBackupPartsResponse
-	100, // 100: nodekeep.v1.NodekeepService.ListBackupFiles:output_type -> nodekeep.v1.ListBackupFilesResponse
-	101, // 101: nodekeep.v1.NodekeepService.DownloadBackup:output_type -> nodekeep.v1.DownloadBackupResponse
-	102, // 102: nodekeep.v1.NodekeepService.ListJobs:output_type -> nodekeep.v1.ListJobsResponse
-	103, // 103: nodekeep.v1.NodekeepService.ListPlaybooks:output_type -> nodekeep.v1.ListPlaybooksResponse
-	104, // 104: nodekeep.v1.NodekeepService.GetPlaybook:output_type -> nodekeep.v1.GetPlaybookResponse
-	105, // 105: nodekeep.v1.NodekeepService.ReadPlaybook:output_type -> nodekeep.v1.ReadPlaybookResponse
-	106, // 106: nodekeep.v1.NodekeepService.GetMessages:output_type -> nodekeep.v1.GetMessagesResponse
-	107, // 107: nodekeep.v1.NodekeepService.GetEmail:output_type -> nodekeep.v1.GetEmailResponse
-	108, // 108: nodekeep.v1.NodekeepService.ListEmails:output_type -> nodekeep.v1.ListEmailsResponse
-	109, // 109: nodekeep.v1.NodekeepService.GetRelease:output_type -> nodekeep.v1.GetReleaseResponse
-	110, // 110: nodekeep.v1.NodekeepService.ExportSettings:output_type -> nodekeep.v1.ExportSettingsResponse
-	111, // 111: nodekeep.v1.NodekeepService.ListHistory:output_type -> nodekeep.v1.ListHistoryResponse
-	112, // 112: nodekeep.v1.NodekeepService.GetSecuritySummary:output_type -> nodekeep.v1.GetSecuritySummaryResponse
-	113, // 113: nodekeep.v1.NodekeepService.ListVulnerabilities:output_type -> nodekeep.v1.ListVulnerabilitiesResponse
-	114, // 114: nodekeep.v1.NodekeepService.GetVulnerability:output_type -> nodekeep.v1.GetVulnerabilityResponse
-	115, // 115: nodekeep.v1.NodekeepService.ListHardening:output_type -> nodekeep.v1.ListHardeningResponse
-	116, // 116: nodekeep.v1.NodekeepService.GetNetwork:output_type -> nodekeep.v1.GetNetworkResponse
-	117, // 117: nodekeep.v1.NodekeepService.GetFirewall:output_type -> nodekeep.v1.GetFirewallResponse
-	118, // 118: nodekeep.v1.NodekeepService.GetOutgoing:output_type -> nodekeep.v1.GetOutgoingResponse
-	119, // 119: nodekeep.v1.NodekeepService.GetVpn:output_type -> nodekeep.v1.GetVpnResponse
-	120, // 120: nodekeep.v1.NodekeepService.LookUpName:output_type -> nodekeep.v1.LookUpNameResponse
-	121, // 121: nodekeep.v1.NodekeepService.TestRoute:output_type -> nodekeep.v1.TestRouteResponse
-	122, // 122: nodekeep.v1.NodekeepService.ListPeople:output_type -> nodekeep.v1.ListPeopleResponse
-	123, // 123: nodekeep.v1.NodekeepService.ListGroups:output_type -> nodekeep.v1.ListGroupsResponse
-	124, // 124: nodekeep.v1.NodekeepService.ListMyApps:output_type -> nodekeep.v1.ListMyAppsResponse
-	125, // 125: nodekeep.v1.NodekeepService.PlanChange:output_type -> nodekeep.v1.PlanChangeResponse
-	126, // 126: nodekeep.v1.NodekeepService.ApplyPlan:output_type -> nodekeep.v1.ApplyPlanResponse
-	127, // 127: nodekeep.v1.NodekeepService.FindRelease:output_type -> nodekeep.v1.FindReleaseResponse
-	128, // 128: nodekeep.v1.NodekeepService.CancelRun:output_type -> nodekeep.v1.CancelRunResponse
-	129, // 129: nodekeep.v1.NodekeepService.KeepRun:output_type -> nodekeep.v1.KeepRunResponse
-	130, // 130: nodekeep.v1.NodekeepService.StreamRun:output_type -> nodekeep.v1.StreamRunResponse
-	131, // 131: nodekeep.v1.NodekeepService.GetRunResult:output_type -> nodekeep.v1.GetRunResultResponse
-	132, // 132: nodekeep.v1.NodekeepService.StreamTerminal:output_type -> nodekeep.v1.StreamTerminalResponse
-	133, // 133: nodekeep.v1.NodekeepService.WriteTerminal:output_type -> nodekeep.v1.WriteTerminalResponse
-	134, // 134: nodekeep.v1.NodekeepService.WatchEvents:output_type -> nodekeep.v1.WatchEventsResponse
-	135, // 135: nodekeep.v1.GatewayService.SignIn:output_type -> nodekeep.v1.SignInResponse
-	136, // 136: nodekeep.v1.GatewayService.SignOut:output_type -> nodekeep.v1.SignOutResponse
-	137, // 137: nodekeep.v1.GatewayService.Visit:output_type -> nodekeep.v1.VisitResponse
-	69,  // [69:138] is the sub-list for method output_type
-	0,   // [0:69] is the sub-list for method input_type
+	65,  // 65: nodekeep.v1.NodekeepService.GetNodeTerminal:input_type -> nodekeep.v1.GetNodeTerminalRequest
+	66,  // 66: nodekeep.v1.NodekeepService.StreamRecording:input_type -> nodekeep.v1.StreamRecordingRequest
+	67,  // 67: nodekeep.v1.NodekeepService.WatchEvents:input_type -> nodekeep.v1.WatchEventsRequest
+	68,  // 68: nodekeep.v1.GatewayService.SignIn:input_type -> nodekeep.v1.SignInRequest
+	69,  // 69: nodekeep.v1.GatewayService.SignOut:input_type -> nodekeep.v1.SignOutRequest
+	70,  // 70: nodekeep.v1.GatewayService.Visit:input_type -> nodekeep.v1.VisitRequest
+	71,  // 71: nodekeep.v1.NodekeepService.GetSession:output_type -> nodekeep.v1.GetSessionResponse
+	72,  // 72: nodekeep.v1.NodekeepService.GetLoad:output_type -> nodekeep.v1.GetLoadResponse
+	73,  // 73: nodekeep.v1.NodekeepService.GetHealth:output_type -> nodekeep.v1.GetHealthResponse
+	74,  // 74: nodekeep.v1.NodekeepService.ListWorkloads:output_type -> nodekeep.v1.ListWorkloadsResponse
+	75,  // 75: nodekeep.v1.NodekeepService.GetContainer:output_type -> nodekeep.v1.GetContainerResponse
+	76,  // 76: nodekeep.v1.NodekeepService.ListSamples:output_type -> nodekeep.v1.ListSamplesResponse
+	77,  // 77: nodekeep.v1.NodekeepService.StreamLogs:output_type -> nodekeep.v1.StreamLogsResponse
+	78,  // 78: nodekeep.v1.NodekeepService.GetApp:output_type -> nodekeep.v1.GetAppResponse
+	79,  // 79: nodekeep.v1.NodekeepService.GetDatabaseUpgrade:output_type -> nodekeep.v1.GetDatabaseUpgradeResponse
+	80,  // 80: nodekeep.v1.NodekeepService.ListAppVersions:output_type -> nodekeep.v1.ListAppVersionsResponse
+	81,  // 81: nodekeep.v1.NodekeepService.ListImageTags:output_type -> nodekeep.v1.ListImageTagsResponse
+	82,  // 82: nodekeep.v1.NodekeepService.ListRepositories:output_type -> nodekeep.v1.ListRepositoriesResponse
+	83,  // 83: nodekeep.v1.NodekeepService.ListAppTemplates:output_type -> nodekeep.v1.ListAppTemplatesResponse
+	84,  // 84: nodekeep.v1.NodekeepService.DraftApp:output_type -> nodekeep.v1.DraftAppResponse
+	85,  // 85: nodekeep.v1.NodekeepService.CheckCompose:output_type -> nodekeep.v1.CheckComposeResponse
+	86,  // 86: nodekeep.v1.NodekeepService.ListSecrets:output_type -> nodekeep.v1.ListSecretsResponse
+	87,  // 87: nodekeep.v1.NodekeepService.GetSecret:output_type -> nodekeep.v1.GetSecretResponse
+	88,  // 88: nodekeep.v1.NodekeepService.ListSecretAccess:output_type -> nodekeep.v1.ListSecretAccessResponse
+	89,  // 89: nodekeep.v1.NodekeepService.ListSecretReads:output_type -> nodekeep.v1.ListSecretReadsResponse
+	90,  // 90: nodekeep.v1.NodekeepService.GetVault:output_type -> nodekeep.v1.GetVaultResponse
+	91,  // 91: nodekeep.v1.NodekeepService.ListImages:output_type -> nodekeep.v1.ListImagesResponse
+	92,  // 92: nodekeep.v1.NodekeepService.ListVolumes:output_type -> nodekeep.v1.ListVolumesResponse
+	93,  // 93: nodekeep.v1.NodekeepService.GetVolumeSizes:output_type -> nodekeep.v1.GetVolumeSizesResponse
+	94,  // 94: nodekeep.v1.NodekeepService.ListVolumeFiles:output_type -> nodekeep.v1.ListVolumeFilesResponse
+	95,  // 95: nodekeep.v1.NodekeepService.GetNode:output_type -> nodekeep.v1.GetNodeResponse
+	96,  // 96: nodekeep.v1.NodekeepService.ListServices:output_type -> nodekeep.v1.ListServicesResponse
+	97,  // 97: nodekeep.v1.NodekeepService.GetStorage:output_type -> nodekeep.v1.GetStorageResponse
+	98,  // 98: nodekeep.v1.NodekeepService.GetAppSizes:output_type -> nodekeep.v1.GetAppSizesResponse
+	99,  // 99: nodekeep.v1.NodekeepService.GetBackups:output_type -> nodekeep.v1.GetBackupsResponse
+	100, // 100: nodekeep.v1.NodekeepService.GetBackupOptions:output_type -> nodekeep.v1.GetBackupOptionsResponse
+	101, // 101: nodekeep.v1.NodekeepService.GetBackupParts:output_type -> nodekeep.v1.GetBackupPartsResponse
+	102, // 102: nodekeep.v1.NodekeepService.ListBackupFiles:output_type -> nodekeep.v1.ListBackupFilesResponse
+	103, // 103: nodekeep.v1.NodekeepService.DownloadBackup:output_type -> nodekeep.v1.DownloadBackupResponse
+	104, // 104: nodekeep.v1.NodekeepService.ListJobs:output_type -> nodekeep.v1.ListJobsResponse
+	105, // 105: nodekeep.v1.NodekeepService.ListPlaybooks:output_type -> nodekeep.v1.ListPlaybooksResponse
+	106, // 106: nodekeep.v1.NodekeepService.GetPlaybook:output_type -> nodekeep.v1.GetPlaybookResponse
+	107, // 107: nodekeep.v1.NodekeepService.ReadPlaybook:output_type -> nodekeep.v1.ReadPlaybookResponse
+	108, // 108: nodekeep.v1.NodekeepService.GetMessages:output_type -> nodekeep.v1.GetMessagesResponse
+	109, // 109: nodekeep.v1.NodekeepService.GetEmail:output_type -> nodekeep.v1.GetEmailResponse
+	110, // 110: nodekeep.v1.NodekeepService.ListEmails:output_type -> nodekeep.v1.ListEmailsResponse
+	111, // 111: nodekeep.v1.NodekeepService.GetRelease:output_type -> nodekeep.v1.GetReleaseResponse
+	112, // 112: nodekeep.v1.NodekeepService.ExportSettings:output_type -> nodekeep.v1.ExportSettingsResponse
+	113, // 113: nodekeep.v1.NodekeepService.ListHistory:output_type -> nodekeep.v1.ListHistoryResponse
+	114, // 114: nodekeep.v1.NodekeepService.GetSecuritySummary:output_type -> nodekeep.v1.GetSecuritySummaryResponse
+	115, // 115: nodekeep.v1.NodekeepService.ListVulnerabilities:output_type -> nodekeep.v1.ListVulnerabilitiesResponse
+	116, // 116: nodekeep.v1.NodekeepService.GetVulnerability:output_type -> nodekeep.v1.GetVulnerabilityResponse
+	117, // 117: nodekeep.v1.NodekeepService.ListHardening:output_type -> nodekeep.v1.ListHardeningResponse
+	118, // 118: nodekeep.v1.NodekeepService.GetNetwork:output_type -> nodekeep.v1.GetNetworkResponse
+	119, // 119: nodekeep.v1.NodekeepService.GetFirewall:output_type -> nodekeep.v1.GetFirewallResponse
+	120, // 120: nodekeep.v1.NodekeepService.GetOutgoing:output_type -> nodekeep.v1.GetOutgoingResponse
+	121, // 121: nodekeep.v1.NodekeepService.GetVpn:output_type -> nodekeep.v1.GetVpnResponse
+	122, // 122: nodekeep.v1.NodekeepService.LookUpName:output_type -> nodekeep.v1.LookUpNameResponse
+	123, // 123: nodekeep.v1.NodekeepService.TestRoute:output_type -> nodekeep.v1.TestRouteResponse
+	124, // 124: nodekeep.v1.NodekeepService.ListPeople:output_type -> nodekeep.v1.ListPeopleResponse
+	125, // 125: nodekeep.v1.NodekeepService.ListGroups:output_type -> nodekeep.v1.ListGroupsResponse
+	126, // 126: nodekeep.v1.NodekeepService.ListMyApps:output_type -> nodekeep.v1.ListMyAppsResponse
+	127, // 127: nodekeep.v1.NodekeepService.PlanChange:output_type -> nodekeep.v1.PlanChangeResponse
+	128, // 128: nodekeep.v1.NodekeepService.ApplyPlan:output_type -> nodekeep.v1.ApplyPlanResponse
+	129, // 129: nodekeep.v1.NodekeepService.FindRelease:output_type -> nodekeep.v1.FindReleaseResponse
+	130, // 130: nodekeep.v1.NodekeepService.CancelRun:output_type -> nodekeep.v1.CancelRunResponse
+	131, // 131: nodekeep.v1.NodekeepService.KeepRun:output_type -> nodekeep.v1.KeepRunResponse
+	132, // 132: nodekeep.v1.NodekeepService.StreamRun:output_type -> nodekeep.v1.StreamRunResponse
+	133, // 133: nodekeep.v1.NodekeepService.GetRunResult:output_type -> nodekeep.v1.GetRunResultResponse
+	134, // 134: nodekeep.v1.NodekeepService.StreamTerminal:output_type -> nodekeep.v1.StreamTerminalResponse
+	135, // 135: nodekeep.v1.NodekeepService.WriteTerminal:output_type -> nodekeep.v1.WriteTerminalResponse
+	136, // 136: nodekeep.v1.NodekeepService.GetNodeTerminal:output_type -> nodekeep.v1.GetNodeTerminalResponse
+	137, // 137: nodekeep.v1.NodekeepService.StreamRecording:output_type -> nodekeep.v1.StreamRecordingResponse
+	138, // 138: nodekeep.v1.NodekeepService.WatchEvents:output_type -> nodekeep.v1.WatchEventsResponse
+	139, // 139: nodekeep.v1.GatewayService.SignIn:output_type -> nodekeep.v1.SignInResponse
+	140, // 140: nodekeep.v1.GatewayService.SignOut:output_type -> nodekeep.v1.SignOutResponse
+	141, // 141: nodekeep.v1.GatewayService.Visit:output_type -> nodekeep.v1.VisitResponse
+	71,  // [71:142] is the sub-list for method output_type
+	0,   // [0:71] is the sub-list for method input_type
 	0,   // [0:0] is the sub-list for extension type_name
 	0,   // [0:0] is the sub-list for extension extendee
 	0,   // [0:0] is the sub-list for field type_name
@@ -424,6 +434,7 @@ func file_nodekeep_v1_service_proto_init() {
 	file_nodekeep_v1_secret_proto_init()
 	file_nodekeep_v1_security_proto_init()
 	file_nodekeep_v1_session_proto_init()
+	file_nodekeep_v1_terminal_proto_init()
 	file_nodekeep_v1_vpn_proto_init()
 	file_nodekeep_v1_workload_proto_init()
 	type x struct{}

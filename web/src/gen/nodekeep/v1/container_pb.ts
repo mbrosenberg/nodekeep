@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/container.proto.
  */
 export const file_nodekeep_v1_container: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9jb250YWluZXIucHJvdG8SC25vZGVrZWVwLnYxIiMKE0dldENvbnRhaW5lclJlcXVlc3QSDAoEbmFtZRgBIAEoCSLrAwoUR2V0Q29udGFpbmVyUmVzcG9uc2USKQoJY29udGFpbmVyGAEgASgLMhYubm9kZWtlZXAudjEuQ29udGFpbmVyEhAKCHdvcmtsb2FkGAIgASgJEhYKDndvcmtsb2FkX3RpdGxlGAMgASgJEhAKCHBsYXRmb3JtGAQgASgIEhAKCGNhbl9zdG9wGAUgASgIEhQKDGltYWdlX2RpZ2VzdBgGIAEoCRIuCgpzdGFydF90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghyZXN0YXJ0cxgIIAEoBRIWCg5yZXN0YXJ0X3BvbGljeRgJIAEoCRIlCgdwcm9ibGVtGAogASgLMhQubm9kZWtlZXAudjEuUHJvYmxlbRIuCglpc29sYXRpb24YCyADKAsyGy5ub2Rla2VlcC52MS5Jc29sYXRpb25DaGVjaxIiCgZtb3VudHMYDCADKAsyEi5ub2Rla2VlcC52MS5Nb3VudBIvCghuZXR3b3JrcxgNIAMoCzIdLm5vZGVrZWVwLnYxLkNvbnRhaW5lck5ldHdvcmsSLQoLZW52aXJvbm1lbnQYDiADKAsyGC5ub2Rla2VlcC52MS5FbnZpcm9ubWVudBIPCgdzZXJ2aWNlGA8gASgJIlYKB1Byb2JsZW0SDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIuCghzb2x1dGlvbhgDIAEoDjIcLm5vZGVrZWVwLnYxLlByb2JsZW1Tb2x1dGlvbiIvCg5Jc29sYXRpb25DaGVjaxINCgV0aXRsZRgBIAEoCRIOCgZwYXNzZWQYAiABKAgiSAoFTW91bnQSDgoGdGFyZ2V0GAEgASgJEgwKBHBhdGgYAiABKAkSEQoJcmVhZF9vbmx5GAMgASgIEg4KBnZvbHVtZRgEIAEoCSIxChBDb250YWluZXJOZXR3b3JrEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCSJLCgtFbnZpcm9ubWVudBIMCgRuYW1lGAEgASgJEi4KBm9yaWdpbhgCIAEoDjIeLm5vZGVrZWVwLnYxLkVudmlyb25tZW50T3JpZ2luIjwKEkxpc3RTYW1wbGVzUmVxdWVzdBIMCgRkYXlzGAIgASgFEhIKCmNvbnRhaW5lcnMYAyADKAlKBAgBEAIiOwoTTGlzdFNhbXBsZXNSZXNwb25zZRIkCgdzYW1wbGVzGAEgAygLMhMubm9kZWtlZXAudjEuU2FtcGxlIl0KBlNhbXBsZRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtjcHVfcGVyY2VudBgCIAEoAhIUCgxtZW1vcnlfYnl0ZXMYAyABKAQigwEKEVN0cmVhbUxvZ3NSZXF1ZXN0EhIKCmNvbnRhaW5lcnMYASADKAkSDAoEdGFpbBgCIAEoBRIMCgRub2RlGAMgASgIEg8KB3NlcnZpY2UYBCABKAkSDAoEdGV4dBgFIAEoCRIQCghwcm9ibGVtcxgGIAEoCBINCgVob3VycxgHIAEoBSJgChJTdHJlYW1Mb2dzUmVzcG9uc2USJgoHZW50cmllcxgBIAMoCzIVLm5vZGVrZWVwLnYxLkxvZ0VudHJ5EiIKBHBhc3QYAiABKAsyFC5ub2Rla2VlcC52MS5Mb2dQYXN0IkcKB0xvZ1Bhc3QSDAoEbW9yZRgBIAEoCBIuCgpyZWFkX3NpbmNlGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJjCghMb2dFbnRyeRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZzb3VyY2UYAiABKAkSDAoEdGV4dBgDIAEoCRIPCgdwcm9ibGVtGAQgASgIIiEKDE9wZW5UZXJtaW5hbBIRCgljb250YWluZXIYASABKAkiJwoVU3RyZWFtVGVybWluYWxSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSIoChZTdHJlYW1UZXJtaW5hbFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoDCJZChRXcml0ZVRlcm1pbmFsUmVxdWVzdBIOCgZydW5faWQYASABKAkSEgoFaW5wdXQYAiABKAxCA4ABARIPCgdjb2x1bW5zGAMgASgNEgwKBHJvd3MYBCABKA0iFwoVV3JpdGVUZXJtaW5hbFJlc3BvbnNlKpABCg9Qcm9ibGVtU29sdXRpb24SIAocUFJPQkxFTV9TT0xVVElPTl9VTlNQRUNJRklFRBAAEiIKHlBST0JMRU1fU09MVVRJT05fQ09ORklHVVJBVElPThABEhkKFVBST0JMRU1fU09MVVRJT05fTE9HUxACEhwKGFBST0JMRU1fU09MVVRJT05fU1RPUkFHRRADKpQBChFFbnZpcm9ubWVudE9yaWdpbhIiCh5FTlZJUk9OTUVOVF9PUklHSU5fVU5TUEVDSUZJRUQQABIeChpFTlZJUk9OTUVOVF9PUklHSU5fQ09NUE9TRRABEhwKGEVOVklST05NRU5UX09SSUdJTl9JTUFHRRACEh0KGUVOVklST05NRU5UX09SSUdJTl9TRUNSRVQQA0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_workload]);
+  fileDesc("Chtub2Rla2VlcC92MS9jb250YWluZXIucHJvdG8SC25vZGVrZWVwLnYxIiMKE0dldENvbnRhaW5lclJlcXVlc3QSDAoEbmFtZRgBIAEoCSLrAwoUR2V0Q29udGFpbmVyUmVzcG9uc2USKQoJY29udGFpbmVyGAEgASgLMhYubm9kZWtlZXAudjEuQ29udGFpbmVyEhAKCHdvcmtsb2FkGAIgASgJEhYKDndvcmtsb2FkX3RpdGxlGAMgASgJEhAKCHBsYXRmb3JtGAQgASgIEhAKCGNhbl9zdG9wGAUgASgIEhQKDGltYWdlX2RpZ2VzdBgGIAEoCRIuCgpzdGFydF90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghyZXN0YXJ0cxgIIAEoBRIWCg5yZXN0YXJ0X3BvbGljeRgJIAEoCRIlCgdwcm9ibGVtGAogASgLMhQubm9kZWtlZXAudjEuUHJvYmxlbRIuCglpc29sYXRpb24YCyADKAsyGy5ub2Rla2VlcC52MS5Jc29sYXRpb25DaGVjaxIiCgZtb3VudHMYDCADKAsyEi5ub2Rla2VlcC52MS5Nb3VudBIvCghuZXR3b3JrcxgNIAMoCzIdLm5vZGVrZWVwLnYxLkNvbnRhaW5lck5ldHdvcmsSLQoLZW52aXJvbm1lbnQYDiADKAsyGC5ub2Rla2VlcC52MS5FbnZpcm9ubWVudBIPCgdzZXJ2aWNlGA8gASgJIlYKB1Byb2JsZW0SDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIuCghzb2x1dGlvbhgDIAEoDjIcLm5vZGVrZWVwLnYxLlByb2JsZW1Tb2x1dGlvbiIvCg5Jc29sYXRpb25DaGVjaxINCgV0aXRsZRgBIAEoCRIOCgZwYXNzZWQYAiABKAgiSAoFTW91bnQSDgoGdGFyZ2V0GAEgASgJEgwKBHBhdGgYAiABKAkSEQoJcmVhZF9vbmx5GAMgASgIEg4KBnZvbHVtZRgEIAEoCSIxChBDb250YWluZXJOZXR3b3JrEgwKBG5hbWUYASABKAkSDwoHYWRkcmVzcxgCIAEoCSJLCgtFbnZpcm9ubWVudBIMCgRuYW1lGAEgASgJEi4KBm9yaWdpbhgCIAEoDjIeLm5vZGVrZWVwLnYxLkVudmlyb25tZW50T3JpZ2luIjwKEkxpc3RTYW1wbGVzUmVxdWVzdBIMCgRkYXlzGAIgASgFEhIKCmNvbnRhaW5lcnMYAyADKAlKBAgBEAIiOwoTTGlzdFNhbXBsZXNSZXNwb25zZRIkCgdzYW1wbGVzGAEgAygLMhMubm9kZWtlZXAudjEuU2FtcGxlIl0KBlNhbXBsZRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtjcHVfcGVyY2VudBgCIAEoAhIUCgxtZW1vcnlfYnl0ZXMYAyABKAQigwEKEVN0cmVhbUxvZ3NSZXF1ZXN0EhIKCmNvbnRhaW5lcnMYASADKAkSDAoEdGFpbBgCIAEoBRIMCgRub2RlGAMgASgIEg8KB3NlcnZpY2UYBCABKAkSDAoEdGV4dBgFIAEoCRIQCghwcm9ibGVtcxgGIAEoCBINCgVob3VycxgHIAEoBSJgChJTdHJlYW1Mb2dzUmVzcG9uc2USJgoHZW50cmllcxgBIAMoCzIVLm5vZGVrZWVwLnYxLkxvZ0VudHJ5EiIKBHBhc3QYAiABKAsyFC5ub2Rla2VlcC52MS5Mb2dQYXN0IkcKB0xvZ1Bhc3QSDAoEbW9yZRgBIAEoCBIuCgpyZWFkX3NpbmNlGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJjCghMb2dFbnRyeRIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZzb3VyY2UYAiABKAkSDAoEdGV4dBgDIAEoCRIPCgdwcm9ibGVtGAQgASgIKpABCg9Qcm9ibGVtU29sdXRpb24SIAocUFJPQkxFTV9TT0xVVElPTl9VTlNQRUNJRklFRBAAEiIKHlBST0JMRU1fU09MVVRJT05fQ09ORklHVVJBVElPThABEhkKFVBST0JMRU1fU09MVVRJT05fTE9HUxACEhwKGFBST0JMRU1fU09MVVRJT05fU1RPUkFHRRADKpQBChFFbnZpcm9ubWVudE9yaWdpbhIiCh5FTlZJUk9OTUVOVF9PUklHSU5fVU5TUEVDSUZJRUQQABIeChpFTlZJUk9OTUVOVF9PUklHSU5fQ09NUE9TRRABEhwKGEVOVklST05NRU5UX09SSUdJTl9JTUFHRRACEh0KGUVOVklST05NRU5UX09SSUdJTl9TRUNSRVQQA0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_workload]);
 
 /**
  * @generated from message nodekeep.v1.GetContainerRequest
@@ -499,109 +499,6 @@ export type LogEntry = Message<"nodekeep.v1.LogEntry"> & {
  */
 export const LogEntrySchema: GenMessage<LogEntry> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_container, 13);
-
-/**
- * OpenTerminal starts a shell in a container. The run lasts until it ends, and records
- * what the user sees.
- *
- * @generated from message nodekeep.v1.OpenTerminal
- */
-export type OpenTerminal = Message<"nodekeep.v1.OpenTerminal"> & {
-  /**
-   * Name of the container.
-   *
-   * @generated from field: string container = 1;
-   */
-  container: string;
-};
-
-/**
- * Describes the message nodekeep.v1.OpenTerminal.
- * Use `create(OpenTerminalSchema)` to create a new message.
- */
-export const OpenTerminalSchema: GenMessage<OpenTerminal> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 14);
-
-/**
- * @generated from message nodekeep.v1.StreamTerminalRequest
- */
-export type StreamTerminalRequest = Message<"nodekeep.v1.StreamTerminalRequest"> & {
-  /**
-   * @generated from field: string run_id = 1;
-   */
-  runId: string;
-};
-
-/**
- * Describes the message nodekeep.v1.StreamTerminalRequest.
- * Use `create(StreamTerminalRequestSchema)` to create a new message.
- */
-export const StreamTerminalRequestSchema: GenMessage<StreamTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 15);
-
-/**
- * @generated from message nodekeep.v1.StreamTerminalResponse
- */
-export type StreamTerminalResponse = Message<"nodekeep.v1.StreamTerminalResponse"> & {
-  /**
-   * @generated from field: bytes output = 1;
-   */
-  output: Uint8Array;
-};
-
-/**
- * Describes the message nodekeep.v1.StreamTerminalResponse.
- * Use `create(StreamTerminalResponseSchema)` to create a new message.
- */
-export const StreamTerminalResponseSchema: GenMessage<StreamTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 16);
-
-/**
- * @generated from message nodekeep.v1.WriteTerminalRequest
- */
-export type WriteTerminalRequest = Message<"nodekeep.v1.WriteTerminalRequest"> & {
-  /**
-   * @generated from field: string run_id = 1;
-   */
-  runId: string;
-
-  /**
-   * @generated from field: bytes input = 2;
-   */
-  input: Uint8Array;
-
-  /**
-   * Size of the window. Zero to keep it.
-   *
-   * @generated from field: uint32 columns = 3;
-   */
-  columns: number;
-
-  /**
-   * @generated from field: uint32 rows = 4;
-   */
-  rows: number;
-};
-
-/**
- * Describes the message nodekeep.v1.WriteTerminalRequest.
- * Use `create(WriteTerminalRequestSchema)` to create a new message.
- */
-export const WriteTerminalRequestSchema: GenMessage<WriteTerminalRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 17);
-
-/**
- * @generated from message nodekeep.v1.WriteTerminalResponse
- */
-export type WriteTerminalResponse = Message<"nodekeep.v1.WriteTerminalResponse"> & {
-};
-
-/**
- * Describes the message nodekeep.v1.WriteTerminalResponse.
- * Use `create(WriteTerminalResponseSchema)` to create a new message.
- */
-export const WriteTerminalResponseSchema: GenMessage<WriteTerminalResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_container, 18);
 
 /**
  * @generated from enum nodekeep.v1.ProblemSolution

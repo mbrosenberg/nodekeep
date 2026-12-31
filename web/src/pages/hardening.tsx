@@ -1,7 +1,7 @@
 import { useSearch } from '@tanstack/react-router'
 import { type ReactNode, useId, useState } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
-import { Button, ChangeButton, Filters, Fold } from '../ui/action'
+import { Button, ButtonLink, ChangeButton, Filters, Fold } from '../ui/action'
 import { CheckBox, SearchField, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
 import { Difference, Empty, Load, Status } from '../ui/parts'
@@ -283,6 +283,7 @@ function Details({ id, rule }: { id: string; rule: HardeningRule }) {
       {rule.lines.length > 0 && <Difference lines={rule.lines} />}
       <div className="flex gap-2">
         {rule.canFix && <ChangeButton quiet word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} />}
+        {rule.terminal && <ButtonLink word="Open terminal" to="/nodes/terminal" />}
         <Button word="Accept" label={`Accept ${rule.title}`} pressed={asking} onClick={() => setAsking(!asking)} />
       </div>
       {asking && <Reason rules={[rule]} />}

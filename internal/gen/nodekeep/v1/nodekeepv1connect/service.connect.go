@@ -228,6 +228,12 @@ const (
 	// NodekeepServiceWriteTerminalProcedure is the fully-qualified name of the NodekeepService's
 	// WriteTerminal RPC.
 	NodekeepServiceWriteTerminalProcedure = "/nodekeep.v1.NodekeepService/WriteTerminal"
+	// NodekeepServiceGetNodeTerminalProcedure is the fully-qualified name of the NodekeepService's
+	// GetNodeTerminal RPC.
+	NodekeepServiceGetNodeTerminalProcedure = "/nodekeep.v1.NodekeepService/GetNodeTerminal"
+	// NodekeepServiceStreamRecordingProcedure is the fully-qualified name of the NodekeepService's
+	// StreamRecording RPC.
+	NodekeepServiceStreamRecordingProcedure = "/nodekeep.v1.NodekeepService/StreamRecording"
 	// NodekeepServiceWatchEventsProcedure is the fully-qualified name of the NodekeepService's
 	// WatchEvents RPC.
 	NodekeepServiceWatchEventsProcedure = "/nodekeep.v1.NodekeepService/WatchEvents"
@@ -373,6 +379,10 @@ type NodekeepServiceClient interface {
 	StreamTerminal(context.Context, *connect.Request[v1.StreamTerminalRequest]) (*connect.ServerStreamForClient[v1.StreamTerminalResponse], error)
 	// WriteTerminal sends what the user types in a terminal.
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
+	// GetNodeTerminal returns who can open the terminal of the node, and what was recorded there.
+	GetNodeTerminal(context.Context, *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error)
+	// StreamRecording returns what somebody has seen in the terminal of the node.
+	StreamRecording(context.Context, *connect.Request[v1.StreamRecordingRequest]) (*connect.ServerStreamForClient[v1.StreamRecordingResponse], error)
 	// WatchEvents tells which data has changed, so that a view can load it again.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest]) (*connect.ServerStreamForClient[v1.WatchEventsResponse], error)
 }
@@ -831,6 +841,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(nodekeepServiceMethods.ByName("WriteTerminal")),
 			connect.WithClientOptions(opts...),
 		),
+		getNodeTerminal: connect.NewClient[v1.GetNodeTerminalRequest, v1.GetNodeTerminalResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetNodeTerminalProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetNodeTerminal")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		streamRecording: connect.NewClient[v1.StreamRecordingRequest, v1.StreamRecordingResponse](
+			httpClient,
+			baseURL+NodekeepServiceStreamRecordingProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("StreamRecording")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		watchEvents: connect.NewClient[v1.WatchEventsRequest, v1.WatchEventsResponse](
 			httpClient,
 			baseURL+NodekeepServiceWatchEventsProcedure,
@@ -908,6 +932,8 @@ type nodekeepServiceClient struct {
 	getRunResult        *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
 	streamTerminal      *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
 	writeTerminal       *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
+	getNodeTerminal     *connect.Client[v1.GetNodeTerminalRequest, v1.GetNodeTerminalResponse]
+	streamRecording     *connect.Client[v1.StreamRecordingRequest, v1.StreamRecordingResponse]
 	watchEvents         *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
 }
 
@@ -1236,6 +1262,16 @@ func (c *nodekeepServiceClient) WriteTerminal(ctx context.Context, req *connect.
 	return c.writeTerminal.CallUnary(ctx, req)
 }
 
+// GetNodeTerminal calls nodekeep.v1.NodekeepService.GetNodeTerminal.
+func (c *nodekeepServiceClient) GetNodeTerminal(ctx context.Context, req *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error) {
+	return c.getNodeTerminal.CallUnary(ctx, req)
+}
+
+// StreamRecording calls nodekeep.v1.NodekeepService.StreamRecording.
+func (c *nodekeepServiceClient) StreamRecording(ctx context.Context, req *connect.Request[v1.StreamRecordingRequest]) (*connect.ServerStreamForClient[v1.StreamRecordingResponse], error) {
+	return c.streamRecording.CallServerStream(ctx, req)
+}
+
 // WatchEvents calls nodekeep.v1.NodekeepService.WatchEvents.
 func (c *nodekeepServiceClient) WatchEvents(ctx context.Context, req *connect.Request[v1.WatchEventsRequest]) (*connect.ServerStreamForClient[v1.WatchEventsResponse], error) {
 	return c.watchEvents.CallServerStream(ctx, req)
@@ -1375,6 +1411,10 @@ type NodekeepServiceHandler interface {
 	StreamTerminal(context.Context, *connect.Request[v1.StreamTerminalRequest], *connect.ServerStream[v1.StreamTerminalResponse]) error
 	// WriteTerminal sends what the user types in a terminal.
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
+	// GetNodeTerminal returns who can open the terminal of the node, and what was recorded there.
+	GetNodeTerminal(context.Context, *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error)
+	// StreamRecording returns what somebody has seen in the terminal of the node.
+	StreamRecording(context.Context, *connect.Request[v1.StreamRecordingRequest], *connect.ServerStream[v1.StreamRecordingResponse]) error
 	// WatchEvents tells which data has changed, so that a view can load it again.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error
 }
@@ -1829,6 +1869,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithSchema(nodekeepServiceMethods.ByName("WriteTerminal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetNodeTerminalHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetNodeTerminalProcedure,
+		svc.GetNodeTerminal,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetNodeTerminal")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceStreamRecordingHandler := connect.NewServerStreamHandler(
+		NodekeepServiceStreamRecordingProcedure,
+		svc.StreamRecording,
+		connect.WithSchema(nodekeepServiceMethods.ByName("StreamRecording")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceWatchEventsHandler := connect.NewServerStreamHandler(
 		NodekeepServiceWatchEventsProcedure,
 		svc.WatchEvents,
@@ -1968,6 +2022,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceStreamTerminalHandler.ServeHTTP(w, r)
 		case NodekeepServiceWriteTerminalProcedure:
 			nodekeepServiceWriteTerminalHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetNodeTerminalProcedure:
+			nodekeepServiceGetNodeTerminalHandler.ServeHTTP(w, r)
+		case NodekeepServiceStreamRecordingProcedure:
+			nodekeepServiceStreamRecordingHandler.ServeHTTP(w, r)
 		case NodekeepServiceWatchEventsProcedure:
 			nodekeepServiceWatchEventsHandler.ServeHTTP(w, r)
 		default:
@@ -2237,6 +2295,14 @@ func (UnimplementedNodekeepServiceHandler) StreamTerminal(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.WriteTerminal is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetNodeTerminal(context.Context, *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetNodeTerminal is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) StreamRecording(context.Context, *connect.Request[v1.StreamRecordingRequest], *connect.ServerStream[v1.StreamRecordingResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.StreamRecording is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error {

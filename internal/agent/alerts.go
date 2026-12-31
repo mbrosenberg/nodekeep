@@ -63,10 +63,14 @@ func (s *service) securityNews(ctx context.Context, known *told) ([]news, error)
 	if known.Security == nil {
 		known.Security = &toldSecurity{}
 	}
+	return lookFor(ctx, known.Security, s.newRights, s.newSignIns, s.newTerminal, s.newAttackers, s.newTunnels, s.newLimited)
+}
+
+func lookFor(ctx context.Context, known *toldSecurity, looks ...func(context.Context, *toldSecurity) ([]news, error)) ([]news, error) {
 	var found []news
 	var problems []error
-	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newAttackers, s.newTunnels, s.newLimited} {
-		more, err := look(ctx, known.Security)
+	for _, look := range looks {
+		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
 	}
 	return found, errors.Join(problems...)
@@ -80,9 +84,9 @@ func (s *service) alarm() {
 	}
 }
 
-// FollowAlarms sends a message as soon as somebody signs in from a new device, or an app has sent
-// as many emails as it may. Until the next look at everything, they could otherwise turn the
-// messages off.
+// FollowAlarms sends a message as soon as somebody signs in from a new device or can use the
+// terminal of the node, or an app has sent as many emails as it may. Until the next look at
+// everything, they could otherwise turn the messages off.
 func (s *service) FollowAlarms(ctx context.Context) error {
 	for {
 		select {
@@ -94,9 +98,7 @@ func (s *service) FollowAlarms(ctx context.Context) error {
 			if known.Security == nil {
 				return nil, nil
 			}
-			signIns, err := s.newSignIns(ctx, known.Security)
-			limited, problem := s.newLimited(ctx, known.Security)
-			return append(signIns, limited...), errors.Join(err, problem)
+			return lookFor(ctx, known.Security, s.newSignIns, s.newTerminal, s.newLimited)
 		}); err != nil {
 			return err
 		}

@@ -25,6 +25,7 @@ import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
 import { StoragePage } from './pages/node-storage'
 import { AddKeyPage, SystemPage } from './pages/node-system'
+import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
 import { AddPersonPage, PeoplePage, PersonPage } from './pages/people'
 import { PlaybookPage } from './pages/playbook'
@@ -162,6 +163,8 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/terminal', component: NodeTerminalPage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),

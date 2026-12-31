@@ -54,8 +54,8 @@ func New(opts Options) (http.Handler, error) {
 	return secureHeaders(protection.Handler(mux), strings.HasPrefix(opts.PublicURL, "https://")), nil
 }
 
-// passOn sends a call to the agent, with the session of the browser and nothing else
-// that identifies the caller.
+// passOn sends a call to the agent, with the session of the browser and from where it comes, and
+// nothing else that identifies the caller.
 func passOn(opts Options) http.Handler {
 	errorWriter := connect.NewErrorWriter()
 	proxy := &httputil.ReverseProxy{
@@ -72,6 +72,10 @@ func passOn(opts Options) http.Handler {
 			}
 			if token := opts.Login.Token(r.In); token != "" {
 				r.Out.Header.Set(agentclient.SessionHeader, token)
+			}
+			r.Out.Header.Set(agentclient.AddressHeader, login.AddressOf(r.In))
+			if login.ThroughTunnel(r.In) {
+				r.Out.Header.Set(agentclient.TunnelHeader, "1")
 			}
 		},
 		// A page of another version loads itself again.
