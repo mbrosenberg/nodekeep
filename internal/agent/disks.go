@@ -485,6 +485,25 @@ func (s *service) HoldDisks(ctx context.Context) error {
 	return errors.Join(problems...)
 }
 
+// adoptDisks mounts the disks of another node, before an app looks for its files there.
+func (s *service) adoptDisks(ctx context.Context, run *change.Run) error {
+	used, err := s.usedDisks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(used)) {
+		if err := s.System.Mount(ctx, used[name].placed(name)); err != nil {
+			run.Warn("The disk " + name + " is not here yet, and what needs it does not start. " + text.Sentence(err.Error()))
+		} else {
+			run.Log(system.DiskFolder(name))
+		}
+		if err := s.System.Guard(ctx, used[name].placed(name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // holdUsers stops the containers with files on a missing disk, and notes them together with
 // those that Docker could not start without it.
 func (s *service) holdUsers(ctx context.Context, name string) error {

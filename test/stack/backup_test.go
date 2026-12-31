@@ -407,11 +407,15 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 			t.Fatal(err)
 		}
 		t.Cleanup(s.Close)
+		if err := s.Host.Plug(filmsDisk); err != nil {
+			t.Fatal(err)
+		}
 		return s
 	}
 	s = begin()
 	b := open(t, s, fake.Alex)
 	b.visit("/auth/login")
+	b.must(keepDisk("films", films))
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("nodekeep")}))
 	photo = filepath.Join(s.Engine.Folder("photos_data"), "albums", "holiday.txt")
 	write(t, photo, "24 pictures")
@@ -419,7 +423,7 @@ func newNode(t *testing.T) (s *Stack, photo string) {
 	b.must(backUp())
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreNode{RestoreNode: &nodekeepv1.RestoreNode{}}})
 	s.Close()
-	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock"} {
+	for _, gone := range []string{"state", "volumes", "docker.sock", "agent.sock", "node/srv", "node/etc/systemd", "node/proc/self/mounts"} {
 		if err := os.RemoveAll(filepath.Join(dir, gone)); err != nil {
 			t.Fatal(err)
 		}
@@ -465,6 +469,9 @@ func TestRestoreNode(t *testing.T) {
 	}
 	if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 		t.Errorf("the password is %q", got)
+	}
+	if disk := b.disks()["Films"]; len(disk.GetMounts()) != 1 {
+		t.Errorf("the disk is %v", disk)
 	}
 	if _, err := s.Store.VerifyAudit(t.Context()); err != nil {
 		t.Error(err)

@@ -41,11 +41,14 @@ func (b *browser) disks() map[string]*nodekeepv1.Disk {
 	return disks
 }
 
+// filmsDisk is one that somebody has used at another computer.
+var filmsDisk = fake.Disk{Name: "sdb", Model: "Example Films", Serial: "EX-2000-01", Bus: "usb", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: films, Used: 340 << 30}
+
 // withFilms is a node with a disk that is full of films, which nobody uses yet.
 func withFilms(t *testing.T) (*Stack, *browser) {
 	t.Helper()
 	s, b := admin(t)
-	if err := s.Host.Plug(fake.Disk{Name: "sdb", Model: "Example Films", Serial: "EX-2000-01", Bus: "usb", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: films, Used: 340 << 30}); err != nil {
+	if err := s.Host.Plug(filmsDisk); err != nil {
 		t.Fatal(err)
 	}
 	return s, b

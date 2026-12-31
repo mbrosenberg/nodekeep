@@ -59,7 +59,10 @@ func (h *Host) MakeNode() error {
 		failed = errors.Join(failed, os.MkdirAll(filepath.Dir(file), 0o750), os.WriteFile(file, []byte(content), 0o600))
 	}
 	h.mu.Lock()
-	h.disks, h.Engine.lost = disks(), h.lost
+	h.disks = disks()
+	if h.Engine != nil {
+		h.Engine.lost = h.lost
+	}
 	for _, disk := range h.disks {
 		failed = errors.Join(failed, h.appear(disk))
 	}
