@@ -56,7 +56,10 @@ export const ListKeptResponseSchema: GenMessage<ListKeptResponse> = /*@__PURE__*
  * These changes set aside what they remove: RemoveVolume, RemoveApp, RemoveFiles, ChangeFile for
  * files above 100 MB, RemoveSecret, RemovePerson, RemoveGroup, SetBackupTarget without a target, and
  * CleanUp for one OldData. The run of each has Run.kept_until, and UndoRun brings everything back.
- * A file that an upload replaces is set aside too, but has no run.
+ *
+ * Some changes set data aside that they only replace: an upload the older file, RestoreApp what a
+ * removed app has left behind, and the undo of UpgradeDatabase the newer data. Such an item has no
+ * run, and only RestoreKept brings it back.
  *
  * All other changes that remove something either have an exact undo without a time, or the plan is
  * final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
@@ -125,7 +128,7 @@ export type Kept = Message<"nodekeep.v1.Kept"> & {
   disks: string[];
 
   /**
-   * The run that has removed it. Empty for what an upload has replaced.
+   * The run that has removed it. Empty for what was only replaced.
    *
    * @generated from field: string run_id = 10;
    */
@@ -191,7 +194,7 @@ export const RestoreKeptSchema: GenMessage<RestoreKept> = /*@__PURE__*/
 
 /**
  * RemoveKept deletes something for good that was removed, for example because its disk is full.
- * Nothing can take that back.
+ * Nothing can take that back. The plan is not final, because removing it was the first step.
  *
  * @generated from message nodekeep.v1.RemoveKept
  */

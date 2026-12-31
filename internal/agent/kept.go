@@ -65,7 +65,7 @@ type keptThing struct {
 	Title string `json:"title"`
 	Place string `json:"place,omitempty"`
 	Key   string `json:"key,omitempty"`
-	// Actor has removed it with Run, which is empty for what an upload has replaced.
+	// Actor has removed it with Run, which is empty for what was only replaced.
 	Actor string    `json:"actor"`
 	Run   string    `json:"run,omitempty"`
 	At    time.Time `json:"at"`

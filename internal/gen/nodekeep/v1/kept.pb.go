@@ -179,7 +179,10 @@ func (x *ListKeptResponse) GetKept() []*Kept {
 // These changes set aside what they remove: RemoveVolume, RemoveApp, RemoveFiles, ChangeFile for
 // files above 100 MB, RemoveSecret, RemovePerson, RemoveGroup, SetBackupTarget without a target, and
 // CleanUp for one OldData. The run of each has Run.kept_until, and UndoRun brings everything back.
-// A file that an upload replaces is set aside too, but has no run.
+//
+// Some changes set data aside that they only replace: an upload the older file, RestoreApp what a
+// removed app has left behind, and the undo of UpgradeDatabase the newer data. Such an item has no
+// run, and only RestoreKept brings it back.
 //
 // All other changes that remove something either have an exact undo without a time, or the plan is
 // final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
@@ -202,7 +205,7 @@ type Kept struct {
 	SizeBytes *uint64 `protobuf:"varint,8,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
 	// The names of the disks that it is on, such as "System" or "Media". Empty if it has no files.
 	Disks []string `protobuf:"bytes,9,rep,name=disks,proto3" json:"disks,omitempty"`
-	// The run that has removed it. Empty for what an upload has replaced.
+	// The run that has removed it. Empty for what was only replaced.
 	RunId string `protobuf:"bytes,10,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// What the contract knew it by: the name of the volume, the app, or the group, the path of the
 	// secret, or the ID of the person. Empty for all others.
@@ -393,7 +396,7 @@ func (x *RestoreKept) GetId() string {
 }
 
 // RemoveKept deletes something for good that was removed, for example because its disk is full.
-// Nothing can take that back.
+// Nothing can take that back. The plan is not final, because removing it was the first step.
 type RemoveKept struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// From Kept.
