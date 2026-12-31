@@ -62,9 +62,6 @@ type Definition struct {
 	refused, lost error
 }
 
-// Lost says why the app cannot start as long as a disk is missing.
-func (d Definition) Lost() error { return d.lost }
-
 // BackupFolder is a folder of the node with backups.
 type BackupFolder struct {
 	Path string

@@ -75,7 +75,7 @@ function Disks({ disks }: { disks: Disk[] }) {
 const Below = ({ children }: { children: string }) => <span className="text-muted block font-sans md:whitespace-nowrap">{children}</span>
 
 function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
-  if (mounts.length === 0) return <span className="text-muted md:max-w-72">{blocked || (uses.length === 0 && 'Nobody uses it')}</span>
+  if (mounts.length === 0) return <span className="text-muted block md:max-w-60">{blocked || (uses.length === 0 && 'Nobody uses it')}</span>
   return mounts.map(({ path, usedBytes, totalBytes }) => {
     // The node only mounts a disk for backups while it needs it, and may not know yet how full it is.
     if (!path && usedBytes === 0n) return <span key={path}>{bytes(totalBytes)}</span>

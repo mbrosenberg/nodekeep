@@ -355,16 +355,28 @@ func (s *service) checkBackupFolder(ctx context.Context, target backup.Target) (
 	return warning, nil
 }
 
-// warnOfBackups warns if an app starts to put its files on the disk that has the only backups.
-func (s *service) warnOfBackups(ctx context.Context, definition apps.Definition) ([]string, error) {
+// checkDisksOf refuses what an app is to become if it needs a disk that does not work. It warns if
+// the app starts to put its files on the disk that has the only backups.
+func (s *service) checkDisksOf(ctx context.Context, definition apps.Definition) (warnings []string, err error) {
 	h, err := s.holdings(ctx)
 	if err != nil {
 		return nil, err
 	}
+	needs := func(disk string) bool {
+		return slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, system.DiskFolder(disk)) })
+	}
+	for _, disk := range slices.Sorted(maps.Keys(h.disks)) {
+		if !needs(disk) {
+			continue
+		}
+		if trouble := s.troubleOf(ctx, disk, h.disks[disk]); trouble != nil {
+			return nil, fault.Newf("The app needs the disk %s, which %s. %s", disk, trouble.state, trouble.advice)
+		}
+	}
 	places, known, on := h.places.all(), true, ""
 	for _, target := range places {
 		_, disk := backupFolder(*target, h.disks)
-		if disk == "" || !slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, system.DiskFolder(disk)) }) {
+		if disk == "" || !needs(disk) {
 			return nil, nil
 		}
 		known, on = known && h.hasAppsOn(disk), disk

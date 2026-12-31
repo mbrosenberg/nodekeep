@@ -295,12 +295,15 @@ func (s *service) lookAtUsedDisks(ctx context.Context, l *look) error {
 			l.good[missing], l.good[broken] = true, true
 			continue
 		}
-		key := missing
-		if trouble.broken { // The user hears about it once more, because connecting it does not help.
-			key = broken
+		key, over := missing, " is back"
+		// The user hears about it once more if the node cannot mount the disk, because connecting it
+		// does not help. That stays so until the disk works, also while the agent has not tried it
+		// again after a restart.
+		if trouble.broken || l.was(broken) {
+			key, over = broken, " works again"
 		}
 		l.found = append(l.found, ailment{key: key, kind: nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_MISSING, subjects: []string{name}, problem: problem{
-			lasting{Kind: aboutDisk, Over: "The disk " + name + " is back"}, messages.Message{
+			lasting{Kind: aboutDisk, Over: "The disk " + name + over}, messages.Message{
 				Title: "The disk " + name + " " + trouble.state, Text: trouble.advice + " What needs it stands still until then, and then starts by itself.", Link: "/nodes/storage",
 			},
 		}})

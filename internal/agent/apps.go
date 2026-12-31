@@ -464,10 +464,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 		return nil, fault.New(strings.Join(problems, " "))
 	}
-	if err := definition.Lost(); err != nil {
-		return nil, err
-	}
-	together, err := s.warnOfBackups(ctx, definition)
+	together, err := s.checkDisksOf(ctx, definition)
 	if err != nil {
 		return nil, err
 	}
@@ -718,10 +715,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, fault.Newf("There is a container named %s already. Remove it first, or choose another name.", service.Container)
 		}
 	}
-	if err := definition.Lost(); err != nil {
-		return nil, err
-	}
-	together, err := s.warnOfBackups(ctx, definition)
+	together, err := s.checkDisksOf(ctx, definition)
 	if err != nil {
 		return nil, err
 	}

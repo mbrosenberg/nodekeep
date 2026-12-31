@@ -611,6 +611,17 @@ func TestRepairDisk(t *testing.T) {
 	if got := s.told(b); !slices.Contains(got, "The disk films does not work") {
 		t.Errorf("the phone has %q", got)
 	}
+	// The user hears nothing new when the agent starts again and has not tried it yet.
+	s.again(b)
+	if got := s.told(b); len(got) > 0 {
+		t.Errorf("the phone has %q", got)
+	}
+	if err := s.Agent.HoldDisks(t.Context()); err == nil {
+		t.Error("nobody has noticed it")
+	}
+	if got := s.told(b); len(got) > 0 {
+		t.Errorf("the phone has %q", got)
+	}
 
 	fix := keepDisk("films", disk.GetRepair())
 	run, _ := b.apply(fix)
@@ -628,7 +639,7 @@ func TestRepairDisk(t *testing.T) {
 	if disk := b.disks()["Films"]; disk.GetBlocked() != "" || disk.GetRepair() != "" {
 		t.Errorf("disk = %v", disk)
 	}
-	if got := s.told(b); !slices.Equal(got, []string{"The disk films is back"}) {
+	if got := s.told(b); !slices.Equal(got, []string{"The disk films works again"}) {
 		t.Errorf("the phone has %q", got)
 	}
 }
@@ -797,11 +808,11 @@ func TestEditWithoutDisk(t *testing.T) {
 	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Links uses this disk") {
 		t.Errorf("refused = %q", got)
 	}
-	if got := b.refused(editApp(b.app("links"), strings.Replace(file, "1.0.0", "1.1.0", 1))); !strings.Contains(got, "its disk does not work right now") {
+	if got := b.refused(editApp(b.app("links"), strings.Replace(file, "1.0.0", "1.1.0", 1))); !strings.Contains(got, "The app needs the disk films, which is missing. Connect it again.") {
 		t.Errorf("refused = %q", got)
 	}
 	// It can go on without the disk.
-	b.must(editApp(b.app("links"), strings.Replace(file, "/srv/films/links", "data", 1) + "volumes: {data: {}}\n"))
+	b.must(editApp(b.app("links"), strings.Replace(file, "/srv/films/links", "data", 1)+"volumes: {data: {}}\n"))
 	if got := b.problemOf("links"); got != "" || !s.Engine.Runs("links-web") {
 		t.Errorf("problem = %q", got)
 	}
