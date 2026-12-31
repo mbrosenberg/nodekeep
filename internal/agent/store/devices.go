@@ -34,7 +34,9 @@ type Device struct {
 	Known bool
 	// First is when it signed in for the first time, or zero if nobody knows. Last is the last time.
 	First, Last time.Time
-	// Sessions are those that have not ended. Only Devices fills them in.
+	// Name is that of the user, and Sessions are those that have not ended. Only Devices fills
+	// them in.
+	Name     string
 	Sessions []Session
 }
 
@@ -87,8 +89,8 @@ func optionalTime(micros int64) time.Time {
 // sign-in comes first.
 func (s *Store) Devices(ctx context.Context, now time.Time) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT d.id, d.subject, d.browser, d.address, d.origin, d.provider, d.known, d.first_at, d.last_at, s.id, s.host, s.idle_at, s.expires_at
-		FROM devices d LEFT JOIN sessions s ON s.device = d.id AND min(s.expires_at, s.idle_at) > ?
+		SELECT d.id, d.subject, u.name, d.browser, d.address, d.origin, d.provider, d.known, d.first_at, d.last_at, s.id, s.host, s.idle_at, s.expires_at
+		FROM devices d JOIN users u ON u.subject = d.subject LEFT JOIN sessions s ON s.device = d.id AND min(s.expires_at, s.idle_at) > ?
 		WHERE d.known = 0 OR s.id IS NOT NULL ORDER BY d.last_at DESC, d.id, s.expires_at`, now.UnixMicro())
 	if err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
@@ -102,7 +104,7 @@ func (s *Store) Devices(ctx context.Context, now time.Time) ([]Device, error) {
 			id, host      sql.NullString
 			idle, expires sql.NullInt64
 		)
-		if err := rows.Scan(&device.ID, &device.Subject, &device.Browser, &device.Address, &device.Origin, &device.Provider, &device.Known, &first, &last, &id, &host, &idle, &expires); err != nil {
+		if err := rows.Scan(&device.ID, &device.Subject, &device.Name, &device.Browser, &device.Address, &device.Origin, &device.Provider, &device.Known, &first, &last, &id, &host, &idle, &expires); err != nil {
 			return nil, fmt.Errorf("list devices: %w", err)
 		}
 		if len(devices) == 0 || devices[len(devices)-1].ID != device.ID {

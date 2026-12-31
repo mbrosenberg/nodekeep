@@ -26,7 +26,8 @@ var attackKinds = map[string]nodekeepv1.AttackKind{
 	attack.Guess: nodekeepv1.AttackKind_ATTACK_KIND_GUESS, attack.Probe: nodekeepv1.AttackKind_ATTACK_KIND_PROBE, attack.Flood: nodekeepv1.AttackKind_ATTACK_KIND_FLOOD,
 }
 
-// WatchVisitors follows the log of Traefik until it ends, and blocks who attacks an app.
+// WatchVisitors follows the log of Traefik until it ends, and blocks who attacks an app. It also
+// notes who was refused at an address for home that should be there.
 func (s *service) WatchVisitors(ctx context.Context) error {
 	traefik, err := s.Docker.Named(ctx, platform.Traefik)
 	if errors.Is(err, docker.ErrNotFound) {
@@ -47,6 +48,9 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 		request, ok := attack.Parse(line.Message, line.Time)
 		if !ok {
 			return nil
+		}
+		if err := s.noteRefused(ctx, request); err != nil {
+			slog.Warn("cannot note who was refused", "host", request.Host, "error", err)
 		}
 		if found, ok := finder.Add(request); ok {
 			if err := s.blockAttacker(ctx, found); err != nil {

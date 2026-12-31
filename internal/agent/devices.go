@@ -90,7 +90,7 @@ func describe(device store.Device) string {
 	return text
 }
 
-func nameOfDevice(device store.Device) string { return cmp.Or(device.Browser, "An unknown browser") }
+func nameOfDevice(device store.Device) string { return cmp.Or(device.Browser, "A browser") }
 
 // optionalTimestamp returns nothing for a time that nobody knows.
 func optionalTimestamp(at time.Time) *timestamppb.Timestamp {
@@ -167,7 +167,7 @@ func (s *service) planSignOutSession(ctx context.Context, _ store.User, c *nodek
 	}
 	summary := nameOfDevice(device) + " is signed out of Nodekeep and of all apps."
 	if !device.Known {
-		summary += " If it signs in again, you hear of it again."
+		summary += " If it signs in again, Nodekeep warns you again."
 	}
 	check := func(ctx context.Context) (err error) {
 		device, err = s.findDevice(ctx, user.ID, device.ID) // It can have signed in anew.

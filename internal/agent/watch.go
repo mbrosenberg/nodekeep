@@ -42,9 +42,11 @@ const (
 	aboutProblems = "problems"
 	aboutDisk     = "disk"
 	aboutRelease  = "release"
+	aboutSecurity = "security"
 )
 
 var messageKinds = []messageKind{
+	{aboutSecurity, "Security", "Somebody signs in from a new device, or becomes an administrator. A passkey is added. An attacker is blocked. A tunnel leads to an address that is meant for home only."},
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
 	{aboutPatches, "Vulnerabilities", "The daily scan has found a new one that is critical or high, and there is a patch."},
@@ -62,6 +64,8 @@ type told struct {
 	Vulnerabilities []string  `json:"vulnerabilities,omitempty"`
 	Scan            time.Time `json:"scan,omitzero"`
 	Release         string    `json:"release,omitempty"`
+	// Security is empty until the agent has looked for the first time.
+	Security *toldSecurity `json:"security,omitempty"`
 }
 
 // lasting is what the user hears after a problem.
@@ -177,7 +181,7 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 		return nil, err
 	}
 	var problems []error
-	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newVulnerabilities, s.newRelease} {
+	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newVulnerabilities, s.newRelease, s.securityNews} {
 		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
 	}
