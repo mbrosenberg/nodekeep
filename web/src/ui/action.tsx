@@ -87,7 +87,9 @@ const words = {
   'Show all': {},
   Hide: {},
   'Try again': {},
+  'That was me': {},
   'Sign out': {},
+  'Sign out everywhere': {},
   OK: { look: 'primary' },
 } satisfies Record<string, Style>
 
@@ -102,8 +104,8 @@ const looks = {
   secondary: 'border-line bg-raised text-ink hover:border-muted',
 }
 
-function lookOf(word: Word, className: string, quiet = false) {
-  return `${base} ${looks[(quiet ? undefined : styleOf(word).look) ?? 'secondary']} ${className}`
+function lookOf(word: Word, className: string, quiet = false, primary = false) {
+  return `${base} ${looks[(quiet ? undefined : primary ? 'primary' : styleOf(word).look) ?? 'secondary']} ${className}`
 }
 
 /** The sign on the button with a word, if it has one. */
@@ -132,12 +134,14 @@ interface ButtonProps {
   pressed?: boolean
   /** Leaves the look of the most important button to another one. */
   quiet?: boolean
+  /** Has the look of the most important button here, although the word does not have it everywhere. */
+  primary?: boolean
   className?: string
 }
 
-export function Button({ word, submit, label, onClick, disabled, pressed, quiet, className = '' }: ButtonProps) {
+export function Button({ word, submit, label, onClick, disabled, pressed, quiet, primary, className = '' }: ButtonProps) {
   return (
-    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`, quiet)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`, quiet, primary)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -179,15 +183,16 @@ interface ChangeButtonProps {
   compact?: boolean
   /** For one of many in a table. */
   quiet?: boolean
+  primary?: boolean
   /** Where to go once it is done, if this page makes no sense any more. */
   then?: Then
 }
 
-export function ChangeButton({ word, change, subject, compact, quiet, then }: ChangeButtonProps) {
+export function ChangeButton({ word, change, subject, compact, quiet, primary, then }: ChangeButtonProps) {
   const propose = usePropose(then)
   const { icon } = styleOf(word)
   const props = { label: `${word} ${subject}`, disabled: propose.isPending, onClick: () => propose.mutate(change) }
-  if (!compact || !icon) return <Button word={word} quiet={quiet} {...props} />
+  if (!compact || !icon) return <Button word={word} quiet={quiet} primary={primary} {...props} />
   return (
     <button
       type="button"

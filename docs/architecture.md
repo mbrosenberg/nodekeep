@@ -111,6 +111,10 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 
 One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
 
+Traefik decides who is at home by the address that a request comes from: the private networks and the VPN, but not the networks of Docker on this node, and not the addresses of the node itself. A tunnel can end in a container or in a program next to them, and everyone on the internet would otherwise be at home. Traefik also refuses what comes through a tunnel of Cloudflare or through Tailscale Funnel, which both say so in a header, wherever the tunnel ends. Nothing marks other tunnels that end on another device at home, so Nodekeep cannot tell their visitors from that device. The agent hears of new networks from Docker, and tells Traefik.
+
+An address of an app for home therefore does not open from the node either. The sign-in is the exception: apps with a single sign-on have to ask Pocket ID, so containers reach the few paths that OpenID Connect needs, and nothing else there.
+
 - **Names at home.** CoreDNS leads the domain, which is the address of Nodekeep, and all names below it to the node, and further names to other devices. It asks an encrypted resolver for the rest.
 - **The records on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. The same goes for `<domain>`, but only while Nodekeep itself may be opened from the internet. It changes no other record, and does not replace one that you have made.
 - **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
@@ -127,6 +131,18 @@ Traefik asks `nodekeep-server` about each request to an app that needs a sign-in
 - The app learns who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`. Traefik removes them if anybody else sets them.
 
 A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or until nobody has used it for 2 hours.
+
+### Devices
+
+Nodekeep recognizes a browser by a cookie with a random token, and not by what it says about itself. The cookie is at the address of Pocket ID, where everyone comes past on the way to any app, so a browser is the same device everywhere. It lives for 400 days, and begins anew with each sign-in. The server passes the token to the agent, which stores only a hash of it, and a device belongs to one person: another one who signs in there for the first time has a new device.
+
+- **The first device of a person is known**, and so is each browser that was signed in before Nodekeep recognized devices. Each other one stays unknown until an administrator says that it is fine. A move to another domain is a new beginning, because the cookies and the passkeys of the old one do not work there: the first device of each person at the new domain is known.
+- **An unknown device is only a warning.** It can do what the person can. Signing it out also forgets it, so that it is unknown again the next time.
+- **Signing out a device** ends each session at Pocket ID with which it has signed in, and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. Only the own sign-in of an app can go on. Nodekeep does not know of it, so `Sign out everywhere` is there also if the list is empty.
+- **From where somebody comes** is the address that Traefik has seen. Nodekeep does not believe a header that a visitor has sent.
+- **Nobody knows which passkey somebody has used**, because Pocket ID does not tell it.
+
+A browser that deletes its cookies is a new device. Nodekeep forgets a known one after 400 days without a sign-in, and an unknown one after 30 days.
 
 ## Firewall
 
@@ -174,7 +190,7 @@ Tailscale connects the devices of the user with the node, wherever they are. The
 
 - **The names stay the same.** Nodekeep lets the node offer a route to its own address at home, and to nothing else. Routes that the user has added stay. A device asks CoreDNS there for `*.<domain>`, and so opens an app in the same way as at home. If the address of the node changes, the route follows, but the user has to do both settings below again.
 - **Two settings are at Tailscale.** Only the user can allow the route, and tell the devices to ask the node for names. Nodekeep has no access to the account. It sees on the node whether both are done, and shows what is missing.
-- **The firewall counts these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app.
+- **The firewall and Traefik count these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app. Tailscale hides their addresses from containers, so the agent keeps them for the ports of Traefik with a small table in nftables. The history and the list of devices then show which one it was.
 - **Tailscale does nothing else.** It does not change the DNS of the node, because CoreDNS would otherwise ask itself. It does not update itself either: its patches are among those of the node.
 - **Turning it off is on trial**, and so is removing it while it is on, because the user may have come over the VPN. It goes back unless they press `Keep`. Nothing takes back the removal of one that is off, so Nodekeep asks before.
 
@@ -239,6 +255,12 @@ Every minute, the agent looks for what the user does not know yet:
 - a Raspberry Pi whose power supply gives too little voltage again within an hour. Each time takes only a moment, so the agent reads in the log of the kernel when it was. This is over after a day without it.
 - a service of Debian that has failed, unless it only waits or tidies up. The one that loads the firewall when the node starts counts too.
 - a new version of Nodekeep
+- somebody who signs in from a device that nobody has seen before. This message does not wait for the next minute, and it comes also if the device is accepted or signed out at once.
+- somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
+- attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
+- a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too. It is news again after 30 days without a visitor, or if the address was open from the internet in between.
+
+The last four are for security. Nothing says later that they are over, and the person who has caused them hears of them too. About the sign-ins of one person, there is at most one message in 15 minutes, and also about their passkeys. The next one counts what has happened since. Otherwise, somebody could hide one message among hundreds.
 
 The agent asks each disk with `smartctl` once a day how it is, and also when somebody opens the page Storage. It does not wake a disk that sleeps. It keeps the last answer in its database, so it knows how many damaged sectors there were before. Some enclosures for USB do not pass the question on. Nothing is known about their disks then, and that is no problem. A disk that is about to fail can refuse an answer, so it stays that way until it says that it is well again. A message calls a disk by the name of its file system, or by its model if that is not mounted, because anybody can choose the name of a stick. If two disks have the same name, such as those of a RAID, it adds the serial number.
 
@@ -289,7 +311,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 
 | Path | Content |
 | --- | --- |
-| `/var/lib/nodekeep/nodekeep.db` | Settings, sessions, runs, and history. Never a secret. |
+| `/var/lib/nodekeep/nodekeep.db` | Settings, sessions, devices, runs, and history. Never a secret. |
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |

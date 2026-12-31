@@ -434,8 +434,8 @@ func TestCrashInAJob(t *testing.T) {
 	s.overdue(t, time.Hour, "again")
 	s.tick(b, "again")
 	s.Engine.Settle()
-	if got, text := s.told(b), s.Internet.Text(); !slices.Equal(got, []string{"The job Again has failed"}) || !strings.Contains(text, "photos-web did not start: MAIL_HOST is missing.") {
-		t.Errorf("the phone has %q with %q", got, text)
+	if got := s.look(b); len(got) != 1 || got[0].Title != "The job Again has failed" || !strings.Contains(got[0].Text, "photos-web did not start: MAIL_HOST is missing.") {
+		t.Errorf("the phone has %q", got)
 	}
 }
 

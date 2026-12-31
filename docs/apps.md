@@ -96,6 +96,25 @@ Each address under **Routing** says who may open it: some groups, everyone with 
 
 Nobody else can set them, and an address without a sign-in never has them.
 
+### At home, or from the internet
+
+An address opens only from your home network and the VPN of Nodekeep, unless you turn on **Reachable from the internet** there. What runs on the node itself is not at home, in a container or next to them, because it can be a tunnel. This matters in three cases, and **Routing** shows when it has refused somebody:
+
+- **An app calls the address of another app**, such as a dashboard that asks each app for its state. Let it use the name of the container instead of the address. Both apps need a shared network for that. Create one with `docker network create shared`, and add it to both Compose files:
+
+  ```yaml
+  services:
+    web:
+      networks: [default, shared]
+  networks:
+    shared:
+      external: true
+  ```
+
+  The other app is then at `http://photos-web:8080`, without a certificate and without the sign-in of Nodekeep. If you do not want to change the app, turn on **Reachable from the internet** for the address that it calls. Without a name on the internet and a port in your router, nobody else gets there. The same goes for a program on the node itself, such as Docker if it gets its images from a registry that is one of your apps.
+- **A tunnel leads to the address**, such as one of Cloudflare, Pangolin, or Tailscale Funnel. Turn on **Reachable from the internet** if everyone should get there. The sign-in and the groups still apply. If not, remove the address from the tunnel. A tunnel that leads directly to the container of an app, past Traefik, has neither: nobody asks for a sign-in there, and Nodekeep does not see it.
+- **A VPN runs in a container**, such as WireGuard. Its devices then have the address of the container, and look like a tunnel. Use the [VPN of Nodekeep](install.md#reach-it-from-anywhere) instead. Otherwise, let the container use `network_mode: host`, and do not let the VPN hide the addresses of its devices behind that of the node.
+
 ## Single sign-on
 
 Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
@@ -154,7 +173,7 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 - **What you allow can carry data away**, such as a service where everyone can store files. DNS questions can carry a little too, because names always work.
 - **Whoever owns an allowed name decides where it leads**, also to a device at home. Behind a large provider, many names share an address. With one of them, the app reaches the others there too.
-- **The app still reaches the addresses of your other apps**, like any visitor. Those without a sign-in are open to it.
+- **The app still reaches the addresses of other apps that are reachable from the internet**, like any visitor. Those without a sign-in are open to it.
 - **A container without a network of its own has no limit**, such as one with `network_mode: host`, or one that is directly in the home network with the driver `macvlan` or `ipvlan`. The page names it. A privileged container can get past every limit.
 - **What the node does for an app has no limit.** It connects to the servers of volumes with NFS or CIFS, and Docker to that of a log driver such as `syslog`, `gelf`, or `fluentd`.
 - **A network that several apps share is weaker.** They reach each other, and one that is broken into can pretend to be another one there.

@@ -45,13 +45,15 @@ type People struct {
 	// secrets has those of the clients, by their IDs.
 	secrets map[string]map[string]string
 	count   int
-	// ended has the IDs of the users whose sessions were ended.
+	// sessions has the owners of the sessions that have not ended, by their IDs.
+	sessions map[string]string
+	// ended has the IDs of the users whose sessions were ended, and of single sessions.
 	ended []string
 }
 
 // NewPeople returns the accounts of Alex and Sam.
 func NewPeople() *People {
-	p := &People{clients: map[string]map[string]any{}, secrets: map[string]map[string]string{}}
+	p := &People{sessions: map[string]string{}, clients: map[string]map[string]any{}, secrets: map[string]map[string]string{}}
 	for _, person := range []Person{Alex, Sam} {
 		p.users = append(p.users, &User{ID: person.Subject, Username: person.Username, DisplayName: person.Name, Email: person.Email, Passkeys: []Passkey{{"passkey-" + person.Username, "Phone", time.Now().Add(-240 * time.Hour)}}})
 		for _, name := range person.Groups {
@@ -94,15 +96,33 @@ func (p *People) accepts(client, callback string) bool {
 	return client == clientID || slices.Contains(callbacks, any(callback))
 }
 
-// AddPasskey does what a person does with the link of Nodekeep.
-func (p *People) AddPasskey(id string) {
+// Promote makes somebody an administrator, as in Pocket ID itself.
+func (p *People) Promote(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	group := p.group("nodekeep-admins")
+	group.Members = append(group.Members, id)
+}
+
+// AddPasskey does what a person does with the link of Nodekeep. They choose the name.
+func (p *People) AddPasskey(id, name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	user := p.user(id)
-	user.Passkeys = append(user.Passkeys, Passkey{p.newID("passkey"), "Laptop", time.Now()})
+	user.Passkeys = append(user.Passkeys, Passkey{p.newID("passkey"), name, time.Now()})
 }
 
-// Ended returns the IDs of the people whose sessions Nodekeep has ended.
+// signIn begins a session, and returns its ID.
+func (p *People) signIn(id string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	session := p.newID("session")
+	p.sessions[session] = id
+	return session
+}
+
+// Ended returns the IDs of the people whose sessions Nodekeep has ended, and of the single
+// sessions that it has ended.
 func (p *People) Ended() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -234,7 +254,16 @@ func (p *People) serveUsers(w http.ResponseWriter, r *http.Request, parts []stri
 	case parts[2] == "user-groups":
 		p.join(user.ID, body["userGroupIds"])
 		respond(w, http.StatusOK, user)
+	case parts[2] == "sessions" && parts[3] != "":
+		if p.sessions[parts[3]] != user.ID {
+			notFound(w)
+			return
+		}
+		delete(p.sessions, parts[3])
+		p.ended = append(p.ended, parts[3])
+		w.WriteHeader(http.StatusNoContent)
 	case parts[2] == "sessions":
+		maps.DeleteFunc(p.sessions, func(_, owner string) bool { return owner == user.ID })
 		p.ended = append(p.ended, user.ID)
 		w.WriteHeader(http.StatusNoContent)
 	case parts[2] == "webauthn-credentials" && r.Method == http.MethodDelete:

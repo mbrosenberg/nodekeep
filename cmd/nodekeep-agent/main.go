@@ -204,6 +204,7 @@ func run(ctx context.Context, cfg config) error {
 	packages := debian.Packages{Runner: runner}
 	hosted := apps.New(services)
 	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
+	tailscale := vpn.Tailscale{Runner: runner, Root: "/"}
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
@@ -212,7 +213,7 @@ func run(ctx context.Context, cfg config) error {
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		Names:    known, Outgoing: connections,
-		VPN:    vpn.Tailscale{Runner: runner, Root: "/"},
+		VPN:    tailscale,
 		System: node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
@@ -222,6 +223,7 @@ func run(ctx context.Context, cfg config) error {
 
 	// The rest of the start can take long, and the node lives already.
 	go every(ctx, signInterval, "cannot give a sign of life", srv.SignOfLife)
+	go every(ctx, addressInterval, "cannot let Traefik see who comes over the VPN", tailscale.KeepVisitors)
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
 	}
@@ -256,6 +258,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, followInterval, "cannot bring the platform to the version of the agent", srv.FollowVersion)
 	go every(ctx, releaseInterval, "cannot look for a new version of Nodekeep", srv.FindRelease)
 	go every(ctx, watchInterval, "cannot look for something to tell", srv.WatchNode)
+	go every(ctx, watchInterval, "cannot tell who has signed in", srv.FollowStrangers)
 	go every(ctx, disksInterval, "cannot ask the disks how they are", srv.WatchDisks)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {

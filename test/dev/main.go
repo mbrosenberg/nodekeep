@@ -5,12 +5,16 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 	"github.com/mbrosenberg/nodekeep/test/stack"
 	"github.com/mbrosenberg/nodekeep/web"
 )
@@ -37,7 +41,43 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
+	if err := addDevices(ctx, running.Store); err != nil {
+		return err
+	}
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
+	return nil
+}
+
+// addDevices signs Sam in with two browsers, of which nobody has seen the second one before, and
+// lets a tunnel and a container ask for addresses for home.
+func addDevices(ctx context.Context, state *store.Store) error {
+	now := time.Now()
+	for _, sample := range []struct {
+		device store.Device
+		ago    time.Duration
+	}{
+		{store.Device{Token: "phone", Browser: "Safari on iPhone", Address: "100.64.0.7", Origin: "vpn"}, 59 * 24 * time.Hour},
+		{store.Device{Token: "phone", Browser: "Safari on iPhone", Address: "100.64.0.7", Origin: "vpn"}, 11 * time.Hour},
+		{store.Device{Token: "laptop", Browser: "Firefox on Windows", Address: "203.0.113.24", Origin: "internet"}, 40 * time.Minute},
+	} {
+		at := now.Add(-sample.ago)
+		sample.device.Domain = "home.example.dev"
+		session := store.Session{
+			ID: rand.Text(), Host: "photos.home.example.dev", User: store.User{Subject: fake.Sam.Subject, Name: fake.Sam.Name, Username: fake.Sam.Username, Email: fake.Sam.Email, Groups: fake.Sam.Groups},
+			IdleAt: at.Add(7 * 24 * time.Hour), ExpiresAt: at.Add(30 * 24 * time.Hour),
+		}
+		if _, err := state.CreateSession(ctx, session, sample.device, at); err != nil {
+			return err
+		}
+	}
+	for host, refused := range map[string]map[string]time.Time{
+		"photos.home.example.dev": {"tunnel": now.Add(-10 * time.Minute), "container": now.Add(-3 * time.Hour)},
+		"id.home.example.dev":     {"container": now.Add(-5 * time.Hour)},
+	} {
+		if err := state.SaveFact(ctx, "refused", host, refused); err != nil {
+			return err
+		}
+	}
 	return nil
 }

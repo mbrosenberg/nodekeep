@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -28,7 +29,7 @@ const (
 	// memory and the processor.
 	nearlyFull = 0.90
 	diskEnough = 0.85
-	// maxNamed is how many vulnerabilities or apps a message names.
+	// maxNamed is how many things of the same kind a message names.
 	maxNamed = 10
 )
 
@@ -42,11 +43,13 @@ const (
 	aboutProblems = "problems"
 	aboutDisk     = "disk"
 	aboutRelease  = "release"
+	aboutSecurity = "security"
 	aboutUpdates  = "updates"
 )
 
 var messageKinds = []messageKind{
 	{aboutHardware, "Hardware", "A disk is about to fail, or wears out. The node stays above 80 °C for 10 minutes, or has no memory left. Its power supply is too weak. A system service has failed."},
+	{aboutSecurity, "Security", "Somebody signs in from a new device, or becomes an administrator. A passkey is added. An attacker is blocked. A tunnel leads to an address that is meant for home only."},
 	{aboutDisk, "Storage", "Any disk is 90 % full, not only the one with Debian."},
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
@@ -68,6 +71,8 @@ type told struct {
 	Attacked []string `json:"attacked,omitempty"`
 	Release  string   `json:"release,omitempty"`
 	Kills    *kills   `json:"kills,omitempty"`
+	// Security is empty until the agent has looked for the first time.
+	Security *toldSecurity `json:"security,omitempty"`
 	// Versions are those of the images of apps that were in a message, and Looked is when Nodekeep
 	// had looked for them.
 	Versions map[string][]string `json:"versions,omitempty"`
@@ -132,8 +137,10 @@ func broken(title, reason, link string) problem {
 	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
 }
 
-// watch is what the agent remembers between two looks at the node. Only WatchNode uses it.
+// watch is what the agent remembers between two looks at the node. It is locked during a look, so
+// that nobody hears of something twice.
 type watch struct {
+	sync.Mutex
 	// since tells when a problem began, and over when one that the user knows was gone.
 	since, over map[string]time.Time
 	// pause is until when no message is sent.
@@ -143,10 +150,13 @@ type watch struct {
 // WatchNode looks at how the node does, and tells the user what has happened since the last
 // time.
 func (s *service) WatchNode(ctx context.Context) error {
-	return errors.Join(s.checkAnswers(ctx), s.checkHealth(ctx), s.tellNews(ctx))
+	return errors.Join(s.checkAnswers(ctx), s.checkHealth(ctx), s.tellNews(ctx, s.news))
 }
 
-func (s *service) tellNews(ctx context.Context) error {
+// tellNews tells the user what a look has found.
+func (s *service) tellNews(ctx context.Context, look func(context.Context, *told) ([]news, error)) error {
+	s.watch.Lock()
+	defer s.watch.Unlock()
 	settings, err := s.Messages.Settings(ctx)
 	if err != nil || !settings.Anywhere() {
 		return err
@@ -171,14 +181,22 @@ func (s *service) tellNews(ctx context.Context) error {
 	if err := s.Messages.Prepare(ctx); err != nil {
 		slog.Debug("cannot read the secrets for messages", "error", err) // What that means is a message of its own.
 	}
-	found, failure := s.news(ctx, known)
+	found, failure := look(ctx, known)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	problem = errors.Join(problem, failure)
+	if len(found) == 0 {
+		return problem
+	}
+	node, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return errors.Join(problem, err)
+	}
 	for _, item := range found {
 		// A job that has failed before somebody wanted messages is no news.
 		if !item.silent && !slices.Contains(settings.Muted, item.kind) && (!first || item.kind != aboutJobs) {
+			item.message.Link = node.URL() + item.message.Link
 			sent, err := s.send(ctx, item.message)
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -196,9 +214,6 @@ func (s *service) tellNews(ctx context.Context) error {
 			return errors.Join(problem, err)
 		}
 	}
-	if first && len(found) == 0 && problem == nil {
-		return s.Store.SaveFact(ctx, factTold, nodeTarget, known)
-	}
 	return problem
 }
 
@@ -210,19 +225,9 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 		return nil, err
 	}
 	var problems []error
-	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newKills, s.newVulnerabilities, s.newVersions, s.newRelease} {
+	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newKills, s.newVulnerabilities, s.newVersions, s.newRelease, s.securityNews} {
 		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
-	}
-	if len(found) == 0 {
-		return nil, errors.Join(problems...)
-	}
-	settings, err := s.Platform.Settings(ctx)
-	if err != nil {
-		return nil, errors.Join(append(problems, err)...)
-	}
-	for i := range found {
-		found[i].message.Link = settings.URL() + found[i].message.Link
 	}
 	return found, errors.Join(problems...)
 }

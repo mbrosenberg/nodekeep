@@ -73,12 +73,17 @@ type Internet struct {
 	mu sync.Mutex
 	// asked is how often somebody wanted to know who has signed an image.
 	asked int
-	// messages are the titles of those that have arrived.
-	messages []string
-	// text is what the last one says.
-	text string
+	// messages are those that have arrived.
+	messages []Message
 	// signs is how many signs of life have arrived.
 	signs int
+}
+
+// Message is a push message as ntfy gets it.
+type Message struct {
+	Title string
+	Text  string `json:"message"`
+	Link  string `json:"click"`
 }
 
 // photos returns the Compose file in the repository of the app Photos.
@@ -188,12 +193,12 @@ func refuse(w http.ResponseWriter, r *http.Request, status int) {
 func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var message struct{ Title, Message string }
+	var message Message
 	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	n.messages, n.text = append(n.messages, message.Title), message.Message
+	n.messages = append(n.messages, message)
 	respond(w, http.StatusOK, map[string]string{})
 }
 
@@ -229,8 +234,8 @@ func (n *Internet) Asked() int {
 	return asked
 }
 
-// Messages returns the titles of the push messages since the last call.
-func (n *Internet) Messages() []string {
+// Read returns the push messages since the last call.
+func (n *Internet) Read() []Message {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	messages := n.messages
@@ -238,11 +243,16 @@ func (n *Internet) Messages() []string {
 	return messages
 }
 
-// Text returns what the last push message says.
-func (n *Internet) Text() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.text
+// Messages returns the titles of the push messages since the last call.
+func (n *Internet) Messages() []string { return Titles(n.Read()) }
+
+// Titles returns the titles of some messages.
+func Titles(messages []Message) []string {
+	var titles []string
+	for _, message := range messages {
+		titles = append(titles, message.Title)
+	}
+	return titles
 }
 
 // cloudflare has the zone example.dev.

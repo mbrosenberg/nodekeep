@@ -206,7 +206,10 @@ func (s *service) planSetVPN(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	settings := s.vpnSettingsStep("Lead your devices to the node", func(now vpn.Settings) vpn.Settings { return now.Leading(n.home, n.config.Address) })
 	join := change.Step{Title: "Connect the node", Do: func(ctx context.Context, run *change.Run) error {
-		return s.joinVPN(ctx, run, user, false, func(status vpn.Status) bool { return status.State == vpn.On })
+		if err := s.joinVPN(ctx, run, user, false, func(status vpn.Status) bool { return status.State == vpn.On }); err != nil {
+			return err
+		}
+		return s.VPN.KeepVisitors(ctx)
 	}}
 	if signedOut {
 		join.Title = "Sign the node in"

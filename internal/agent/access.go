@@ -64,8 +64,8 @@ const (
 type caller struct {
 	store.User
 	admin bool
-	// session is empty for root on the host.
-	session string
+	// session and device are empty for root on the host.
+	session, device string
 	// run is the one of a playbook whose module makes the call, or nil.
 	run *change.Run
 }
@@ -92,7 +92,14 @@ func (s *service) authorize(next http.Handler) http.Handler {
 			}
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, who)))
+		ctx := context.WithValue(r.Context(), callerKey{}, who)
+		// A sign-out ends all calls of the session but itself.
+		if who.session != "" && r.URL.Path != nodekeepv1connect.GatewayServiceSignOutProcedure {
+			var done func()
+			ctx, done = s.calls.begin(ctx, who.session)
+			defer done()
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -122,7 +129,7 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 	if err != nil {
 		return caller{}, err
 	}
-	who := caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID}
+	who := caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID, device: session.Device}
 	if need == accessAdmin && !who.admin {
 		s.recordDenial(r.Context(), who.User, r.URL.Path, "Only administrators may do this.")
 		return caller{}, connect.NewError(connect.CodePermissionDenied, errors.New("only administrators may do this"))
@@ -178,7 +185,7 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	if host != "" {
 		client = agentclient.AppsClientID
 	}
-	user, err := s.Identity.User(ctx, client, req.Msg.GetIdToken(), req.Msg.GetNonce())
+	user, provider, err := s.Identity.User(ctx, client, req.Msg.GetIdToken(), req.Msg.GetNonce())
 	if err != nil {
 		slog.Warn("a sign-in was refused", "error", err)
 		if errors.Is(err, identity.ErrNoPasskey) {
@@ -189,14 +196,26 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	token, now := rand.Text()+rand.Text(), time.Now()
 	lifetime, idle := limits(host)
 	session := store.Session{ID: hashToken(token), Host: host, User: user, IdleAt: now.Add(idle), ExpiresAt: now.Add(lifetime)}
-	if err := s.Store.CreateSession(ctx, session, now); err != nil {
+	device, err := s.device(ctx, req.Msg, provider)
+	if err != nil {
 		return nil, err
 	}
-	title := "Signed in"
+	if device, err = s.Store.CreateSession(ctx, session, device, now); err != nil {
+		return nil, err
+	}
+	title, detail := "Signed in", describeDevice(device)+"."
 	if host != "" {
 		title += " to " + host
 	}
-	s.record(ctx, user, title)
+	if !device.Known {
+		detail += " Nobody has seen this device before."
+		select {
+		case s.strangers <- struct{}{}:
+		default: // Somebody is about to look already.
+		}
+	}
+	s.record(ctx, user, title, detail)
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)
 	return connect.NewResponse(&nodekeepv1.SignInResponse{SessionToken: token, ExpireTime: timestamppb.New(session.ExpiresAt)}), nil
 }
 
@@ -217,7 +236,9 @@ func (s *service) SignOut(ctx context.Context, _ *connect.Request[nodekeepv1.Sig
 	if err := s.Store.DeleteSession(ctx, who.session); err != nil {
 		return nil, err
 	}
-	s.record(ctx, who.User, "Signed out")
+	s.record(ctx, who.User, "Signed out", "")
+	s.endSessions([]string{who.session})
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)
 	return connect.NewResponse(&nodekeepv1.SignOutResponse{}), nil
 }
 
@@ -251,8 +272,8 @@ func (s *service) recordDenial(ctx context.Context, user store.User, target, det
 }
 
 // record adds something to the history that users can do as often as they like.
-func (s *service) record(ctx context.Context, user store.User, title string) {
-	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, store.AuditRecord{Actor: user.Actor(), Action: "session", Target: title, Outcome: store.OutcomeSuccess}); err != nil {
+func (s *service) record(ctx context.Context, user store.User, title, detail string) {
+	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, store.AuditRecord{Actor: user.Actor(), Action: "session", Target: title, Outcome: store.OutcomeSuccess, Detail: detail}); err != nil {
 		slog.Error("cannot record an event", "event", title, "error", err)
 	}
 }

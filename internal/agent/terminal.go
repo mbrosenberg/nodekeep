@@ -36,6 +36,8 @@ type terminals struct {
 type terminal struct {
 	subject string
 	shell   *docker.Terminal
+	// sessions are those in which the user has it on the screen. terminals.mu guards them.
+	sessions map[string]bool
 
 	mu sync.Mutex
 	// output is the end of what the shell has written, and dropped how much came before.
@@ -67,14 +69,30 @@ func (t *terminals) has(id string) bool {
 }
 
 // of returns a terminal to the user who has opened it.
-func (t *terminals) of(user store.User, id string) (*terminal, error) {
+func (t *terminals) of(who caller, id string) (*terminal, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	item := t.open[id]
-	if item == nil || item.subject != user.Subject {
+	if item == nil || item.subject != who.Subject {
 		return nil, errNoTerminal
 	}
+	item.sessions[who.session] = true
 	return item, nil
+}
+
+// end closes the terminals that were on the screen in some sessions only, which have ended.
+func (t *terminals) end(sessions []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, item := range t.open {
+		before := len(item.sessions)
+		for _, session := range sessions {
+			delete(item.sessions, session)
+		}
+		if before > 0 && len(item.sessions) == 0 {
+			go func() { _ = item.shell.Close() }() // Docker may need a moment to end the program.
+		}
+	}
 }
 
 func (t *terminal) write(data []byte, ended bool) {
@@ -127,7 +145,7 @@ func (s *service) runTerminal(ctx context.Context, run *change.Run, subject, con
 	if err != nil {
 		return err
 	}
-	item := &terminal{subject: subject, shell: shell, changed: make(chan struct{})}
+	item := &terminal{subject: subject, shell: shell, sessions: map[string]bool{}, changed: make(chan struct{})}
 	s.terminals.add(run.ID(), item)
 	run.Notify()
 	defer s.terminals.remove(run.ID())
@@ -156,7 +174,7 @@ func (s *service) runTerminal(ctx context.Context, run *change.Run, subject, con
 }
 
 func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodekeepv1.StreamTerminalRequest], stream *connect.ServerStream[nodekeepv1.StreamTerminalResponse]) error {
-	item, err := s.terminals.of(callerFrom(ctx).User, req.Msg.GetRunId())
+	item, err := s.terminals.of(callerFrom(ctx), req.Msg.GetRunId())
 	if err != nil {
 		return err
 	}
@@ -180,7 +198,7 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 }
 
 func (s *service) WriteTerminal(ctx context.Context, req *connect.Request[nodekeepv1.WriteTerminalRequest]) (*connect.Response[nodekeepv1.WriteTerminalResponse], error) {
-	item, err := s.terminals.of(callerFrom(ctx).User, req.Msg.GetRunId())
+	item, err := s.terminals.of(callerFrom(ctx), req.Msg.GetRunId())
 	if err != nil {
 		return nil, err
 	}

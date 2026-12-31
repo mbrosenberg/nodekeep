@@ -13,6 +13,16 @@ message SignInRequest {
   string nonce = 2;
   // The address of the app that the session is for. Empty for Nodekeep itself.
   string host = 3;
+  // From where the browser has come, as Traefik has seen it.
+  string address = 4;
+  // Whether the request says that it has come through a tunnel, such as that of Cloudflare.
+  bool tunnel = 5;
+  // What the browser says about itself.
+  string user_agent = 6;
+  // By which Nodekeep recognizes the browser. It stays the same for a long time.
+  string device_token = 7 [debug_redact = true];
+  // The session that the browser has had at the same address until now, if it still has the token.
+  string replaced_token = 8 [debug_redact = true];
 }
 
 message SignInResponse {

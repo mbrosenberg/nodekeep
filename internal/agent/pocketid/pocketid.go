@@ -176,6 +176,14 @@ func (c *Client) EndSessions(ctx context.Context, userID string) error {
 	return c.call(ctx, http.MethodDelete, "/users/"+url.PathEscape(userID)+"/sessions", nil, nil)
 }
 
+// EndSession signs a person out in one browser. It is no error if the session has ended already.
+func (c *Client) EndSession(ctx context.Context, userID, id string) error {
+	if err := c.call(ctx, http.MethodDelete, "/users/"+url.PathEscape(userID)+"/sessions/"+url.PathEscape(id), nil, nil); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
 // Passkey is a passkey of a person.
 type Passkey struct {
 	ID        string    `json:"id"`

@@ -14,6 +14,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 const topic = "https://ntfy.sh/nodekeep-example"
@@ -31,13 +32,19 @@ func (b *browser) messages() *nodekeepv1.GetMessagesResponse {
 	return response.Msg
 }
 
-// told lets the agent look for something to tell, and returns what has arrived.
-func (s *Stack) told(b *browser) []string {
+// look lets the agent look for something to tell, and returns what has arrived.
+func (s *Stack) look(b *browser) []fake.Message {
 	b.Helper()
 	if err := s.Agent.WatchNode(b.Context()); err != nil {
 		b.Fatal(err)
 	}
-	return s.Internet.Messages()
+	return s.Internet.Read()
+}
+
+// told does the same, and returns only the titles.
+func (s *Stack) told(b *browser) []string {
+	b.Helper()
+	return fake.Titles(s.look(b))
 }
 
 func TestMessages(t *testing.T) {
@@ -60,7 +67,7 @@ func TestMessages(t *testing.T) {
 	}
 	s.Internet.Silent = false
 	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware"}}, "secret-token"))
-	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 7 {
+	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 8 {
 		t.Errorf("messages = %v", got)
 	}
 	if run, _ := b.apply(send); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {

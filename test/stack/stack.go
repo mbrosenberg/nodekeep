@@ -136,6 +136,7 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	if err != nil {
 		return nil, errors.Join(err, public.Close())
 	}
+	s.Identity.Nodekeep = gateway
 	s.run(&http.Server{Handler: gateway}, public)
 	return s, nil
 }

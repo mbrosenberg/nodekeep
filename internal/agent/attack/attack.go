@@ -56,6 +56,10 @@ type Request struct {
 	Embedded bool
 	// Proxied tells whether it says that it comes through the proxy of Cloudflare.
 	Proxied bool
+	// Tunnelled tells whether it says that it comes through Funnel.
+	Tunnelled bool
+	// Browser tells whether a browser has sent it.
+	Browser bool
 }
 
 // Parse reads a line of the access log of Traefik from a time. Its other lines are no requests.
@@ -65,8 +69,9 @@ func Parse(line string, at time.Time) (Request, bool) {
 		ClientAddr, RequestHost, RequestMethod, RequestPath string
 		DownstreamStatus, OriginStatus                      int
 
-		Site string `json:"request_Sec-Fetch-Site"`
-		Ray  string `json:"request_Cf-Ray"`
+		Site   string `json:"request_Sec-Fetch-Site"`
+		Ray    string `json:"request_Cf-Ray"`
+		Funnel string `json:"request_Tailscale-Funnel-Request"`
 	}
 	if json.Unmarshal([]byte(line), &entry) != nil {
 		return Request{}, false
@@ -77,7 +82,7 @@ func Parse(line string, at time.Time) (Request, bool) {
 		// Traefik leads a name with a dot at its end to the same app.
 		Host:   strings.TrimSuffix(strings.ToLower(entry.RequestHost), "."),
 		Method: entry.RequestMethod, Path: strings.ToLower(entry.RequestPath), Status: entry.DownstreamStatus, Time: at,
-		Answered: entry.OriginStatus != 0, Embedded: entry.Site != "" && entry.Site != "none", Proxied: entry.Ray != "",
+		Answered: entry.OriginStatus != 0, Embedded: entry.Site != "" && entry.Site != "none", Proxied: entry.Ray != "", Tunnelled: entry.Funnel != "", Browser: entry.Site != "",
 	}, err == nil
 }
 

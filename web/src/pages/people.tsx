@@ -4,10 +4,10 @@ import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/peopl
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
-import { dayOf } from '../ui/format'
-import { Columns, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm, usePropose } from '../ui/propose'
 import { GroupChoice } from './group-choice'
+import { PasskeyLink, PersonAccess } from './person-access'
 import { titlesOf } from './routes'
 import { usePeople } from './use-people'
 
@@ -33,11 +33,6 @@ function StateOf({ person }: { person: Person }) {
   return person.passkeys.length > 0 ? <Status tone="good">active</Status> : <Status tone="medium">no passkey yet</Status>
 }
 
-function PasskeyLink({ person }: { person: Person }) {
-  if (person.blocked) return null
-  return <ChangeButton word="Make passkey link" subject={`for ${person.name}`} change={{ case: 'makePasskeyLink', value: { person: person.id } }} />
-}
-
 function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
   return (
     <Table
@@ -59,7 +54,7 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
         },
         { title: 'Groups', cell: (person) => titlesOf(person.groups, groups) || <span className="text-muted">none</span> },
         { title: 'Passkeys', wide: true, cell: (person) => person.passkeys.length },
-        { title: 'State', cell: (person) => <StateOf person={person} /> },
+        { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status tone="high">new device</Status> : <StateOf person={person} />) },
         {
           title: '',
           cell: (person) => person.passkeys.length === 0 && <Actions><PasskeyLink person={person} /></Actions>,
@@ -121,6 +116,7 @@ export function PersonPage() {
   return (
     <Page
       title={person?.name ?? 'Person'}
+      text={people.data?.groups.some(({ admins, name }) => admins && person?.groups.includes(name)) ? 'Administrator' : undefined}
       path={path}
       status={person && <StateOf person={person} />}
       actions={person && <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />}
@@ -128,9 +124,10 @@ export function PersonPage() {
       <Load from={people}>
         {({ groups }) =>
           person ? (
-            <Columns side={<Access person={person} />}>
+            <>
+              <PersonAccess person={person} />
               <PersonForm key={JSON.stringify([person.name, person.email, person.groups, person.blocked])} person={person} groups={groups} />
-            </Columns>
+            </>
           ) : (
             <Note title="There is no such person" action={<ButtonLink word="Back" to="/people" />} />
           )
@@ -151,7 +148,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
   }
   return (
     <form onSubmit={save} className="flex flex-col gap-6">
-      <Section title="Person">
+      <Section title="Person" note={person && `User name ${person.username}`}>
         <Fields>
           <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} required />
           <TextField title="Email address" value={draft.email} onChange={(email) => change({ email })} hint="Some apps recognize people by it" />
@@ -168,37 +165,5 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
       )}
       <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>
-  )
-}
-
-/** How a person signs in. */
-function Access({ person }: { person: Person }) {
-  return (
-    <>
-      <Section title="Passkeys" note={`User name ${person.username}`}>
-        <Table
-          label="Passkeys"
-          rows={person.passkeys}
-          rowKey={(passkey) => passkey.id}
-          empty="There is none yet. Make a link, and let them open it on their own device."
-          columns={[
-            { title: 'Passkey', cell: (passkey) => passkey.name },
-            { title: 'Added', cell: (passkey) => passkey.createTime && dayOf(passkey.createTime) },
-            {
-              title: '',
-              cell: (passkey) => (
-                <Actions>
-                  <ChangeButton compact word="Remove" subject={`the passkey ${passkey.name}`} change={{ case: 'removePasskey', value: { personId: person.id, passkeyId: passkey.id } }} />
-                </Actions>
-              ),
-            },
-          ]}
-        />
-      </Section>
-      <div className="flex flex-wrap gap-3">
-        <PasskeyLink person={person} />
-        <ChangeButton word="Sign out" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
-      </div>
-    </>
   )
 }

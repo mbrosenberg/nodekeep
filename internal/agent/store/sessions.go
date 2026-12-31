@@ -51,15 +51,18 @@ type Session struct {
 	// Host is the address of the app that the session is for. It is empty for Nodekeep itself.
 	Host string
 	User
+	// Device is the ID of the one that has signed in.
+	Device string
 	// IdleAt is when the session ends unless it is used, and ExpiresAt when it ends anyway.
 	IdleAt, ExpiresAt time.Time
 }
 
-// CreateSession adds a session, and removes those that have ended by now.
-func (s *Store) CreateSession(ctx context.Context, session Session, now time.Time) error {
+// CreateSession adds a session of a device, and removes those that have ended by now. It returns
+// what is known about the device.
+func (s *Store) CreateSession(ctx context.Context, session Session, device Device, now time.Time) (Device, error) {
 	groups, err := json.Marshal(session.Groups)
 	if err != nil {
-		return err
+		return device, err
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
@@ -77,14 +80,18 @@ func (s *Store) CreateSession(ctx context.Context, session Session, now time.Tim
 			session.Subject, session.Host, maxSessionsPerUser-1); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, subject, host, idle_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-			session.ID, session.Subject, session.Host, session.IdleAt.UnixMicro(), session.ExpiresAt.UnixMicro())
+		device.Subject = session.Subject
+		if err := recognize(ctx, tx, &device, now); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO sessions (id, subject, host, device, idle_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			session.ID, session.Subject, session.Host, device.ID, session.IdleAt.UnixMicro(), session.ExpiresAt.UnixMicro())
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("create session: %w", err)
+		return device, fmt.Errorf("create session: %w", err)
 	}
-	return nil
+	return device, nil
 }
 
 // Session returns the session with the given ID, even if it has expired.
@@ -92,8 +99,8 @@ func (s *Store) Session(ctx context.Context, id string) (Session, error) {
 	session := Session{ID: id}
 	var groups string
 	var idle, expires int64
-	err := s.db.QueryRowContext(ctx, `SELECT subject, host, name, username, email, groups, idle_at, expires_at FROM sessions JOIN users USING (subject) WHERE id = ?`, id).
-		Scan(&session.Subject, &session.Host, &session.Name, &session.Username, &session.Email, &groups, &idle, &expires)
+	err := s.db.QueryRowContext(ctx, `SELECT subject, host, device, name, username, email, groups, idle_at, expires_at FROM sessions JOIN users USING (subject) WHERE id = ?`, id).
+		Scan(&session.Subject, &session.Host, &session.Device, &session.Name, &session.Username, &session.Email, &groups, &idle, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
 	}
@@ -141,10 +148,38 @@ func (s *Store) UpdateUsers(ctx context.Context, users []User) error {
 	})
 }
 
-// DeleteSessionsOf signs a user out everywhere.
-func (s *Store) DeleteSessionsOf(ctx context.Context, subject string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE subject = ?`, subject); err != nil {
-		return fmt.Errorf("delete sessions: %w", err)
+// DeleteSessionsOf signs a user out everywhere, and returns the IDs of the sessions. It forgets
+// the devices that nobody has accepted.
+func (s *Store) DeleteSessionsOf(ctx context.Context, subject string) ([]string, error) {
+	return s.deleteSessions(ctx, "subject", "subject", subject)
+}
+
+// DeleteSessionsOn signs a device out, and returns the IDs of the sessions. It forgets the device
+// if nobody has accepted it.
+func (s *Store) DeleteSessionsOn(ctx context.Context, device string) ([]string, error) {
+	return s.deleteSessions(ctx, "device", "id", device)
+}
+
+func scanID(scan func(...any) error) (id string, err error) {
+	err = scan(&id)
+	return id, err
+}
+
+// deleteSessions removes the sessions, and the unknown devices, that have a value in a column. Those
+// at the identity provider have to end before.
+func (s *Store) deleteSessions(ctx context.Context, ofSession, ofDevice, value string) (ids []string, err error) {
+	err = write(ctx, s.db, func(tx *sql.Tx) error {
+		ids, err = query(ctx, tx, scanID, `DELETE FROM sessions WHERE `+ofSession+` = ? RETURNING id`, value)
+		if err != nil {
+			return err
+		}
+		return execute(ctx, tx,
+			statement{`DELETE FROM provider_sessions WHERE device IN (SELECT id FROM devices WHERE ` + ofDevice + ` = ?)`, []any{value}},
+			statement{`DELETE FROM devices WHERE known = 0 AND ` + ofDevice + ` = ?`, []any{value}},
+		)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("delete sessions: %w", err)
 	}
-	return nil
+	return ids, nil
 }

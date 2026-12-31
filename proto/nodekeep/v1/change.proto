@@ -117,6 +117,8 @@ message Change {
     RestoreFiles restore_files = 87;
     RepairWorkload repair_workload = 88;
     SetOutgoing set_outgoing = 90;
+    SignOutSession sign_out_session = 91;
+    AcceptDevice accept_device = 92;
   }
 }
 

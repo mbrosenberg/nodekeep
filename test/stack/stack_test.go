@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -37,6 +38,8 @@ type browser struct {
 	*testing.T
 	stack  *Stack
 	person fake.Person
+	// from are the headers that Traefik and the browser send with each request.
+	from   http.Header
 	client *http.Client
 	api    nodekeepv1connect.NodekeepServiceClient
 }
@@ -47,8 +50,8 @@ func open(t *testing.T, s *Stack, person fake.Person) *browser {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &browser{T: t, stack: s, person: person}
-	b.client = &http.Client{Jar: jar, CheckRedirect: func(r *http.Request, _ []*http.Request) error {
+	b := &browser{T: t, stack: s, person: person, from: http.Header{}}
+	b.client = &http.Client{Jar: jar, Transport: headers{b}, CheckRedirect: func(r *http.Request, _ []*http.Request) error {
 		if r.URL.Path == "/authorize" {
 			query := r.URL.Query()
 			query.Set("person", b.person.Subject)
@@ -58,6 +61,15 @@ func open(t *testing.T, s *Stack, person fake.Person) *browser {
 	}}
 	b.api = nodekeepv1connect.NewNodekeepServiceClient(b.client, s.URL+"/api")
 	return b
+}
+
+// headers sends those of a browser.
+type headers struct{ b *browser }
+
+func (h headers) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	maps.Copy(r.Header, h.b.from)
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // visit opens a page and returns the address where the browser ends.

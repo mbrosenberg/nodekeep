@@ -92,6 +92,7 @@ type service struct {
 	nodekeepv1connect.UnimplementedGatewayServiceHandler
 	Options
 
+	calls         calls
 	terminals     terminals
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
@@ -117,7 +118,9 @@ type service struct {
 	// goesBack tells that the version from before is about to come back.
 	goesBack atomic.Bool
 	watch    watch
-	health   health
+	// strangers gets something when somebody has signed in from a new device.
+	strangers chan struct{}
+	health    health
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
 	answers   answers
@@ -128,7 +131,8 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
-	// FollowNetworks limits what apps connect to in networks that are new, until Docker ends.
+	// FollowNetworks notices new networks until Docker ends. It limits what apps connect to there,
+	// and tells Traefik that their containers are not at home.
 	FollowNetworks func(context.Context) error
 	// WatchOutgoing counts what apps connect to.
 	WatchOutgoing func(context.Context) error
@@ -147,6 +151,8 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
+	// FollowStrangers sends a message as soon as somebody signs in from a new device.
+	FollowStrangers func(context.Context) error
 	// WatchDisks asks the disks how they are.
 	WatchDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
@@ -156,7 +162,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now()}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), strangers: make(chan struct{}, 1)}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -193,7 +199,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.WatchDisks, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.WatchDisks, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant
@@ -221,6 +227,8 @@ func publicError(ctx context.Context, procedure string, err error) error {
 	var public *fault.Error
 	var known *connect.Error
 	switch {
+	case errors.Is(context.Cause(ctx), errSignIn):
+		return errSignIn // Somebody has ended the session during the call.
 	case err == nil, errors.As(err, &known):
 		return err
 	case ctx.Err() != nil:
