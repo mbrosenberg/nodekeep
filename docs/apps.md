@@ -190,6 +190,7 @@ An app must not be able to take over the node. Nodekeep therefore refuses a Comp
 - mounts a folder within another one that a container can change, if a link leads out of it
 - uses the names, networks, or containers of the platform
 - reads other files, with `include`, `extends`, `env_file`, or a secret from a file
+- starts more than its services: another container before a service with `pre_start`, `jobs`, a program of the node with `provider`, or a model of Docker with `models`
 - builds an image. Let GitHub do that: for a repository without an image, Nodekeep shows the workflow that you need.
 
 Nodekeep checks the file when you save it, and again each time it creates the containers of the app, such as for an update. It starts exactly what it has checked. If the file then means something else than what you have seen, for example because of a variable, the app does not start, and its containers stay as they are. `Restart` and `Start` use the containers as they are, without a new check. Only if a secret has changed does Nodekeep create them again.

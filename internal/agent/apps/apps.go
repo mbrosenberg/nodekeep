@@ -123,12 +123,16 @@ func (f *File) check() error {
 		return err
 	}
 	// Decoding follows aliases and merged mappings like Compose does.
+	type container struct {
+		EnvFile   any `yaml:"env_file"`
+		LabelFile any `yaml:"label_file"`
+	}
 	var file struct {
-		Include  any
-		Services map[string]struct {
+		Include, Jobs any
+		Services      map[string]struct {
 			Extends   any
-			EnvFile   any `yaml:"env_file"`
-			LabelFile any `yaml:"label_file"`
+			container `yaml:",inline"`
+			PreStart  []container `yaml:"pre_start"`
 		}
 	}
 	if err := f.root.Decode(&file); err != nil {
@@ -137,16 +141,21 @@ func (f *File) check() error {
 	if file.Include != nil {
 		return fault.New("include is not possible, because an app is one file")
 	}
+	if file.Jobs != nil {
+		return fault.New("jobs are not possible, because Nodekeep runs services only")
+	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		service := file.Services[name]
 		if service.Extends != nil && !isInFile(service.Extends) {
 			return fault.Newf("%s extends another file, but an app is one file", name)
 		}
-		if service.EnvFile != nil && !isDotenv(service.EnvFile) {
-			return fault.Newf("%s may read .env only, which has the secrets of the app", name)
-		}
-		if service.LabelFile != nil {
-			return fault.Newf("%s reads labels from another file, but an app is one file", name)
+		for _, c := range append(service.PreStart, service.container) {
+			if c.EnvFile != nil && !isDotenv(c.EnvFile) {
+				return fault.Newf("%s may read .env only, which has the secrets of the app", name)
+			}
+			if c.LabelFile != nil {
+				return fault.Newf("%s reads labels from another file, but an app is one file", name)
+			}
 		}
 	}
 	return nil

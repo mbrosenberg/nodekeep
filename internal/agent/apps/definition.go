@@ -162,6 +162,8 @@ type resolved struct {
 		VolumesFrom []string          `json:"volumes_from"`
 		Provider    json.RawMessage   `json:"provider"`
 		APISocket   bool              `json:"use_api_socket"`
+		Models      json.RawMessage   `json:"models"`
+		PreStart    json.RawMessage   `json:"pre_start"`
 		PostStart   []hook            `json:"post_start"`
 		PreStop     []hook            `json:"pre_stop"`
 		DependsOn   map[string]struct {
@@ -258,6 +260,13 @@ func define(app string, data []byte, dir string, protected []string, given map[s
 	}
 	for _, name := range slices.Sorted(maps.Keys(file.Services)) {
 		s := file.Services[name]
+		if s.PreStart != nil {
+			// Each of them is a container with folders and rights of its own.
+			d.refuse(fault.Newf("%s starts another container with pre_start; make it a service, and let %s wait for it with depends_on", name, name))
+		}
+		if s.Models != nil {
+			d.refuse(fault.Newf("%s uses models of Docker, which run outside of the app; run them in a container", name))
+		}
 		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, dns: len(s.DNS) > 0, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
 			service.Container = containerName(app, name)
