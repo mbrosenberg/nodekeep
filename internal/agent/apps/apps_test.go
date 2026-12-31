@@ -109,6 +109,17 @@ func TestSetLeavesOthersAlone(t *testing.T) {
 		if got := file.Settings("db"); !slices.Equal(got, []Setting{{"A", "1"}, {"B", "2"}}) {
 			t.Errorf("%s: db has %v", name, got)
 		}
+		for i := range 2 {
+			if isNew, err := file.Give("web", "TOKEN"); err != nil || isNew != (i == 0) {
+				t.Errorf("%s: Give() = %t, %v", name, isNew, err)
+			}
+			file = parse(t, file.String())
+		}
+		web, _ := file.Uses("web")
+		db, _ := file.Uses("db")
+		if !slices.Equal(web, []string{"TOKEN"}) || len(db) != 0 {
+			t.Errorf("%s: web uses %v, and db uses %v", name, web, db)
+		}
 	}
 }
 
@@ -708,5 +719,37 @@ func TestReplaceImagesOfVariables(t *testing.T) {
 				t.Errorf("ReplaceImages() = %v, %v\n%swant %v\n%s", values, err, got, test.values, want)
 			}
 		})
+	}
+}
+
+// A service gets a secret only if the variable has its name.
+func TestGive(t *testing.T) {
+	for text, want := range map[string]bool{
+		"services: {web: {image: a}}":                                    true,
+		"services: {web: {image: a, environment: {OTHER: '${TOKEN}'}}}":  true,
+		"services: {web: {image: a, environment: {TOKEN: ''}}}":          true,
+		"services: {web: {image: a, environment: [TOKEN]}}":              true,
+		"services: {web: {image: a, environment: {TOKEN: '${OTHER}'}}}":  false,
+		"services: {web: {image: a, environment: ['TOKEN=${TOKEN:-}']}}": false,
+		"services: {web: {image: a, env_file: .env}}":                    false,
+	} {
+		file := parse(t, text)
+		if got, err := file.Give("web", "TOKEN"); err != nil || got != want {
+			t.Errorf("%s: Give() = %t, %v", text, got, err)
+		}
+		if names, all := parse(t, file.String()).Uses("web"); want && (all || !slices.Contains(names, "TOKEN")) {
+			t.Errorf("%s: web does not get it in\n%s", text, file)
+		}
+	}
+	if _, err := parse(t, "services: {web: {image: a}}").Give("db", "TOKEN"); err == nil {
+		t.Error("Give() to a service that does not exist has worked")
+	}
+}
+
+func TestIsSecret(t *testing.T) {
+	for name, want := range map[string]bool{"DB_PASSWORD": true, "SMTP_PWD": true, "SESSION_SALT": true, "auth_cookie": true, "TITLE": false, "DB_HOST": false} {
+		if got := IsSecret(name); got != want {
+			t.Errorf("IsSecret(%q) = %t", name, got)
+		}
 	}
 }

@@ -68,6 +68,8 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 // ImageDetail is what an image says about itself.
 type ImageDetail struct {
 	User string
+	// Architecture is for which processors it is made, such as "arm64". An image can say anything.
+	Architecture string
 	// Digests are those with which registries know it, such as "sha256:...". Names have them
 	// with their repository, such as "ghcr.io/example/photos@sha256:...". An image that was built
 	// here, and that no registry has, has none.
@@ -77,14 +79,15 @@ type ImageDetail struct {
 // Image returns an image on this node by its name or its ID.
 func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
 	var image struct {
-		ID          string `json:"Id"`
-		RepoDigests []string
-		Config      struct{ User string }
+		ID           string `json:"Id"`
+		RepoDigests  []string
+		Architecture string
+		Config       struct{ User string }
 	}
 	if err := c.getJSON(ctx, "/images/"+name+"/json", nil, &image); err != nil {
 		return ImageDetail{}, err
 	}
-	detail := ImageDetail{User: image.Config.User, Digests: digestsOf(image.RepoDigests), Names: image.RepoDigests}
+	detail := ImageDetail{User: image.Config.User, Architecture: image.Architecture, Digests: digestsOf(image.RepoDigests), Names: image.RepoDigests}
 	// Where containerd stores the images, each one has its own ID as a digest, also without a registry.
 	if len(detail.Digests) == 1 && detail.Digests[0] == image.ID {
 		local, err := c.builtHere(ctx, name)

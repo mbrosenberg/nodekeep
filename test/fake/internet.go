@@ -54,6 +54,8 @@ type Internet struct {
 	Foreign []string
 	// Newest is the latest release of Nodekeep.
 	Newest string
+	// Attacked are the vulnerabilities that somebody uses.
+	Attacked []string
 	// Silent tells that the service for push messages does not take any.
 	Silent bool
 	// Deaf tells that the service for the sign of life does not take any.
@@ -73,6 +75,8 @@ type Internet struct {
 	asked int
 	// messages are the titles of those that have arrived.
 	messages []string
+	// text is what the last one says.
+	text string
 	// signs is how many signs of life have arrived.
 	signs int
 }
@@ -101,7 +105,7 @@ volumes:
 // NewInternet returns some repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
-		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{}, Troubles: map[string]int{},
+		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{}, Attacked: []string{"CVE-2099-0101"}, Troubles: map[string]int{},
 		Files: map[string]string{
 			"example/budget/compose.yaml":        "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
 			"example/budget/Dockerfile":          "FROM scratch\n",
@@ -147,7 +151,11 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	case "signs.example.com":
 		n.sign(answer, r)
 	case "www.cisa.gov":
-		_, _ = answer.WriteString(`{"vulnerabilities":[{"cveID":"CVE-2099-0101"}]}`)
+		var known []map[string]string
+		for _, id := range n.Attacked {
+			known = append(known, map[string]string{"cveID": id})
+		}
+		_ = json.NewEncoder(answer).Encode(map[string]any{"vulnerabilities": known})
 	case "epss.empiricalsecurity.com":
 		list := gzip.NewWriter(answer)
 		_, _ = list.Write([]byte("#model_version:v1\ncve,epss,percentile\nCVE-2099-0101,0.92,0.99\nCVE-2099-0201,0.06,0.5\nCVE-2099-0301,0.004,0.1\n"))
@@ -180,12 +188,12 @@ func refuse(w http.ResponseWriter, r *http.Request, status int) {
 func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var message struct{ Title string }
+	var message struct{ Title, Message string }
 	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	n.messages = append(n.messages, message.Title)
+	n.messages, n.text = append(n.messages, message.Title), message.Message
 	respond(w, http.StatusOK, map[string]string{})
 }
 
@@ -228,6 +236,13 @@ func (n *Internet) Messages() []string {
 	messages := n.messages
 	n.messages = nil
 	return messages
+}
+
+// Text returns what the last push message says.
+func (n *Internet) Text() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.text
 }
 
 // cloudflare has the zone example.dev.

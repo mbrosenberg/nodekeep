@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -24,7 +25,13 @@ const (
 )
 
 func (s *service) PlanChange(ctx context.Context, req *connect.Request[nodekeepv1.PlanChangeRequest]) (*connect.Response[nodekeepv1.PlanChangeResponse], error) {
-	plan, err := s.Changes.Plan(ctx, callerFrom(ctx).User, req.Msg.GetChange())
+	var plan *nodekeepv1.Plan
+	var err error
+	if user := callerFrom(ctx).User; req.Msg.GetRetryRunId() != "" {
+		plan, err = s.Changes.PlanAgain(ctx, user, req.Msg.GetRetryRunId())
+	} else {
+		plan, err = s.Changes.Plan(ctx, user, req.Msg.GetChange())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +71,7 @@ func (s *service) GetRunResult(ctx context.Context, req *connect.Request[nodekee
 
 func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1.StreamRunRequest], stream *connect.ServerStream[nodekeepv1.StreamRunResponse]) error {
 	id, sent := req.Msg.GetRunId(), 0
+	explained := false
 	for {
 		// The channel comes first: what changes after this line wakes the loop again.
 		var changed <-chan struct{}
@@ -92,8 +100,14 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 				response.Run.Trial = &nodekeepv1.Trial{Question: trial.Text, EndTime: timestamppb.New(trial.Until)}
 			}
 		}
-		for _, line := range lines {
-			response.Lines = append(response.Lines, &nodekeepv1.RunLogLine{Time: timestamppb.New(line.Time), Level: levels[line.Level], Text: line.Text})
+		response.Run.CanRetry = s.Changes.CanRetry(id)
+		response.Lines = linesToProto(lines)
+		if !explained && (running == nil || running.Explained()) {
+			crashes, err := s.Store.Crashes(ctx, id)
+			if err != nil {
+				return err
+			}
+			explained, response.Crashes = true, crashesToProto(crashes)
 		}
 		if err := stream.Send(response); err != nil {
 			return err
@@ -211,7 +225,33 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 		result.EndTime = timestamppb.New(*run.FinishedAt)
 	}
 	for step := range slices.Values(run.Steps) {
-		result.Steps = append(result.Steps, &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status]})
+		item := &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status], GoesBack: step.GoesBack, Result: step.Result}
+		if step.Took > 0 {
+			item.Took = durationpb.New(step.Took)
+		}
+		result.Steps = append(result.Steps, item)
 	}
 	return result
+}
+
+func linesToProto(lines []store.Line) []*nodekeepv1.RunLogLine {
+	var list []*nodekeepv1.RunLogLine
+	for _, line := range lines {
+		item := &nodekeepv1.RunLogLine{Level: levels[line.Level], Text: line.Text}
+		if !line.Time.IsZero() {
+			item.Time = timestamppb.New(line.Time)
+		}
+		list = append(list, item)
+	}
+	return list
+}
+
+func crashesToProto(crashes []store.Crash) []*nodekeepv1.CrashReport {
+	var list []*nodekeepv1.CrashReport
+	for _, crash := range crashes {
+		list = append(list, &nodekeepv1.CrashReport{
+			Container: crash.Container, Workload: crash.Workload, Reason: crash.Reason, Hint: crash.Hint, MissingVariable: crash.Missing, Lines: linesToProto(crash.Lines),
+		})
+	}
+	return list
 }

@@ -45,6 +45,10 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
 		Problem: problemOf(container, detail), Isolation: isolation(detail.Confinement),
 	}
+	// A run has looked at its last lines too, so it knows more than Docker.
+	if reason, ok := s.crashesOf(ctx, containers[i:i+1])[name]; ok && response.GetProblem() != nil {
+		response.Problem.Title = strings.TrimSuffix(reason, ".")
+	}
 	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {
 			response.Workload, response.WorkloadTitle, response.Service = w.name, w.title, container.Service

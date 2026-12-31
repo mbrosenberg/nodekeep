@@ -101,7 +101,7 @@ test('keeps all that somebody has entered if a new app does not work', async ({ 
   await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
   await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Add Our board', { status: 'failed' })
+  await ended(page, 'Add Our board', { status: 'failed, went back' })
 
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Set up Board' })).toBeVisible()
@@ -292,7 +292,7 @@ test('goes back to the file if a change does not work', async ({ page }) => {
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos-broken:1'))
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Edit Photos', { status: 'failed' })
+  await ended(page, 'Edit Photos', { status: 'failed, went back' })
   await ok(page)
   await expect(file).toHaveValue(/example\/photos-broken:1/)
 

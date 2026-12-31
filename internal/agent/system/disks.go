@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,14 +22,29 @@ import (
 
 // Disk is a disk of the node, or an SD card.
 type Disk struct {
-	// Title is for example "NVMe disk".
-	Title, Model string
-	Size         uint64
-	Mounts       []Mount
-	// Healthy is nil if the disk does not say it.
-	Healthy *bool
+	// ID stays the same if the disk gets another place on the node.
+	ID string
+	// Title is for example "NVMe disk", and Label what the user has called it, if anything. Serial
+	// is the number that is printed on it.
+	Title, Model, Label, Serial string
+	Size                        uint64
+	Mounts                      []Mount
+	Condition
+	// Answered tells that the disk has said how it is, and Asleep that nobody has asked it,
+	// because that would wake it.
+	Answered, Asleep bool
+}
+
+// Condition is how a disk says that it is.
+type Condition struct {
+	// Healthy is nil if the disk does not say it. Reason says why it is not.
+	Healthy *bool  `json:"healthy,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 	// Worn is how much of its life is used, in percent, and Temperature in degrees Celsius.
-	Worn, Temperature *int
+	Worn        *int `json:"worn,omitempty"`
+	Temperature *int `json:"temperature,omitempty"`
+	// Damaged is how many of its sectors cannot be read any more, or were replaced by others.
+	Damaged *uint64 `json:"damaged,omitempty"`
 }
 
 // Mount is a file system of a disk.
@@ -46,6 +62,7 @@ type block struct {
 	Mounts           []string `json:"mountpoints"`
 	FileSystem       string   `json:"fstype"`
 	Label, UUID      string
+	Serial, WWN      string
 	Children         []block
 }
 
@@ -86,8 +103,40 @@ func (b block) title() string {
 	return "Disk"
 }
 
+// id returns a name that only this disk has. Some enclosures give all their disks the same
+// serial number.
+func (b block) id() string {
+	return strings.Join(strings.Fields(cmp.Or(b.WWN, b.Serial, b.Name)+" "+b.Model+" "+strconv.FormatUint(b.Size, 10)), "-")
+}
+
+// label returns what the user has called the disk. Only a file system that is in use says so: the
+// parts of a RAID have the name of the node, and a stick that somebody has plugged in can have
+// any name. Those of the disk that the node starts from say nothing.
+func (b block) label() string {
+	if b.holds("/") {
+		return ""
+	}
+	name := ""
+	if slices.ContainsFunc(b.Mounts, func(path string) bool { return strings.HasPrefix(path, "/") }) {
+		name = b.Label
+	}
+	for _, child := range b.Children {
+		name = cmp.Or(name, child.label())
+	}
+	return name
+}
+
+// holds reports whether something on the disk is mounted at a path.
+func (b block) holds(path string) bool {
+	return slices.Contains(b.Mounts, path) || slices.ContainsFunc(b.Children, func(child block) bool { return child.holds(path) })
+}
+
 func (s *System) measure(path string) (Mount, error) {
-	disk, err := host.Statfs(s.path(path))
+	measure := s.Statfs
+	if measure == nil {
+		measure = func(path string) (host.Filesystem, error) { return host.Statfs(s.path(path)) }
+	}
+	disk, err := measure(path)
 	return Mount{Path: path, Total: disk.Total, Used: disk.Total - disk.Available}, err
 }
 
@@ -137,24 +186,35 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 	return systems, nil
 }
 
-// Disks returns those of the node.
-func (s *System) Disks(ctx context.Context) ([]Disk, error) {
+// Disks returns those of the node. It asks those that ask chooses by their ID how they are,
+// unless they sleep.
+func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ids := map[string]int{}
+	for _, device := range devices {
+		ids[device.id()]++
+	}
 	disks := make([]Disk, len(devices))
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
-		disks[i] = Disk{Title: device.title(), Model: strings.TrimSpace(device.Model), Size: device.Size, Mounts: device.mounts(s.measure)}
-		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+		id := device.id()
+		if ids[id] > 1 {
+			id += "-" + device.Name
+		}
+		disks[i] = Disk{ID: id, Title: device.title(), Model: strings.TrimSpace(device.Model), Label: device.label(), Serial: strings.TrimSpace(device.Serial), Size: device.Size, Mounts: device.mounts(s.measure)}
+		if ask(id) {
+			jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+		}
 	}
 	jobs.Wait()
 	return disks, nil
 }
 
 func (s *System) devices(ctx context.Context) ([]block, error) {
-	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS,FSTYPE,LABEL,UUID")
+	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,MODEL,TRAN,ROTA,MOUNTPOINTS,FSTYPE,LABEL,UUID,SERIAL,WWN")
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +241,10 @@ func (s *System) examine(ctx context.Context, device block, disk *Disk) {
 		var a, b int
 		if _, err := fmt.Sscanf(s.line("/sys/block/"+device.Name+"/device/life_time"), "0x%x 0x%x", &a, &b); err == nil && max(a, b) > 0 {
 			worn, healthy := min((max(a, b)-1)*10, 100), max(a, b) <= 10
-			disk.Title, disk.Worn, disk.Healthy = "eMMC", &worn, &healthy
+			disk.Title, disk.Answered, disk.Worn, disk.Healthy = "eMMC", true, &worn, &healthy
+			if !healthy {
+				disk.Reason = "It has used up its life."
+			}
 		}
 		return
 	}
@@ -190,30 +253,125 @@ func (s *System) examine(ctx context.Context, device block, disk *Disk) {
 	if errors.As(err, &exit) { // It tells of problems with its exit code.
 		output = exit.Output
 	}
-	var report struct {
-		Status      *struct{ Passed bool } `json:"smart_status"`
-		Temperature *struct{ Current int } `json:"temperature"`
-		NVMe        *struct {
-			Used *int `json:"percentage_used"`
-		} `json:"nvme_smart_health_information_log"`
-		Endurance *struct {
-			Used *int `json:"current_percent"`
-		} `json:"endurance_used"`
-	}
+	var report smartReport
 	if json.Unmarshal(output, &report) != nil {
 		return
 	}
-	if report.Status != nil {
-		disk.Healthy = &report.Status.Passed
+	disk.Condition = report.condition()
+	disk.Answered = disk.Condition != Condition{}
+	// It ends with the same code if it cannot open the disk, but that is an error.
+	disk.Asleep = !disk.Answered && command.ExitCode(err) == smartAsleep &&
+		!slices.ContainsFunc(report.Smartctl.Messages, func(message smartMessage) bool { return message.Severity == "error" })
+}
+
+// smartAsleep is how smartctl ends if a disk sleeps.
+const smartAsleep = 2
+
+// smartReport is what smartctl says about a disk.
+type smartReport struct {
+	Smartctl struct{ Messages []smartMessage }
+	Status   *struct{ Passed bool } `json:"smart_status"`
+	// Attributes are those of a disk with SATA.
+	Attributes struct{ Table []smartAttribute } `json:"ata_smart_attributes"`
+	// Grown is how many sectors of a disk with SAS were replaced.
+	Grown       *uint64                `json:"scsi_grown_defect_list"`
+	Temperature *struct{ Current int } `json:"temperature"`
+	NVMe        *struct {
+		Warning int     `json:"critical_warning"`
+		Used    *int    `json:"percentage_used"`
+		Errors  *uint64 `json:"media_errors"`
+	} `json:"nvme_smart_health_information_log"`
+	Endurance *struct {
+		Used *int `json:"current_percent"`
+	} `json:"endurance_used"`
+}
+
+type smartMessage struct{ Severity string }
+
+type smartAttribute struct {
+	ID         int
+	Name       string
+	WhenFailed string `json:"when_failed"`
+	Raw        struct{ String string }
+}
+
+// Attributes of sectors that were replaced, and of those that cannot be read and wait for that.
+const (
+	replacedSectors = 5
+	waitingSectors  = 197
+)
+
+// The bits of the warning of an NVMe disk.
+const (
+	nvmeNoSpare = 1 << iota
+	nvmeTemperature
+	nvmeUnreliable
+	nvmeReadOnly
+)
+
+func (r smartReport) condition() Condition {
+	var result Condition
+	var failed []string
+	for _, attribute := range r.Attributes.Table {
+		if attribute.WhenFailed == "now" {
+			failed = append(failed, strings.ReplaceAll(attribute.Name, "_", " "))
+		}
+		if attribute.ID != replacedSectors && attribute.ID != waitingSectors {
+			continue
+		}
+		// Some disks put more numbers behind the first one.
+		first, _, _ := strings.Cut(attribute.Raw.String, " ")
+		if number, err := strconv.ParseUint(first, 10, 64); err == nil {
+			if result.Damaged != nil {
+				number += *result.Damaged
+			}
+			result.Damaged = &number
+		}
 	}
-	if report.Temperature != nil && report.Temperature.Current > 0 {
-		disk.Temperature = &report.Temperature.Current
+	if r.Grown != nil {
+		result.Damaged = r.Grown
 	}
-	if report.Endurance != nil {
-		disk.Worn = report.Endurance.Used
-	} else if report.NVMe != nil {
-		disk.Worn = report.NVMe.Used
+	if r.Temperature != nil && r.Temperature.Current > 0 {
+		result.Temperature = &r.Temperature.Current
 	}
+	warning := 0
+	if r.NVMe != nil {
+		warning, result.Worn, result.Damaged = r.NVMe.Warning, r.NVMe.Used, r.NVMe.Errors
+	}
+	if r.Endurance != nil {
+		result.Worn = r.Endurance.Used
+	}
+	if r.Status == nil {
+		return result
+	}
+	// A disk that is only too hot now is not about to fail.
+	healthy := r.Status.Passed || warning == nvmeTemperature
+	result.Healthy = &healthy
+	if healthy {
+		return result
+	}
+	var reasons []string
+	if result.Damaged != nil && *result.Damaged > 0 {
+		number := math.MaxInt32
+		if damaged := *result.Damaged; damaged <= math.MaxInt32 {
+			number = int(damaged)
+		}
+		reasons = append(reasons, "It reports "+text.Count(number, "damaged sector", "damaged sectors")+".")
+	}
+	if warning&nvmeNoSpare != 0 {
+		reasons = append(reasons, "It has hardly any spare memory left.")
+	}
+	if warning&nvmeUnreliable != 0 {
+		reasons = append(reasons, "Its memory is not reliable any more.")
+	}
+	if warning&nvmeReadOnly != 0 {
+		reasons = append(reasons, "Nothing can be written to it any more.")
+	}
+	if len(failed) > 0 && len(reasons) == 0 {
+		reasons = append(reasons, "These values are too bad: "+strings.Join(failed, ", ")+".")
+	}
+	result.Reason = cmp.Or(strings.Join(reasons, " "), "It says so itself, but not why.")
+	return result
 }
 
 const (

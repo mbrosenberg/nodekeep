@@ -1,11 +1,12 @@
+import type { MessageInitShape } from '@bufbuild/protobuf'
 import { useMutation } from '@tanstack/react-query'
-import { type LinkProps, useRouter } from '@tanstack/react-router'
+import { type AnyRouter, type LinkProps, useRouter } from '@tanstack/react-router'
 import { api, type Change, follow, messageOf } from '../api'
-import { RunStatus } from '../gen/nodekeep/v1/change_pb'
+import { type PlanChangeRequestSchema, RunStatus } from '../gen/nodekeep/v1/change_pb'
 import { useAsk } from './ask-context'
-import { forgetSaved, isSavedBy } from './draft'
+import { forgetSaved, isSavedBy, moveSaved } from './draft'
 import { useNotice } from './notice-context'
-import { type Then, useLeave, wayTo } from './way-back'
+import { type Then, useLeave, type Way, wayTo } from './way-back'
 
 /** Forgets what is in a form once its run has saved it, also if nobody watches the run. */
 async function forgetOnceSaved(run: string) {
@@ -24,25 +25,21 @@ async function forgetOnceSaved(run: string) {
   })
 }
 
-/**
- * Makes a change at once, and shows its run. It only asks before what nothing can take back.
- * The page of the run leads back to this one. then names another page for a run that has succeeded.
- * A form passes its savedBy, to begin with what is saved after that.
- */
-export function usePropose(then?: Then, savedBy?: (run: string) => void) {
+/** Plans something, applies it, and shows its run. way is where the run leads once it has succeeded. */
+function useRuns<T>(request: (chosen: T) => MessageInitShape<typeof PlanChangeRequestSchema>, wayOf: (router: AnyRouter) => Way | undefined, savedBy?: (run: string, chosen: T) => void) {
   const router = useRouter()
   const notice = useNotice()
   const ask = useAsk()
   return useMutation({
-    mutationFn: async (change: Change) => {
+    mutationFn: async (chosen: T) => {
       const from = router.state.location
-      const way = then && wayTo(router, then)
-      const { plan } = await api.planChange({ change: { change } })
+      const way = wayOf(router)
+      const { plan } = await api.planChange(request(chosen))
       if (!plan) throw new Error('There is no plan')
       if (plan.final && !(await ask(plan))) return
       const { run } = await api.applyPlan({ planId: plan.id, agreed: plan.final })
       const id = run?.id ?? ''
-      savedBy?.(id)
+      savedBy?.(id, chosen)
       if (isSavedBy(id)) void forgetOnceSaved(id)
       const link = { to: '/runs/$id', params: { id } } as const
       // Whoever has gone on in the meantime comes back to there.
@@ -54,6 +51,21 @@ export function usePropose(then?: Then, savedBy?: (run: string) => void) {
     onError: (error) => notice(messageOf(error)),
   })
 }
+
+/**
+ * Makes a change at once, and shows its run. It only asks before what nothing can take back.
+ * The page of the run leads back to this one. then names another page for a run that has succeeded.
+ * A form passes its savedBy, to begin with what is saved after that.
+ */
+export const usePropose = (then?: Then, savedBy?: (run: string) => void) => useRuns((change: Change) => ({ change: { change } }), (router) => then && wayTo(router, then), savedBy)
+
+/** Tries the change of a failed run again, from the page of that run. A form behind it waits for the new run. */
+export const useRetry = () =>
+  useRuns(
+    (run: string) => ({ retryRunId: run }),
+    (router) => router.history.location.state.way,
+    (next, run) => moveSaved(run, next),
+  )
 
 /** What a form needs. Once it is saved or canceled, it leads to where it was opened from, or to its parent. */
 export const useForm = (parent: LinkProps, savedBy: (run: string) => void) => ({ propose: usePropose({ leave: parent }, savedBy), cancel: useLeave(parent) })

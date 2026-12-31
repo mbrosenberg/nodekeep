@@ -276,7 +276,7 @@ func TestRepairIsInterrupted(t *testing.T) {
 // TestRepairWaitsForTheDisk repairs an app as soon as the disk with the backups is there again.
 func TestRepairWaitsForTheDisk(t *testing.T) {
 	s, b, photo := withBackups(t)
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "hardware", "release"}}, ""))
 	b.must(backUp("photos", "recipes"))
 	write(t, photo, "today")
 	id := b.killDuring(restoreApp(b.saved("photos")[0].GetId(), false), with(before(resticBack), func() { write(t, photo, "half") }))
