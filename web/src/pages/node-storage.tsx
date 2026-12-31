@@ -2,13 +2,12 @@ import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count, part, sum, when } from '../ui/format'
+import { bytes, count, listOf, part, sum, when } from '../ui/format'
 import { Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
 import { CleanUpNode } from './health-notes'
-import { list } from './move'
 import { NodeFrame } from './node'
 import { useAppSizes } from './use-app-sizes'
 import { UseDisk } from './use-disk'
@@ -135,7 +134,7 @@ const wantsOther = [DiskHealth.WEAK, DiskHealth.FAILING]
 /** others tells that there is another disk in use to which data can go. */
 function Action({ disk, others }: { disk: Disk; others: boolean }) {
   const goBack = disk.waysBack.length > 0 && (
-    <ChangeButton word="Go back" subject={`to the old copy of ${list(disk.waysBack.map(({ title }) => title))}`} change={{ case: 'moveData', value: { back: disk.waysBack.flatMap(({ back }) => back) } }} />
+    <ChangeButton word="Go back" subject={`to the old copy of ${listOf(disk.waysBack.map(({ title }) => title))}`} change={{ case: 'moveData', value: { back: disk.waysBack.flatMap(({ back }) => back) } }} />
   )
   // It can only be removed once no app has data on it.
   if (disk.hasData && !disk.blocked && (disk.name || others)) {

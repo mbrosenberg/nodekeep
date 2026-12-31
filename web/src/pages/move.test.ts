@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { MovableAppSchema, MoveTargetSchema } from '../gen/nodekeep/v1/node_pb'
-import { about, contentOf, list, moving, sizeOf, timesOf } from './move'
+import { about, contentOf, moving, sizeOf, timesOf } from './move'
 
 const gigabyte = 2n ** 30n
 const films = create(MovableAppSchema, { name: 'films', parts: [{ disk: 'media', path: '/srv/media/films' }] })
@@ -42,10 +42,9 @@ test('estimates the time from the slower disk', () => {
   expect(first?.rest).toBeGreaterThan(60_000)
 })
 
-test('writes times and names', () => {
+test('writes times', () => {
   expect(about(4000)).toBe('1 min')
   expect(about(6 * 60_000)).toBe('6 min')
   expect(about(59.6 * 60_000)).toBe('1 h')
   expect(about(188 * 60_000)).toBe('3 h 10 min')
-  expect(list(['Films', 'Photos', 'Wiki'])).toBe('Films, Photos and Wiki')
 })

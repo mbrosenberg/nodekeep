@@ -82,6 +82,8 @@ type place struct {
 	folder, title string
 	// hidden are names in it that belong to another place.
 	hidden []string
+	// held reports whether a run has a lock right now.
+	held func(locks ...string) bool
 	holdings
 }
 
@@ -111,13 +113,17 @@ func (p *place) locks(names ...string) []string {
 	return locks
 }
 
-// apart refuses a path to a disk in use that is in the folder of the place. The disk is a place of its
-// own, which is only there together with the disk.
+// apart refuses a path to another place that is in the folder of this one: a disk in use, which is only
+// there together with the disk, or the volumes that Nodekeep has brought here.
 func (p *place) apart(name string) error {
-	if first, _, _ := strings.Cut(name, "/"); slices.Contains(p.hidden, first) {
-		return fault.Newf("%s is a disk of its own.", titleOf(first))
+	first, _, _ := strings.Cut(name, "/")
+	switch {
+	case !slices.Contains(p.hidden, first):
+		return nil
+	case first == host.VolumesFolder:
+		return fault.New("The volumes of apps are here. Each of them is a place of its own.")
 	}
-	return nil
+	return fault.Newf("%s is a disk of its own.", titleOf(first))
 }
 
 // openPlace opens the place that a path is in, and returns the rest of the path. It looks each time
@@ -135,7 +141,7 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 	if err != nil {
 		return nil, "", err
 	}
-	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), holdings: h}
+	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), held: s.Changes.Locked, holdings: h}
 	if p.volume != "" {
 		i := slices.IndexFunc(h.volumes, func(v docker.Volume) bool { return v.Name == p.volume })
 		if i < 0 {
@@ -144,33 +150,44 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 		if h.volumes[i].Folder == "" {
 			return nil, "", fault.New("This volume has no files of its own on this node.")
 		}
-		p.folder, p.title = h.volumes[i].Folder, p.volume
-		p.Place, err = files.OpenVolume(p.folder)
-		return p, name, err
-	}
-	if p.title, err = s.titleOfFolder(h, p.folder); err != nil {
-		return nil, "", err
-	}
-	if p.folder == filesFolder {
-		p.hidden = slices.Collect(maps.Keys(h.disks))
+		p.folder, p.title = cmp.Or(h.volumes[i].Device, h.volumes[i].Folder), p.volume
+		p.Place, err = s.openVolume(h.volumes[i])
+	} else {
+		if p.title, err = s.titleOfFolder(h, p.folder); err != nil {
+			return nil, "", err
+		}
+		if host.Within(p.folder, filesFolder) {
+			p.hidden = []string{host.VolumesFolder}
+		}
+		if p.folder == filesFolder {
+			p.hidden = slices.AppendSeq(p.hidden, maps.Keys(h.disks))
+		}
 		if err := p.apart(name); err != nil {
 			return nil, "", err
 		}
+		p.Place, err = files.Open(s.rootOf(p.folder), p.folder)
 	}
-	if p.Place, err = files.Open(s.rootOf(p.folder), p.folder); err != nil {
-		return nil, "", err
-	}
-	// Without its disk, the folder is another one. So this looks after the folder is open.
-	for disk, used := range h.disks {
-		if !host.Within(p.folder, system.DiskFolder(disk)) {
-			continue
-		}
-		if trouble := s.troubleOf(ctx, disk, used); trouble != nil {
-			p.close()
+	// Without its disk, the folder is another one, or not there. So this looks after the folder is open.
+	if disk := diskAt(h.disks, p.folder); disk != "" {
+		if trouble := s.troubleOf(ctx, disk, h.disks[disk]); trouble != nil {
+			if err == nil {
+				p.close()
+			}
 			return nil, "", fault.Newf("The disk %s %s. %s", titleOf(disk), trouble.state, trouble.advice)
 		}
 	}
+	if err != nil {
+		return nil, "", err
+	}
 	return p, name, nil
+}
+
+// openVolume opens the folder of a volume, which Docker or Nodekeep has made.
+func (s *service) openVolume(volume docker.Volume) (files.Place, error) {
+	if volume.Moved() {
+		return files.Open(s.rootOf(volume.Device), volume.Device)
+	}
+	return files.OpenVolume(volume.Folder)
 }
 
 // rootOf returns where the folders of the node are. Nodekeep has its own somewhere else in tests.
@@ -266,6 +283,13 @@ func (p *place) locked(name string, whole bool) error {
 		return fault.Newf("The database %s of %s runs and has its files here. Every change from outside could damage it. Stop %s first.", apps.DatabaseTitle(user.container.Image), user.title, user.container.Name)
 	}
 	at := path.Join(p.folder, name)
+	moves := whole && slices.ContainsFunc(inside, func(user folderUser) bool { return p.held(dataLock(user.folder)) })
+	for folder := at; host.Within(folder, p.folder) && !moves; folder = path.Dir(folder) {
+		moves = p.held(dataLock(folder))
+	}
+	if moves {
+		return fault.Of(connect.CodeUnavailable, "The data of an app goes to another disk right now, and this belongs to it. Try it again afterwards.")
+	}
 	for _, target := range p.places.all() {
 		if folder, _ := backupFolder(*target, p.disks); folder != "" && (host.Within(at, folder) || whole && host.Within(folder, at)) {
 			return fault.New("The backups are here, and only Nodekeep may change them.")

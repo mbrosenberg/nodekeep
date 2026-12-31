@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,12 +116,7 @@ func withArchive(t *testing.T) (*Stack, *browser, string) {
 // withoutFilms does something while the disk of withArchive is away, together with its files.
 func (s *Stack) withoutFilms(b *browser, do func()) {
 	b.Helper()
-	folder := filepath.Join(s.Host.Root, "srv/films")
-	aside := folder + "-away"
 	s.unplug(b)
-	if err := errors.Join(os.Rename(folder, aside), os.Mkdir(folder, 0o750)); err != nil {
-		b.Fatal(err)
-	}
 	do()
 	s.replug(b)
 	b.eventually("the disk is back", func() bool {
@@ -130,9 +124,6 @@ func (s *Stack) withoutFilms(b *browser, do func()) {
 		disk := b.disks()["Films"]
 		return !disk.GetMissing() && disk.GetBlocked() == ""
 	})
-	if err := errors.Join(os.Remove(folder), os.Rename(aside, folder)); err != nil {
-		b.Fatal(err)
-	}
 }
 
 func TestFilePlaces(t *testing.T) {

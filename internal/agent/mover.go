@@ -37,8 +37,8 @@ const (
 	// makes the time shorter in which they do not answer.
 	longPass  = 10 * time.Minute
 	maxPasses = 3
-	// tellPause is the time between two lines about how far a copy is.
-	tellPause = time.Minute
+	// progressPause is the time between two lines about how far a copy is.
+	progressPause = time.Minute
 )
 
 // dataMove is data of apps on its way to another place.
@@ -308,7 +308,7 @@ func (m *mover) checkSpace(ctx context.Context, run *change.Run) error {
 		needs[shared] += size.Bytes - min(size.Bytes, kept[item.Base].Size)
 	}
 	for shared, need := range needs {
-		space, err := m.System.Space(mounts[shared])
+		space, err := m.System.Measure(mounts[shared])
 		if err != nil {
 			return err
 		}
@@ -421,13 +421,13 @@ func (m *mover) teller(ctx context.Context, run *change.Run, done string, stop c
 	began, told := time.Now(), time.Now()
 	return func(bytes uint64) {
 		so += bytes
-		if time.Since(told) < tellPause || ctx.Err() != nil {
+		if time.Since(told) < progressPause || ctx.Err() != nil {
 			return
 		}
 		told = time.Now()
 		run.Log(progressOf(so, total, told.Sub(began), done))
 		for mount, title := range mounts {
-			space, err := m.System.Space(mount)
+			space, err := m.System.Measure(mount)
 			if err == nil && stop != nil && space.Total-space.Used < reserveOf(space.Total)/2 {
 				stop(fault.Newf("There is hardly any space left on %s, because something else has filled it.", title))
 			}
@@ -724,6 +724,7 @@ func (m dataMove) reversed() dataMove {
 // settle brings everything to its new place, however far an earlier attempt has come. The apps stand
 // still meanwhile, and their containers are new afterwards.
 func (m *mover) settle(ctx context.Context, run *change.Run) error {
+	defer m.uploads.forget()
 	for _, app := range m.move.Apps {
 		var items []movingItem
 		for _, item := range m.move.Items {
@@ -1039,7 +1040,7 @@ func (s *service) planRepairMove(ctx context.Context, user store.User, c *nodeke
 }
 
 // dataTopics are what is different after a move.
-var dataTopics = []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_DOCKER, nodekeepv1.Topic_TOPIC_BACKUPS}
+var dataTopics = []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_DOCKER, nodekeepv1.Topic_TOPIC_BACKUPS, nodekeepv1.Topic_TOPIC_FILES}
 
 // planGiveUp plans to go on with the data in the old places, because the disk with the copies does
 // not come back.
@@ -1122,6 +1123,7 @@ func (m *mover) locks() []string {
 		if item.Volume != "" {
 			locks = append(locks, volumeLock(item.Volume))
 		}
+		locks = append(locks, dataLock(item.From), dataLock(item.To))
 		for _, disk := range []string{item.FromDisk, item.ToDisk} {
 			if disk != "" {
 				locks = append(locks, diskLock(disk))

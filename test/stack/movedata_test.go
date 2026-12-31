@@ -30,14 +30,6 @@ const albums = "/srv/albums"
 // place returns where a path of the node is in the test.
 func (s *Stack) place(path string) string { return filepath.Join(s.Host.Root, path) }
 
-func put(t *testing.T, file, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, file, content)
-}
-
 func isThere(path string) bool {
 	_, err := os.Lstat(path)
 	return !errors.Is(err, fs.ErrNotExist)
@@ -671,5 +663,87 @@ func TestMoveOptions(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{"Films", "System"}) {
 		t.Errorf("targets = %q", names)
+	}
+}
+
+// TestFilesOfMovedData opens the files of an app in the browser while its data moves, and afterwards.
+func TestFilesOfMovedData(t *testing.T) {
+	s, b := withData(t)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Workload: "photos", Container: "photos-db"}}}) // Nobody can change the files of a database that runs.
+	begun, err := b.startUpload(inVolume("photos_data", "albums"), "late.txt", 4, false, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inAlbums, err := b.startUpload(inFolder("/srv", "albums"), "later.txt", 4, false, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.fails(moveData("films", "photos"), "Somebody adds the file later.txt to System/albums right now.")
+	if _, err := b.api.CancelUpload(t.Context(), connect.NewRequest(&nodekeepv1.CancelUploadRequest{Id: inAlbums.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+
+	reached, goOn := s.holdCopy()
+	id := b.begin(b.plan(moveData("films", "photos")))
+	<-reached
+	s.life.onEvent(nil) // Everybody else goes on.
+	for _, at := range []*nodekeepv1.FilePath{inFolder("/srv", "albums/2026"), inFolder("/srv/films", "albums"), inVolume("photos_data", "albums")} {
+		if _, err := b.startUpload(at, "new.txt", 3, false, "group"); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("an upload to %v: %v", at, err)
+		}
+	}
+	for _, change := range []*nodekeepv1.Change{
+		addFolder(inFolder("/srv", "albums/new")), removeFiles(inFolder("/srv", "albums"), "2026"), removeFiles(inFolder("/srv", ""), "albums"),
+		moveFiles(inFolder("/srv", "albums/2026"), inFolder("/srv", ""), "", "summer.txt"),
+	} {
+		if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change})); err == nil || !strings.Contains(err.Error(), "The data of an app goes to another disk right now") {
+			t.Errorf("%v: %v", change, err)
+		}
+	}
+	goOn()
+	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
+	}
+
+	// The volume has the same address, and what somebody has begun to add goes on.
+	if _, err := b.writeUpload(begun.GetId(), 0, "late"); err != nil {
+		t.Fatal(err)
+	}
+	if name, err := b.finishUpload(begun.GetId(), hashOf("late", int(begun.GetPieceBytes())), true); err != nil || name != "late.txt" {
+		t.Errorf("finishUpload() = %q, %v", name, err)
+	}
+	if got := read(s.place(volumeOnFilms + "/albums/late.txt")); got != "late" {
+		t.Errorf("the new file has %q", got)
+	}
+	b.must(removeFiles(inVolume("photos_data", "albums"), "late.txt"))
+	if got := b.filesIn(inVolume("photos_data", "albums")); got != "holiday.txt" {
+		t.Errorf("the volume has %q", got)
+	}
+	// The disk does not show it a second time.
+	for _, folder := range []string{"/srv/films", "/srv"} {
+		if got := b.filesIn(inFolder(folder, "")); strings.Contains(got, "nodekeep-volumes") {
+			t.Errorf("%s has %q", folder, got)
+		}
+		for _, path := range []string{"nodekeep-volumes", "nodekeep-volumes/photos_data"} {
+			if _, err := b.listFiles(inFolder(folder, path)); err == nil || !strings.Contains(err.Error(), "Each of them is a place of its own.") {
+				t.Errorf("%s/%s: %v", folder, path, err)
+			}
+		}
+	}
+
+	begun, err = b.startUpload(inVolume("photos_data", ""), "waits.txt", 5, false, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.withoutFilms(b, func() {
+		if _, err := b.listFiles(inVolume("photos_data", "")); err == nil || !strings.Contains(err.Error(), "The disk Films is missing.") {
+			t.Errorf("without its disk, the volume has: %v", err)
+		}
+		if _, err := b.api.CancelUpload(t.Context(), connect.NewRequest(&nodekeepv1.CancelUploadRequest{Id: begun.GetId()})); err == nil {
+			t.Error("the draft of a missing disk is removed")
+		}
+	})
+	if _, err := b.writeUpload(begun.GetId(), 0, "waits"); err != nil {
+		t.Error(err)
 	}
 }

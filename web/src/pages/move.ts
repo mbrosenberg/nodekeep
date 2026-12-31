@@ -59,8 +59,3 @@ export function about(milliseconds: number): string {
   const rounded = Math.round(minutes / 10) * 10
   return `${Math.floor(rounded / 60)} h${rounded % 60 > 0 ? ` ${rounded % 60} min` : ''}`
 }
-
-const names = new Intl.ListFormat('en-GB')
-
-/** Returns for example "Films, Photos and Wiki". */
-export const list = (titles: string[]) => names.format(titles)

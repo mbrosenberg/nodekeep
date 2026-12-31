@@ -350,6 +350,9 @@ func (s *service) planRemoveVolume(ctx context.Context, user store.User, c *node
 
 func volumeLock(name string) string { return "volume/" + name }
 
+// dataLock keeps the files in a folder as they are while the data of an app moves from there, or to there.
+func dataLock(folder string) string { return "data/" + folder }
+
 func (s *service) planRemoveContainer(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	target := c.GetRemoveContainer().GetName()
 	// Without a workload, only those that nobody manages are found.

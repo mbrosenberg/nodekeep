@@ -584,7 +584,7 @@ func (s *service) planMoveBack(ctx context.Context, user store.User, look *dataL
 		if part.place() == place {
 			continue // It is there already.
 		}
-		if !fits(part, place) {
+		if !allowed(part, place) {
 			return nil, fault.Newf("%s is no place for the data of an app.", cmp.Or(place, "This"))
 		}
 		to := cmp.Or(place, look.keptAt(part.volume))
@@ -641,8 +641,8 @@ func (s *service) moves(ctx context.Context, app string) error {
 	return nil
 }
 
-// fits reports whether a part can be at a place that a change names.
-func fits(part appPart, place string) bool {
+// allowed reports whether a part can be at a place that a change names.
+func allowed(part appPart, place string) bool {
 	if place == "" {
 		return part.volume != ""
 	}
@@ -700,6 +700,13 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 				return err
 			} else if !now.Equal(places[name]) {
 				return fault.New("The data has moved in the meantime. Make the change again.")
+			}
+		}
+		for _, item := range m.move.Items {
+			if item.Folder != "" && !item.Exact {
+				if err := s.unfinishedIn(ctx, item.From); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -854,7 +861,7 @@ func (s *service) GetMoveOptions(ctx context.Context, _ *connect.Request[nodekee
 			Name: row.GetName(), DisplayName: displayTitle(row.GetName()), Title: row.GetTitle(), Health: row.GetHealth(), Blocked: look.refusal(row.GetName()), BytesPerSecond: row.speed,
 		}
 		if at := look.table.At(folderOf(row.GetName())); at != "" && target.GetBlocked() == "" {
-			space, err := s.System.Space(at)
+			space, err := s.System.Measure(at)
 			if err != nil {
 				return nil, err
 			}

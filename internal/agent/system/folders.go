@@ -72,9 +72,6 @@ func (s *System) MakeVolumesFolder(top, inner string) error {
 	return nil
 }
 
-// Space returns how much space the file system at a path has.
-func (s *System) Space(path string) (Mount, error) { return s.Measure(path) }
-
 // At returns where the file system is mounted that a folder is on. It is empty if nobody knows.
 func (t MountTable) At(folder string) string {
 	if mount := t.above(folder); mount != nil {

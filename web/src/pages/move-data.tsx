@@ -3,11 +3,11 @@ import { DiskHealth, type GetMoveOptionsResponse, type MovableApp, type MoveTarg
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, SaveOrCancel, Toggle } from '../ui/form'
-import { bytes, part } from '../ui/format'
+import { bytes, listOf, part } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Empty, Lines, Load, Meter, Note, Page, Section, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
-import { about, contentOf, list, moving, sizeOf, type Sizes, timesOf } from './move'
+import { about, contentOf, moving, sizeOf, type Sizes, timesOf } from './move'
 import { useBackups } from './use-backups'
 import { useMoveOptions, useMoveSizes } from './use-move-options'
 import { useNode } from './use-node'
@@ -140,14 +140,14 @@ function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; s
   const titles = apps.map(({ title }) => title)
   const [one] = titles
   const all = allOf(titles)
-  const silent = `${list(titles)} ${titles.length === 1 ? 'does' : 'do'} not answer`
+  const silent = `${listOf(titles)} ${titles.length === 1 ? 'does' : 'do'} not answer`
   const steps = [
     { title: titles.length === 1 ? `Copy while ${one} runs` : 'Copy while the apps run', time: times?.copy },
     { title: `Stop ${all}, copy the rest`, time: times?.rest, meanwhile: silent },
     { title: `Compare every file, start ${all}`, time: times?.compare, meanwhile: silent },
     { title: 'Keep the old copy for 7 days', meanwhile: 'Until then, Undo brings everything back quickly' },
   ]
-  if (saved.length > 0) steps.unshift({ title: `Back up ${saved.length === apps.length ? all : list(saved.map(({ title }) => title))}`, time: times?.backup })
+  if (saved.length > 0) steps.unshift({ title: `Back up ${saved.length === apps.length ? all : listOf(saved.map(({ title }) => title))}`, time: times?.backup })
   return (
     <>
       <div className="flex items-center gap-x-4 gap-y-2 max-md:flex-col max-md:items-stretch">

@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/files"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -125,6 +126,13 @@ func (s *service) knownHoldings(ctx context.Context) (holdings, error) {
 	return u.known, nil
 }
 
+// forget lets the next request look again who has files where. A volume can be at another place now.
+func (u *uploads) forget() {
+	u.looking.Lock()
+	defer u.looking.Unlock()
+	u.looked = time.Time{}
+}
+
 // take keeps an upload for one request.
 func (u *uploads) take(id string) (free func(), err error) {
 	u.mu.Lock()
@@ -166,6 +174,10 @@ func (s *service) spaceOf(p *place, folder string) (total, free uint64, err erro
 
 // openForUpload opens the folder that somebody adds a file to, if that is possible right now.
 func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath, name string) (*place, string, error) {
+	// This comes first: while the volume moves, nobody knows where it is.
+	if volume := folder.GetVolume(); volume != "" && s.Changes.Locked(volumeLock(volume)) {
+		return nil, "", fault.Of(connect.CodeUnavailable, "A run changes this volume right now.")
+	}
 	h, err := s.knownHoldings(ctx)
 	if err != nil {
 		return nil, "", err
@@ -174,11 +186,7 @@ func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath
 	if err != nil {
 		return nil, "", err
 	}
-	err = cmp.Or(p.apart(path.Join(at, name)), p.locked(path.Join(at, path.Dir(name)), false))
-	if err == nil && p.volume != "" && s.Changes.Locked(volumeLock(p.volume)) {
-		err = fault.Of(connect.CodeUnavailable, "A run changes this volume right now.")
-	}
-	if err != nil {
+	if err := cmp.Or(p.apart(path.Join(at, name)), p.locked(path.Join(at, path.Dir(name)), false)); err != nil {
 		p.close()
 		return nil, "", err
 	}
@@ -519,19 +527,17 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 		if errors.Is(err, docker.ErrNotFound) || err == nil && volume.Folder == "" {
 			return p, true, nil
 		}
+		if err == nil && volume.Moved() {
+			err = s.isAway(ctx, volume.Device)
+		}
 		if err == nil {
-			p, err = files.OpenVolume(volume.Folder)
+			p, err = s.openVolume(volume)
 		}
 		return p, false, err
 	}
-	if name, ok := strings.CutPrefix(at.Folder, filesFolder+"/"); ok {
-		// Without its disk, the folder is another one, or not there.
-		used, err := s.usedDisks(ctx)
-		if err != nil {
+	if at.Folder != filesFolder {
+		if err := s.isAway(ctx, at.Folder); err != nil {
 			return p, false, err
-		}
-		if disk, ok := used[name]; !ok || s.troubleOf(ctx, name, disk) != nil {
-			return p, false, errAway
 		}
 	}
 	p, err = files.Open(s.rootOf(at.Folder), at.Folder)
@@ -539,6 +545,35 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 		return p, true, nil
 	}
 	return p, false, err
+}
+
+// isAway returns errAway if the disk of a folder is not there. The folder is another one then, or not
+// there either.
+func (s *service) isAway(ctx context.Context, folder string) error {
+	used, err := s.usedDisks(ctx)
+	if err != nil || !host.Within(folder, filesFolder) {
+		return err
+	}
+	name := diskAt(used, folder)
+	if name == "" && !ownPlace(folder) || name != "" && s.troubleOf(ctx, name, used[name]) != nil {
+		return errAway
+	}
+	return nil
+}
+
+// unfinishedIn refuses to move a folder to which somebody adds a file right now: the file would not
+// find what has arrived of it.
+func (s *service) unfinishedIn(ctx context.Context, folder string) error {
+	all, err := store.Facts[upload](ctx, s.Store, factUpload)
+	if err != nil {
+		return err
+	}
+	for _, u := range all {
+		if u.Done == nil && u.Folder != "" && host.Within(path.Join(u.Folder, u.Path), folder) {
+			return fault.Newf("Somebody adds the file %s to %s right now. Wait for it, or cancel it under Files.", path.Base(u.Name), u.Title)
+		}
+	}
+	return nil
 }
 
 // removeDrafts removes what nobody finishes any more.

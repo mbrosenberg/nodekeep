@@ -217,7 +217,7 @@ All volumes of an app move, and the folders below `/srv` that only this app uses
 
 1. Nodekeep checks the space. It leaves some of it free for everything else on the disk.
 2. It backs up the apps, if there is a place for backups. If the last backup of an app has failed, it makes none, and the page says so.
-3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit. Other apps can be updated and backed up meanwhile.
+3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit. Other apps can be updated and backed up meanwhile. Nobody can change the files of these apps under Files until it is done.
 4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
 5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place, with what they have written meanwhile.
 
@@ -231,7 +231,7 @@ The old copy stays for 7 days, and then goes away by itself. `Clean up` removes 
 
 **If the disk is about to fail**, it may not be able to read some files. Nodekeep names them, and moves nothing. Delete them, or restore them from a backup, and move the data again.
 
-Volumes go into the folder `nodekeep-volumes` of the disk. An app that can change all of the disk could change them too, so Nodekeep refuses to have both on one disk. Give such an app only a folder of the disk.
+Volumes go into the folder `nodekeep-volumes` of the disk. The page Files shows them with their app, and not with the disk. An app that can change all of the disk could change them too, so Nodekeep refuses to have both on one disk. Give such an app only a folder of the disk.
 
 A folder that moves gets another path. If another program on the node uses it, such as a file share, give the new path to that program. The run names it.
 
