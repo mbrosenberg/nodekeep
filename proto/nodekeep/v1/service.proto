@@ -233,6 +233,8 @@ service NodekeepService {
   rpc LookUpName(LookUpNameRequest) returns (LookUpNameResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // TestRoute asks what an address would lead to, before anybody saves it.
+  rpc TestRoute(TestRouteRequest) returns (TestRouteResponse);
 
   // ListPeople returns everyone who has an account, and the groups.
   rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {

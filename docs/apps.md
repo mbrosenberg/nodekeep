@@ -115,6 +115,29 @@ An address opens only from your home network and the VPN of Nodekeep, unless you
 - **A tunnel leads to the address**, such as one of Cloudflare, Pangolin, or Tailscale Funnel. Turn on **Reachable from the internet** if everyone should get there. The sign-in and the groups still apply. If not, remove the address from the tunnel. A tunnel that leads directly to the container of an app, past Traefik, has neither: nobody asks for a sign-in there, and Nodekeep does not see it.
 - **A VPN runs in a container**, such as WireGuard. Its devices then have the address of the container, and look like a tunnel. Use the [VPN of Nodekeep](install.md#reach-it-from-anywhere) instead. Otherwise, let the container use `network_mode: host`, and do not let the VPN hide the addresses of its devices behind that of the node.
 
+### An app in the network of the node
+
+Some apps look for devices at home by themselves, and need `network_mode: host` for that, such as Home Assistant. They get an address like every other app: choose the container and the port at which the app listens. The firewall then opens this port for Traefik alone.
+
+Such an app often refuses a proxy that it does not know, with the error 400. **Test** at the address says what to add to its list of trusted proxies. For Home Assistant, that is in `configuration.yaml`:
+
+```yaml
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.18.0.0/16 # what Test says
+```
+
+### A device at home
+
+Under **Routing**, `Add address` also leads to a NAS, a printer, a camera, or another server at home, with a certificate that every browser accepts, and with the sign-in of Nodekeep.
+
+- Give the device a fixed IP address in your router. Another device could get it otherwise.
+- If the device speaks HTTPS, Nodekeep remembers its certificate. If the device shows another one, the address leads nowhere, and you get a message. Press `Accept` if you have renewed the certificate or installed the device anew.
+- The device has to accept the name of the address. Some have a list of names that they answer to, and some have a list of trusted proxies. The address of the node belongs there, and **Test** says when one is missing.
+- The device keeps its own sign-in, and does not hear from Nodekeep who comes.
+- The address at home still works, without the sign-in of Nodekeep. A passkey protects only the way over Nodekeep.
+
 ## Single sign-on
 
 Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.

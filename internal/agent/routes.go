@@ -26,6 +26,8 @@ var accessNames = map[string]nodekeepv1.Access{
 // openWarnings warns of an address at which Nodekeep does not ask for a sign-in.
 func openWarnings(route platform.Route) []string {
 	switch {
+	case route.Device != nil && route.Open() && route.Internet:
+		return []string{"Danger: everyone on the internet can open " + route.Title() + ", and nobody asks for a sign-in. Whoever finds a gap in it is in your home network."}
 	case route.Open() && route.Internet:
 		return []string{"Everyone on the internet can open it. Only the app itself protects its data."}
 	case route.LeavesSignIn():
@@ -48,7 +50,8 @@ func lostAddresses(routes []platform.Route, before, after string) []string {
 
 func routeToProto(route platform.Route) *nodekeepv1.Route {
 	return &nodekeepv1.Route{
-		Host: route.Host, App: route.App, Container: route.Container, Port: int32(route.Port), Https: route.Scheme == "https", //nolint:gosec // A port.
+		Device: homeDeviceToProto(route.Device),
+		Host:   route.Host, App: route.App, Container: route.Container, Port: int32(route.Port), Https: route.Scheme == "https", //nolint:gosec // A port.
 		Access: accessNames[route.Access], Groups: route.Groups, Internet: route.Internet, AppSignsIn: route.LeavesSignIn(),
 	}
 }
@@ -68,22 +71,14 @@ func describeAccess(route platform.Route) string {
 	return who + ", at home"
 }
 
-// checkRoute reads an address of a request. old is the host that it has today, if it is not
-// new.
-func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodekeepv1.Route) (platform.Route, error) {
-	settings, err := s.Platform.Settings(ctx)
-	if err != nil {
-		return platform.Route{}, err
-	}
-	signOn, _, err := s.Platform.SignOn(ctx, app)
-	if err != nil {
-		return platform.Route{}, err
-	}
+// readRoute reads an address of a request, without a look at whether it can be.
+func readRoute(app string, wanted *nodekeepv1.Route) platform.Route {
 	route := platform.Route{
 		Host: wanted.GetHost(), App: app, Container: wanted.GetContainer(), Port: int(wanted.GetPort()),
-		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(), SignOn: signOn != nil,
-		// Nobody would see this choice, and a later single sign-on would open the address.
-		AppSignsIn: wanted.GetAppSignsIn() && signOn != nil,
+		Groups: slices.Clone(wanted.GetGroups()), Internet: wanted.GetInternet(),
+	}
+	if wanted.GetDevice() != nil {
+		route.App, route.Container, route.Device = "", "", readDevice(wanted.GetDevice())
 	}
 	if wanted.GetHttps() {
 		route.Scheme = "https"
@@ -93,6 +88,23 @@ func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodek
 			route.Access = name
 		}
 	}
+	return route
+}
+
+// checkRoute reads an address of a request, and checks it. old is the host that it has today, if it
+// is not new.
+func (s *service) checkRoute(ctx context.Context, app, old string, wanted *nodekeepv1.Route) (platform.Route, error) {
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return platform.Route{}, err
+	}
+	signOn, _, err := s.Platform.SignOn(ctx, app)
+	if err != nil {
+		return platform.Route{}, err
+	}
+	route := readRoute(app, wanted)
+	// Nobody would see this choice without a single sign-on, and a later one would open the address.
+	route.SignOn, route.AppSignsIn = signOn != nil, wanted.GetAppSignsIn() && signOn != nil
 	routes, err := s.Platform.Routes(ctx)
 	if err != nil {
 		return platform.Route{}, err
@@ -181,6 +193,13 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 		}
 		before, name = &route, route.App
 	}
+	device := request.GetRoute().GetDevice() != nil
+	if before != nil && (before.Device != nil) != device {
+		return nil, fault.Newf("%s leads to %s. Remove it first to use the name for something else.", before.Host, map[bool]string{true: "an app", false: "a device"}[device])
+	}
+	if device {
+		return s.planSetDevice(ctx, user, before, request)
+	}
 	app, version, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err
@@ -200,6 +219,9 @@ func (s *service) planSetRoute(ctx context.Context, user store.User, c *nodekeep
 	i := slices.IndexFunc(definition.Services, func(service apps.Service) bool { return service.Container == after.Container })
 	if i < 0 {
 		return nil, fault.Newf("%s has no container named %s.", app.Title, after.Container)
+	}
+	if err := s.checkTarget(ctx, definition.Services[i], after.Port); err != nil {
+		return nil, err
 	}
 	plan, err := s.planRoute(user, app.Title, before, &after)
 	if err != nil {
@@ -233,7 +255,7 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 		if route == nil {
 			return "", "", ""
 		}
-		target = fmt.Sprintf("%s, port %d", route.Container, route.Port)
+		target = fmt.Sprintf("%s, port %d", route.Target(), route.Port)
 		if route.Scheme == "https" {
 			target += ", with HTTPS"
 		}
@@ -242,6 +264,7 @@ func (s *service) planRoute(user store.User, app string, before, after *platform
 	oldHost, oldTarget, oldAccess := words(before)
 	host, target, access := words(after)
 	plan.Differences = differences([3]string{"Address", oldHost, host}, [3]string{"Leads to", oldTarget, target}, [3]string{"Who can open it", oldAccess, access})
+	plan.Differences = append(plan.Differences, deviceDifferences(before, after)...)
 	switch {
 	case after == nil:
 		plan.Title, plan.Summary, plan.Downtime = "Remove "+oldHost, oldHost+" leads nowhere now.", oldHost+" leads nowhere."

@@ -329,7 +329,7 @@ container new br-dddddddddddd 4 2
 ip netns exec world "$program" as server tcp/:443 tcp/:80 tcp/:53 udp/:53 udp/:443 &
 ip netns exec world "$program" as server tcp/:9000 udp/203.0.113.66:4444 &
 ip netns exec database "$program" as server tcp/:5432 udp/:53 &
-"$program" as server tcp/:443 tcp/:8123 tcp/:5380 udp/:5380 &
+"$program" as server tcp/:443 tcp/:8123 tcp/:8124 tcp/:5380 udp/:5380 &
 sleep 0.5
 try() { # what a container gets from an address
   case $3 in [*) six || return 0 ;; esac
@@ -360,7 +360,8 @@ func TestPackets(t *testing.T) {
 			{MAC: "02:42:ac:14:03:02", Address: netip.MustParseAddr("fd00:3::2"), App: "notes"}, {MAC: "02:42:ac:14:03:03", Address: netip.MustParseAddr("fd00:3::3")},
 		}},
 	}, Apps: map[string][]Destination{"notes": {}, "photos-2": {{To: "*.example.com", Ports: []Range{{443, 443}}, Protocol: "tcp"}, {To: "192.168.1.1", Ports: []Range{{80, 80}}}, {To: "2001:db8:2::66"}}}}
-	rules := []Rule{{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "home", Ports: []Range{{8123, 8123}}, Source: Containers}}
+	rules := []Rule{{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "home", Ports: []Range{{8123, 8123}}, Source: Containers},
+		{ID: "visits", Ports: []Range{{8124, 8124}}, Protocol: "tcp", Source: Containers, From: []netip.Addr{netip.MustParseAddr("172.20.2.2")}}}
 	limited := script(rules, bridges{}, nil, limits, "")
 	for name, content := range map[string]string{
 		"free": script(rules, bridges{}, nil, Limits{}, ""), "boot": limited, "members": limits.members(),
@@ -380,6 +381,8 @@ nft --file free
 ip netns exec photos "$program" as holder 203.0.113.66:443 >held &
 try photos tcp 203.0.113.66:443
 try photos tcp 192.168.1.5:8123
+try photos tcp 192.168.1.5:8124
+try wiki tcp 192.168.1.5:8124
 sleep 0.2
 
 echo "- The node starts with a limit."
@@ -438,6 +441,8 @@ nft --json --terse list table inet nodekeep >table
 `)
 	want := `photos tcp 203.0.113.66:443 open
 photos tcp 192.168.1.5:8123 open
+photos tcp 192.168.1.5:8124 silent
+wiki tcp 192.168.1.5:8124 open
 - The node starts with a limit.
 photos tcp 203.0.113.10:443 refused
 notes tcp 203.0.113.10:443 silent

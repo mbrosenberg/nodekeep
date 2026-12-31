@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -185,7 +184,7 @@ func (s *service) ListMyApps(ctx context.Context, _ *connect.Request[nodekeepv1.
 	response := &nodekeepv1.ListMyAppsResponse{}
 	for _, route := range routes {
 		if route.Admits(callerFrom(ctx).Groups) {
-			response.Apps = append(response.Apps, &nodekeepv1.MyApp{Title: cmp.Or(hosted[route.App].Title, route.App), Host: route.Host})
+			response.Apps = append(response.Apps, &nodekeepv1.MyApp{Title: targetTitle(route, hosted), Host: route.Host})
 		}
 	}
 	return connect.NewResponse(response), nil

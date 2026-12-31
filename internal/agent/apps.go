@@ -656,6 +656,9 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	}
 	var route *platform.Route
 	if request.GetRoute() != nil {
+		if request.GetRoute().GetDevice() != nil {
+			return nil, fault.New("The address of an app leads to one of its containers.")
+		}
 		found, err := s.checkRoute(ctx, name, "", request.GetRoute())
 		if err != nil {
 			return nil, err
@@ -791,8 +794,12 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	steps := []change.Step{start, save}
 	sameNetwork := func(context.Context) error { return nil }
 	if route != nil {
-		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
+		i := slices.IndexFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container })
+		if i < 0 {
 			return nil, fault.Newf("The app has no container named %s.", route.Container)
+		}
+		if err := s.checkTarget(ctx, definition.Services[i], route.Port); err != nil {
+			return nil, err
 		}
 		differ("Address", "https://"+route.Host)
 		differ("Who can open it", describeAccess(*route))

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 	"github.com/mbrosenberg/nodekeep/test/stack"
@@ -42,7 +43,7 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addDevices(ctx, running.Store), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -50,6 +51,21 @@ func run(ctx context.Context, address string) error {
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
 	return nil
+}
+
+// addHome connects a doorbell that has an address, and shows another certificate than before, and a
+// NAS that has none yet.
+func addHome(ctx context.Context, running *stack.Stack) error {
+	_, before := fake.DeviceCertificate("doorbell.lan")
+	now, _ := fake.DeviceCertificate("doorbell.lan")
+	nas, _ := fake.DeviceCertificate("nas.lan")
+	running.Home.Put("192.168.1.41:443", fake.HomeDevice{Certificate: now})
+	running.Home.Put("192.168.1.30:5001", fake.HomeDevice{Certificate: nas})
+	doorbell := platform.Route{
+		Host: "doorbell.home.example.dev", Port: 443, Scheme: "https", Access: platform.AccessGroups, Groups: []string{"family"},
+		Device: &platform.Device{Title: "Doorbell", Address: "192.168.1.41", Certificate: &platform.DeviceCertificate{PEM: before}},
+	}
+	return errors.Join(store.Save(ctx, running.Store, "Alex Example", platform.KindRoute, doorbell.Host, doorbell), running.Agent.WatchNode(ctx))
 }
 
 // addDevices signs Sam in with two browsers, of which nobody has seen the second one before, and

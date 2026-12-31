@@ -15,6 +15,7 @@ import { nameOfImage, shortName } from './docker-names'
 import { type Offer, powerOf, powerOfService, updatable } from './offers'
 import { newest, targetsOf } from './patches'
 import { wordsOf } from './security-filter'
+import { isAdded } from './routes'
 
 interface Found {
   title: string
@@ -165,7 +166,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...unmanaged.map(({ name }) => containerPlace(name)),
     ...(network?.addresses ?? []).flatMap(({ route, title }) =>
       // Nobody can change the addresses of Nodekeep itself.
-      route ? [place({ title: route.host, kind: 'Address', detail: title, link: route.app ? { to: '/routing/address', search: { host: route.host } } : { to: '/routing' } })] : [],
+      route ? [place({ title: route.host, kind: 'Address', detail: title, link: isAdded(route) ? { to: '/routing/address', search: { host: route.host } } : { to: '/routing' } })] : [],
     ),
     ...(secrets?.secrets ?? []).map(({ path, name, owner }) => place({ title: name, kind: 'Secret', detail: owner, link: { to: '/secrets/edit', search: { path, name } } })),
     ...(people?.people ?? []).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),

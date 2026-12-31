@@ -241,7 +241,16 @@ func (r Rule) matches() []string {
 	switch r.Source {
 	case Home:
 		sources = []string{"ip saddr @home4 ", "ip6 saddr @home6 "}
-	case Everyone, Containers:
+	case Containers:
+		sources = []string{""}
+		if len(r.From) > 0 {
+			addresses := make([]string, len(r.From))
+			for i, address := range r.From {
+				addresses[i] = address.String()
+			}
+			sources[0] = "ip saddr { " + strings.Join(addresses, ", ") + " } "
+		}
+	case Everyone:
 		sources = []string{""}
 	default:
 		family := "ip"

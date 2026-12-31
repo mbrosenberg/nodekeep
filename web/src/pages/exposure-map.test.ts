@@ -1,6 +1,8 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { GetFirewallResponseSchema } from '../gen/nodekeep/v1/firewall_pb'
+import { AddressSchema } from '../gen/nodekeep/v1/network_pb'
+import { Access } from '../gen/nodekeep/v1/route_pb'
 import { Reach } from '../gen/nodekeep/v1/security_pb'
 import { GetVpnResponseSchema, VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import { ListWorkloadsResponseSchema } from '../gen/nodekeep/v1/workload_pb'
@@ -28,4 +30,15 @@ test('shows who comes over the VPN only while it is on', () => {
   expect(reached(VpnState.ON, 'vpn')).toEqual(['door traefik', 'door sshd'])
   expect(map(VpnState.OFF).places.some((place) => place.id === 'vpn')).toBe(false)
   expect(reached(VpnState.OFF, 'vpn')).toEqual([])
+})
+
+test('shows devices behind Traefik, and the ones that nobody signs in to', () => {
+  const firewall = create(GetFirewallResponseSchema, { on: true, ports: [{ owner: 'traefik', port: 443, reach: Reach.INTERNET }] })
+  const device = (name: string, access: Access, internet: boolean, problem = '') => create(AddressSchema, { title: name, problem, route: { host: `${name}.home.example.dev`, access, internet, device: { address: '192.168.1.30' } } })
+  const nas = device('nas', Access.GROUPS, false)
+  const addresses = [device('camera', Access.PUBLIC, true), nas, device('printer', Access.PUBLIC, false, 'It is off.')]
+  const map = mapOf(firewall, workloads, [], undefined, addresses)
+  expect(map.places.filter((place) => place.host).map(({ title, text }) => [title, text])).toEqual([['camera', 'No sign-in'], ['nas', 'Device at home'], ['printer', 'Does not work']])
+  expect(map.ways.filter((way) => way.from === 'door traefik' && way.internet).map((way) => way.to)).toEqual(['device camera.home.example.dev'])
+  expect(mapOf(firewall, workloads, [], undefined, Array.from({ length: 9 }, () => nas)).more).toBe(3)
 })

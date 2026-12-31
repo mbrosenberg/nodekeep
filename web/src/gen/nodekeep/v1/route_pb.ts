@@ -10,10 +10,10 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/route.proto.
  */
 export const file_nodekeep_v1_route: GenFile = /*@__PURE__*/
-  fileDesc("Chdub2Rla2VlcC92MS9yb3V0ZS5wcm90bxILbm9kZWtlZXAudjEirwEKBVJvdXRlEgwKBGhvc3QYASABKAkSCwoDYXBwGAIgASgJEhEKCWNvbnRhaW5lchgDIAEoCRIMCgRwb3J0GAQgASgFEg0KBWh0dHBzGAUgASgIEiMKBmFjY2VzcxgGIAEoDjITLm5vZGVrZWVwLnYxLkFjY2VzcxIOCgZncm91cHMYByADKAkSEAoIaW50ZXJuZXQYCCABKAgSFAoMYXBwX3NpZ25zX2luGAkgASgIKlsKBkFjY2VzcxIWChJBQ0NFU1NfVU5TUEVDSUZJRUQQABIRCg1BQ0NFU1NfR1JPVVBTEAESEwoPQUNDRVNTX0VWRVJZT05FEAISEQoNQUNDRVNTX1BVQkxJQxADQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
+  fileDesc("Chdub2Rla2VlcC92MS9yb3V0ZS5wcm90bxILbm9kZWtlZXAudjEi2AEKBVJvdXRlEgwKBGhvc3QYASABKAkSCwoDYXBwGAIgASgJEhEKCWNvbnRhaW5lchgDIAEoCRIMCgRwb3J0GAQgASgFEg0KBWh0dHBzGAUgASgIEiMKBmFjY2VzcxgGIAEoDjITLm5vZGVrZWVwLnYxLkFjY2VzcxIOCgZncm91cHMYByADKAkSEAoIaW50ZXJuZXQYCCABKAgSFAoMYXBwX3NpZ25zX2luGAkgASgIEicKBmRldmljZRgKIAEoCzIXLm5vZGVrZWVwLnYxLkhvbWVEZXZpY2UiUQoKSG9tZURldmljZRINCgV0aXRsZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEhMKC2NlcnRpZmljYXRlGAMgASgJEg4KBnB1YmxpYxgEIAEoCCJgChFEZXZpY2VDZXJ0aWZpY2F0ZRITCgtjZXJ0aWZpY2F0ZRgBIAEoCRITCgtmaW5nZXJwcmludBgCIAEoCRIOCgZwdWJsaWMYAyABKAgSEQoJZWFjaF90aW1lGAQgASgIKlsKBkFjY2VzcxIWChJBQ0NFU1NfVU5TUEVDSUZJRUQQABIRCg1BQ0NFU1NfR1JPVVBTEAESEwoPQUNDRVNTX0VWRVJZT05FEAISEQoNQUNDRVNTX1BVQkxJQxADQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
 
 /**
- * Route leads from an address to a container of an app.
+ * Route leads from an address to a container of an app, or to a device at home.
  *
  * @generated from message nodekeep.v1.Route
  */
@@ -26,12 +26,14 @@ export type Route = Message<"nodekeep.v1.Route"> & {
   host: string;
 
   /**
+   * Empty for a device.
+   *
    * @generated from field: string app = 2;
    */
   app: string;
 
   /**
-   * Name of the container.
+   * Name of the container. Empty for a device.
    *
    * @generated from field: string container = 3;
    */
@@ -43,7 +45,7 @@ export type Route = Message<"nodekeep.v1.Route"> & {
   port: number;
 
   /**
-   * Whether the container speaks HTTPS itself.
+   * Whether the container or the device speaks HTTPS itself.
    *
    * @generated from field: bool https = 5;
    */
@@ -75,6 +77,13 @@ export type Route = Message<"nodekeep.v1.Route"> & {
    * @generated from field: bool app_signs_in = 9;
    */
   appSignsIn: boolean;
+
+  /**
+   * Absent for an app.
+   *
+   * @generated from field: nodekeep.v1.HomeDevice device = 10;
+   */
+  device?: HomeDevice | undefined;
 };
 
 /**
@@ -83,6 +92,93 @@ export type Route = Message<"nodekeep.v1.Route"> & {
  */
 export const RouteSchema: GenMessage<Route> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_route, 0);
+
+/**
+ * HomeDevice is another machine at home, such as a NAS, a printer, or a camera.
+ *
+ * @generated from message nodekeep.v1.HomeDevice
+ */
+export type HomeDevice = Message<"nodekeep.v1.HomeDevice"> & {
+  /**
+   * What the page with the apps calls it. Without one, that is the first word of the host.
+   *
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * Its IPv4 address in the home network.
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * The certificate with which it speaks HTTPS, in PEM. Nodekeep goes to a device with another one
+   * no more. If it is empty, the agent takes the one that the device shows while it plans the change.
+   *
+   * @generated from field: string certificate = 3;
+   */
+  certificate: string;
+
+  /**
+   * Whether an authority that everyone trusts has signed the certificate. Any other one that is
+   * valid for the same name counts as the same then, because it is renewed every few weeks.
+   *
+   * @generated from field: bool public = 4;
+   */
+  public: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.HomeDevice.
+ * Use `create(HomeDeviceSchema)` to create a new message.
+ */
+export const HomeDeviceSchema: GenMessage<HomeDevice> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_route, 1);
+
+/**
+ * DeviceCertificate is one with which a device speaks HTTPS.
+ *
+ * @generated from message nodekeep.v1.DeviceCertificate
+ */
+export type DeviceCertificate = Message<"nodekeep.v1.DeviceCertificate"> & {
+  /**
+   * The certificate in PEM.
+   *
+   * @generated from field: string certificate = 1;
+   */
+  certificate: string;
+
+  /**
+   * Its SHA-256, such as "3F:A2:...", as browsers show it.
+   *
+   * @generated from field: string fingerprint = 2;
+   */
+  fingerprint: string;
+
+  /**
+   * As in HomeDevice.
+   *
+   * @generated from field: bool public = 3;
+   */
+  public: boolean;
+
+  /**
+   * Whether Traefik compares it at each connection. It cannot if the certificate has no name, or
+   * has ended. Nodekeep then looks at it every minute.
+   *
+   * @generated from field: bool each_time = 4;
+   */
+  eachTime: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.DeviceCertificate.
+ * Use `create(DeviceCertificateSchema)` to create a new message.
+ */
+export const DeviceCertificateSchema: GenMessage<DeviceCertificate> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_route, 2);
 
 /**
  * Access is who can open an address.

@@ -258,7 +258,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		}
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
-			Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, devices: map[string]string{}, config: string(config),
+			HostNetwork: service.NetworkMode == "host", Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, devices: map[string]string{}, config: string(config),
 		}
 		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
 			container.config += string(file.Services[other]) // Compose creates both again.

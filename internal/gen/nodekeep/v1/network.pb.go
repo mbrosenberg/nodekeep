@@ -172,21 +172,27 @@ func (x *GetNetworkResponse) GetPublicRecord() *PublicRecord {
 type Address struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Route *Route                 `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
-	// Title of the app, or of the service.
+	// Title of the app, of the device, or of the service.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// Absent while there is no certificate for it.
 	Certificate *ServedCertificate `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
-	// Whether its container runs.
+	// Whether its container runs. It is always set for a device.
 	Running bool `protobuf:"varint,4,opt,name=running,proto3" json:"running,omitempty"`
-	// Why the container does not answer although it runs. Empty if it does.
+	// Why the container does not answer although it runs, or why the device does not. Empty if it
+	// does.
 	Problem string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
 	// When a visitor was last refused who came through a tunnel, although the address is for home
 	// only. Absent if that was more than a day ago.
 	TunnelTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=tunnel_time,json=tunnelTime,proto3" json:"tunnel_time,omitempty"`
 	// The same for an app or another container of this node.
 	ContainerTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=container_time,json=containerTime,proto3" json:"container_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The certificate of the device that Nodekeep remembers. Absent if there is none.
+	DeviceCertificate *DeviceCertificate `protobuf:"bytes,8,opt,name=device_certificate,json=deviceCertificate,proto3" json:"device_certificate,omitempty"`
+	// Another one that the device shows now. The address leads nowhere until somebody accepts it, by
+	// setting the route with it. Absent if there is none.
+	OtherCertificate *DeviceCertificate `protobuf:"bytes,9,opt,name=other_certificate,json=otherCertificate,proto3" json:"other_certificate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Address) Reset() {
@@ -264,6 +270,20 @@ func (x *Address) GetTunnelTime() *timestamppb.Timestamp {
 func (x *Address) GetContainerTime() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ContainerTime
+	}
+	return nil
+}
+
+func (x *Address) GetDeviceCertificate() *DeviceCertificate {
+	if x != nil {
+		return x.DeviceCertificate
+	}
+	return nil
+}
+
+func (x *Address) GetOtherCertificate() *DeviceCertificate {
+	if x != nil {
+		return x.OtherCertificate
 	}
 	return nil
 }
@@ -634,6 +654,114 @@ func (x *LookUpNameResponse) GetInternet() *Answer {
 	return nil
 }
 
+type TestRouteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Route         *Route                 `protobuf:"bytes,1,opt,name=route,proto3" json:"route,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestRouteRequest) Reset() {
+	*x = TestRouteRequest{}
+	mi := &file_nodekeep_v1_network_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestRouteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestRouteRequest) ProtoMessage() {}
+
+func (x *TestRouteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_network_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestRouteRequest.ProtoReflect.Descriptor instead.
+func (*TestRouteRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TestRouteRequest) GetRoute() *Route {
+	if x != nil {
+		return x.Route
+	}
+	return nil
+}
+
+type TestRouteResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Why a visitor would not see a page. Empty if there is one.
+	Problem string `protobuf:"bytes,1,opt,name=problem,proto3" json:"problem,omitempty"`
+	// The certificate that a device shows. Absent if there is none.
+	Certificate *DeviceCertificate `protobuf:"bytes,2,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// From where the requests of Traefik come, for what accepts them only from proxies that it knows.
+	// Empty if the app has a network of its own.
+	Proxy         string `protobuf:"bytes,3,opt,name=proxy,proto3" json:"proxy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TestRouteResponse) Reset() {
+	*x = TestRouteResponse{}
+	mi := &file_nodekeep_v1_network_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TestRouteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TestRouteResponse) ProtoMessage() {}
+
+func (x *TestRouteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_network_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TestRouteResponse.ProtoReflect.Descriptor instead.
+func (*TestRouteResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *TestRouteResponse) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *TestRouteResponse) GetCertificate() *DeviceCertificate {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
+func (x *TestRouteResponse) GetProxy() string {
+	if x != nil {
+		return x.Proxy
+	}
+	return ""
+}
+
 type Answer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty if nobody knows the name.
@@ -647,7 +775,7 @@ type Answer struct {
 
 func (x *Answer) Reset() {
 	*x = Answer{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -659,7 +787,7 @@ func (x *Answer) String() string {
 func (*Answer) ProtoMessage() {}
 
 func (x *Answer) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -672,7 +800,7 @@ func (x *Answer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Answer.ProtoReflect.Descriptor instead.
 func (*Answer) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Answer) GetAddresses() []string {
@@ -708,7 +836,7 @@ type SetRoute struct {
 
 func (x *SetRoute) Reset() {
 	*x = SetRoute{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -720,7 +848,7 @@ func (x *SetRoute) String() string {
 func (*SetRoute) ProtoMessage() {}
 
 func (x *SetRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -733,7 +861,7 @@ func (x *SetRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRoute.ProtoReflect.Descriptor instead.
 func (*SetRoute) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SetRoute) GetHost() string {
@@ -759,7 +887,7 @@ type RemoveRoute struct {
 
 func (x *RemoveRoute) Reset() {
 	*x = RemoveRoute{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +899,7 @@ func (x *RemoveRoute) String() string {
 func (*RemoveRoute) ProtoMessage() {}
 
 func (x *RemoveRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +912,7 @@ func (x *RemoveRoute) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRoute.ProtoReflect.Descriptor instead.
 func (*RemoveRoute) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RemoveRoute) GetHost() string {
@@ -806,7 +934,7 @@ type SetName struct {
 
 func (x *SetName) Reset() {
 	*x = SetName{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -818,7 +946,7 @@ func (x *SetName) String() string {
 func (*SetName) ProtoMessage() {}
 
 func (x *SetName) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -831,7 +959,7 @@ func (x *SetName) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetName.ProtoReflect.Descriptor instead.
 func (*SetName) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SetName) GetOldName() string {
@@ -857,7 +985,7 @@ type RemoveName struct {
 
 func (x *RemoveName) Reset() {
 	*x = RemoveName{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +997,7 @@ func (x *RemoveName) String() string {
 func (*RemoveName) ProtoMessage() {}
 
 func (x *RemoveName) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +1010,7 @@ func (x *RemoveName) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveName.ProtoReflect.Descriptor instead.
 func (*RemoveName) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RemoveName) GetName() string {
@@ -904,7 +1032,7 @@ type ChangeSettings struct {
 
 func (x *ChangeSettings) Reset() {
 	*x = ChangeSettings{}
-	mi := &file_nodekeep_v1_network_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -916,7 +1044,7 @@ func (x *ChangeSettings) String() string {
 func (*ChangeSettings) ProtoMessage() {}
 
 func (x *ChangeSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_network_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_network_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -929,7 +1057,7 @@ func (x *ChangeSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeSettings.ProtoReflect.Descriptor instead.
 func (*ChangeSettings) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_network_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ChangeSettings) GetSettings() *Settings {
@@ -960,7 +1088,7 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\rdns_providers\x18\x05 \x03(\v2\x13.nodekeep.v1.OptionR\fdnsProviders\x121\n" +
 	"\tresolvers\x18\x06 \x03(\v2\x13.nodekeep.v1.OptionR\tresolvers\x12\x1c\n" +
 	"\tauthority\x18\a \x01(\tR\tauthority\x12>\n" +
-	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xbf\x02\n" +
+	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xdb\x03\n" +
 	"\aAddress\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12@\n" +
@@ -969,7 +1097,9 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12;\n" +
 	"\vtunnel_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"tunnelTime\x12A\n" +
-	"\x0econtainer_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\rcontainerTime\"|\n" +
+	"\x0econtainer_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\rcontainerTime\x12M\n" +
+	"\x12device_certificate\x18\b \x01(\v2\x1e.nodekeep.v1.DeviceCertificateR\x11deviceCertificate\x12K\n" +
+	"\x11other_certificate\x18\t \x01(\v2\x1e.nodekeep.v1.DeviceCertificateR\x10otherCertificate\"|\n" +
 	"\x11ServedCertificate\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x18\n" +
@@ -993,7 +1123,13 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\x12LookUpNameResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
 	"\x04home\x18\x02 \x01(\v2\x13.nodekeep.v1.AnswerR\x04home\x12/\n" +
-	"\binternet\x18\x03 \x01(\v2\x13.nodekeep.v1.AnswerR\binternet\"k\n" +
+	"\binternet\x18\x03 \x01(\v2\x13.nodekeep.v1.AnswerR\binternet\"<\n" +
+	"\x10TestRouteRequest\x12(\n" +
+	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\"\x85\x01\n" +
+	"\x11TestRouteResponse\x12\x18\n" +
+	"\aproblem\x18\x01 \x01(\tR\aproblem\x12@\n" +
+	"\vcertificate\x18\x02 \x01(\v2\x1e.nodekeep.v1.DeviceCertificateR\vcertificate\x12\x14\n" +
+	"\x05proxy\x18\x03 \x01(\tR\x05proxy\"k\n" +
 	"\x06Answer\x12\x1c\n" +
 	"\taddresses\x18\x01 \x03(\tR\taddresses\x12-\n" +
 	"\x04time\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x04time\x12\x14\n" +
@@ -1025,7 +1161,7 @@ func file_nodekeep_v1_network_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_network_proto_rawDescData
 }
 
-var file_nodekeep_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_nodekeep_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_nodekeep_v1_network_proto_goTypes = []any{
 	(*GetNetworkRequest)(nil),     // 0: nodekeep.v1.GetNetworkRequest
 	(*GetNetworkResponse)(nil),    // 1: nodekeep.v1.GetNetworkResponse
@@ -1036,41 +1172,48 @@ var file_nodekeep_v1_network_proto_goTypes = []any{
 	(*PublicRecord)(nil),          // 6: nodekeep.v1.PublicRecord
 	(*LookUpNameRequest)(nil),     // 7: nodekeep.v1.LookUpNameRequest
 	(*LookUpNameResponse)(nil),    // 8: nodekeep.v1.LookUpNameResponse
-	(*Answer)(nil),                // 9: nodekeep.v1.Answer
-	(*SetRoute)(nil),              // 10: nodekeep.v1.SetRoute
-	(*RemoveRoute)(nil),           // 11: nodekeep.v1.RemoveRoute
-	(*SetName)(nil),               // 12: nodekeep.v1.SetName
-	(*RemoveName)(nil),            // 13: nodekeep.v1.RemoveName
-	(*ChangeSettings)(nil),        // 14: nodekeep.v1.ChangeSettings
-	(*Settings)(nil),              // 15: nodekeep.v1.Settings
-	(*Route)(nil),                 // 16: nodekeep.v1.Route
-	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 18: google.protobuf.Duration
+	(*TestRouteRequest)(nil),      // 9: nodekeep.v1.TestRouteRequest
+	(*TestRouteResponse)(nil),     // 10: nodekeep.v1.TestRouteResponse
+	(*Answer)(nil),                // 11: nodekeep.v1.Answer
+	(*SetRoute)(nil),              // 12: nodekeep.v1.SetRoute
+	(*RemoveRoute)(nil),           // 13: nodekeep.v1.RemoveRoute
+	(*SetName)(nil),               // 14: nodekeep.v1.SetName
+	(*RemoveName)(nil),            // 15: nodekeep.v1.RemoveName
+	(*ChangeSettings)(nil),        // 16: nodekeep.v1.ChangeSettings
+	(*Settings)(nil),              // 17: nodekeep.v1.Settings
+	(*Route)(nil),                 // 18: nodekeep.v1.Route
+	(*timestamppb.Timestamp)(nil), // 19: google.protobuf.Timestamp
+	(*DeviceCertificate)(nil),     // 20: nodekeep.v1.DeviceCertificate
+	(*durationpb.Duration)(nil),   // 21: google.protobuf.Duration
 }
 var file_nodekeep_v1_network_proto_depIdxs = []int32{
-	15, // 0: nodekeep.v1.GetNetworkResponse.settings:type_name -> nodekeep.v1.Settings
+	17, // 0: nodekeep.v1.GetNetworkResponse.settings:type_name -> nodekeep.v1.Settings
 	2,  // 1: nodekeep.v1.GetNetworkResponse.addresses:type_name -> nodekeep.v1.Address
 	4,  // 2: nodekeep.v1.GetNetworkResponse.names:type_name -> nodekeep.v1.Name
 	5,  // 3: nodekeep.v1.GetNetworkResponse.dns_providers:type_name -> nodekeep.v1.Option
 	5,  // 4: nodekeep.v1.GetNetworkResponse.resolvers:type_name -> nodekeep.v1.Option
 	6,  // 5: nodekeep.v1.GetNetworkResponse.public_record:type_name -> nodekeep.v1.PublicRecord
-	16, // 6: nodekeep.v1.Address.route:type_name -> nodekeep.v1.Route
+	18, // 6: nodekeep.v1.Address.route:type_name -> nodekeep.v1.Route
 	3,  // 7: nodekeep.v1.Address.certificate:type_name -> nodekeep.v1.ServedCertificate
-	17, // 8: nodekeep.v1.Address.tunnel_time:type_name -> google.protobuf.Timestamp
-	17, // 9: nodekeep.v1.Address.container_time:type_name -> google.protobuf.Timestamp
-	17, // 10: nodekeep.v1.ServedCertificate.end_time:type_name -> google.protobuf.Timestamp
-	17, // 11: nodekeep.v1.PublicRecord.check_time:type_name -> google.protobuf.Timestamp
-	9,  // 12: nodekeep.v1.LookUpNameResponse.home:type_name -> nodekeep.v1.Answer
-	9,  // 13: nodekeep.v1.LookUpNameResponse.internet:type_name -> nodekeep.v1.Answer
-	18, // 14: nodekeep.v1.Answer.time:type_name -> google.protobuf.Duration
-	16, // 15: nodekeep.v1.SetRoute.route:type_name -> nodekeep.v1.Route
-	4,  // 16: nodekeep.v1.SetName.name:type_name -> nodekeep.v1.Name
-	15, // 17: nodekeep.v1.ChangeSettings.settings:type_name -> nodekeep.v1.Settings
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	19, // 8: nodekeep.v1.Address.tunnel_time:type_name -> google.protobuf.Timestamp
+	19, // 9: nodekeep.v1.Address.container_time:type_name -> google.protobuf.Timestamp
+	20, // 10: nodekeep.v1.Address.device_certificate:type_name -> nodekeep.v1.DeviceCertificate
+	20, // 11: nodekeep.v1.Address.other_certificate:type_name -> nodekeep.v1.DeviceCertificate
+	19, // 12: nodekeep.v1.ServedCertificate.end_time:type_name -> google.protobuf.Timestamp
+	19, // 13: nodekeep.v1.PublicRecord.check_time:type_name -> google.protobuf.Timestamp
+	11, // 14: nodekeep.v1.LookUpNameResponse.home:type_name -> nodekeep.v1.Answer
+	11, // 15: nodekeep.v1.LookUpNameResponse.internet:type_name -> nodekeep.v1.Answer
+	18, // 16: nodekeep.v1.TestRouteRequest.route:type_name -> nodekeep.v1.Route
+	20, // 17: nodekeep.v1.TestRouteResponse.certificate:type_name -> nodekeep.v1.DeviceCertificate
+	21, // 18: nodekeep.v1.Answer.time:type_name -> google.protobuf.Duration
+	18, // 19: nodekeep.v1.SetRoute.route:type_name -> nodekeep.v1.Route
+	4,  // 20: nodekeep.v1.SetName.name:type_name -> nodekeep.v1.Name
+	17, // 21: nodekeep.v1.ChangeSettings.settings:type_name -> nodekeep.v1.Settings
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_network_proto_init() }
@@ -1086,7 +1229,7 @@ func file_nodekeep_v1_network_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_network_proto_rawDesc), len(file_nodekeep_v1_network_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
