@@ -68,7 +68,7 @@ func (r *diskRound) hold(ctx context.Context, name string, used usedDisk) error 
 		}
 		// Once the disk is mounted, nothing tells any more who has waited for it. And whoever still
 		// runs would keep on using the old mount.
-		if due && watch.free[name] && !watch.rests(mount, mountPause) {
+		if due && watch.free[name] && !watch.rests(mount, diskPause) {
 			err := r.System.Mount(ctx, disk)
 			broken = errors.Is(err, system.ErrDamaged)
 			switch {
@@ -237,17 +237,17 @@ func (r *diskRound) releaseUsers(ctx context.Context, name string, disk usedDisk
 func (s *service) controlUsers(ctx context.Context, containers map[string][]string, start bool) error {
 	var problems []error
 	control := func(target *nodekeepv1.WorkloadTarget, names []string) {
-		wanted, pause := &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: target}}, "stop "+names[0]
+		wanted, tried, pause := &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: target}}, "stop "+names[0], stopPause
 		if start {
-			wanted, pause = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: target}}, "start "+names[0]
+			wanted, tried, pause = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: target}}, "start "+names[0], diskPause
 		}
-		if s.diskWatch.rests(pause, controlPause) {
+		if s.diskWatch.rests(tried, pause) {
 			return
 		}
 		err := s.Changes.Repair(ctx, wanted)
 		switch {
 		case change.Busy(err):
-			delete(s.diskWatch.pauses, pause)
+			delete(s.diskWatch.pauses, tried)
 			return
 		case err == nil && start:
 			for _, name := range names {

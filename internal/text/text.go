@@ -141,6 +141,9 @@ func Capitalize(text string) string {
 // such as "USB disk" stays as it is.
 func Uncapitalize(text string) string {
 	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return ""
+	}
 	if second, _ := utf8.DecodeRuneInString(text[size:]); unicode.IsUpper(second) {
 		return text
 	}

@@ -32,10 +32,11 @@ const (
 	kindDisk = "disk"
 	// factWaiting is a waiting, by the name of the disk.
 	factWaiting = "waiting"
-	// mountPause and controlPause are how long Nodekeep waits before it tries again to mount a disk,
-	// and to start or stop a container.
-	mountPause   = 10 * time.Minute
-	controlPause = time.Minute
+	// diskPause is how long Nodekeep waits before it tries again to mount a disk, or to start what
+	// needs it. A container that does not stop keeps the disk away from all others, so that has a
+	// shorter pause.
+	diskPause = 10 * time.Minute
+	stopPause = time.Minute
 	// lookPause is how often it looks who needs a disk that stays away.
 	lookPause = time.Minute
 )
@@ -241,11 +242,20 @@ func (s *service) backupFolders(ctx context.Context) ([]apps.BackupFolder, error
 }
 
 // withApps reports whether a place of the backups is on the same disk as the data of an app.
-func (h holdings) withApps(target backup.Target) bool {
-	_, disk := backupFolder(target, h.disks)
-	if disk == "" {
-		return target.WithApps()
+func (s *service) withApps(ctx context.Context, target backup.Target) (bool, error) {
+	used, err := s.usedDisks(ctx)
+	if err != nil {
+		return false, err
 	}
+	_, disk := backupFolder(target, used)
+	if disk == "" { // This works without Docker, which can be what somebody wants to repair.
+		return target.WithApps(), nil
+	}
+	h, err := s.holdings(ctx)
+	return h.hasAppsOn(disk), err
+}
+
+func (h holdings) hasAppsOn(disk string) bool {
 	return slices.ContainsFunc(h.users, func(user folderUser) bool { return user.app != "" && user.isOn(disk) })
 }
 
@@ -320,7 +330,14 @@ func stacksOf(containers []docker.Container) []string {
 // checkBackupFolder refuses a place for backups that an app can change: whoever takes over the app
 // could delete them, or lead them somewhere else. That is so only on a disk in use, where the user
 // can choose another folder right away. Elsewhere, it returns a warning.
-func (h holdings) checkBackupFolder(target backup.Target) (warning string, err error) {
+func (s *service) checkBackupFolder(ctx context.Context, target backup.Target) (warning string, err error) {
+	if target.Folder == nil {
+		return "", nil
+	}
+	h, err := s.holdings(ctx)
+	if err != nil {
+		return "", err
+	}
 	folder, disk := backupFolder(target, h.disks)
 	if folder == "" {
 		return "", nil
@@ -350,7 +367,7 @@ func (s *service) warnOfBackups(ctx context.Context, definition apps.Definition)
 		if disk == "" || !slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, system.DiskFolder(disk)) }) {
 			return nil, nil
 		}
-		known, on = known && h.withApps(*target), disk
+		known, on = known && h.hasAppsOn(disk), disk
 	}
 	if len(places) == 0 || known { // The page about the backups says it as long as it is so.
 		return nil, nil
@@ -586,6 +603,9 @@ func (s *service) planRepairDisk(ctx context.Context, name string, disk usedDisk
 		case system.DiskMounted:
 			return change.Nothing("The disk " + name + " works.")
 		case system.DiskConnected:
+		}
+		if !s.diskWatch.isBroken(name) {
+			return fault.Newf("The disk %s is not ready yet. The node mounts it as soon as nothing uses its folder any more.", name)
 		}
 		return nil
 	}

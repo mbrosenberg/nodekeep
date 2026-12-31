@@ -54,18 +54,25 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.holdings(ctx)
-	if err != nil {
+	target, err := s.Backups.Target(ctx)
+	if err != nil && !errors.Is(err, backup.ErrNoTarget) {
 		return nil, err
 	}
 	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, Problem: text.Sentence(status.Problem)}
-	if first := h.places.first; first != nil {
-		response.Target = targetToProto(*first, h.withApps(*first))
+	if err == nil {
+		withApps, err := s.withApps(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		response.Target = targetToProto(target, withApps)
 	}
-	if response.Second, err = s.secondPlace(ctx, h); err != nil {
+	if response.Second, err = s.secondPlace(ctx); err != nil {
 		return nil, err
 	}
-	all := h.apps
+	all, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, err
+	}
 	items := backupItems(all)
 	saved := map[string][]backup.Backup{}
 	for _, item := range status.Backups {
@@ -185,7 +192,7 @@ func (s *service) backupProblem(ctx context.Context, known lasting) (*problem, m
 	}}, last, nil
 }
 
-func (s *service) secondPlace(ctx context.Context, h holdings) (*nodekeepv1.SecondBackupPlace, error) {
+func (s *service) secondPlace(ctx context.Context) (*nodekeepv1.SecondBackupPlace, error) {
 	target, err := s.Backups.Second(ctx)
 	if target == nil || err != nil {
 		return nil, err
@@ -194,7 +201,11 @@ func (s *service) secondPlace(ctx context.Context, h holdings) (*nodekeepv1.Seco
 	if err != nil {
 		return nil, err
 	}
-	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target, h.withApps(*target)), Problem: text.Sentence(status.Problem), FreeBytes: status.Free}
+	withApps, err := s.withApps(ctx, *target)
+	if err != nil {
+		return nil, err
+	}
+	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target, withApps), Problem: text.Sentence(status.Problem), FreeBytes: status.Free}
 	if !status.At.IsZero() {
 		place.CopyTime = timestamppb.New(status.At)
 	}
@@ -404,11 +415,7 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 	if login, err = loginFor(&target, login, before); err != nil {
 		return nil, err
 	}
-	h, err := s.holdings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	shared, err := h.checkBackupFolder(target)
+	shared, err := s.checkBackupFolder(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +423,7 @@ func (s *service) planBackupTarget(ctx context.Context, user store.User, c *node
 	if request.GetSecond() {
 		plan, err = s.planSecondTarget(user, before, &target, login, request.GetRecoveryKey())
 	} else {
-		plan, err = s.planFirstTarget(user, h, before, &target, login, request.GetRecoveryKey())
+		plan, err = s.planFirstTarget(ctx, user, before, &target, login, request.GetRecoveryKey())
 	}
 	if err != nil {
 		return nil, err
@@ -486,17 +493,24 @@ func (s *service) planNoTarget(user store.User, before backupPlaces, second bool
 	return plan, nil
 }
 
-func (s *service) planFirstTarget(user store.User, h holdings, before backupPlaces, target *backup.Target, login backup.Login, recoveryKey string) (*change.Plan, error) {
+func (s *service) planFirstTarget(ctx context.Context, user store.User, before backupPlaces, target *backup.Target, login backup.Login, recoveryKey string) (*change.Plan, error) {
 	if before.second != nil {
 		if err := backup.CheckCopy(*target, *before.second, login, before.secondLogin); err != nil {
 			return nil, err
 		}
 	}
+	withApps, err := s.withApps(ctx, *target)
+	if err == nil && withApps && before.second != nil {
+		withApps, err = s.withApps(ctx, *before.second)
+	}
+	if err != nil {
+		return nil, err
+	}
 	title := titleOfTarget(before.first)
 	plan := placePlan("Set up backups")
 	plan.Differences = differences([3]string{"Backups go to", title, target.Title()})
 	plan.Summary = "Backups go to " + target.Title() + "."
-	if h.withApps(*target) && (before.second == nil || h.withApps(*before.second)) {
+	if withApps {
 		plan.Warnings = append(plan.Warnings, "This folder is on the same disk as the apps. If the disk breaks, the backups are gone too.")
 	} else if before.second != nil {
 		if err := warnOfSameDisk(plan, target, before.second); err != nil {

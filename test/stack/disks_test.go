@@ -797,6 +797,14 @@ func TestEditWithoutDisk(t *testing.T) {
 	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Links uses this disk") {
 		t.Errorf("refused = %q", got)
 	}
+	if got := b.refused(editApp(b.app("links"), strings.Replace(file, "1.0.0", "1.1.0", 1))); !strings.Contains(got, "its disk does not work right now") {
+		t.Errorf("refused = %q", got)
+	}
+	// It can go on without the disk.
+	b.must(editApp(b.app("links"), strings.Replace(file, "/srv/films/links", "data", 1) + "volumes: {data: {}}\n"))
+	if got := b.problemOf("links"); got != "" || !s.Engine.Runs("links-web") {
+		t.Errorf("problem = %q", got)
+	}
 }
 
 func TestVisitorsUseNoDisk(t *testing.T) {

@@ -80,13 +80,14 @@ test('says that a disk is missing', async ({ page }) => {
 })
 
 test('fixes a disk that the node cannot mount', async ({ page }) => {
+  await signIn(page)
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
     const storage = await response.json()
     storage.disks.push({ title: 'USB disk', model: 'Example Films', sizeBytes: '2199023255552', displayName: 'Media', name: 'media', uses: ['Photos'], health: 'DISK_HEALTH_GOOD', blocked: 'The node cannot mount it. Its file system may be damaged.', repair: '5a1e0f6c-0000-4000-8000-0000000000bb' })
     await route.fulfill({ response, json: storage })
   })
-  await signIn(page, '/nodes/storage')
+  await page.goto('/nodes/storage')
   const media = page.getByRole('row', { name: /^Media/ })
   await expect(media).toContainText(/may be damaged.*Photos.*Does not work/)
   await expect(media).not.toContainText('Good')
