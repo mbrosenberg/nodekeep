@@ -145,7 +145,7 @@ var fileRules = []Rule{
 				continue
 			}
 			if !n.exists(user.Home) {
-				d.found("%s has no home directory. Run \"mkhomedir_helper %s\", or remove the account.", user.Name, user.Name)
+				d.found("%s has no home directory. Run \"mkhomedir_helper %s\" under Nodes, Terminal, or remove the account.", user.Name, user.Name)
 				continue
 			}
 			own := Owner{user.UID, Any}
@@ -217,7 +217,7 @@ var fileRules = []Rule{
 			d.found("%d more files are like that.", found.moreUnowned)
 		}
 		if len(found.unowned) > 0 {
-			d.found("Give them to somebody with chown, or remove them.")
+			d.found("Give them to somebody with chown under Nodes, Terminal, or remove them there.")
 		}
 		return nil
 	}},

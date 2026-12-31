@@ -188,6 +188,7 @@ export function RunPage() {
       actions={
         <>
           {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(succeeded)} />}
+          {run.recorded && <ButtonLink word="Show" label="Show the recording" to="/nodes/terminal/$id" params={{ id }} />}
           {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />}
         </>
       }

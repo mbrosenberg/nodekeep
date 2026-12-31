@@ -75,7 +75,7 @@ func (d *Draft) inPAM(file, module string) error {
 			return nil
 		}
 	}
-	d.found("%s does not use %s, because somebody has edited the file. Run \"pam-auth-update --force\" to replace it with that of Debian, and check again.", file, module)
+	d.found("%s does not use %s, because somebody has edited the file. Run \"pam-auth-update --force\" under Nodes, Terminal, to replace it with that of Debian, and check again.", file, module)
 	return nil
 }
 
@@ -351,7 +351,7 @@ var loginRules = []Rule{
 		for _, user := range users {
 			once("accounts", user.Name, user.UID)
 			if user.Name == "root" && user.GID != 0 {
-				d.found("root is not in the group root. Run \"usermod --gid 0 root\".")
+				d.found("root is not in the group root. Run \"usermod --gid 0 root\" under Nodes, Terminal.")
 			}
 		}
 		groups, err := n.groups()

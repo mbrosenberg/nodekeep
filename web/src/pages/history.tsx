@@ -72,8 +72,8 @@ export function HistoryPage() {
           return (
             <>
               {problem && (
-                <Note title="Someone has changed the history">
-                  Do not trust it until you know why. {problem}. The log of the system has a second copy: journalctl -u nodekeep-agent
+                <Note title="Someone has changed the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
+                  Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
                 </Note>
               )}
               {entries.length === 0 && <Empty>{query ? 'Nothing matches.' : 'Nothing has happened yet.'}</Empty>}

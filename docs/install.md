@@ -111,6 +111,8 @@ If a message says that somebody has signed in from a new device, open it. The pa
 - **It was you:** press `That was me`. Nodekeep then knows the device. A browser that has deleted its cookies is new too.
 - **It was not you:** press `Sign out`. Whoever it was has a passkey, so remove each one that you do not know from the same page. If you are not sure, remove all of them but the one that you have at hand, and press `Sign out everywhere`.
 
+If a message says that somebody has turned on the terminal of the node, and it was not you, open it and press `Turn off`. Then sign out all devices of that person, and look at the recording to see what has happened.
+
 A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
 
 ## Update Nodekeep
@@ -177,9 +179,20 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, make a backup first, and then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
+### Terminal
+
+For what no page does, `Turn on` under **Nodes → Terminal** opens a shell of root in the browser. You can change and delete everything there, also Nodekeep itself, and there is no `Undo`.
+
+- It is off until somebody turns it on, and turns itself off after 30 minutes. It also ends with `Turn off`, when you sign out, and when Nodekeep or the node restarts. What you have started there ends with it.
+- Only administrators can open it, and only at home or in the VPN. Whoever comes from the internet, through a tunnel, or from a container sees why it does not open.
+- If [messages](#get-messages) are on, one says who has turned it on, and from where.
+- Nodekeep records what you see, for one year. All recordings together take at most 200 MB, so the oldest ones can go earlier. `Show` plays a recording. A password that does not appear while you type it is not in there. What a command prints is, so do not show a secret.
+
+A program that runs for longer than that belongs into a [playbook](playbooks.md) or into a service of Debian.
+
 ## If something does not work
 
-Sign in to the node with SSH and run:
+Open the [terminal](#terminal) and run the following. If Nodekeep itself does not open, sign in to the node with SSH.
 
 ```bash
 sudo nodekeepctl doctor
@@ -189,7 +202,7 @@ It names each part that does not work, and how to read its log.
 
 If Pocket ID says "Please try again" after several sign-ins in a row, wait ten seconds. It limits how often somebody can use a passkey.
 
-If you have lost all your passkeys, let the node make a link for a new one:
+If you have lost all your passkeys, sign in to the node with SSH, and let it make a link for a new one:
 
 ```bash
 sudo nodekeepctl passkey
