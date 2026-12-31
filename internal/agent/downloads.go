@@ -2,6 +2,7 @@ package agent
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -12,7 +13,6 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +23,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
-	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 const (
@@ -37,11 +36,10 @@ const (
 // browser can ask for the rest of a file as often as it needs to, and it is still one entry.
 type download struct {
 	// Subject is who may have it.
-	Subject string   `json:"subject"`
-	Volume  string   `json:"volume,omitempty"`
-	Folder  string   `json:"folder,omitempty"`
-	Path    string   `json:"path,omitempty"`
-	Names   []string `json:"names"`
+	Subject string `json:"subject"`
+	// The folder in which all of them are.
+	location
+	Names []string `json:"names"`
 	// File is the only one if somebody gets it as it is. Otherwise, all of them are in an archive.
 	File string `json:"file,omitempty"`
 	// Title is the name that the browser gives it.
@@ -54,12 +52,15 @@ func (s *service) PrepareDownload(ctx context.Context, req *connect.Request[node
 		return nil, err
 	}
 	defer p.close()
-	at, who := p.path(folder), callerFrom(ctx)
-	item := download{Subject: who.Subject, Volume: at.GetVolume(), Folder: at.GetFolder(), Path: at.GetPath(), Names: req.Msg.GetNames()}
+	who := callerFrom(ctx)
+	item := download{Subject: who.Subject, location: locationOf(p.path(folder)), Names: req.Msg.GetNames()}
 	if err := checkNames(item.Names); err != nil {
 		return nil, err
 	}
 	for _, name := range item.Names {
+		if err := p.apart(path.Join(folder, name)); err != nil {
+			return nil, err
+		}
 		entry, exists, err := p.Find(path.Join(folder, name))
 		switch {
 		case err != nil:
@@ -68,8 +69,6 @@ func (s *service) PrepareDownload(ctx context.Context, req *connect.Request[node
 			return nil, fault.Missing("%s is not there any more.", name)
 		case entry.Kind != files.File && entry.Kind != files.Folder:
 			return nil, fault.Newf("%s is not a file.", name)
-		case folder == "" && slices.Contains(p.hidden, name):
-			return nil, fault.Newf("%s is a disk of its own.", titleOf(name))
 		case len(item.Names) > 1:
 			item.Title = path.Base(p.name(folder)) + ".zip"
 		case entry.Kind == files.Folder:
@@ -79,7 +78,7 @@ func (s *service) PrepareDownload(ctx context.Context, req *connect.Request[node
 		}
 	}
 	// What cannot be recorded must not happen.
-	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: who.Actor(), Action: "download", Target: "Download " + titleOfNames(req.Msg.GetNames()) + " from " + p.name(folder), Outcome: store.OutcomeSuccess}); err != nil {
+	if err := s.recordNames(ctx, store.AuditRecord{Actor: who.Actor(), Action: "download", Target: "Download " + titleOfNames(item.Names) + " from " + p.name(folder)}, item.Names); err != nil {
 		return nil, err
 	}
 	ticket := rand.Text()
@@ -102,10 +101,10 @@ func (s *service) download(w http.ResponseWriter, r *http.Request) {
 	}
 	var p *place
 	if err == nil {
-		p, _, err = s.openPlace(ctx, &nodekeepv1.FilePath{Volume: item.Volume, Folder: item.Folder, Path: item.Path})
+		p, _, err = s.openPlace(ctx, item.filePath())
 	}
 	if err != nil {
-		refuse(w, err)
+		refuse(ctx, w, err)
 		return
 	}
 	defer p.close()
@@ -117,7 +116,7 @@ func (s *service) download(w http.ResponseWriter, r *http.Request) {
 	if item.File != "" {
 		file, info, err := p.OpenFile(path.Join(item.Path, item.File))
 		if err != nil {
-			refuse(w, err)
+			refuse(ctx, w, err)
 			return
 		}
 		defer file.Close()
@@ -140,19 +139,20 @@ func (s *service) download(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// statuses are for the errors that a browser can do something about.
+var statuses = map[connect.Code]int{
+	connect.CodeFailedPrecondition: http.StatusConflict, connect.CodeNotFound: http.StatusNotFound, connect.CodeUnauthenticated: http.StatusUnauthorized,
+}
+
 // refuse answers with the reason why there is no file.
-func refuse(w http.ResponseWriter, err error) {
-	status, reason := http.StatusInternalServerError, "Nodekeep could not do this. Its log has the details."
-	if known := (*fault.Error)(nil); errors.As(err, &known) {
-		status, reason = http.StatusConflict, text.Sentence(known.Error())
-		if known.Code == connect.CodeNotFound {
-			status = http.StatusNotFound
-		}
-	} else {
-		slog.Error("a download has failed", "error", err)
+func refuse(ctx context.Context, w http.ResponseWriter, err error) {
+	err = publicError(ctx, "download", err)
+	reason := err.Error()
+	if known := (*connect.Error)(nil); errors.As(err, &known) {
+		reason = known.Message()
 	}
 	w.Header().Del("Content-Disposition")
-	http.Error(w, reason, status)
+	http.Error(w, reason, cmp.Or(statuses[connect.CodeOf(err)], http.StatusInternalServerError))
 }
 
 // readerIn is a file that nobody can read any more after the end of the session.

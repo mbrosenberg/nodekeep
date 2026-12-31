@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/file.proto.
  */
 export const file_nodekeep_v1_file: GenFile = /*@__PURE__*/
-  fileDesc("ChZub2Rla2VlcC92MS9maWxlLnByb3RvEgtub2Rla2VlcC52MSI4CghGaWxlUGF0aBIOCgZ2b2x1bWUYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZmb2xkZXIYAyABKAkiFwoVTGlzdEZpbGVQbGFjZXNSZXF1ZXN0ImMKFkxpc3RGaWxlUGxhY2VzUmVzcG9uc2USJQoFZGlza3MYASADKAsyFi5ub2Rla2VlcC52MS5GaWxlUGxhY2USIgoEYXBwcxgCIAMoCzIULm5vZGVrZWVwLnYxLkZpbGVBcHAiZAoJRmlsZVBsYWNlEiMKBHBhdGgYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBINCgV0aXRsZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEg8KB2Jsb2NrZWQYBCABKAkiTgoHRmlsZUFwcBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEiYKBnBsYWNlcxgDIAMoCzIWLm5vZGVrZWVwLnYxLkZpbGVQbGFjZSKTAQoQTGlzdEZpbGVzUmVxdWVzdBIlCgZmb2xkZXIYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBIlCgVvcmRlchgCIAEoDjIWLm5vZGVrZWVwLnYxLkZpbGVPcmRlchISCgpkZXNjZW5kaW5nGAMgASgIEg4KBnNlYXJjaBgEIAEoCRINCgVsaW1pdBgFIAEoDSK0AQoRTGlzdEZpbGVzUmVzcG9uc2USJQoFZmlsZXMYASADKAsyFi5ub2Rla2VlcC52MS5GaWxlRW50cnkSDQoFdG90YWwYAiABKA0SDQoFdGl0bGUYAyABKAkSJAoFdXNlcnMYBCADKAsyFS5ub2Rla2VlcC52MS5GaWxlVXNlchIOCgZsb2NrZWQYBSABKAkSJAoHdXBsb2FkcxgGIAMoCzITLm5vZGVrZWVwLnYxLlVwbG9hZCKRAQoJRmlsZUVudHJ5EgwKBG5hbWUYASABKAkSIwoEa2luZBgCIAEoDjIVLm5vZGVrZWVwLnYxLkZpbGVLaW5kEhIKCnNpemVfYnl0ZXMYAyABKAQSLwoLY2hhbmdlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBHRleHQYBSABKAgiKAoIRmlsZVVzZXISDQoFdGl0bGUYASABKAkSDQoFcmVhZHMYAiABKAgiSgoGVXBsb2FkEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBISCgpkb25lX2J5dGVzGAQgASgEIk4KFlByZXBhcmVEb3dubG9hZFJlcXVlc3QSJQoGZm9sZGVyGAEgASgLMhUubm9kZWtlZXAudjEuRmlsZVBhdGgSDQoFbmFtZXMYAiADKAkiKgoXUHJlcGFyZURvd25sb2FkUmVzcG9uc2USDwoHYWRkcmVzcxgBIAEoCSJIChBGaW5kRmlsZXNSZXF1ZXN0EiUKBmZvbGRlchgBIAEoCzIVLm5vZGVrZWVwLnYxLkZpbGVQYXRoEg0KBW5hbWVzGAIgAygJIiIKEUZpbmRGaWxlc1Jlc3BvbnNlEg0KBW5hbWVzGAEgAygJIq4BChJTdGFydFVwbG9hZFJlcXVlc3QSJQoGZm9sZGVyGAEgASgLMhUubm9kZWtlZXAudjEuRmlsZVBhdGgSDAoEbmFtZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEi8KC2NoYW5nZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdyZXBsYWNlGAUgASgIEg0KBWdyb3VwGAYgASgJIkYKE1N0YXJ0VXBsb2FkUmVzcG9uc2USCgoCaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEEhMKC3BpZWNlX2J5dGVzGAMgASgNIkYKEldyaXRlVXBsb2FkUmVxdWVzdBIKCgJpZBgBIAEoCRIOCgZvZmZzZXQYAiABKAQSFAoHY29udGVudBgDIAEoDEIDgAEBIiUKE1dyaXRlVXBsb2FkUmVzcG9uc2USDgoGb2Zmc2V0GAEgASgEIj0KE0ZpbmlzaFVwbG9hZFJlcXVlc3QSCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRsYXN0GAMgASgIIjsKFEZpbmlzaFVwbG9hZFJlc3BvbnNlEhUKDWNoZWNrZWRfYnl0ZXMYASABKAQSDAoEbmFtZRgCIAEoCSIhChNDYW5jZWxVcGxvYWRSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFENhbmNlbFVwbG9hZFJlc3BvbnNlIpIBCgpDaGFuZ2VGaWxlEg4KBnZvbHVtZRgBIAEoCRIMCgRwYXRoGAIgASgJEhYKB2NvbnRlbnQYAyABKAxCA4ABAUgAEhUKC2NvcHlfcnVuX2lkGAQgASgJSAASEAoGcmVtb3ZlGAUgASgISAASDwoHdmVyc2lvbhgGIAEoCRIOCgZmb2xkZXIYByABKAlCBAoCdG8iMgoJQWRkRm9sZGVyEiUKBmZvbGRlchgBIAEoCzIVLm5vZGVrZWVwLnYxLkZpbGVQYXRoInAKCU1vdmVGaWxlcxIjCgRmcm9tGAEgASgLMhUubm9kZWtlZXAudjEuRmlsZVBhdGgSDQoFbmFtZXMYAiADKAkSIQoCdG8YAyABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBIMCgRuYW1lGAQgASgJIlAKC1JlbW92ZUZpbGVzEiMKBGZyb20YASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBINCgVuYW1lcxgCIAMoCRINCgVlbXB0eRgDIAEoCCpmCglGaWxlT3JkZXISGgoWRklMRV9PUkRFUl9VTlNQRUNJRklFRBAAEhMKD0ZJTEVfT1JERVJfTkFNRRABEhMKD0ZJTEVfT1JERVJfU0laRRACEhMKD0ZJTEVfT1JERVJfVElNRRADKngKCEZpbGVLaW5kEhkKFUZJTEVfS0lORF9VTlNQRUNJRklFRBAAEhIKDkZJTEVfS0lORF9GSUxFEAESFAoQRklMRV9LSU5EX0ZPTERFUhACEhIKDkZJTEVfS0lORF9MSU5LEAMSEwoPRklMRV9LSU5EX09USEVSEARCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChZub2Rla2VlcC92MS9maWxlLnByb3RvEgtub2Rla2VlcC52MSI4CghGaWxlUGF0aBIOCgZ2b2x1bWUYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZmb2xkZXIYAyABKAkiFwoVTGlzdEZpbGVQbGFjZXNSZXF1ZXN0ImMKFkxpc3RGaWxlUGxhY2VzUmVzcG9uc2USJQoFZGlza3MYASADKAsyFi5ub2Rla2VlcC52MS5GaWxlUGxhY2USIgoEYXBwcxgCIAMoCzIULm5vZGVrZWVwLnYxLkZpbGVBcHAiZAoJRmlsZVBsYWNlEiMKBHBhdGgYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBINCgV0aXRsZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEg8KB2Jsb2NrZWQYBCABKAkiTgoHRmlsZUFwcBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEiYKBnBsYWNlcxgDIAMoCzIWLm5vZGVrZWVwLnYxLkZpbGVQbGFjZSKTAQoQTGlzdEZpbGVzUmVxdWVzdBIlCgZmb2xkZXIYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBIlCgVvcmRlchgCIAEoDjIWLm5vZGVrZWVwLnYxLkZpbGVPcmRlchISCgpkZXNjZW5kaW5nGAMgASgIEg4KBnNlYXJjaBgEIAEoCRINCgVsaW1pdBgFIAEoDSLkAQoRTGlzdEZpbGVzUmVzcG9uc2USJQoFZmlsZXMYASADKAsyFi5ub2Rla2VlcC52MS5GaWxlRW50cnkSDQoFdG90YWwYAiABKA0SDQoFdGl0bGUYAyABKAkSJAoFdXNlcnMYBCADKAsyFS5ub2Rla2VlcC52MS5GaWxlVXNlchIOCgZsb2NrZWQYBSABKAkSJAoHdXBsb2FkcxgGIAMoCzITLm5vZGVrZWVwLnYxLlVwbG9hZBIuCghkYXRhYmFzZRgHIAEoCzIcLm5vZGVrZWVwLnYxLlJ1bm5pbmdEYXRhYmFzZSI2Cg9SdW5uaW5nRGF0YWJhc2USEAoId29ya2xvYWQYASABKAkSEQoJY29udGFpbmVyGAIgASgJIpEBCglGaWxlRW50cnkSDAoEbmFtZRgBIAEoCRIjCgRraW5kGAIgASgOMhUubm9kZWtlZXAudjEuRmlsZUtpbmQSEgoKc2l6ZV9ieXRlcxgDIAEoBBIvCgtjaGFuZ2VfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEdGV4dBgFIAEoCCIoCghGaWxlVXNlchINCgV0aXRsZRgBIAEoCRINCgVyZWFkcxgCIAEoCCJKCgZVcGxvYWQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEhIKCmRvbmVfYnl0ZXMYBCABKAQiTgoWUHJlcGFyZURvd25sb2FkUmVxdWVzdBIlCgZmb2xkZXIYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBINCgVuYW1lcxgCIAMoCSIqChdQcmVwYXJlRG93bmxvYWRSZXNwb25zZRIPCgdhZGRyZXNzGAEgASgJIkgKEEZpbmRGaWxlc1JlcXVlc3QSJQoGZm9sZGVyGAEgASgLMhUubm9kZWtlZXAudjEuRmlsZVBhdGgSDQoFbmFtZXMYAiADKAkiIgoRRmluZEZpbGVzUmVzcG9uc2USDQoFbmFtZXMYASADKAkixAEKElN0YXJ0VXBsb2FkUmVxdWVzdBIlCgZmb2xkZXIYASABKAsyFS5ub2Rla2VlcC52MS5GaWxlUGF0aBIMCgRuYW1lGAIgASgJEhIKCnNpemVfYnl0ZXMYAyABKAQSLwoLY2hhbmdlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3JlcGxhY2UYBSABKAgSDQoFZ3JvdXAYBiABKAkSFAoMZW1wdHlfZm9sZGVyGAcgASgIIkYKE1N0YXJ0VXBsb2FkUmVzcG9uc2USCgoCaWQYASABKAkSDgoGb2Zmc2V0GAIgASgEEhMKC3BpZWNlX2J5dGVzGAMgASgNIkYKEldyaXRlVXBsb2FkUmVxdWVzdBIKCgJpZBgBIAEoCRIOCgZvZmZzZXQYAiABKAQSFAoHY29udGVudBgDIAEoDEIDgAEBIiUKE1dyaXRlVXBsb2FkUmVzcG9uc2USDgoGb2Zmc2V0GAEgASgEIj0KE0ZpbmlzaFVwbG9hZFJlcXVlc3QSCgoCaWQYASABKAkSDAoEaGFzaBgCIAEoDBIMCgRsYXN0GAMgASgIIjsKFEZpbmlzaFVwbG9hZFJlc3BvbnNlEhUKDWNoZWNrZWRfYnl0ZXMYASABKAQSDAoEbmFtZRgCIAEoCSIhChNDYW5jZWxVcGxvYWRSZXF1ZXN0EgoKAmlkGAEgASgJIhYKFENhbmNlbFVwbG9hZFJlc3BvbnNlIpIBCgpDaGFuZ2VGaWxlEg4KBnZvbHVtZRgBIAEoCRIMCgRwYXRoGAIgASgJEhYKB2NvbnRlbnQYAyABKAxCA4ABAUgAEhUKC2NvcHlfcnVuX2lkGAQgASgJSAASEAoGcmVtb3ZlGAUgASgISAASDwoHdmVyc2lvbhgGIAEoCRIOCgZmb2xkZXIYByABKAlCBAoCdG8iMgoJQWRkRm9sZGVyEiUKBmZvbGRlchgBIAEoCzIVLm5vZGVrZWVwLnYxLkZpbGVQYXRoIpUBCglNb3ZlRmlsZXMSIwoEZnJvbRgBIAEoCzIVLm5vZGVrZWVwLnYxLkZpbGVQYXRoEg0KBW5hbWVzGAIgAygJEiEKAnRvGAMgASgLMhUubm9kZWtlZXAudjEuRmlsZVBhdGgSDAoEbmFtZRgEIAEoCRIjCgRiYWNrGAUgASgLMhUubm9kZWtlZXAudjEuTW92ZUJhY2siGQoITW92ZUJhY2sSDQoFZ2l2ZW4YASADKAkiUAoLUmVtb3ZlRmlsZXMSIwoEZnJvbRgBIAEoCzIVLm5vZGVrZWVwLnYxLkZpbGVQYXRoEg0KBW5hbWVzGAIgAygJEg0KBWVtcHR5GAMgASgIKmYKCUZpbGVPcmRlchIaChZGSUxFX09SREVSX1VOU1BFQ0lGSUVEEAASEwoPRklMRV9PUkRFUl9OQU1FEAESEwoPRklMRV9PUkRFUl9TSVpFEAISEwoPRklMRV9PUkRFUl9USU1FEAMqeAoIRmlsZUtpbmQSGQoVRklMRV9LSU5EX1VOU1BFQ0lGSUVEEAASEgoORklMRV9LSU5EX0ZJTEUQARIUChBGSUxFX0tJTkRfRk9MREVSEAISEgoORklMRV9LSU5EX0xJTksQAxITCg9GSUxFX0tJTkRfT1RIRVIQBEJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * FilePath is a file or a folder. The place that it is in is a volume of Docker, or a folder of the
@@ -236,6 +236,14 @@ export type ListFilesResponse = Message<"nodekeep.v1.ListFilesResponse"> & {
    * @generated from field: repeated nodekeep.v1.Upload uploads = 6;
    */
   uploads: Upload[];
+
+  /**
+   * The database that has to stop before somebody can change something. Empty if that is not the
+   * reason.
+   *
+   * @generated from field: nodekeep.v1.RunningDatabase database = 7;
+   */
+  database?: RunningDatabase | undefined;
 };
 
 /**
@@ -244,6 +252,30 @@ export type ListFilesResponse = Message<"nodekeep.v1.ListFilesResponse"> & {
  */
 export const ListFilesResponseSchema: GenMessage<ListFilesResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_file, 6);
+
+/**
+ * @generated from message nodekeep.v1.RunningDatabase
+ */
+export type RunningDatabase = Message<"nodekeep.v1.RunningDatabase"> & {
+  /**
+   * As the target of a stop has them.
+   *
+   * @generated from field: string workload = 1;
+   */
+  workload: string;
+
+  /**
+   * @generated from field: string container = 2;
+   */
+  container: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.RunningDatabase.
+ * Use `create(RunningDatabaseSchema)` to create a new message.
+ */
+export const RunningDatabaseSchema: GenMessage<RunningDatabase> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_file, 7);
 
 /**
  * @generated from message nodekeep.v1.FileEntry
@@ -284,7 +316,7 @@ export type FileEntry = Message<"nodekeep.v1.FileEntry"> & {
  * Use `create(FileEntrySchema)` to create a new message.
  */
 export const FileEntrySchema: GenMessage<FileEntry> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 7);
+  messageDesc(file_nodekeep_v1_file, 8);
 
 /**
  * @generated from message nodekeep.v1.FileUser
@@ -310,7 +342,7 @@ export type FileUser = Message<"nodekeep.v1.FileUser"> & {
  * Use `create(FileUserSchema)` to create a new message.
  */
 export const FileUserSchema: GenMessage<FileUser> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 8);
+  messageDesc(file_nodekeep_v1_file, 9);
 
 /**
  * @generated from message nodekeep.v1.Upload
@@ -344,7 +376,7 @@ export type Upload = Message<"nodekeep.v1.Upload"> & {
  * Use `create(UploadSchema)` to create a new message.
  */
 export const UploadSchema: GenMessage<Upload> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 9);
+  messageDesc(file_nodekeep_v1_file, 10);
 
 /**
  * @generated from message nodekeep.v1.PrepareDownloadRequest
@@ -368,7 +400,7 @@ export type PrepareDownloadRequest = Message<"nodekeep.v1.PrepareDownloadRequest
  * Use `create(PrepareDownloadRequestSchema)` to create a new message.
  */
 export const PrepareDownloadRequestSchema: GenMessage<PrepareDownloadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 10);
+  messageDesc(file_nodekeep_v1_file, 11);
 
 /**
  * @generated from message nodekeep.v1.PrepareDownloadResponse
@@ -387,7 +419,7 @@ export type PrepareDownloadResponse = Message<"nodekeep.v1.PrepareDownloadRespon
  * Use `create(PrepareDownloadResponseSchema)` to create a new message.
  */
 export const PrepareDownloadResponseSchema: GenMessage<PrepareDownloadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 11);
+  messageDesc(file_nodekeep_v1_file, 12);
 
 /**
  * @generated from message nodekeep.v1.FindFilesRequest
@@ -411,7 +443,7 @@ export type FindFilesRequest = Message<"nodekeep.v1.FindFilesRequest"> & {
  * Use `create(FindFilesRequestSchema)` to create a new message.
  */
 export const FindFilesRequestSchema: GenMessage<FindFilesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 12);
+  messageDesc(file_nodekeep_v1_file, 13);
 
 /**
  * @generated from message nodekeep.v1.FindFilesResponse
@@ -428,7 +460,7 @@ export type FindFilesResponse = Message<"nodekeep.v1.FindFilesResponse"> & {
  * Use `create(FindFilesResponseSchema)` to create a new message.
  */
 export const FindFilesResponseSchema: GenMessage<FindFilesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 13);
+  messageDesc(file_nodekeep_v1_file, 14);
 
 /**
  * @generated from message nodekeep.v1.StartUploadRequest
@@ -471,6 +503,13 @@ export type StartUploadRequest = Message<"nodekeep.v1.StartUploadRequest"> & {
    * @generated from field: string group = 6;
    */
   group: string;
+
+  /**
+   * Whether it is a folder that has nothing in it. All others come with their files.
+   *
+   * @generated from field: bool empty_folder = 7;
+   */
+  emptyFolder: boolean;
 };
 
 /**
@@ -478,7 +517,7 @@ export type StartUploadRequest = Message<"nodekeep.v1.StartUploadRequest"> & {
  * Use `create(StartUploadRequestSchema)` to create a new message.
  */
 export const StartUploadRequestSchema: GenMessage<StartUploadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 14);
+  messageDesc(file_nodekeep_v1_file, 15);
 
 /**
  * @generated from message nodekeep.v1.StartUploadResponse
@@ -509,7 +548,7 @@ export type StartUploadResponse = Message<"nodekeep.v1.StartUploadResponse"> & {
  * Use `create(StartUploadResponseSchema)` to create a new message.
  */
 export const StartUploadResponseSchema: GenMessage<StartUploadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 15);
+  messageDesc(file_nodekeep_v1_file, 16);
 
 /**
  * @generated from message nodekeep.v1.WriteUploadRequest
@@ -538,7 +577,7 @@ export type WriteUploadRequest = Message<"nodekeep.v1.WriteUploadRequest"> & {
  * Use `create(WriteUploadRequestSchema)` to create a new message.
  */
 export const WriteUploadRequestSchema: GenMessage<WriteUploadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 16);
+  messageDesc(file_nodekeep_v1_file, 17);
 
 /**
  * @generated from message nodekeep.v1.WriteUploadResponse
@@ -557,7 +596,7 @@ export type WriteUploadResponse = Message<"nodekeep.v1.WriteUploadResponse"> & {
  * Use `create(WriteUploadResponseSchema)` to create a new message.
  */
 export const WriteUploadResponseSchema: GenMessage<WriteUploadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 17);
+  messageDesc(file_nodekeep_v1_file, 18);
 
 /**
  * @generated from message nodekeep.v1.FinishUploadRequest
@@ -588,7 +627,7 @@ export type FinishUploadRequest = Message<"nodekeep.v1.FinishUploadRequest"> & {
  * Use `create(FinishUploadRequestSchema)` to create a new message.
  */
 export const FinishUploadRequestSchema: GenMessage<FinishUploadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 18);
+  messageDesc(file_nodekeep_v1_file, 19);
 
 /**
  * @generated from message nodekeep.v1.FinishUploadResponse
@@ -614,7 +653,7 @@ export type FinishUploadResponse = Message<"nodekeep.v1.FinishUploadResponse"> &
  * Use `create(FinishUploadResponseSchema)` to create a new message.
  */
 export const FinishUploadResponseSchema: GenMessage<FinishUploadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 19);
+  messageDesc(file_nodekeep_v1_file, 20);
 
 /**
  * @generated from message nodekeep.v1.CancelUploadRequest
@@ -631,7 +670,7 @@ export type CancelUploadRequest = Message<"nodekeep.v1.CancelUploadRequest"> & {
  * Use `create(CancelUploadRequestSchema)` to create a new message.
  */
 export const CancelUploadRequestSchema: GenMessage<CancelUploadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 20);
+  messageDesc(file_nodekeep_v1_file, 21);
 
 /**
  * @generated from message nodekeep.v1.CancelUploadResponse
@@ -644,7 +683,7 @@ export type CancelUploadResponse = Message<"nodekeep.v1.CancelUploadResponse"> &
  * Use `create(CancelUploadResponseSchema)` to create a new message.
  */
 export const CancelUploadResponseSchema: GenMessage<CancelUploadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 21);
+  messageDesc(file_nodekeep_v1_file, 22);
 
 /**
  * ChangeFile changes a file, and keeps a copy of what was there.
@@ -712,7 +751,7 @@ export type ChangeFile = Message<"nodekeep.v1.ChangeFile"> & {
  * Use `create(ChangeFileSchema)` to create a new message.
  */
 export const ChangeFileSchema: GenMessage<ChangeFile> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 22);
+  messageDesc(file_nodekeep_v1_file, 23);
 
 /**
  * AddFolder makes a folder at a path where nothing is.
@@ -731,7 +770,7 @@ export type AddFolder = Message<"nodekeep.v1.AddFolder"> & {
  * Use `create(AddFolderSchema)` to create a new message.
  */
 export const AddFolderSchema: GenMessage<AddFolder> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 23);
+  messageDesc(file_nodekeep_v1_file, 24);
 
 /**
  * MoveFiles moves files and folders from one folder into another one, or gives one of them another
@@ -763,6 +802,13 @@ export type MoveFiles = Message<"nodekeep.v1.MoveFiles"> & {
    * @generated from field: string name = 4;
    */
   name: string;
+
+  /**
+   * Only an undo has it.
+   *
+   * @generated from field: nodekeep.v1.MoveBack back = 5;
+   */
+  back?: MoveBack | undefined;
 };
 
 /**
@@ -770,7 +816,28 @@ export type MoveFiles = Message<"nodekeep.v1.MoveFiles"> & {
  * Use `create(MoveFilesSchema)` to create a new message.
  */
 export const MoveFilesSchema: GenMessage<MoveFiles> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 24);
+  messageDesc(file_nodekeep_v1_file, 25);
+
+/**
+ * MoveBack tells whose files a move has given to the owner of the new folder.
+ *
+ * @generated from message nodekeep.v1.MoveBack
+ */
+export type MoveBack = Message<"nodekeep.v1.MoveBack"> & {
+  /**
+   * The names whose files get their owner back. All others have kept it.
+   *
+   * @generated from field: repeated string given = 1;
+   */
+  given: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.MoveBack.
+ * Use `create(MoveBackSchema)` to create a new message.
+ */
+export const MoveBackSchema: GenMessage<MoveBack> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_file, 26);
 
 /**
  * RemoveFiles deletes files, and folders with everything in them.
@@ -801,7 +868,7 @@ export type RemoveFiles = Message<"nodekeep.v1.RemoveFiles"> & {
  * Use `create(RemoveFilesSchema)` to create a new message.
  */
 export const RemoveFilesSchema: GenMessage<RemoveFiles> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_file, 25);
+  messageDesc(file_nodekeep_v1_file, 27);
 
 /**
  * @generated from enum nodekeep.v1.FileOrder

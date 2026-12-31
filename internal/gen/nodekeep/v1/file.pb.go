@@ -506,7 +506,10 @@ type ListFilesResponse struct {
 	// Why nobody can change something here. Empty if that is possible.
 	Locked string `protobuf:"bytes,5,opt,name=locked,proto3" json:"locked,omitempty"`
 	// The files that somebody has begun to add to this folder.
-	Uploads       []*Upload `protobuf:"bytes,6,rep,name=uploads,proto3" json:"uploads,omitempty"`
+	Uploads []*Upload `protobuf:"bytes,6,rep,name=uploads,proto3" json:"uploads,omitempty"`
+	// The database that has to stop before somebody can change something. Empty if that is not the
+	// reason.
+	Database      *RunningDatabase `protobuf:"bytes,7,opt,name=database,proto3" json:"database,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -583,6 +586,66 @@ func (x *ListFilesResponse) GetUploads() []*Upload {
 	return nil
 }
 
+func (x *ListFilesResponse) GetDatabase() *RunningDatabase {
+	if x != nil {
+		return x.Database
+	}
+	return nil
+}
+
+type RunningDatabase struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As the target of a stop has them.
+	Workload      string `protobuf:"bytes,1,opt,name=workload,proto3" json:"workload,omitempty"`
+	Container     string `protobuf:"bytes,2,opt,name=container,proto3" json:"container,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunningDatabase) Reset() {
+	*x = RunningDatabase{}
+	mi := &file_nodekeep_v1_file_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunningDatabase) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunningDatabase) ProtoMessage() {}
+
+func (x *RunningDatabase) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_file_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunningDatabase.ProtoReflect.Descriptor instead.
+func (*RunningDatabase) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RunningDatabase) GetWorkload() string {
+	if x != nil {
+		return x.Workload
+	}
+	return ""
+}
+
+func (x *RunningDatabase) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
 type FileEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -598,7 +661,7 @@ type FileEntry struct {
 
 func (x *FileEntry) Reset() {
 	*x = FileEntry{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -610,7 +673,7 @@ func (x *FileEntry) String() string {
 func (*FileEntry) ProtoMessage() {}
 
 func (x *FileEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +686,7 @@ func (x *FileEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
 func (*FileEntry) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FileEntry) GetName() string {
@@ -673,7 +736,7 @@ type FileUser struct {
 
 func (x *FileUser) Reset() {
 	*x = FileUser{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +748,7 @@ func (x *FileUser) String() string {
 func (*FileUser) ProtoMessage() {}
 
 func (x *FileUser) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +761,7 @@ func (x *FileUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileUser.ProtoReflect.Descriptor instead.
 func (*FileUser) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FileUser) GetTitle() string {
@@ -728,7 +791,7 @@ type Upload struct {
 
 func (x *Upload) Reset() {
 	*x = Upload{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +803,7 @@ func (x *Upload) String() string {
 func (*Upload) ProtoMessage() {}
 
 func (x *Upload) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +816,7 @@ func (x *Upload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Upload.ProtoReflect.Descriptor instead.
 func (*Upload) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Upload) GetId() string {
@@ -795,7 +858,7 @@ type PrepareDownloadRequest struct {
 
 func (x *PrepareDownloadRequest) Reset() {
 	*x = PrepareDownloadRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -807,7 +870,7 @@ func (x *PrepareDownloadRequest) String() string {
 func (*PrepareDownloadRequest) ProtoMessage() {}
 
 func (x *PrepareDownloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -820,7 +883,7 @@ func (x *PrepareDownloadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareDownloadRequest.ProtoReflect.Descriptor instead.
 func (*PrepareDownloadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PrepareDownloadRequest) GetFolder() *FilePath {
@@ -847,7 +910,7 @@ type PrepareDownloadResponse struct {
 
 func (x *PrepareDownloadResponse) Reset() {
 	*x = PrepareDownloadResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +922,7 @@ func (x *PrepareDownloadResponse) String() string {
 func (*PrepareDownloadResponse) ProtoMessage() {}
 
 func (x *PrepareDownloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +935,7 @@ func (x *PrepareDownloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareDownloadResponse.ProtoReflect.Descriptor instead.
 func (*PrepareDownloadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PrepareDownloadResponse) GetAddress() string {
@@ -893,7 +956,7 @@ type FindFilesRequest struct {
 
 func (x *FindFilesRequest) Reset() {
 	*x = FindFilesRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -905,7 +968,7 @@ func (x *FindFilesRequest) String() string {
 func (*FindFilesRequest) ProtoMessage() {}
 
 func (x *FindFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -918,7 +981,7 @@ func (x *FindFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindFilesRequest.ProtoReflect.Descriptor instead.
 func (*FindFilesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *FindFilesRequest) GetFolder() *FilePath {
@@ -944,7 +1007,7 @@ type FindFilesResponse struct {
 
 func (x *FindFilesResponse) Reset() {
 	*x = FindFilesResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -956,7 +1019,7 @@ func (x *FindFilesResponse) String() string {
 func (*FindFilesResponse) ProtoMessage() {}
 
 func (x *FindFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -969,7 +1032,7 @@ func (x *FindFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindFilesResponse.ProtoReflect.Descriptor instead.
 func (*FindFilesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *FindFilesResponse) GetNames() []string {
@@ -990,14 +1053,16 @@ type StartUploadRequest struct {
 	// Whether it takes the place of a file with this name. Otherwise, it gets another name.
 	Replace bool `protobuf:"varint,5,opt,name=replace,proto3" json:"replace,omitempty"`
 	// The files of a group are one entry in the history. The browser makes up the name.
-	Group         string `protobuf:"bytes,6,opt,name=group,proto3" json:"group,omitempty"`
+	Group string `protobuf:"bytes,6,opt,name=group,proto3" json:"group,omitempty"`
+	// Whether it is a folder that has nothing in it. All others come with their files.
+	EmptyFolder   bool `protobuf:"varint,7,opt,name=empty_folder,json=emptyFolder,proto3" json:"empty_folder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartUploadRequest) Reset() {
 	*x = StartUploadRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1009,7 +1074,7 @@ func (x *StartUploadRequest) String() string {
 func (*StartUploadRequest) ProtoMessage() {}
 
 func (x *StartUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1022,7 +1087,7 @@ func (x *StartUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartUploadRequest.ProtoReflect.Descriptor instead.
 func (*StartUploadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StartUploadRequest) GetFolder() *FilePath {
@@ -1067,6 +1132,13 @@ func (x *StartUploadRequest) GetGroup() string {
 	return ""
 }
 
+func (x *StartUploadRequest) GetEmptyFolder() bool {
+	if x != nil {
+		return x.EmptyFolder
+	}
+	return false
+}
+
 type StartUploadResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1080,7 +1152,7 @@ type StartUploadResponse struct {
 
 func (x *StartUploadResponse) Reset() {
 	*x = StartUploadResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1092,7 +1164,7 @@ func (x *StartUploadResponse) String() string {
 func (*StartUploadResponse) ProtoMessage() {}
 
 func (x *StartUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1105,7 +1177,7 @@ func (x *StartUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartUploadResponse.ProtoReflect.Descriptor instead.
 func (*StartUploadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *StartUploadResponse) GetId() string {
@@ -1141,7 +1213,7 @@ type WriteUploadRequest struct {
 
 func (x *WriteUploadRequest) Reset() {
 	*x = WriteUploadRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1225,7 @@ func (x *WriteUploadRequest) String() string {
 func (*WriteUploadRequest) ProtoMessage() {}
 
 func (x *WriteUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1238,7 @@ func (x *WriteUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteUploadRequest.ProtoReflect.Descriptor instead.
 func (*WriteUploadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *WriteUploadRequest) GetId() string {
@@ -1200,7 +1272,7 @@ type WriteUploadResponse struct {
 
 func (x *WriteUploadResponse) Reset() {
 	*x = WriteUploadResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1212,7 +1284,7 @@ func (x *WriteUploadResponse) String() string {
 func (*WriteUploadResponse) ProtoMessage() {}
 
 func (x *WriteUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1225,7 +1297,7 @@ func (x *WriteUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteUploadResponse.ProtoReflect.Descriptor instead.
 func (*WriteUploadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *WriteUploadResponse) GetOffset() uint64 {
@@ -1248,7 +1320,7 @@ type FinishUploadRequest struct {
 
 func (x *FinishUploadRequest) Reset() {
 	*x = FinishUploadRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1260,7 +1332,7 @@ func (x *FinishUploadRequest) String() string {
 func (*FinishUploadRequest) ProtoMessage() {}
 
 func (x *FinishUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1273,7 +1345,7 @@ func (x *FinishUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishUploadRequest.ProtoReflect.Descriptor instead.
 func (*FinishUploadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FinishUploadRequest) GetId() string {
@@ -1309,7 +1381,7 @@ type FinishUploadResponse struct {
 
 func (x *FinishUploadResponse) Reset() {
 	*x = FinishUploadResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1393,7 @@ func (x *FinishUploadResponse) String() string {
 func (*FinishUploadResponse) ProtoMessage() {}
 
 func (x *FinishUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1406,7 @@ func (x *FinishUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishUploadResponse.ProtoReflect.Descriptor instead.
 func (*FinishUploadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *FinishUploadResponse) GetCheckedBytes() uint64 {
@@ -1360,7 +1432,7 @@ type CancelUploadRequest struct {
 
 func (x *CancelUploadRequest) Reset() {
 	*x = CancelUploadRequest{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1372,7 +1444,7 @@ func (x *CancelUploadRequest) String() string {
 func (*CancelUploadRequest) ProtoMessage() {}
 
 func (x *CancelUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1385,7 +1457,7 @@ func (x *CancelUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelUploadRequest.ProtoReflect.Descriptor instead.
 func (*CancelUploadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CancelUploadRequest) GetId() string {
@@ -1403,7 +1475,7 @@ type CancelUploadResponse struct {
 
 func (x *CancelUploadResponse) Reset() {
 	*x = CancelUploadResponse{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1415,7 +1487,7 @@ func (x *CancelUploadResponse) String() string {
 func (*CancelUploadResponse) ProtoMessage() {}
 
 func (x *CancelUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1428,7 +1500,7 @@ func (x *CancelUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelUploadResponse.ProtoReflect.Descriptor instead.
 func (*CancelUploadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{22}
 }
 
 // ChangeFile changes a file, and keeps a copy of what was there.
@@ -1453,7 +1525,7 @@ type ChangeFile struct {
 
 func (x *ChangeFile) Reset() {
 	*x = ChangeFile{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1465,7 +1537,7 @@ func (x *ChangeFile) String() string {
 func (*ChangeFile) ProtoMessage() {}
 
 func (x *ChangeFile) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1478,7 +1550,7 @@ func (x *ChangeFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeFile.ProtoReflect.Descriptor instead.
 func (*ChangeFile) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{22}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ChangeFile) GetVolume() string {
@@ -1578,7 +1650,7 @@ type AddFolder struct {
 
 func (x *AddFolder) Reset() {
 	*x = AddFolder{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1590,7 +1662,7 @@ func (x *AddFolder) String() string {
 func (*AddFolder) ProtoMessage() {}
 
 func (x *AddFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1603,7 +1675,7 @@ func (x *AddFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddFolder.ProtoReflect.Descriptor instead.
 func (*AddFolder) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{23}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *AddFolder) GetFolder() *FilePath {
@@ -1622,14 +1694,16 @@ type MoveFiles struct {
 	// The folder in which they are afterwards.
 	To *FilePath `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
 	// The new name if it is only one. Empty if it keeps its name.
-	Name          string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	// Only an undo has it.
+	Back          *MoveBack `protobuf:"bytes,5,opt,name=back,proto3" json:"back,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MoveFiles) Reset() {
 	*x = MoveFiles{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1641,7 +1715,7 @@ func (x *MoveFiles) String() string {
 func (*MoveFiles) ProtoMessage() {}
 
 func (x *MoveFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1654,7 +1728,7 @@ func (x *MoveFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveFiles.ProtoReflect.Descriptor instead.
 func (*MoveFiles) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{24}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MoveFiles) GetFrom() *FilePath {
@@ -1685,6 +1759,59 @@ func (x *MoveFiles) GetName() string {
 	return ""
 }
 
+func (x *MoveFiles) GetBack() *MoveBack {
+	if x != nil {
+		return x.Back
+	}
+	return nil
+}
+
+// MoveBack tells whose files a move has given to the owner of the new folder.
+type MoveBack struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The names whose files get their owner back. All others have kept it.
+	Given         []string `protobuf:"bytes,1,rep,name=given,proto3" json:"given,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveBack) Reset() {
+	*x = MoveBack{}
+	mi := &file_nodekeep_v1_file_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveBack) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveBack) ProtoMessage() {}
+
+func (x *MoveBack) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_file_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveBack.ProtoReflect.Descriptor instead.
+func (*MoveBack) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *MoveBack) GetGiven() []string {
+	if x != nil {
+		return x.Given
+	}
+	return nil
+}
+
 // RemoveFiles deletes files, and folders with everything in them.
 type RemoveFiles struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1698,7 +1825,7 @@ type RemoveFiles struct {
 
 func (x *RemoveFiles) Reset() {
 	*x = RemoveFiles{}
-	mi := &file_nodekeep_v1_file_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1710,7 +1837,7 @@ func (x *RemoveFiles) String() string {
 func (*RemoveFiles) ProtoMessage() {}
 
 func (x *RemoveFiles) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_file_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_file_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1723,7 +1850,7 @@ func (x *RemoveFiles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFiles.ProtoReflect.Descriptor instead.
 func (*RemoveFiles) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_file_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RemoveFiles) GetFrom() *FilePath {
@@ -1777,14 +1904,18 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"descending\x18\x03 \x01(\bR\n" +
 	"descending\x12\x16\n" +
 	"\x06search\x18\x04 \x01(\tR\x06search\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\rR\x05limit\"\xe1\x01\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\"\x9b\x02\n" +
 	"\x11ListFilesResponse\x12,\n" +
 	"\x05files\x18\x01 \x03(\v2\x16.nodekeep.v1.FileEntryR\x05files\x12\x14\n" +
 	"\x05total\x18\x02 \x01(\rR\x05total\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12+\n" +
 	"\x05users\x18\x04 \x03(\v2\x15.nodekeep.v1.FileUserR\x05users\x12\x16\n" +
 	"\x06locked\x18\x05 \x01(\tR\x06locked\x12-\n" +
-	"\auploads\x18\x06 \x03(\v2\x13.nodekeep.v1.UploadR\auploads\"\xba\x01\n" +
+	"\auploads\x18\x06 \x03(\v2\x13.nodekeep.v1.UploadR\auploads\x128\n" +
+	"\bdatabase\x18\a \x01(\v2\x1c.nodekeep.v1.RunningDatabaseR\bdatabase\"K\n" +
+	"\x0fRunningDatabase\x12\x1a\n" +
+	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x1c\n" +
+	"\tcontainer\x18\x02 \x01(\tR\tcontainer\"\xba\x01\n" +
 	"\tFileEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x15.nodekeep.v1.FileKindR\x04kind\x12\x1d\n" +
@@ -1812,7 +1943,7 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"\x06folder\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x06folder\x12\x14\n" +
 	"\x05names\x18\x02 \x03(\tR\x05names\")\n" +
 	"\x11FindFilesResponse\x12\x14\n" +
-	"\x05names\x18\x01 \x03(\tR\x05names\"\xe3\x01\n" +
+	"\x05names\x18\x01 \x03(\tR\x05names\"\x86\x02\n" +
 	"\x12StartUploadRequest\x12-\n" +
 	"\x06folder\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x06folder\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
@@ -1821,7 +1952,8 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"\vchange_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"changeTime\x12\x18\n" +
 	"\areplace\x18\x05 \x01(\bR\areplace\x12\x14\n" +
-	"\x05group\x18\x06 \x01(\tR\x05group\"^\n" +
+	"\x05group\x18\x06 \x01(\tR\x05group\x12!\n" +
+	"\fempty_folder\x18\a \x01(\bR\vemptyFolder\"^\n" +
 	"\x13StartUploadResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x1f\n" +
@@ -1854,12 +1986,15 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"\x06folder\x18\a \x01(\tR\x06folderB\x04\n" +
 	"\x02to\":\n" +
 	"\tAddFolder\x12-\n" +
-	"\x06folder\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x06folder\"\x87\x01\n" +
+	"\x06folder\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x06folder\"\xb2\x01\n" +
 	"\tMoveFiles\x12)\n" +
 	"\x04from\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x04from\x12\x14\n" +
 	"\x05names\x18\x02 \x03(\tR\x05names\x12%\n" +
 	"\x02to\x18\x03 \x01(\v2\x15.nodekeep.v1.FilePathR\x02to\x12\x12\n" +
-	"\x04name\x18\x04 \x01(\tR\x04name\"d\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12)\n" +
+	"\x04back\x18\x05 \x01(\v2\x15.nodekeep.v1.MoveBackR\x04back\" \n" +
+	"\bMoveBack\x12\x14\n" +
+	"\x05given\x18\x01 \x03(\tR\x05given\"d\n" +
 	"\vRemoveFiles\x12)\n" +
 	"\x04from\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x04from\x12\x14\n" +
 	"\x05names\x18\x02 \x03(\tR\x05names\x12\x14\n" +
@@ -1889,7 +2024,7 @@ func file_nodekeep_v1_file_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_file_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_nodekeep_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_nodekeep_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_nodekeep_v1_file_proto_goTypes = []any{
 	(FileOrder)(0),                  // 0: nodekeep.v1.FileOrder
 	(FileKind)(0),                   // 1: nodekeep.v1.FileKind
@@ -1900,26 +2035,28 @@ var file_nodekeep_v1_file_proto_goTypes = []any{
 	(*FileApp)(nil),                 // 6: nodekeep.v1.FileApp
 	(*ListFilesRequest)(nil),        // 7: nodekeep.v1.ListFilesRequest
 	(*ListFilesResponse)(nil),       // 8: nodekeep.v1.ListFilesResponse
-	(*FileEntry)(nil),               // 9: nodekeep.v1.FileEntry
-	(*FileUser)(nil),                // 10: nodekeep.v1.FileUser
-	(*Upload)(nil),                  // 11: nodekeep.v1.Upload
-	(*PrepareDownloadRequest)(nil),  // 12: nodekeep.v1.PrepareDownloadRequest
-	(*PrepareDownloadResponse)(nil), // 13: nodekeep.v1.PrepareDownloadResponse
-	(*FindFilesRequest)(nil),        // 14: nodekeep.v1.FindFilesRequest
-	(*FindFilesResponse)(nil),       // 15: nodekeep.v1.FindFilesResponse
-	(*StartUploadRequest)(nil),      // 16: nodekeep.v1.StartUploadRequest
-	(*StartUploadResponse)(nil),     // 17: nodekeep.v1.StartUploadResponse
-	(*WriteUploadRequest)(nil),      // 18: nodekeep.v1.WriteUploadRequest
-	(*WriteUploadResponse)(nil),     // 19: nodekeep.v1.WriteUploadResponse
-	(*FinishUploadRequest)(nil),     // 20: nodekeep.v1.FinishUploadRequest
-	(*FinishUploadResponse)(nil),    // 21: nodekeep.v1.FinishUploadResponse
-	(*CancelUploadRequest)(nil),     // 22: nodekeep.v1.CancelUploadRequest
-	(*CancelUploadResponse)(nil),    // 23: nodekeep.v1.CancelUploadResponse
-	(*ChangeFile)(nil),              // 24: nodekeep.v1.ChangeFile
-	(*AddFolder)(nil),               // 25: nodekeep.v1.AddFolder
-	(*MoveFiles)(nil),               // 26: nodekeep.v1.MoveFiles
-	(*RemoveFiles)(nil),             // 27: nodekeep.v1.RemoveFiles
-	(*timestamppb.Timestamp)(nil),   // 28: google.protobuf.Timestamp
+	(*RunningDatabase)(nil),         // 9: nodekeep.v1.RunningDatabase
+	(*FileEntry)(nil),               // 10: nodekeep.v1.FileEntry
+	(*FileUser)(nil),                // 11: nodekeep.v1.FileUser
+	(*Upload)(nil),                  // 12: nodekeep.v1.Upload
+	(*PrepareDownloadRequest)(nil),  // 13: nodekeep.v1.PrepareDownloadRequest
+	(*PrepareDownloadResponse)(nil), // 14: nodekeep.v1.PrepareDownloadResponse
+	(*FindFilesRequest)(nil),        // 15: nodekeep.v1.FindFilesRequest
+	(*FindFilesResponse)(nil),       // 16: nodekeep.v1.FindFilesResponse
+	(*StartUploadRequest)(nil),      // 17: nodekeep.v1.StartUploadRequest
+	(*StartUploadResponse)(nil),     // 18: nodekeep.v1.StartUploadResponse
+	(*WriteUploadRequest)(nil),      // 19: nodekeep.v1.WriteUploadRequest
+	(*WriteUploadResponse)(nil),     // 20: nodekeep.v1.WriteUploadResponse
+	(*FinishUploadRequest)(nil),     // 21: nodekeep.v1.FinishUploadRequest
+	(*FinishUploadResponse)(nil),    // 22: nodekeep.v1.FinishUploadResponse
+	(*CancelUploadRequest)(nil),     // 23: nodekeep.v1.CancelUploadRequest
+	(*CancelUploadResponse)(nil),    // 24: nodekeep.v1.CancelUploadResponse
+	(*ChangeFile)(nil),              // 25: nodekeep.v1.ChangeFile
+	(*AddFolder)(nil),               // 26: nodekeep.v1.AddFolder
+	(*MoveFiles)(nil),               // 27: nodekeep.v1.MoveFiles
+	(*MoveBack)(nil),                // 28: nodekeep.v1.MoveBack
+	(*RemoveFiles)(nil),             // 29: nodekeep.v1.RemoveFiles
+	(*timestamppb.Timestamp)(nil),   // 30: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_file_proto_depIdxs = []int32{
 	5,  // 0: nodekeep.v1.ListFilePlacesResponse.disks:type_name -> nodekeep.v1.FilePlace
@@ -1928,24 +2065,26 @@ var file_nodekeep_v1_file_proto_depIdxs = []int32{
 	5,  // 3: nodekeep.v1.FileApp.places:type_name -> nodekeep.v1.FilePlace
 	2,  // 4: nodekeep.v1.ListFilesRequest.folder:type_name -> nodekeep.v1.FilePath
 	0,  // 5: nodekeep.v1.ListFilesRequest.order:type_name -> nodekeep.v1.FileOrder
-	9,  // 6: nodekeep.v1.ListFilesResponse.files:type_name -> nodekeep.v1.FileEntry
-	10, // 7: nodekeep.v1.ListFilesResponse.users:type_name -> nodekeep.v1.FileUser
-	11, // 8: nodekeep.v1.ListFilesResponse.uploads:type_name -> nodekeep.v1.Upload
-	1,  // 9: nodekeep.v1.FileEntry.kind:type_name -> nodekeep.v1.FileKind
-	28, // 10: nodekeep.v1.FileEntry.change_time:type_name -> google.protobuf.Timestamp
-	2,  // 11: nodekeep.v1.PrepareDownloadRequest.folder:type_name -> nodekeep.v1.FilePath
-	2,  // 12: nodekeep.v1.FindFilesRequest.folder:type_name -> nodekeep.v1.FilePath
-	2,  // 13: nodekeep.v1.StartUploadRequest.folder:type_name -> nodekeep.v1.FilePath
-	28, // 14: nodekeep.v1.StartUploadRequest.change_time:type_name -> google.protobuf.Timestamp
-	2,  // 15: nodekeep.v1.AddFolder.folder:type_name -> nodekeep.v1.FilePath
-	2,  // 16: nodekeep.v1.MoveFiles.from:type_name -> nodekeep.v1.FilePath
-	2,  // 17: nodekeep.v1.MoveFiles.to:type_name -> nodekeep.v1.FilePath
-	2,  // 18: nodekeep.v1.RemoveFiles.from:type_name -> nodekeep.v1.FilePath
-	19, // [19:19] is the sub-list for method output_type
-	19, // [19:19] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	10, // 6: nodekeep.v1.ListFilesResponse.files:type_name -> nodekeep.v1.FileEntry
+	11, // 7: nodekeep.v1.ListFilesResponse.users:type_name -> nodekeep.v1.FileUser
+	12, // 8: nodekeep.v1.ListFilesResponse.uploads:type_name -> nodekeep.v1.Upload
+	9,  // 9: nodekeep.v1.ListFilesResponse.database:type_name -> nodekeep.v1.RunningDatabase
+	1,  // 10: nodekeep.v1.FileEntry.kind:type_name -> nodekeep.v1.FileKind
+	30, // 11: nodekeep.v1.FileEntry.change_time:type_name -> google.protobuf.Timestamp
+	2,  // 12: nodekeep.v1.PrepareDownloadRequest.folder:type_name -> nodekeep.v1.FilePath
+	2,  // 13: nodekeep.v1.FindFilesRequest.folder:type_name -> nodekeep.v1.FilePath
+	2,  // 14: nodekeep.v1.StartUploadRequest.folder:type_name -> nodekeep.v1.FilePath
+	30, // 15: nodekeep.v1.StartUploadRequest.change_time:type_name -> google.protobuf.Timestamp
+	2,  // 16: nodekeep.v1.AddFolder.folder:type_name -> nodekeep.v1.FilePath
+	2,  // 17: nodekeep.v1.MoveFiles.from:type_name -> nodekeep.v1.FilePath
+	2,  // 18: nodekeep.v1.MoveFiles.to:type_name -> nodekeep.v1.FilePath
+	28, // 19: nodekeep.v1.MoveFiles.back:type_name -> nodekeep.v1.MoveBack
+	2,  // 20: nodekeep.v1.RemoveFiles.from:type_name -> nodekeep.v1.FilePath
+	21, // [21:21] is the sub-list for method output_type
+	21, // [21:21] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_file_proto_init() }
@@ -1953,7 +2092,7 @@ func file_nodekeep_v1_file_proto_init() {
 	if File_nodekeep_v1_file_proto != nil {
 		return
 	}
-	file_nodekeep_v1_file_proto_msgTypes[22].OneofWrappers = []any{
+	file_nodekeep_v1_file_proto_msgTypes[23].OneofWrappers = []any{
 		(*ChangeFile_Content)(nil),
 		(*ChangeFile_CopyRunId)(nil),
 		(*ChangeFile_Remove)(nil),
@@ -1964,7 +2103,7 @@ func file_nodekeep_v1_file_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_file_proto_rawDesc), len(file_nodekeep_v1_file_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

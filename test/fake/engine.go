@@ -346,6 +346,13 @@ func (e *Engine) Attach(container, volume string) {
 	c.Volumes = append(c.Volumes, volume)
 }
 
+// Bind lets a volume show a folder of the node, as its option "device" does.
+func (e *Engine) Bind(volume, device string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.devices[volume] = device
+}
+
 // Settle lets every container finish its start.
 func (e *Engine) Settle() { e.Age(time.Second) }
 

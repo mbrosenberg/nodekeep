@@ -22,6 +22,8 @@ import (
 const (
 	// maxMoved bounds how many files one change can have.
 	maxMoved = 5000
+	// namesInRecord is how many bytes of names one entry of the history has.
+	namesInRecord = 8 << 10
 	// measureTimeout is how long a plan looks at how much somebody wants to remove.
 	measureTimeout = 3 * time.Second
 	// tellEvery is how often a run says how far it is.
@@ -44,7 +46,7 @@ func (s *service) planAddFolder(ctx context.Context, _ store.User, c *nodekeepv1
 		return nil, err
 	}
 	defer p.close()
-	base, folder := path.Base(name), strings.TrimPrefix(path.Dir(name), ".")
+	base, folder := path.Base(name), path.Dir(name)
 	if err := cmp.Or(files.CheckName(base), p.locked(folder, false)); err != nil {
 		return nil, err
 	}
@@ -88,6 +90,36 @@ func titleOfNames(names []string) string {
 	return fmt.Sprintf("%d files and folders", len(names))
 }
 
+// recordNames adds to the history what somebody has done with files, with all of their names if there
+// are several. An entry has only so much space, so many names need more than one.
+func (s *service) recordNames(ctx context.Context, record store.AuditRecord, names []string) error {
+	record.Outcome = store.OutcomeSuccess
+	if len(names) == 1 {
+		return s.Store.AppendAudit(ctx, record)
+	}
+	before := record.Detail
+	for len(names) > 0 {
+		size, number := 0, 0
+		for number < len(names) && (number == 0 || size+len(names[number]) < namesInRecord) {
+			size += len(names[number]) + len(", ")
+			number++
+		}
+		record.Detail = strings.TrimSpace(before + " " + strings.Join(names[:number], ", "))
+		if err := s.Store.AppendAudit(ctx, record); err != nil {
+			return err
+		}
+		names = names[number:]
+	}
+	return nil
+}
+
+// logNames tells what a run is about if its title only has the number.
+func logNames(run *change.Run, names []string) {
+	if len(names) > 1 {
+		run.LogAll(names)
+	}
+}
+
 // mayTake refuses things in a folder that must not go away.
 func (s *service) mayTake(ctx context.Context, p *place, folder string, names []string) error {
 	uploads, err := s.uploadsOf(ctx, p)
@@ -95,10 +127,10 @@ func (s *service) mayTake(ctx context.Context, p *place, folder string, names []
 		return err
 	}
 	for _, name := range names {
-		if folder == "" && slices.Contains(p.hidden, name) {
-			return fault.Newf("%s is a disk of its own.", titleOf(name))
-		}
 		name = path.Join(folder, name)
+		if err := p.apart(name); err != nil {
+			return err
+		}
 		entry, exists, err := p.Find(name)
 		if err != nil {
 			return err
@@ -125,46 +157,88 @@ type moving struct {
 	// names are what moves. newName is for a single one, or empty.
 	names   []string
 	newName string
+	// back is set if it takes back another move. undo is what takes back this one.
+	back *nodekeepv1.MoveBack
+	undo *nodekeepv1.MoveBack
 }
 
 func (m *moving) target(name string) string { return cmp.Or(m.newName, name) }
 
+// source and destination are where something is before and after.
+func (m *moving) source(name string) string      { return path.Join(m.from.GetPath(), name) }
+func (m *moving) destination(name string) string { return path.Join(m.to.GetPath(), m.target(name)) }
+
+// owners returns whose something is afterwards.
+func (m *moving) owners(name string) files.Owners {
+	switch {
+	case m.back == nil:
+		return files.FitOwners
+	case slices.Contains(m.back.GetGiven(), m.target(name)):
+		return files.BackOwners
+	}
+	return files.KeepOwners
+}
+
+// note keeps for the undo that files have got another owner.
+func (m *moving) note(name string, given bool) {
+	if given {
+		m.undo.Given = append(m.undo.Given, name)
+	}
+}
+
 // open opens both places, and checks that the files may move.
 func (m *moving) open(ctx context.Context, do func(from, to *place) error) error {
-	return m.s.withPlace(ctx, m.from, func(from *place) error {
-		return m.s.withPlace(ctx, m.to, func(to *place) error {
-			if err := m.s.mayTake(ctx, from, m.from.GetPath(), m.names); err != nil {
-				return err
-			}
-			if err := to.locked(m.to.GetPath(), false); err != nil {
-				return err
-			}
-			if entry, exists, err := to.Find(m.to.GetPath()); err != nil {
-				return err
-			} else if !exists || entry.Kind != files.Folder {
-				return fault.Missing("There is no folder %s.", to.name(m.to.GetPath()))
-			}
-			for _, name := range m.names {
-				if host.Within(path.Join(to.folder, m.to.GetPath()), path.Join(from.folder, m.from.GetPath(), name)) {
-					return fault.Newf("%s cannot go into itself.", name)
-				}
-				if m.to.GetPath() == "" && slices.Contains(to.hidden, m.target(name)) {
-					return fault.Newf("%s is the name of a disk.", m.target(name))
-				}
-				if _, exists, err := to.Find(path.Join(m.to.GetPath(), m.target(name))); err != nil {
-					return err
-				} else if exists {
-					return fault.Newf("%s has something with the name %s already.", to.name(m.to.GetPath()), m.target(name))
-				}
-			}
-			return do(from, to)
-		})
-	})
+	h, err := m.s.holdings(ctx)
+	if err != nil {
+		return err
+	}
+	from, _, err := m.s.openPlaceOf(ctx, h, m.from)
+	if err != nil {
+		return err
+	}
+	defer from.close()
+	to, _, err := m.s.openPlaceOf(ctx, h, m.to)
+	if err != nil {
+		return err
+	}
+	defer to.close()
+	if err := m.check(ctx, from, to); err != nil {
+		return err
+	}
+	return do(from, to)
+}
+
+func (m *moving) check(ctx context.Context, from, to *place) error {
+	if err := m.s.mayTake(ctx, from, m.from.GetPath(), m.names); err != nil {
+		return err
+	}
+	if err := to.locked(m.to.GetPath(), false); err != nil {
+		return err
+	}
+	if entry, exists, err := to.Find(m.to.GetPath()); err != nil {
+		return err
+	} else if !exists || entry.Kind != files.Folder {
+		return fault.Missing("There is no folder %s.", to.name(m.to.GetPath()))
+	}
+	for _, name := range m.names {
+		if host.Within(path.Join(to.folder, m.to.GetPath()), path.Join(from.folder, m.source(name))) {
+			return fault.Newf("%s cannot go into itself.", name)
+		}
+		if err := to.apart(m.destination(name)); err != nil {
+			return err
+		}
+		if _, exists, err := to.Find(m.destination(name)); err != nil {
+			return err
+		} else if exists {
+			return fault.Newf("%s has something with the name %s already.", to.name(m.to.GetPath()), m.target(name))
+		}
+	}
+	return nil
 }
 
 func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetMoveFiles()
-	m := &moving{s: s, names: request.GetNames(), newName: request.GetName()}
+	m := &moving{s: s, names: request.GetNames(), newName: request.GetName(), back: request.GetBack(), undo: &nodekeepv1.MoveBack{}}
 	if err := checkNames(m.names); err != nil {
 		return nil, err
 	}
@@ -176,12 +250,16 @@ func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1
 			return nil, err
 		}
 	}
-	from, folder, err := s.openPlace(ctx, request.GetFrom())
+	h, err := s.holdings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, folder, err := s.openPlaceOf(ctx, h, request.GetFrom())
 	if err != nil {
 		return nil, err
 	}
 	defer from.close()
-	to, target, err := s.openPlace(ctx, request.GetTo())
+	to, target, err := s.openPlaceOf(ctx, h, request.GetTo())
 	if err != nil {
 		return nil, err
 	}
@@ -191,17 +269,17 @@ func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1
 	if stays && m.target(m.names[0]) == m.names[0] {
 		return nil, fault.New("It is there already.")
 	}
-	oneStep := false
-	if err := m.open(ctx, func(from, to *place) (err error) {
-		oneStep, err = from.OneStep(folder, to.Place, target)
-		return err
-	}); err != nil {
+	if err := m.check(ctx, from, to); err != nil {
+		return nil, err
+	}
+	oneStep, err := from.OneStep(folder, to.Place, target)
+	if err != nil {
 		return nil, err
 	}
 
 	var locks []string
 	for _, name := range m.names {
-		locks = append(locks, slices.Concat(from.locks(path.Join(folder, name)), to.locks(path.Join(target, m.target(name))))...)
+		locks = append(locks, slices.Concat(from.locks(m.source(name)), to.locks(m.destination(name)))...)
 	}
 	plan := changeFiles("Move "+titleOfNames(m.names)+" to "+to.name(target), text.Capitalize(titleOfNames(m.names))+" moved.", locks...)
 	if len(m.names) == 1 {
@@ -210,7 +288,7 @@ func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1
 	if stays {
 		plan.Title, plan.Summary = "Rename "+m.names[0]+" to "+m.newName, "It has its new name."
 	}
-	undo := &nodekeepv1.MoveFiles{From: m.to, Names: m.names, To: m.from}
+	undo := &nodekeepv1.MoveFiles{From: m.to, Names: m.names, To: m.from, Back: m.undo}
 	if m.newName != "" {
 		undo.Names, undo.Name = []string{m.newName}, m.names[0]
 	}
@@ -226,12 +304,15 @@ func (s *service) planMoveFiles(ctx context.Context, _ store.User, c *nodekeepv1
 // rename moves files on the same disk.
 func (m *moving) rename(title string) change.Step {
 	var done []string
-	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error {
+	return change.Step{Title: title, Do: func(ctx context.Context, run *change.Run) error {
+		logNames(run, m.names)
 		return m.open(ctx, func(from, to *place) error {
 			for _, name := range m.names {
 				// It counts from the beginning: the file can be there although something after that fails.
 				done = append(done, name)
-				if err := from.Move(ctx, path.Join(m.from.GetPath(), name), to.Place, path.Join(m.to.GetPath(), m.target(name))); err != nil {
+				given, err := from.Move(ctx, m.source(name), to.Place, m.destination(name), m.owners(name))
+				m.note(name, given)
+				if err != nil {
 					return err
 				}
 			}
@@ -242,12 +323,16 @@ func (m *moving) rename(title string) change.Step {
 			return m.s.withPlace(ctx, m.to, func(to *place) error {
 				var problems []error
 				for _, name := range slices.Backward(done) {
-					before, after := path.Join(m.from.GetPath(), name), path.Join(m.to.GetPath(), m.target(name))
-					if _, exists, err := from.Find(before); err != nil || exists {
+					if _, exists, err := from.Find(m.source(name)); err != nil || exists {
 						problems = append(problems, err)
 						continue
 					}
-					problems = append(problems, to.Move(ctx, after, from.Place, before))
+					owners := files.KeepOwners
+					if slices.Contains(m.undo.GetGiven(), name) {
+						owners = files.BackOwners
+					}
+					_, err := to.Move(ctx, m.destination(name), from.Place, m.source(name), owners)
+					problems = append(problems, err)
 				}
 				return errors.Join(problems...)
 			})
@@ -255,10 +340,19 @@ func (m *moving) rename(title string) change.Step {
 	}}
 }
 
-// leftover is the draft of a copy, so that somebody removes it if the power fails.
+// leftover is what a move to another disk leaves behind if the power fails.
 type leftover struct {
-	Volume, Folder, Path string
-	Drafts               []string
+	// Drafts are the copies at To, as long as they have no name.
+	To     location `json:"to"`
+	Drafts []string `json:"drafts"`
+	// Names are the old files at From. Once the copies have their names, the old files go away, except
+	// for what somebody has changed after Until.
+	From  location    `json:"from"`
+	Names []string    `json:"names"`
+	Until []time.Time `json:"until"`
+	// Undo and Summary are those of the run, which has them again when the old files are gone.
+	Undo    string `json:"undo,omitempty"`
+	Summary string `json:"summary,omitempty"`
 }
 
 // factLeftover is a leftover, by the ID of its run.
@@ -268,38 +362,30 @@ const factLeftover = "file_draft"
 // meanwhile, and only then removes them from the old one. Until that begins, a failure leaves
 // everything as it was.
 func (m *moving) copy() []change.Step {
-	drafts := make([]string, len(m.names))
-	amounts := make([]files.Amount, len(m.names))
+	left := leftover{To: locationOf(m.to), From: locationOf(m.from), Names: m.names}
 	var shown []string
-	clean := func(ctx context.Context, run *change.Run) error {
-		if err := m.s.withPlace(ctx, m.to, func(to *place) error {
-			var problems []error
-			for _, draft := range drafts {
-				if draft != "" {
-					problems = append(problems, to.RemoveDraft(ctx, m.to.GetPath(), draft))
-				}
-			}
-			return errors.Join(problems...)
-		}); err != nil {
+	return []change.Step{{Title: "Copy to the other disk", UndoTimeout: cleanTimeout, Undo: func(ctx context.Context, run *change.Run) error {
+		if err := m.s.removeDrafts(ctx, left.To, left.Drafts...); err != nil {
 			return err
 		}
 		return m.s.Store.RemoveFact(ctx, factLeftover, run.ID())
-	}
-	return []change.Step{{Title: "Copy to the other disk", UndoTimeout: cleanTimeout, Undo: clean, Do: func(ctx context.Context, run *change.Run) error {
+	}, Do: func(ctx context.Context, run *change.Run) error {
 		return m.open(ctx, func(from, to *place) error {
+			amounts := make([]files.Amount, len(m.names))
 			var all int64
 			for i, name := range m.names {
-				amount, err := from.Measure(ctx, path.Join(m.from.GetPath(), name), true)
+				amount, err := from.Measure(ctx, m.source(name), true)
 				if err != nil {
 					return err
 				}
 				amounts[i], all = amount, all+amount.Bytes
-				drafts[i] = files.DraftOf(run.ID() + "/" + name)
+				left.Until = append(left.Until, amount.Changed)
+				left.Drafts = append(left.Drafts, files.DraftOf(run.ID()+"/"+name))
 			}
-			if err := m.s.hasSpace(to, uint64(all)); err != nil { //nolint:gosec // It is never negative.
+			if err := m.s.hasSpace(to, m.to.GetPath(), uint64(all)); err != nil { //nolint:gosec // It is never negative.
 				return err
 			}
-			if err := m.s.Store.SaveFact(ctx, factLeftover, run.ID(), leftover{m.to.GetVolume(), m.to.GetFolder(), m.to.GetPath(), drafts}); err != nil {
+			if err := m.s.Store.SaveFact(ctx, factLeftover, run.ID(), left); err != nil {
 				return err
 			}
 			var done, checked int64
@@ -314,16 +400,21 @@ func (m *moving) copy() []change.Step {
 					return nil
 				}
 				checked = done
-				return m.s.hasSpace(to, 0)
+				return m.s.hasSpace(to, m.to.GetPath(), 0)
 			}
 			for i, name := range m.names {
 				run.Logf("%s, %s", name, text.Size(uint64(amounts[i].Bytes))) //nolint:gosec // It is never negative.
-				if err := from.CopyTo(ctx, path.Join(m.from.GetPath(), name), to.Place, m.to.GetPath(), drafts[i], progress); err != nil {
+				given, err := from.CopyTo(ctx, m.source(name), to.Place, m.to.GetPath(), left.Drafts[i], m.owners(name), progress)
+				if err != nil {
 					return err
 				}
+				m.note(name, given)
+			}
+			if err := to.Flush(); err != nil {
+				return err
 			}
 			for i, name := range m.names {
-				now, err := from.Measure(ctx, path.Join(m.from.GetPath(), name), true)
+				now, err := from.Measure(ctx, m.source(name), true)
 				if err != nil {
 					return err
 				}
@@ -333,40 +424,106 @@ func (m *moving) copy() []change.Step {
 			}
 			return nil
 		})
-	}}, {Title: "Put it into its folder", UndoTimeout: cleanTimeout, Settles: true, Do: func(ctx context.Context, run *change.Run) error {
+	}}, {Title: "Put it into its folder", UndoTimeout: cleanTimeout, Settles: true, Do: func(ctx context.Context, _ *change.Run) error {
 		return m.open(ctx, func(_, to *place) error {
 			for i, name := range m.names {
-				if err := to.Reveal(m.to.GetPath(), drafts[i], m.target(name)); err != nil {
+				if err := to.Reveal(m.to.GetPath(), left.Drafts[i], m.target(name)); err != nil {
 					return err
 				}
 				shown = append(shown, name)
 			}
-			return m.s.Store.RemoveFact(ctx, factLeftover, run.ID())
+			return nil
 		})
 	}, Undo: func(ctx context.Context, _ *change.Run) error {
 		return m.s.withPlace(ctx, m.to, func(to *place) error {
 			var problems []error
 			for _, name := range shown {
-				problems = append(problems, to.Remove(ctx, path.Join(m.to.GetPath(), m.target(name))))
+				problems = append(problems, to.Remove(ctx, m.destination(name)))
 			}
 			return errors.Join(problems...)
 		})
 	}}, {Title: "Remove it from the old disk", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
-		err := m.s.withPlace(ctx, m.from, func(from *place) error {
-			for _, name := range m.names {
-				// To stop in the middle would leave a part of it in both folders.
-				if err := from.Remove(context.WithoutCancel(ctx), path.Join(m.from.GetPath(), name)); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
+		// To stop in the middle would leave a part of it in both folders.
+		ctx = context.WithoutCancel(ctx)
+		err := m.s.removeOld(ctx, left)
 		if err != nil {
 			run.SetUndo(nil) // Some of the files are in the old folder too.
-			err = fault.Newf("Everything is on the other disk, but the files in the old folder cannot be removed. %w", err)
 		}
-		return err
+		return errors.Join(err, m.s.Store.RemoveFact(ctx, factLeftover, run.ID()))
 	}}}
+}
+
+// removeOld removes files that are on another disk by now.
+func (s *service) removeOld(ctx context.Context, left leftover) error {
+	p, gone, err := s.openLeft(ctx, left.From)
+	if gone || err != nil {
+		return err
+	}
+	defer p.Close()
+	all := 0
+	for i, name := range left.Names {
+		kept, err := p.RemoveOld(ctx, path.Join(left.From.Path, name), left.Until[i])
+		if err != nil {
+			return fault.Newf("Everything is on the other disk, but the files in the old folder cannot be removed. %w", err)
+		}
+		all += kept
+	}
+	if all > 0 {
+		return fault.Newf("Everything is on the other disk, but the old folder still has %s that somebody has changed after the copy.", text.Count(all, "file", "files"))
+	}
+	return nil
+}
+
+// endMove ends a move to another disk that the end of the agent has interrupted. Either its copies go
+// away, or the old files.
+func (s *service) endMove(ctx context.Context, id string) error {
+	run, err := s.Store.Run(ctx, id)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	left, err := store.Fact[leftover](ctx, s.Store, factLeftover, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // The run has ended just now.
+	}
+	if err != nil {
+		return err
+	}
+	if run.Status != store.RunSucceeded {
+		if err := s.removeDrafts(ctx, left.To, left.Drafts...); err != nil {
+			return err
+		}
+		return s.Store.RemoveFact(ctx, factLeftover, id)
+	}
+	tell := func(undo, summary string) error {
+		run.Undo, run.Summary = undo, summary
+		err := s.Store.UpdateRun(ctx, run)
+		s.Events.Publish(nodekeepv1.Topic_TOPIC_RUNS, nodekeepv1.Topic_TOPIC_FILES)
+		return err
+	}
+	if left.Summary == "" {
+		left.Undo, left.Summary = run.Undo, run.Summary
+		if err := s.Store.SaveFact(ctx, factLeftover, id, left); err != nil {
+			return err
+		}
+	}
+	if run.Undo != "" { // Nobody can undo the move while the old files are still there.
+		if err := tell("", left.Summary+" The old files are not removed yet."); err != nil {
+			return err
+		}
+	}
+	err = s.removeOld(ctx, left)
+	known, last := (*fault.Error)(nil), &run.Steps[len(run.Steps)-1]
+	switch {
+	case err == nil:
+		last.Status = store.StepDone
+		err = tell(left.Undo, left.Summary)
+	case errors.As(err, &known) && !errors.Is(err, errAway) && ctx.Err() == nil:
+		last.Status = store.StepFailed
+		err = tell("", left.Summary+" "+text.Sentence(known.Error()))
+	default:
+		return err // It can work later.
+	}
+	return errors.Join(err, s.Store.RemoveFact(ctx, factLeftover, id))
 }
 
 func (s *service) planRemoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -399,7 +556,8 @@ func (s *service) planRemoveFiles(ctx context.Context, _ store.User, c *nodekeep
 		plan.Final = true
 		plan.Warnings = []string{amountOf(ctx, p, paths)}
 	}
-	plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, _ *change.Run) error {
+	plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
+		logNames(run, names)
 		return s.withPlace(ctx, from, func(p *place) error {
 			if err := s.mayTake(ctx, p, folder, names); err != nil {
 				return err

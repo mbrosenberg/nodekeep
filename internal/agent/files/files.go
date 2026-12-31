@@ -9,6 +9,7 @@ package files
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -253,24 +254,20 @@ type Query struct {
 }
 
 // List returns what is in a folder, and how many there are.
-func (p Place) List(name string, query Query) (entries []Entry, total int, err error) {
+func (p Place) List(ctx context.Context, name string, query Query) (entries []Entry, total int, err error) {
 	dir, err := p.folder(name)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer dir.Close()
-	names, err := dir.Readdirnames(-1)
-	if err != nil {
-		return nil, 0, explain(err)
-	}
 	search := strings.ToLower(query.Search)
-	for _, name := range names {
+	if err := eachName(ctx, dir, func(name string) error {
 		if isDraft(name) || slices.Contains(query.Hidden, name) || !strings.Contains(strings.ToLower(name), search) {
-			continue
+			return nil
 		}
 		stat, err := statIn(dir, name)
 		if err != nil {
-			continue // It has gone meanwhile.
+			return nil //nolint:nilerr // It has gone meanwhile.
 		}
 		entry := Entry{Name: name, Kind: kindOf(stat), Changed: time.Unix(stat.Mtim.Unix())}
 		if entry.Kind == File {
@@ -279,10 +276,26 @@ func (p Place) List(name string, query Query) (entries []Entry, total int, err e
 		if !utf8.ValidString(name) {
 			entry.Name, entry.Kind = strings.ToValidUTF8(name, "�"), Other
 		}
-		entries = append(entries, entry)
+		total++
+		// An app can fill a folder with millions of files. Only those that somebody sees stay in memory.
+		if entries = append(entries, entry); len(entries) >= 2*query.Limit+namesAtOnce {
+			entries = query.first(entries)
+		}
+		return nil
+	}); err != nil {
+		return nil, 0, explain(err)
 	}
+	entries = query.first(entries)
+	for i, entry := range entries {
+		entries[i].Text = entry.Kind == File && entry.Size <= maxText && beginsWithText(dir, entry.Name)
+	}
+	return entries, total, nil
+}
+
+// first sorts entries, and returns as many of them as somebody wants to see.
+func (q Query) first(entries []Entry) []Entry {
 	direction := 1
-	if query.Descending {
+	if q.Descending {
 		direction = -1
 	}
 	slices.SortFunc(entries, func(a, b Entry) int {
@@ -293,7 +306,7 @@ func (p Place) List(name string, query Query) (entries []Entry, total int, err e
 			return 1
 		}
 		var by int
-		switch query.Order {
+		switch q.Order {
 		case BySize:
 			by = cmp.Compare(a.Size, b.Size)
 		case ByTime:
@@ -302,12 +315,7 @@ func (p Place) List(name string, query Query) (entries []Entry, total int, err e
 		}
 		return cmp.Or(direction*by, direction*cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name))
 	})
-	total = len(entries)
-	entries = entries[:min(total, query.Limit)]
-	for i, entry := range entries {
-		entries[i].Text = entry.Kind == File && entry.Size <= maxText && beginsWithText(dir, entry.Name)
-	}
-	return entries, total, nil
+	return entries[:min(len(entries), q.Limit)]
 }
 
 // noTexts are the ends of the names of files that nobody has to open to know that they are no
@@ -426,18 +434,26 @@ func (p Place) Size(name string) (size int64, exists bool, err error) {
 	return entry.Size, exists, err
 }
 
-// Copy writes a file of the place to a new file outside, with the same owner and rights.
-func (p Place) Copy(name, target string) error {
+// Copy writes a file of the place to a new file outside, with the same owner and rights. It refuses
+// one that is larger than a limit, also if it grows only now.
+func (p Place) Copy(name, target string, limit int64) error {
 	from, info, err := p.OpenFile(name)
 	if err != nil {
 		return err
 	}
 	defer from.Close()
+	tooLarge := fault.Newf("%s has become too large to keep a copy of it.", path.Base(name))
+	if info.Size() > limit {
+		return tooLarge
+	}
 	to, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // The agent chooses the path.
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(to, from)
+	written, err := io.Copy(to, io.LimitReader(from, limit+1))
+	if written > limit {
+		err = tooLarge
+	}
 	if err = errors.Join(err, dress(to, info, info.Mode().Perm()), to.Close()); err != nil {
 		// A part of it is of no use, and the disk may be full.
 		return errors.Join(err, os.Remove(target))
@@ -477,6 +493,44 @@ func (p Place) Mkdir(name string) error {
 		return err
 	}
 	return errors.Join(made.Close(), dir.Sync())
+}
+
+// MkdirAll is like Mkdir, but also makes the folders on the way. made is false if it exists already.
+func (p Place) MkdirAll(name string) (made bool, err error) {
+	if name, err = Clean(name); err != nil {
+		return false, err
+	}
+	if _, exists, err := p.Find(name); err != nil || exists {
+		if exists {
+			_, err = p.folder(name)
+		}
+		return false, err
+	}
+	dir, err := folders(p.top, name)
+	if err != nil {
+		return false, err
+	}
+	return true, errors.Join(dir.Sync(), dir.Close())
+}
+
+// Space returns how large the file system is that a folder is on, and how much of it is free.
+func (p Place) Space(folder string) (total, free uint64, err error) {
+	dir, err := p.folder(folder)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer dir.Close()
+	var stat unix.Statfs_t
+	if err := unix.Fstatfs(int(dir.Fd()), &stat); err != nil {
+		return 0, 0, err
+	}
+	size := uint64(stat.Bsize) //nolint:gosec // It is never negative.
+	return stat.Blocks * size, stat.Bavail * size, nil
+}
+
+// Flush writes all that has changed on the file system of the place to its disk.
+func (p Place) Flush() error {
+	return explain(failed("write", p.top.Name(), unix.Syncfs(int(p.top.Fd()))))
 }
 
 // dressFolder gives a new folder the owner and the rights of the one that it is in, and returns it.

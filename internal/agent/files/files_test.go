@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -52,6 +53,13 @@ func namesIn(t *testing.T, dir string) []string {
 	return names
 }
 
+func move(t *testing.T, from Place, name string, to Place, target string, owners Owners) bool {
+	t.Helper()
+	given, err := from.Move(t.Context(), name, to, target, owners)
+	must(t, err)
+	return given
+}
+
 func same(t *testing.T, what string, got []string, want ...string) {
 	t.Helper()
 	if !slices.Equal(got, want) {
@@ -88,7 +96,7 @@ func TestNeverLeaves(t *testing.T) {
 		if file, _, err := p.OpenFile(name); err == nil {
 			t.Errorf("OpenFile(%q) = %v", name, file)
 		}
-		if p.Copy(name, filepath.Join(t.TempDir(), "copy")) == nil {
+		if p.Copy(name, filepath.Join(t.TempDir(), "copy"), 100) == nil {
 			t.Errorf("Copy(%q) did not fail", name)
 		}
 	}
@@ -99,9 +107,12 @@ func TestNeverLeaves(t *testing.T) {
 		if p.Mkdir(name) == nil {
 			t.Errorf("Mkdir(%q) did not fail", name)
 		}
+		if made, err := p.MkdirAll(name); made || err == nil && name != "" && name != "inside" {
+			t.Errorf("MkdirAll(%q) = %v, %v", name, made, err)
+		}
 	}
 	for _, name := range []string{"away", "near", "away/secret", "link", "pipe"} {
-		if _, _, err := p.List(name, Query{Limit: 10}); err == nil {
+		if _, _, err := p.List(ctx, name, Query{Limit: 10}); err == nil {
 			t.Errorf("List(%q) did not fail", name)
 		}
 	}
@@ -117,15 +128,17 @@ func TestNeverLeaves(t *testing.T) {
 		t.Error("a file has replaced a link")
 	}
 	must(t, p.RemoveDraft(ctx, "", Drafts+"1"))
-	if p.Move(ctx, "inside/a.txt", p, "away/a.txt") == nil || p.Move(ctx, "away/secret", p, "secret") == nil {
-		t.Error("a file has moved through a link")
+	for from, to := range map[string]string{"inside/a.txt": "away/a.txt", "away/secret": "secret"} {
+		if _, err := p.Move(ctx, from, p, to, FitOwners); err == nil {
+			t.Errorf("%s has moved to %s through a link", from, to)
+		}
 	}
 
 	// A visit leaves out all links, and what is no file.
 	var seen []string
 	must(t, p.Mkdir("all"))
 	for _, name := range []string{"away", "link", "near", "pipe", "socket", "inside"} {
-		must(t, p.Move(ctx, name, p, "all/"+name))
+		move(t, p, name, p, "all/"+name, FitOwners)
 	}
 	must(t, p.Visit(ctx, "all", func(name string, _ fs.FileInfo, _ io.ReadSeeker) error {
 		seen = append(seen, name)
@@ -179,7 +192,7 @@ func TestWhileAnAppChanges(t *testing.T) {
 		_ = p.Remove(ctx, "real/folder")
 		_ = p.Remove(ctx, "real/new.txt")
 		must(t, p.Mkdir("x/copy"))
-		_ = p.CopyTo(ctx, "real", p, "x/copy", Drafts+"1", func(int64) error { return nil })
+		_, _ = p.CopyTo(ctx, "real", p, "x/copy", Drafts+"1", FitOwners, func(int64) error { return nil })
 		must(t, p.Remove(ctx, "x/copy"))
 	}
 	if hits == 0 {
@@ -221,7 +234,7 @@ func TestList(t *testing.T) {
 	p := open(t, dir)
 	list := func(query Query) (names []string, total int) {
 		t.Helper()
-		entries, total, err := p.List("", query)
+		entries, total, err := p.List(t.Context(), "", query)
 		must(t, err)
 		for _, entry := range entries {
 			names = append(names, entry.Name)
@@ -242,7 +255,7 @@ func TestList(t *testing.T) {
 	if total != 7 {
 		t.Errorf("total = %d", total)
 	}
-	entries, _, err := p.List("", Query{Limit: 100})
+	entries, _, err := p.List(t.Context(), "", Query{Limit: 100})
 	must(t, err)
 	texts := []string{}
 	for _, entry := range entries {
@@ -278,7 +291,7 @@ func TestWrite(t *testing.T) {
 	}
 
 	kept := filepath.Join(outside, "copy")
-	must(t, p.Copy("a.json", kept))
+	must(t, p.Copy("a.json", kept, 3))
 	must(t, p.Remove(t.Context(), "a.json"))
 	from, err := os.Open(kept)
 	must(t, err)
@@ -340,20 +353,12 @@ func TestMove(t *testing.T) {
 	write(t, one, "films", "a.mkv", "a")
 	write(t, two, "there", "x")
 	p, q, ctx := open(t, one), open(t, two), t.Context()
-	if err := p.Move(ctx, "films", q, "there"); err == nil {
+	if _, err := p.Move(ctx, "films", q, "there", FitOwners); err == nil {
 		t.Error("something was replaced")
 	}
-	if os.Geteuid() == 0 {
-		must(t, os.Chown(two, 1000, 1000))
-	}
-	must(t, p.Move(ctx, "films", q, "films"))
+	move(t, p, "films", q, "films", FitOwners)
 	same(t, "the first place", namesIn(t, one))
-	info, err := os.Stat(filepath.Join(two, "films", "a.mkv"))
-	must(t, err)
-	if uid, _ := owner.Of(info); os.Geteuid() == 0 && uid != 1000 {
-		t.Errorf("the file belongs to %d", uid)
-	}
-	if q.Move(ctx, "films", q, "films/films") == nil {
+	if _, err := q.Move(ctx, "films", q, "films/films", FitOwners); err == nil {
 		t.Error("a folder is in itself")
 	}
 
@@ -361,7 +366,8 @@ func TestMove(t *testing.T) {
 	must(t, os.Symlink("a.mkv", filepath.Join(two, "films", "link")))
 	must(t, os.Chmod(filepath.Join(two, "films", "a.mkv"), 0o640))
 	var written int64
-	must(t, q.CopyTo(ctx, "films", p, "", Drafts+"1", func(n int64) error { written += n; return nil }))
+	_, err := q.CopyTo(ctx, "films", p, "", Drafts+"1", FitOwners, func(n int64) error { written += n; return nil })
+	must(t, errors.Join(err, p.Flush()))
 	must(t, p.Reveal("", Drafts+"1", "films"))
 	if written != 1 {
 		t.Errorf("written = %d", written)
@@ -377,7 +383,7 @@ func TestMove(t *testing.T) {
 		t.Errorf("the copy is %v, and not %v", after, before)
 	}
 	full := errors.New("full")
-	if err := q.CopyTo(ctx, "films", p, "", Drafts+"2", func(int64) error { return full }); !errors.Is(err, full) {
+	if _, err := q.CopyTo(ctx, "films", p, "", Drafts+"2", FitOwners, func(int64) error { return full }); !errors.Is(err, full) {
 		t.Errorf("CopyTo() = %v", err)
 	}
 	must(t, p.RemoveDraft(ctx, "", Drafts+"2"))
@@ -385,6 +391,171 @@ func TestMove(t *testing.T) {
 	same(t, "the first place", namesIn(t, one), "films")
 	if p.RemoveEmpty("films") == nil {
 		t.Error("a folder with files is gone")
+	}
+}
+
+// TestOwners moves the files of an app into the folder of another one, and back.
+func TestOwners(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root can give files to somebody")
+	}
+	one, two := t.TempDir(), t.TempDir()
+	must(t, os.Chown(one, 1000, 1000))
+	must(t, os.Chown(two, 33, 33))
+	p, q := open(t, one), open(t, two)
+	has := func(dir string, want ...string) {
+		t.Helper()
+		var got []string
+		must(t, filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
+			if name == dir || err != nil {
+				return err
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			uid, gid := owner.Of(info)
+			got = append(got, fmt.Sprintf("%s %d:%d", entry.Name(), uid, gid))
+			return nil
+		}))
+		same(t, "the files", got, want...)
+	}
+	add := func(folder string, owners map[string]int) {
+		t.Helper()
+		for name, id := range owners {
+			write(t, one, folder, name, "x")
+			must(t, os.Chown(filepath.Join(one, folder, name), id, id))
+		}
+		must(t, os.Chown(filepath.Join(one, folder), 1000, 1000))
+	}
+
+	// Only the files of the app get another owner, and get it back.
+	add("films", map[string]int{"a": 1000, "b": 999, "c": 0})
+	if !move(t, p, "films", q, "films", FitOwners) {
+		t.Error("nothing got another owner")
+	}
+	has(two, "films 33:33", "a 33:33", "b 999:999", "c 0:0")
+	if !move(t, q, "films", p, "films", BackOwners) {
+		t.Error("nothing got its owner back")
+	}
+	has(one, "films 1000:1000", "a 1000:1000", "b 999:999", "c 0:0")
+
+	// If some files belong to the other app already, nobody could tell them from the others later.
+	add("films", map[string]int{"b": 33})
+	if move(t, p, "films", q, "films", FitOwners) {
+		t.Error("the files of two apps are mixed")
+	}
+	has(two, "films 1000:1000", "a 1000:1000", "b 33:33", "c 0:0")
+	if move(t, q, "films", p, "films", KeepOwners) {
+		t.Error("files have another owner")
+	}
+
+	// A copy to another disk does the same.
+	add("films", map[string]int{"b": 999})
+	nothing := func(int64) error { return nil }
+	given, err := p.CopyTo(t.Context(), "films", q, "", Drafts+"1", FitOwners, nothing)
+	if err != nil || !given {
+		t.Errorf("CopyTo() = %v, %v", given, err)
+	}
+	has(two, Drafts+"1 33:33", "a 33:33", "b 999:999", "c 0:0")
+	given, err = q.CopyTo(t.Context(), "", p, "", Drafts+"2", BackOwners, nothing)
+	if err == nil || given {
+		t.Error("the whole place was copied")
+	}
+}
+
+// TestManyFiles has folders that are read in several parts.
+func TestManyFiles(t *testing.T) {
+	const number = 3*namesAtOnce + 7
+	dir := t.TempDir()
+	for i := range number {
+		write(t, dir, "many", fmt.Sprintf("%04d", i), "x")
+	}
+	p, ctx := open(t, dir), t.Context()
+	entries, total, err := p.List(ctx, "many", Query{Limit: 3, Descending: true})
+	must(t, err)
+	names := []string{}
+	for _, entry := range entries {
+		names = append(names, entry.Name)
+	}
+	same(t, "the last names", names, "0306", "0305", "0304")
+	if total != number {
+		t.Errorf("total = %d", total)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, _, err := p.List(stopped, "many", Query{Limit: 3}); !errors.Is(err, context.Canceled) {
+		t.Errorf("List() of a page that nobody waits for = %v", err)
+	}
+	_, err = p.CopyTo(ctx, "many", p, "", Drafts+"1", FitOwners, func(int64) error { return nil })
+	must(t, errors.Join(err, p.Reveal("", Drafts+"1", "copy")))
+	must(t, p.Remove(ctx, "many"))
+	if amount, err := p.Measure(ctx, "copy", true); err != nil || amount.Files != number {
+		t.Errorf("Measure() = %+v, %v", amount, err)
+	}
+	same(t, "the place", namesIn(t, dir), "copy")
+}
+
+// TestRemoveOld keeps what somebody has changed after a copy.
+func TestRemoveOld(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "films", "a", "x")
+	write(t, dir, "films", "old", "b", "x")
+	write(t, dir, "films", "new", "c", "x")
+	// To lose one of its names changes a file too.
+	must(t, os.Link(filepath.Join(dir, "films", "a"), filepath.Join(dir, "films", "z")))
+	p, ctx := open(t, dir), t.Context()
+	amount, err := p.Measure(ctx, "films", true)
+	must(t, err)
+	remove := func(want int) {
+		t.Helper()
+		if kept, err := p.RemoveOld(ctx, "films", amount.Changed); err != nil || kept != want {
+			t.Errorf("RemoveOld() = %d, %v", kept, err)
+		}
+	}
+	for changed := false; !changed; { // The clock of the file system is not exact.
+		name := write(t, dir, "films", "new", "c", "y")
+		info, err := os.Stat(name)
+		must(t, err)
+		changed = info.ModTime().After(amount.Changed)
+	}
+	remove(1)
+	same(t, "the old folder", namesIn(t, filepath.Join(dir, "films")), "new")
+	amount.Changed = time.Now().Add(time.Hour)
+	remove(0)
+	remove(0) // It is not there any more.
+	same(t, "the place", namesIn(t, dir))
+}
+
+func TestCopyHasALimit(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a", "four")
+	kept := filepath.Join(t.TempDir(), "copy")
+	if err := open(t, dir).Copy("a", kept, 3); err == nil {
+		t.Error("the copy is larger than its limit")
+	}
+	if _, err := os.Stat(kept); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a part of the copy is there: %v", err)
+	}
+	must(t, open(t, dir).Copy("a", kept, 4))
+}
+
+// TestSpace asks for a folder on which another disk is mounted.
+func TestSpace(t *testing.T) {
+	want := func(folder string) (stat unix.Statfs_t) {
+		must(t, unix.Statfs(folder, &stat))
+		return stat
+	}
+	if want("/dev").Fsid == want("/dev/shm").Fsid {
+		t.Skip("/dev/shm is no disk of its own here")
+	}
+	p := open(t, "/dev")
+	total, free, err := p.Space("shm")
+	if stat := want("/dev/shm"); err != nil || total != stat.Blocks*uint64(stat.Bsize) || free > total {
+		t.Errorf("Space() = %d, %d, %v", total, free, err)
+	}
+	if _, _, err := p.Space("missing"); err == nil {
+		t.Error("a folder that is not there has space")
 	}
 }
 

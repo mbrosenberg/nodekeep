@@ -6,11 +6,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +22,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -65,15 +70,20 @@ func (b *browser) filesIn(at *nodekeepv1.FilePath) string {
 	return strings.Join(names, " ")
 }
 
-// historyTitles returns the newest entries.
-func (b *browser) historyTitles(number int) []string {
+// history returns the newest entries.
+func (b *browser) history(number int) []*nodekeepv1.HistoryEntry {
 	b.Helper()
 	response, err := b.api.ListHistory(b.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{}))
 	if err != nil {
 		b.Fatal(err)
 	}
+	return response.Msg.GetEntries()[:number]
+}
+
+func (b *browser) historyTitles(number int) []string {
+	b.Helper()
 	var titles []string
-	for _, entry := range response.Msg.GetEntries()[:number] {
+	for _, entry := range b.history(number) {
 		titles = append(titles, entry.GetTitle())
 	}
 	return titles
@@ -114,15 +124,46 @@ func withArchive(t *testing.T) (*Stack, *browser, string) {
 	return s, b, folder
 }
 
+// withoutFilms does something while the disk of withArchive is away, together with its files.
+func (s *Stack) withoutFilms(b *browser, do func()) {
+	b.Helper()
+	folder := filepath.Join(s.Host.Root, "srv/films")
+	aside := folder + "-away"
+	s.unplug(b)
+	if err := errors.Join(os.Rename(folder, aside), os.Mkdir(folder, 0o750)); err != nil {
+		b.Fatal(err)
+	}
+	do()
+	s.replug(b)
+	b.eventually("the disk is back", func() bool {
+		s.holdDisks(b)
+		disk := b.disks()["Films"]
+		return !disk.GetMissing() && disk.GetBlocked() == ""
+	})
+	if err := errors.Join(os.Remove(folder), os.Rename(aside, folder)); err != nil {
+		b.Fatal(err)
+	}
+}
+
 func TestFilePlaces(t *testing.T) {
-	s, b, _ := withArchive(t)
+	s, b, films := withArchive(t)
 	put(t, filepath.Join(s.Host.Root, "home/alex/media/song.txt"), "la")
 	for _, folder := range []string{"/home/alex/media", "/home/alex", "/etc", "/", "/var/lib/docker"} {
 		s.Engine.Mount("recipes-web", folder)
 	}
+	// Such a volume has no folder of its own.
+	if err := os.MkdirAll(s.Engine.Folder("films_share"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	s.Engine.Bind("films_share", "/srv/films/shared")
+	s.Engine.Attach("recipes-web", "films_share")
+	put(t, filepath.Join(films, "shared", "both.txt"), "x")
 	response, err := b.api.ListFilePlaces(t.Context(), connect.NewRequest(&nodekeepv1.ListFilePlacesRequest{}))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if disk := response.Msg.GetDisks()[1]; disk.GetSizeBytes() != 237<<30 {
+		t.Errorf("the disk of the system is %v", disk)
 	}
 	var places []string
 	for _, disk := range response.Msg.GetDisks() {
@@ -137,13 +178,23 @@ func TestFilePlaces(t *testing.T) {
 	want := []string{
 		"Films /srv/films", "System /srv",
 		"Photos: Films/holidays = /srv/films holidays", "Photos: photos_data = photos_data ",
-		"Recipes: /home/alex/media = /home/alex/media ", "Recipes: recipes_data = recipes_data ",
+		"Recipes: /home/alex/media = /home/alex/media ", "Recipes: Films/shared = /srv/films shared", "Recipes: recipes_data = recipes_data ",
 	}
 	if !slices.Equal(places, want) {
 		t.Errorf("places = %q\nwant %q", places, want)
 	}
 	if got := b.filesIn(inFolder("/home/alex/media", "")); got != "song.txt" {
 		t.Errorf("files = %q", got)
+	}
+
+	if got := b.filesIn(inFolder("/srv/films", "shared")); got != "both.txt" {
+		t.Errorf("the folder of a volume has %q", got)
+	}
+	if got := b.refused(removeFiles(inFolder("/srv/films", ""), "shared")); !strings.Contains(got, "Recipes uses the folder") {
+		t.Errorf("the folder of a volume can go away: %q", got)
+	}
+	if _, err := b.listFiles(inVolume("films_share", "")); err == nil {
+		t.Error("a volume shows the files of a folder")
 	}
 
 	// Nobody gets anywhere else, whatever an app has.
@@ -172,6 +223,9 @@ func TestFilePlaces(t *testing.T) {
 	}
 	if _, err := b.listFiles(inFolder("/srv/films", "")); err == nil || !strings.Contains(err.Error(), "The disk Films is missing. Connect it again.") {
 		t.Errorf("without its disk: %v", err)
+	}
+	if response, err = b.api.ListFilePlaces(t.Context(), connect.NewRequest(&nodekeepv1.ListFilePlacesRequest{})); err != nil || response.Msg.GetDisks()[0].GetBlocked() == "" {
+		t.Errorf("without its disk: %v, %v", response, err)
 	}
 }
 
@@ -244,6 +298,9 @@ func TestDatabaseStays(t *testing.T) {
 	if err != nil || !strings.Contains(list.GetLocked(), "The database PostgreSQL of Photos runs") {
 		t.Errorf("the volume is %v, %v", list, err)
 	}
+	if database := list.GetDatabase(); database.GetWorkload() != "photos" || database.GetContainer() != "photos-db" {
+		t.Errorf("the database that has to stop is %v", database)
+	}
 	if status, _, body := b.get(b.prepare(inVolume("photos_data", ""), "settings.json"), nil); status != http.StatusOK || !strings.Contains(body, "trash_days") {
 		t.Errorf("the download has the status %d and %q", status, body)
 	}
@@ -261,6 +318,9 @@ func TestDatabaseStays(t *testing.T) {
 		t.Error("a file is new in the folder of the database")
 	}
 	b.must(stop("photos", "photos-db"))
+	if list, err := b.listFiles(data); err != nil || list.GetDatabase() != nil || list.GetLocked() != "" {
+		t.Errorf("without the database, the volume is %v, %v", list, err)
+	}
 	b.must(removeFiles(data, "albums"))
 	if _, err := os.Stat(s.volumeFile("photos_data", "albums")); err == nil {
 		t.Error("the folder is still there")
@@ -278,6 +338,16 @@ func TestChangeFiles(t *testing.T) {
 	b.undo(run)
 	if got := b.filesIn(top); got != "holidays notes.txt" {
 		t.Errorf("after the undo: %q", got)
+	}
+	for _, name := range []string{".config", "holidays/.config"} { // Its undo needs the whole name.
+		run := b.must(addFolder(inFolder("/srv/films", name)))
+		if base := path.Base(name); !strings.HasPrefix(run.GetTitle(), "Add the folder "+base+" to Films") {
+			t.Errorf("title = %q", run.GetTitle())
+		}
+		b.undo(run)
+		if _, err := os.Stat(filepath.Join(folder, name)); err == nil {
+			t.Errorf("%s is still there", name)
+		}
 	}
 	b.must(addFolder(inFolder("/srv/films", "series")))
 	put(t, filepath.Join(folder, "series", "one", "1.mkv"), "first")
@@ -322,7 +392,9 @@ func TestChangeFiles(t *testing.T) {
 	if !plan.GetFinal() || !strings.Contains(plan.GetWarnings()[0], "2 files are deleted, with 10 B. Only a backup") {
 		t.Errorf("plan = %v", plan)
 	}
-	b.finish(plan)
+	if _, log := b.follow(b.begin(plan)); !slices.Contains(log, "series") || !slices.Contains(log, "notes.txt") {
+		t.Errorf("the run does not say what it removes: %q", log)
+	}
 	if got := b.filesIn(top); got != "holidays" {
 		t.Errorf("files = %q", got)
 	}
@@ -396,6 +468,14 @@ func TestMoveToAnotherDisk(t *testing.T) {
 	s.Host.SetSpace("/srv/films", 2<<40, 1<<40)
 	b.undo(run)
 
+	// Another disk that somebody has mounted in the folder has its own space.
+	s.Host.SetSpace("/srv/films/holidays", 2<<40, 100)
+	put(t, s.volumeFile("nobody_data", "more"), "x")
+	if run, _ := b.apply(moveFiles(other, inFolder("/srv/films", "holidays"), "", "more")); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Error("the files are on a disk without space")
+	}
+	b.must(removeFiles(other, "more"))
+
 	// The power fails when the copy is there, and does not have its name yet.
 	drafts := func() []string {
 		names, err := filepath.Glob(s.volumeFile("nobody_data", ".nodekeep-*"))
@@ -416,6 +496,130 @@ func TestMoveToAnotherDisk(t *testing.T) {
 		t.Errorf("after the power has failed: %q", got)
 	}
 	b.must(moveFiles(top, other, "", "series"))
+}
+
+// TestPowerFailsAfterMove ends the agent when the copies have their names, and the old files are still
+// there.
+func TestPowerFailsAfterMove(t *testing.T) {
+	s, b, folder := withArchive(t)
+	onOtherDisk(t, s, "nobody_data")
+	top, other := inFolder("/srv/films", ""), inVolume("nobody_data", "")
+	old := func(name string) string { return s.volumeFile("nobody_data", name) }
+	interrupt := func() string {
+		t.Helper()
+		put(t, old("series/one/1.mkv"), "first")
+		put(t, old("song.txt"), "la")
+		return b.killDuring(moveFiles(other, top, "", "series", "song.txt"), func(event string) bool {
+			_, err := os.Stat(filepath.Join(folder, "song.txt"))
+			return err == nil && strings.Contains(event, "/volumes/nobody_data")
+		})
+	}
+	clean := func() {
+		t.Helper()
+		if err := s.Agent.CleanFiles(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := interrupt()
+	b.restart(nil)
+	clean()
+	if got := b.filesIn(top) + ", " + b.filesIn(other); got != "holidays series notes.txt song.txt, " {
+		t.Errorf("after the power has failed: %q", got)
+	}
+	run, _ := b.follow(id)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || run.GetSummary() != "2 files and folders moved." {
+		t.Errorf("run = %v", run)
+	}
+	b.undo(run)
+	if got := b.filesIn(top) + ", " + b.filesIn(other); got != "holidays notes.txt, series song.txt" {
+		t.Errorf("after the undo: %q", got)
+	}
+
+	// An app has changed one of the old files meanwhile. Nobody loses that.
+	id = interrupt()
+	time.Sleep(20 * time.Millisecond) // The clock of a file system is not exact.
+	put(t, old("series/one/1.mkv"), "changed")
+	b.restart(nil)
+	clean()
+	if got := content(t, old("series/one/1.mkv")) + ", " + b.filesIn(other); got != "changed, series" {
+		t.Errorf("the old folder has %q", got)
+	}
+	if run, _ = b.follow(id); run.GetCanUndo() || !strings.HasSuffix(run.GetSummary(), "the old folder still has 1 file that somebody has changed after the copy.") {
+		t.Errorf("run = %v", run)
+	}
+
+	// The old disk is away, and comes back.
+	b.must(removeFiles(top, "series", "song.txt"))
+	b.must(removeFiles(other, "series"))
+	id = interrupt()
+	b.restart(nil)
+	s.changeFact(t, "file_draft", id, map[string]any{"from": map[string]any{"folder": "/srv/films"}, "names": []string{"notes.txt", "gone"}})
+	s.withoutFilms(b, func() {
+		clean()
+		if run, _ = b.follow(id); run.GetCanUndo() || !strings.HasSuffix(run.GetSummary(), "The old files are not removed yet.") {
+			t.Errorf("without the old disk: %v", run)
+		}
+	})
+	clean()
+	if run, _ = b.follow(id); !run.GetCanUndo() || strings.Contains(run.GetSummary(), "yet") {
+		t.Errorf("with the old disk: %v", run)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "notes.txt")); err == nil {
+		t.Error("the old file is still there")
+	}
+}
+
+// TestMoveBetweenApps moves files of one app to another one, and back.
+func TestMoveBetweenApps(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root can give files to somebody")
+	}
+	s, b := admin(t)
+	give := func(id int, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.Chown(name, id, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	owners := func(volume string) (got string) {
+		t.Helper()
+		for _, name := range []string{"series", "series/a", "series/b"} {
+			info, err := os.Stat(s.volumeFile(volume, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			uid, _ := owner.Of(info)
+			got += strconv.Itoa(uid) + " "
+		}
+		return got
+	}
+	check := func() {
+		t.Helper()
+		put(t, s.volumeFile("recipes_data", "series/a"), "a")
+		put(t, s.volumeFile("recipes_data", "series/b"), "b")
+		give(1000, s.volumeFile("recipes_data"), s.volumeFile("recipes_data", "series"), s.volumeFile("recipes_data", "series/a"))
+		give(999, s.volumeFile("recipes_data", "series/b"))
+		give(33, s.volumeFile("nobody_data"))
+		run := b.must(moveFiles(inVolume("recipes_data", ""), inVolume("nobody_data", ""), "films", "series"))
+		if err := os.Symlink("films", s.volumeFile("nobody_data", "series")); err != nil {
+			t.Fatal(err)
+		}
+		if got := owners("nobody_data"); got != "33 33 999 " {
+			t.Errorf("the files belong to %s", got)
+		}
+		if err := os.Remove(s.volumeFile("nobody_data", "series")); err != nil {
+			t.Fatal(err)
+		}
+		b.undo(run)
+		if got := owners("recipes_data"); got != "1000 1000 999 " {
+			t.Errorf("after the undo, the files belong to %s", got)
+		}
+	}
+	check()
+	onOtherDisk(t, s, "nobody_data")
+	check()
 }
 
 var uploadTime = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
@@ -512,7 +716,7 @@ func TestUpload(t *testing.T) {
 		t.Error("a file is under the disk")
 	}
 
-	// Several files are one entry.
+	// Several files are one entry, which names all of them.
 	for i, name := range []string{"a.txt", "b.txt"} {
 		begun, err := b.startUpload(top, "many/"+name, 1, false, "many")
 		if err != nil {
@@ -525,8 +729,33 @@ func TestUpload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := b.historyTitles(1)[0]; got != "Add 2 files to Films" {
+	if got := b.history(1)[0]; got.GetTitle() != "Add 2 files to Films" || got.GetDetail() != "2 B. many/a.txt, many/b.txt" {
+		t.Errorf("history = %v", got)
+	}
+
+	// A folder with nothing in it comes too.
+	empty := &nodekeepv1.StartUploadRequest{Folder: top, Name: "many/new/empty", EmptyFolder: true, Group: "empty"}
+	for range 2 { // The page asks again if the answer does not arrive.
+		begun, err := b.api.StartUpload(t.Context(), connect.NewRequest(empty))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name, err := b.finishUpload(begun.Msg.GetId(), hashOf("", 1), true); err != nil || name != "many/new/empty" {
+			t.Errorf("finishUpload() = %q, %v", name, err)
+		}
+	}
+	if got := b.historyTitles(2); b.filesIn(inFolder("/srv/films", "many/new")) != "empty" || got[0] != "Add many/new/empty to Films" || got[1] == got[0] {
 		t.Errorf("history = %q", got)
+	}
+	empty.Name = "notes.txt"
+	if _, err := b.api.StartUpload(t.Context(), connect.NewRequest(empty)); err == nil {
+		t.Error("a folder has the name of a file")
+	}
+
+	// Another disk that somebody has mounted in the folder has its own space.
+	s.Host.SetSpace("/srv/films/holidays", 2<<40, 1<<30)
+	if _, err := b.upload(inFolder("/srv/films", "holidays"), "late.txt", "x", false); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Errorf("on a full disk in the folder: %v", err)
 	}
 
 	s.Host.SetSpace("/srv/films", 2<<40, 1<<30)
@@ -542,13 +771,20 @@ func TestUpload(t *testing.T) {
 func TestUploadGoesOn(t *testing.T) {
 	s, b, folder := withArchive(t)
 	top, film := inFolder("/srv/films", ""), strings.Repeat("x", 3<<20+10)
+	group := "one"
 	begin := func() *nodekeepv1.StartUploadResponse {
 		t.Helper()
-		begun, err := b.startUpload(top, "film.mkv", len(film), false, "one")
+		begun, err := b.startUpload(top, "film.mkv", len(film), false, group)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return begun
+	}
+	clean := func() {
+		t.Helper()
+		if err := s.Agent.CleanFiles(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	begun := begin()
 	id, piece := begun.GetId(), int(begun.GetPieceBytes())
@@ -594,9 +830,20 @@ func TestUploadGoesOn(t *testing.T) {
 	if name, err := b.finishUpload(id, hashOf(film, piece), true); err != nil || name != "film.mkv" {
 		t.Errorf("finishUpload() = %q, %v", name, err)
 	}
+	// A page that was asleep even begins again. The file must not be there twice.
+	if again := begin(); again.GetId() != id || again.GetOffset() != uint64(len(film)) {
+		t.Errorf("a finished file is at %v", again)
+	}
+	if name, err := b.finishUpload(id, hashOf(film, piece), true); err != nil || name != "film.mkv" {
+		t.Errorf("finishUpload() = %q, %v", name, err)
+	}
+	if got := b.filesIn(top); got != "holidays film.mkv notes.txt" {
+		t.Errorf("files = %q", got)
+	}
 	if titles := b.historyTitles(2); titles[0] != "Add film.mkv to Films" || titles[1] == titles[0] {
 		t.Errorf("history = %q", titles)
 	}
+	group = "two"
 
 	// The disk has something else than the browser.
 	id = begin().GetId()
@@ -622,10 +869,29 @@ func TestUploadGoesOn(t *testing.T) {
 	if _, err := b.finishUpload(id, nil, true); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("without a draft: %v", err)
 	}
-	s.changeUpload(t, id, map[string]any{"final": "film.mkv"})
+	s.changeFact(t, "upload", id, map[string]any{"final": "film.mkv"})
 	if name, err := b.finishUpload(id, nil, true); err != nil || name != "film.mkv" {
 		t.Errorf("finishUpload() = %q, %v", name, err)
 	}
+
+	// The same, but the page begins again, or does not come back.
+	group = "three"
+	id = begin().GetId()
+	if err := os.Remove(filepath.Join(folder, ".nodekeep-upload-"+id)); err != nil {
+		t.Fatal(err)
+	}
+	s.changeFact(t, "upload", id, map[string]any{"final": "film.mkv"})
+	if again := begin(); again.GetOffset() != uint64(len(film)) {
+		t.Errorf("a finished file is at %v", again)
+	}
+	s.changeFact(t, "upload", id, map[string]any{"done": nil})
+	clean()
+	s.changeFact(t, "upload", id, map[string]any{"done": time.Now().Add(-time.Hour)})
+	clean()
+	if titles := b.historyTitles(2); titles[0] != "Add film.mkv to Films" {
+		t.Errorf("history = %q", titles)
+	}
+	group = "four"
 
 	// Somebody gives up.
 	id = begin().GetId()
@@ -639,13 +905,7 @@ func TestUploadGoesOn(t *testing.T) {
 	id = begin().GetId()
 	b.refused(removeFiles(inFolder("/srv", ""), "films"))
 	yesterday := time.Now().Add(-25 * time.Hour)
-	s.changeUpload(t, id, map[string]any{"begun": yesterday})
-	clean := func() {
-		t.Helper()
-		if err := s.Agent.CleanFiles(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s.changeFact(t, "upload", id, map[string]any{"begun": yesterday})
 	clean()
 	draft = filepath.Join(folder, ".nodekeep-upload-"+id)
 	if _, err := os.Stat(draft); err != nil {
@@ -654,23 +914,54 @@ func TestUploadGoesOn(t *testing.T) {
 	if err := os.Chtimes(draft, yesterday, yesterday); err != nil {
 		t.Fatal(err)
 	}
+	// What is on a disk that is away stays until the disk is back.
+	s.withoutFilms(b, func() {
+		clean()
+		if _, err := store.Fact[map[string]any](t.Context(), s.Store, "upload", id); err != nil {
+			t.Errorf("nobody knows of the file on the disk any more: %v", err)
+		}
+	})
 	clean()
 	if left, _ := filepath.Glob(filepath.Join(folder, ".nodekeep-*")); len(left) > 0 {
 		t.Errorf("%q is left", left)
 	}
 }
 
-// changeUpload changes what the agent has noted about an upload.
-func (s *Stack) changeUpload(t *testing.T, id string, to map[string]any) {
+// TestUploadBelongsToOnePerson lets another administrator go on with an upload.
+func TestUploadBelongsToOnePerson(t *testing.T) {
+	s, b := admin(t)
+	person := b.somebody("sam")
+	b.must(savePerson(&nodekeepv1.Person{Id: person.GetId(), Name: person.GetName(), Email: person.GetEmail(), Groups: []string{"nodekeep-admins"}}))
+	sam := open(t, s, fake.Sam)
+	sam.visit("/auth/login")
+	at := inVolume("recipes_data", "")
+	begun, err := b.startUpload(at, "a.txt", 1, false, "of alex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The history would say that Alex has added what Sam has sent.
+	if _, err := sam.writeUpload(begun.GetId(), 0, "x"); err == nil || !strings.Contains(err.Error(), "Somebody else adds this file") {
+		t.Errorf("another person writes to the file: %v", err)
+	}
+	if _, err := sam.upload(at, "a.txt", "x", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.history(1)[0]; got.GetTitle() != "Add a.txt to recipes_data" || !strings.HasPrefix(got.GetActor(), "Sam Example") {
+		t.Errorf("history = %v", got)
+	}
+}
+
+// changeFact changes what the agent has noted.
+func (s *Stack) changeFact(t *testing.T, kind, id string, to map[string]any) {
 	t.Helper()
-	fact, err := store.Fact[map[string]any](context.Background(), s.Store, "upload", id)
+	fact, err := store.Fact[map[string]any](context.Background(), s.Store, kind, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, value := range to {
 		fact[name] = value
 	}
-	if err := s.Store.SaveFact(context.Background(), "upload", id, fact); err != nil {
+	if err := s.Store.SaveFact(context.Background(), kind, id, fact); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -743,6 +1034,9 @@ func TestDownload(t *testing.T) {
 	if status != http.StatusOK || header.Get("Content-Disposition") != "attachment; filename=Films.zip" {
 		t.Errorf("status = %d, header = %v", status, header)
 	}
+	if entry := b.history(1)[0]; entry.GetDetail() != "holidays, notes.txt" {
+		t.Errorf("the history does not say what it was: %v", entry)
+	}
 	archive, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body)))
 	if err != nil {
 		t.Fatal(err)
@@ -770,6 +1064,14 @@ func TestDownload(t *testing.T) {
 		if _, err := b.api.PrepareDownload(t.Context(), connect.NewRequest(&nodekeepv1.PrepareDownloadRequest{Folder: inFolder("/srv/films", "holidays"), Names: names})); err == nil {
 			t.Errorf("%q can be downloaded", names)
 		}
+	}
+	for i := range 300 {
+		put(t, filepath.Join(folder, "many", fmt.Sprintf("%0200d", i)), "")
+	}
+	many := strings.Split(b.filesIn(inFolder("/srv/films", "many")), " ")
+	b.prepare(inFolder("/srv/films", "many"), many...)
+	if entries := b.history(3); entries[2].GetTitle() != entries[0].GetTitle() || !strings.Contains(entries[2].GetDetail(), many[0]) || !strings.HasSuffix(entries[0].GetDetail(), many[len(many)-1]) {
+		t.Errorf("the history does not name all files: %v", entries)
 	}
 	if status, _, _ := b.get("/download/unknown", nil); status != http.StatusNotFound {
 		t.Errorf("an unknown address has the status %d", status)

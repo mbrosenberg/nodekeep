@@ -50,14 +50,18 @@ func (h *Host) SetSmart(disk, answer string) {
 	h.smart[disk] = answer
 }
 
-// Statfs measures the file system of a path of the node.
+// Statfs measures the file system of a path of the node. A folder has that of the one around it.
 func (h *Host) Statfs(path string) (host.Filesystem, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if space, ok := h.Space[path]; ok {
-		return space, nil
+	for at := path; ; at = filepath.Dir(at) {
+		if space, ok := h.Space[at]; ok {
+			return space, nil
+		}
+		if at == filepath.Dir(at) {
+			return host.Statfs(filepath.Join(h.Root, path))
+		}
 	}
-	return host.Statfs(filepath.Join(h.Root, path))
 }
 
 // SetSpace sets how much space a file system has, and how much of it is free.

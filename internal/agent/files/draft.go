@@ -45,14 +45,11 @@ func (p Place) NewDraft(folder, draft string) (*os.File, error) {
 // RemoveDraft removes what nobody has seen, if it is still there.
 func (p Place) RemoveDraft(ctx context.Context, folder, draft string) error {
 	dir, err := p.folder(folder)
-	if errors.Is(err, errNoFile) {
-		return nil
-	}
 	if err != nil {
-		return err
+		return ignoreGone(err)
 	}
 	defer dir.Close()
-	return explain(gone(removeIn(ctx, dir, draft, 0), 1))
+	return explain(gone(removeIn(ctx, dir, draft), 1))
 }
 
 // Reveal gives a draft in a folder its name. It never replaces anything.

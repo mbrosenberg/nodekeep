@@ -14,13 +14,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/files"
-	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -36,20 +37,25 @@ const (
 	// maxReserve is how much space of a disk stays free, or 5 % of a small one. A full disk stops the
 	// apps, and on the disk of the system also Nodekeep.
 	maxReserve = 2 << 30
+	// knownFor is how long the agent remembers who has files where while files arrive. Each file needs
+	// at least two requests, and a large one thousands.
+	knownFor = 3 * time.Second
+	// tellPause is how often the open pages load a folder again to which many files come.
+	tellPause = 3 * time.Second
 	// factUpload is an upload, by its ID.
 	factUpload = "upload"
 )
 
 // upload is a file that somebody adds.
 type upload struct {
-	// Volume, Folder, and Path are the folder that somebody adds it to, as the contract names it.
-	Volume string `json:"volume,omitempty"`
-	Folder string `json:"folder,omitempty"`
-	Path   string `json:"path,omitempty"`
+	// The folder that somebody adds it to.
+	location
 	// Title is what the user calls this folder.
 	Title string `json:"title"`
 	// Name has the folders in front of it.
-	Name    string    `json:"name"`
+	Name string `json:"name"`
+	// Empty tells that it is a folder with nothing in it.
+	Empty   bool      `json:"empty,omitempty"`
 	Size    int64     `json:"size"`
 	Changed time.Time `json:"changed"`
 	Replace bool      `json:"replace,omitempty"`
@@ -66,8 +72,14 @@ type upload struct {
 	Recorded bool       `json:"recorded,omitempty"`
 }
 
-func (u upload) folder() *nodekeepv1.FilePath {
-	return &nodekeepv1.FilePath{Volume: u.Volume, Folder: u.Folder, Path: u.Path}
+// hasArrived reports whether the file has got its name, although the agent has ended before it could
+// note that. Its draft is gone then.
+func (u upload) hasArrived(p files.Place) bool {
+	if u.Final == "" {
+		return false
+	}
+	_, exists, err := p.Find(path.Join(u.Path, u.Final))
+	return err == nil && exists
 }
 
 // draftOf returns the name of the file while it grows.
@@ -79,6 +91,38 @@ type uploads struct {
 	busy map[string]bool
 	// recording is locked while files go into the history, so that nobody records one twice.
 	recording sync.Mutex
+	// telling is set while the open pages are about to hear of new files.
+	telling atomic.Bool
+
+	looking sync.Mutex
+	// known is who had files where at the time looked.
+	known  holdings
+	looked time.Time
+}
+
+// tellSoon lets the open pages load their folder again, but not for each one of many files.
+func (s *service) tellSoon() {
+	if s.uploads.telling.CompareAndSwap(false, true) {
+		time.AfterFunc(tellPause, func() {
+			s.uploads.telling.Store(false)
+			s.Events.Publish(nodekeepv1.Topic_TOPIC_FILES)
+		})
+	}
+}
+
+// knownHoldings returns who has files where, or had them a moment ago.
+func (s *service) knownHoldings(ctx context.Context) (holdings, error) {
+	u := &s.uploads
+	u.looking.Lock()
+	defer u.looking.Unlock()
+	if time.Since(u.looked) > knownFor {
+		h, err := s.holdings(ctx)
+		if err != nil {
+			return h, err
+		}
+		u.known, u.looked = h, time.Now()
+	}
+	return u.known, nil
 }
 
 // take keeps an upload for one request.
@@ -99,9 +143,9 @@ func (u *uploads) take(id string) (free func(), err error) {
 	}, nil
 }
 
-// hasSpace refuses to write more to a disk than it should take.
-func (s *service) hasSpace(p *place, more uint64) error {
-	total, free, err := s.spaceOf(p)
+// hasSpace refuses to write more to the disk of a folder than it should take.
+func (s *service) hasSpace(p *place, folder string, more uint64) error {
+	total, free, err := s.spaceOf(p, folder)
 	if err != nil {
 		return err
 	}
@@ -111,30 +155,28 @@ func (s *service) hasSpace(p *place, more uint64) error {
 	return nil
 }
 
-func (s *service) spaceOf(p *place) (total, free uint64, err error) {
+// spaceOf asks for the folder itself. Somebody can have mounted another disk in the place.
+func (s *service) spaceOf(p *place, folder string) (total, free uint64, err error) {
 	if p.volume != "" || s.rootOf(p.folder) == "/" {
-		disk, err := host.Statfs(p.folder)
-		return disk.Total, disk.Available, err
+		return p.Space(folder)
 	}
-	disk, err := s.System.Measure(p.folder)
+	disk, err := s.System.Measure(path.Join(p.folder, folder))
 	return disk.Total, disk.Free(), err
 }
 
 // openForUpload opens the folder that somebody adds a file to, if that is possible right now.
 func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath, name string) (*place, string, error) {
-	p, at, err := s.openPlace(ctx, folder)
+	h, err := s.knownHoldings(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	first, _, _ := strings.Cut(name, "/")
-	switch err = p.locked(path.Join(at, path.Dir(name)), false); {
-	case err != nil:
-	case at == "" && slices.Contains(p.hidden, first):
-		err = fault.Newf("%s is a disk of its own.", titleOf(first))
-	case p.volume != "":
-		if holder := s.Changes.Holder(volumeLock(p.volume)); holder != "" {
-			err = fault.Of(connect.CodeUnavailable, holder+" changes this volume right now.")
-		}
+	p, at, err := s.openPlaceOf(ctx, h, folder)
+	if err != nil {
+		return nil, "", err
+	}
+	err = cmp.Or(p.apart(path.Join(at, name)), p.locked(path.Join(at, path.Dir(name)), false))
+	if err == nil && p.volume != "" && s.Changes.Locked(volumeLock(p.volume)) {
+		err = fault.Of(connect.CodeUnavailable, "A run changes this volume right now.")
 	}
 	if err != nil {
 		p.close()
@@ -167,11 +209,22 @@ func fits(p *place, folder, name string, replace bool) error {
 		}
 	}
 	for above := path.Dir(name); above != "."; above = path.Dir(above) {
-		if entry, exists, err := p.Find(path.Join(folder, above)); err != nil {
+		entry, exists, err := p.Find(path.Join(folder, above))
+		switch {
+		case err != nil:
 			return err
-		} else if exists && entry.Kind != files.Folder {
+		case !exists:
+			continue
+		case entry.Kind != files.Folder:
 			return fault.Newf("%s is there already, and is not a folder.", above)
 		}
+		// Its last step cannot lead to another disk.
+		if same, err := p.OneStep(folder, p.Place, path.Join(folder, above)); err != nil {
+			return err
+		} else if !same {
+			return fault.Newf("%s is on another disk. Open this folder, and add the files there.", above)
+		}
+		return nil
 	}
 	return nil
 }
@@ -195,13 +248,12 @@ func (s *service) StartUpload(ctx context.Context, req *connect.Request[nodekeep
 	if err := fits(p, folder, msg.GetName(), msg.GetReplace()); err != nil {
 		return nil, err
 	}
-	at := p.path(folder)
 	u := upload{
-		Volume: at.GetVolume(), Folder: at.GetFolder(), Path: at.GetPath(), Title: p.name(folder), Name: msg.GetName(), Size: size, Changed: msg.GetChangeTime().AsTime(),
+		location: locationOf(p.path(folder)), Title: p.name(folder), Name: msg.GetName(), Empty: msg.GetEmptyFolder(), Size: size, Changed: msg.GetChangeTime().AsTime(),
 		Replace: msg.GetReplace(), Actor: callerFrom(ctx).Actor(), Group: msg.GetGroup(), Begun: time.Now(),
 	}
 	// Whoever chooses the same file again goes on with it.
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %d %d", u.Volume, u.Folder, u.Path, u.Name, u.Size, u.Changed.UnixMilli()))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %t %d %d", u.Volume, u.Folder, u.Path, u.Name, u.Empty, u.Size, u.Changed.UnixMilli()))
 	id := hex.EncodeToString(sum[:16])
 	free, err := s.uploads.take(id)
 	if err != nil {
@@ -212,22 +264,41 @@ func (s *service) StartUpload(ctx context.Context, req *connect.Request[nodekeep
 	if err != nil {
 		return nil, err
 	}
-	if before.Done != nil && !before.Recorded { // It is there already, and comes once more.
-		if err := s.recordUploads(ctx, before.Group); err != nil {
+	draft, err := p.OpenDraft(folder, draftOf(id))
+	if err == nil {
+		defer draft.Close()
+	} else if before.Done == nil && before.hasArrived(p.Place) {
+		if err := s.endUpload(ctx, id, &before); err != nil {
 			return nil, err
 		}
 	}
-	draft, err := p.OpenDraft(folder, draftOf(id))
-	if err != nil {
-		draft, err = p.NewDraft(folder, draftOf(id))
+	if before.Done != nil {
+		if before.Group == u.Group { // The page has not heard that it is there. FinishUpload says it once more.
+			return connect.NewResponse(&nodekeepv1.StartUploadResponse{Id: id, Offset: uint64(size), PieceBytes: uploadPiece}), nil //nolint:gosec // It is never negative.
+		}
+		if !before.Recorded { // It comes once more.
+			if err := s.recordUploads(ctx, before.Group); err != nil {
+				return nil, err
+			}
+		}
 	}
-	if err != nil {
-		return nil, err
+	if u.Empty {
+		made, err := p.MkdirAll(path.Join(folder, u.Name))
+		if err != nil {
+			return nil, err
+		}
+		u.Final, u.Recorded = u.Name, !made // Nothing has happened if it was there already.
+		return connect.NewResponse(&nodekeepv1.StartUploadResponse{Id: id, PieceBytes: uploadPiece}), s.endUpload(ctx, id, &u)
 	}
-	defer draft.Close()
+	if draft == nil {
+		if draft, err = p.NewDraft(folder, draftOf(id)); err != nil {
+			return nil, err
+		}
+		defer draft.Close()
+	}
 	offset, err := begin(draft, size)
 	if err == nil {
-		err = s.hasSpace(p, uint64(size-offset)) //nolint:gosec // It is never negative.
+		err = s.hasSpace(p, folder, uint64(size-offset)) //nolint:gosec // It is never negative.
 	}
 	if err == nil {
 		err = s.Store.SaveFact(ctx, factUpload, id, u)
@@ -279,7 +350,10 @@ func (s *service) withUpload(ctx context.Context, id string, do func(p *place, f
 	if err != nil {
 		return err
 	}
-	p, folder, err := s.openForUpload(ctx, u.folder(), u.Name)
+	if u.Actor != callerFrom(ctx).Actor() { // The history would name the wrong person.
+		return fault.New("Somebody else adds this file. Choose it again to go on with it yourself.")
+	}
+	p, folder, err := s.openForUpload(ctx, u.filePath(), u.Name)
 	if err != nil {
 		return err
 	}
@@ -302,7 +376,7 @@ func (s *service) WriteUpload(ctx context.Context, req *connect.Request[nodekeep
 		content := req.Msg.GetContent()
 		length := min(uploadPiece, u.Size-offset)
 		if uint64(offset) == req.Msg.GetOffset() && int64(len(content)) == length { //nolint:gosec // It is never negative.
-			if err := s.hasSpace(p, uint64(length)); err != nil { //nolint:gosec // It is never negative.
+			if err := s.hasSpace(p, folder, uint64(length)); err != nil { //nolint:gosec // It is never negative.
 				return err
 			}
 			if _, err := draft.WriteAt(content, offset); err != nil {
@@ -329,8 +403,7 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 		}
 		draft, err := p.OpenDraft(folder, draftOf(id))
 		if err != nil {
-			// The agent can have ended after the last step.
-			if _, exists, findErr := p.Find(path.Join(folder, u.Final)); u.Final == "" || findErr != nil || !exists {
+			if !u.hasArrived(p.Place) {
 				return errNoUpload
 			}
 			return s.endUpload(ctx, id, &u)
@@ -377,7 +450,7 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 func (s *service) endUpload(ctx context.Context, id string, u *upload) error {
 	now := time.Now()
 	u.Done = &now
-	s.Events.Publish(nodekeepv1.Topic_TOPIC_FILES)
+	s.tellSoon()
 	return s.Store.SaveFact(context.WithoutCancel(ctx), factUpload, id, *u)
 }
 
@@ -429,25 +502,57 @@ func (s *service) CancelUpload(ctx context.Context, req *connect.Request[nodekee
 }
 
 func (s *service) dropUpload(ctx context.Context, id string, u upload) error {
-	if err := s.removeDrafts(ctx, u.folder(), draftOf(id)); err != nil {
+	if err := s.removeDrafts(ctx, u.location, draftOf(id)); err != nil {
 		return err
 	}
 	return s.Store.RemoveFact(ctx, factUpload, id)
 }
 
-// removeDrafts removes what nobody finishes any more. It is gone too if its place is.
-func (s *service) removeDrafts(ctx context.Context, folder *nodekeepv1.FilePath, drafts ...string) error {
-	err := s.withPlace(ctx, folder, func(p *place) error {
-		var problems []error
-		for _, draft := range drafts {
-			problems = append(problems, p.RemoveDraft(ctx, folder.GetPath(), draft))
+// errAway tells that a disk is not there, together with what somebody has begun to add to it.
+var errAway = fault.New("The disk of this folder is not in use right now.")
+
+// openLeft opens a folder in which the agent has left something, whoever may work there by now. gone
+// tells that the folder does not exist any more.
+func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gone bool, err error) {
+	if at.Volume != "" {
+		volume, err := s.Docker.Volume(ctx, at.Volume)
+		if errors.Is(err, docker.ErrNotFound) || err == nil && volume.Folder == "" {
+			return p, true, nil
 		}
-		return errors.Join(problems...)
-	})
-	if known := (*fault.Error)(nil); errors.As(err, &known) && known.Code == connect.CodeNotFound {
-		return nil
+		if err == nil {
+			p, err = files.OpenVolume(volume.Folder)
+		}
+		return p, false, err
 	}
-	return err
+	if name, ok := strings.CutPrefix(at.Folder, filesFolder+"/"); ok {
+		// Without its disk, the folder is another one, or not there.
+		used, err := s.usedDisks(ctx)
+		if err != nil {
+			return p, false, err
+		}
+		if disk, ok := used[name]; !ok || s.troubleOf(ctx, name, disk) != nil {
+			return p, false, errAway
+		}
+	}
+	p, err = files.Open(s.rootOf(at.Folder), at.Folder)
+	if known := (*fault.Error)(nil); errors.As(err, &known) && known.Code == connect.CodeNotFound {
+		return p, true, nil
+	}
+	return p, false, err
+}
+
+// removeDrafts removes what nobody finishes any more.
+func (s *service) removeDrafts(ctx context.Context, at location, drafts ...string) error {
+	p, gone, err := s.openLeft(ctx, at)
+	if gone || err != nil {
+		return err
+	}
+	defer p.Close()
+	var problems []error
+	for _, draft := range drafts {
+		problems = append(problems, p.RemoveDraft(ctx, at.Path, draft))
+	}
+	return errors.Join(problems...)
 }
 
 // uploadsOf returns the unfinished uploads to a place, by their IDs.
@@ -505,25 +610,24 @@ func (s *service) recordUploads(ctx context.Context, group string) error {
 	}
 	slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(all[a].Final, all[b].Final) })
 	var size int64
-	var names, replaced []string
+	var names []string
 	for _, id := range ids {
-		size += all[id].Size
-		names = append(names, all[id].Final)
-		if all[id].Replaces {
-			replaced = append(replaced, all[id].Final)
+		u := all[id]
+		size += u.Size
+		if u.Replaces {
+			u.Final += " (replaced)"
 		}
+		names = append(names, u.Final)
 	}
 	first := all[ids[0]]
-	what, detail := names[0], text.Size(uint64(size))+"." //nolint:gosec // It is never negative.
-	if len(ids) > 1 {
-		what, detail = fmt.Sprintf("%d files", len(ids)), text.List(names)+", "+detail
+	what := names[0]
+	if len(names) > 1 {
+		what = fmt.Sprintf("%d files", len(names))
 	}
-	if len(replaced) > 0 {
-		detail += " It replaces " + text.List(replaced) + "."
-	}
-	if err := s.Store.AppendAudit(ctx, store.AuditRecord{
-		Actor: first.Actor, Action: "upload", Target: "Add " + what + " to " + first.Title, Outcome: store.OutcomeSuccess, Detail: detail,
-	}); err != nil {
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_FILES)
+	if err := s.recordNames(ctx, store.AuditRecord{
+		Actor: first.Actor, Action: "upload", Target: "Add " + what + " to " + first.Title, Detail: text.Size(uint64(size)) + ".", //nolint:gosec // It is never negative.
+	}, names); err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -542,15 +646,13 @@ func (s *service) CleanFiles(ctx context.Context) error {
 	problems := []error{s.Store.ForgetFacts(ctx, factDownload, time.Now().Add(-downloadLifetime))}
 	leftovers, err := store.Facts[leftover](ctx, s.Store, factLeftover)
 	problems = append(problems, err)
-	for id, left := range leftovers {
+	for id := range leftovers {
 		if s.Changes.Running(id) != nil {
 			continue
 		}
-		if err := s.removeDrafts(ctx, &nodekeepv1.FilePath{Volume: left.Volume, Folder: left.Folder, Path: left.Path}, left.Drafts...); err != nil {
+		if err := s.endMove(ctx, id); !errors.Is(err, errAway) {
 			problems = append(problems, err)
-			continue
 		}
-		problems = append(problems, s.Store.RemoveFact(ctx, factLeftover, id))
 	}
 
 	all, err := store.Facts[upload](ctx, s.Store, factUpload)
@@ -576,9 +678,10 @@ func (s *service) CleanFiles(ctx context.Context) error {
 	return errors.Join(problems...)
 }
 
-// cleanUpload drops an upload if nothing has arrived for a day.
+// cleanUpload drops an upload if nothing has arrived for a day. It also notices one that is complete,
+// although the agent has ended before it could note that.
 func (s *service) cleanUpload(ctx context.Context, id string, u upload) error {
-	if time.Since(u.Begun) < uploadLifetime {
+	if u.Final == "" && time.Since(u.Begun) < uploadLifetime {
 		return nil
 	}
 	free, err := s.uploads.take(id)
@@ -586,25 +689,36 @@ func (s *service) cleanUpload(ctx context.Context, id string, u upload) error {
 		return nil //nolint:nilerr // Somebody works on it.
 	}
 	defer free()
-	recent := false
-	if err := s.withPlace(ctx, u.folder(), func(p *place) error {
-		draft, err := p.OpenDraft(u.Path, draftOf(id))
-		if err != nil {
-			return nil //nolint:nilerr // Nothing has to stay then.
-		}
-		defer draft.Close()
+	if u, err = store.Fact[upload](ctx, s.Store, factUpload, id); errors.Is(err, store.ErrNotFound) || u.Done != nil {
+		return nil // It has ended meanwhile.
+	}
+	if err != nil {
+		return err
+	}
+	p, gone, err := s.openLeft(ctx, u.location)
+	switch {
+	case errors.Is(err, errAway):
+		return nil // What has arrived is still there when the disk comes back.
+	case err != nil:
+		return err
+	case gone:
+		return s.Store.RemoveFact(ctx, factUpload, id)
+	}
+	defer p.Close()
+	latest := u.Begun
+	if draft, err := p.OpenDraft(u.Path, draftOf(id)); err == nil {
 		info, err := draft.Stat()
-		recent = err == nil && time.Since(info.ModTime()) < uploadLifetime
-		return err
-	}); recent {
-		return err
-	}
-	if err := s.dropUpload(ctx, id, u); err != nil {
-		// Its disk can be away for a long time. It is still there when the disk comes back.
-		if known := (*fault.Error)(nil); errors.As(err, &known) {
-			return nil
+		if err = errors.Join(err, draft.Close()); err != nil {
+			return err
 		}
-		return err
+		if info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	} else if u.hasArrived(p) {
+		return s.endUpload(ctx, id, &u)
 	}
-	return nil
+	if time.Since(latest) < uploadLifetime {
+		return nil
+	}
+	return errors.Join(p.RemoveDraft(ctx, u.Path, draftOf(id)), s.Store.RemoveFact(ctx, factUpload, id))
 }

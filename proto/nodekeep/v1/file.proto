@@ -70,6 +70,15 @@ message ListFilesResponse {
   string locked = 5;
   // The files that somebody has begun to add to this folder.
   repeated Upload uploads = 6;
+  // The database that has to stop before somebody can change something. Empty if that is not the
+  // reason.
+  RunningDatabase database = 7;
+}
+
+message RunningDatabase {
+  // As the target of a stop has them.
+  string workload = 1;
+  string container = 2;
 }
 
 message FileEntry {
@@ -139,6 +148,8 @@ message StartUploadRequest {
   bool replace = 5;
   // The files of a group are one entry in the history. The browser makes up the name.
   string group = 6;
+  // Whether it is a folder that has nothing in it. All others come with their files.
+  bool empty_folder = 7;
 }
 
 message StartUploadResponse {
@@ -215,6 +226,14 @@ message MoveFiles {
   FilePath to = 3;
   // The new name if it is only one. Empty if it keeps its name.
   string name = 4;
+  // Only an undo has it.
+  MoveBack back = 5;
+}
+
+// MoveBack tells whose files a move has given to the owner of the new folder.
+message MoveBack {
+  // The names whose files get their owner back. All others have kept it.
+  repeated string given = 1;
 }
 
 // RemoveFiles deletes files, and folders with everything in them.
