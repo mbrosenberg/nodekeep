@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -289,5 +290,27 @@ func TestAppOnNode(t *testing.T) {
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveRoute{RemoveRoute: &nodekeepv1.RemoveRoute{Host: "assistant.home.example.dev"}}})
 	if strings.Contains(s.Host.Rules(), "{ 8123 }") {
 		t.Error("the port is still open")
+	}
+}
+
+// TestDeviceIsInterrupted brings back what was before a power failure, and the way to the device
+// with it. Of two changes at once, only one happens.
+func TestDeviceIsInterrupted(t *testing.T) {
+	s, b := admin(t)
+	certificate, _ := fake.DeviceCertificate("nas.lan")
+	s.Home.Put(nasPlace, fake.HomeDevice{Certificate: certificate})
+	b.must(setRoute("", &nodekeepv1.Route{Host: "albums", App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE}))
+	run := b.interrupted(setRoute("", nasRoute(nil)), before("docker"))
+	if run.Status != store.RunFailed || b.address("nas.home.example.dev") != nil || strings.Contains(s.routes(t), "192.168.1.30") {
+		t.Errorf("the address is there after %+v", run)
+	}
+	first, second := b.plan(setRoute("", nasRoute(nil))), b.plan(setRoute("", nasRoute(func(r *nodekeepv1.Route) { r.Internet = true })))
+	b.follow(b.begin(first))
+	if run, _ := b.follow(b.begin(second)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "leads to 192.168.1.30 already") {
+		t.Errorf("the same address is added twice: %v", run)
+	}
+	run = b.interrupted(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveRoute{RemoveRoute: &nodekeepv1.RemoveRoute{Host: "nas.home.example.dev"}}}, before("docker"))
+	if run.Status != store.RunFailed || b.address("nas.home.example.dev").GetRoute().GetInternet() || !strings.Contains(s.routes(t), "https://192.168.1.30:5001") {
+		t.Errorf("the address is not there after %+v", run)
 	}
 }
