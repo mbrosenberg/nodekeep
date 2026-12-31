@@ -88,6 +88,49 @@ func TestAccessOpensNothing(t *testing.T) {
 	}
 }
 
+// TestCredentialsStayWithAccess gives one of two services access to OpenBao. The other one asks for the
+// credentials in the ways that a Compose file has.
+func TestCredentialsStayWithAccess(t *testing.T) {
+	s, b := admin(t)
+	access := &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "recipes", Services: []string{"web"}}}}
+	const db = "  db: {image: 'postgres:18.1', mem_limit: 256m, "
+	const line = "X: '${OPENBAO_SECRET_ID:-}'"
+
+	b.must(editApp("recipes", recipesFile+"    environment: {"+line+"}\n"+db+"env_file: .env}\n"))
+	b.must(access)
+	web, with := s.Engine.Find("recipes-web").Environment, s.Engine.Find("recipes-db").Environment
+	if web["OPENBAO_ROLE_ID"] == "" || web["X"] != web["OPENBAO_SECRET_ID"] || !slices.Contains(s.Vault.Access(), web["OPENBAO_SECRET_ID"]) {
+		t.Errorf("web has %v, and OpenBao accepts %q", web, s.Vault.Access())
+	}
+	for name, value := range with {
+		if strings.HasPrefix(name, "OPENBAO_") || value == web["OPENBAO_SECRET_ID"] || value == web["OPENBAO_ROLE_ID"] {
+			t.Errorf("db has %s", name)
+		}
+	}
+
+	before := s.Engine.Find("recipes-db").ID()
+	for name, file := range map[string]string{
+		"a reference": db + "environment: {" + line + "}}\n",
+		"in another":  db + "command: 'x ${A:-${OPENBAO_ROLE_ID:-}}'}\n",
+		"by its name": db + "environment: [OPENBAO_SECRET_ID]}\n",
+		"in a config": db + "configs: [c]}\nconfigs: {c: {content: '${OPENBAO_SECRET_ID:-}'}}\n",
+	} {
+		run, lines := b.apply(editApp("recipes", recipesFile+file))
+		if log := strings.Join(lines, "\n"); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(log, "has no access to the secrets of the app") || strings.Contains(log, web["OPENBAO_SECRET_ID"]) {
+			t.Errorf("%s: run = %v, log:\n%s", name, run, log)
+		}
+		if s.Engine.Find("recipes-db").ID() != before {
+			t.Errorf("%s: the container is another one", name)
+		}
+	}
+	if reason := b.refused(editApp("recipes", recipesFile+db+"secrets: [s]}\nsecrets: {s: {environment: OPENBAO_SECRET_ID}}\n")); !strings.Contains(reason, "OPENBAO_SECRET_ID") {
+		t.Errorf("a secret with the credentials: %s", reason)
+	}
+	if left := leftovers(t, s, "recipes"); len(left) > 0 {
+		t.Errorf("the start has left %q", left)
+	}
+}
+
 // TestStartWithSecrets checks that an app gets its secrets in each way that a Compose file has, and
 // that its containers stay if nothing about them changes.
 func TestStartWithSecrets(t *testing.T) {
@@ -119,6 +162,9 @@ secrets: {key: {environment: KEY}}
 	}
 	if left := leftovers(t, s, "recipes"); len(left) > 0 {
 		t.Errorf("the start has left %q", left)
+	}
+	if worker.Environment["OPENBAO_ROLE_ID"] != "" || worker.Environment["OPENBAO_SECRET_ID"] != "" {
+		t.Errorf("the worker has the credentials too: %v", worker.Environment)
 	}
 	_, lines := b.apply(editApp("recipes", file+"# mine\n"))
 	if log := strings.Join(lines, "\n"); !strings.Contains(log, "recipes-web Running") || !strings.Contains(log, "recipes-worker Running") || strings.Contains(log, "Recreated") {

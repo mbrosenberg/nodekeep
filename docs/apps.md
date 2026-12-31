@@ -81,6 +81,8 @@ An app can also read its secrets from OpenBao itself. Allow it under **Secrets â
 
 The role opens `secret/data/apps/<app>` only, and OpenBao records each read.
 
+Only the services that you allow get the role and its secret, and only in their environment. If the Compose file gives them to another one, such as with `${OPENBAO_SECRET_ID:-}`, the app does not start. They are not in `.env` either.
+
 ## Who can open it
 
 Each address under **Routing** says who may open it: some groups, everyone with an account, or anybody without a sign-in. Nodekeep asks for the sign-in, so an app without one of its own needs nothing else. One that has its own can trust these headers:

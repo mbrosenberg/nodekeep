@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,10 +26,12 @@ const (
 	killDelay = 10 * time.Second
 )
 
-// passed are the variables of the agent that programs see.
-var passed = []string{
-	"PATH", "HOME", "SSL_CERT_FILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
-}
+// passed are the variables of the agent that programs see, and proxy those that say how to reach
+// the internet, which can have a password.
+var (
+	passed = []string{"PATH", "HOME", "SSL_CERT_FILE"}
+	proxy  = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
+)
 
 // ErrNotInstalled is the error of a program that the node does not have.
 var ErrNotInstalled = errors.New("not installed")
@@ -40,6 +43,9 @@ type Command struct {
 	Dir   string
 	Env   []string // additional variables, as NAME=value
 	Stdin string
+	// NoProxy keeps the proxy of the agent from a program that does not need it, but could pass
+	// it on.
+	NoProxy bool
 	// Timeout is one minute if it is zero.
 	Timeout time.Duration
 	// MaxLine is where long lines of streamed output are cut. The default is 4 KB.
@@ -119,7 +125,7 @@ func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.Args[0], c.Args[1:]...)
-	cmd.Dir, cmd.Env = c.Dir, append(environment(), c.Env...)
+	cmd.Dir, cmd.Env = c.Dir, append(c.environment(), c.Env...)
 	if c.Stdin != "" {
 		cmd.Stdin = strings.NewReader(c.Stdin)
 	}
@@ -156,9 +162,12 @@ func (c Command) run(ctx context.Context, stdout, stderr io.Writer, explain func
 	return fmt.Errorf("%s: %w", c.Args[0], err)
 }
 
-func environment() []string {
-	env := []string{"LC_ALL=C.UTF-8", "DEBIAN_FRONTEND=noninteractive"}
-	for _, name := range passed {
+func (c Command) environment() []string {
+	env, names := []string{"LC_ALL=C.UTF-8", "DEBIAN_FRONTEND=noninteractive"}, passed
+	if !c.NoProxy {
+		names = slices.Concat(passed, proxy)
+	}
+	for _, name := range names {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
 		}

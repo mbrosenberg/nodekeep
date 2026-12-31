@@ -161,12 +161,15 @@ func (c *Client) Grant(ctx context.Context, app string, write bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.Write(ctx, Access(app), map[string]string{roleIDName: access.RoleID, "OPENBAO_SECRET_ID": access.SecretID}, version)
+	_, err = c.Write(ctx, Access(app), map[string]string{RoleID: access.RoleID, SecretID: access.SecretID}, version)
 	return err
 }
 
-// roleIDName is the variable in which an app finds its role.
-const roleIDName = "OPENBAO_ROLE_ID"
+// RoleID and SecretID are the variables in which an app finds its credentials.
+const (
+	RoleID   = "OPENBAO_ROLE_ID"
+	SecretID = "OPENBAO_SECRET_ID"
+)
 
 // EndOld ends all credentials of an app but those at Access, and takes the rights of the
 // tokens that somebody has made with them.
@@ -183,7 +186,7 @@ func (c *Client) EndOld(ctx context.Context, app string) error {
 		var id approle
 		if failed := c.fetch(ctx, http.MethodGet, "auth/approle/role/"+role+"/role-id", nil, &id); failed != nil {
 			err = errors.Join(err, failed)
-		} else if id.RoleID != current[roleIDName] {
+		} else if id.RoleID != current[RoleID] {
 			err = errors.Join(err, c.asAgent(ctx).end(role))
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
 // Service is one container of an app, as Compose understands it.
@@ -239,7 +240,8 @@ func (n network) check(local []netip.Prefix) error {
 
 // origin is where a config or a secret comes from.
 type origin struct {
-	File string `json:"file"`
+	File        string `json:"file"`
+	Environment string `json:"environment"`
 }
 
 // hook is a program that Compose runs in a container.
@@ -297,6 +299,10 @@ func define(app string, data []byte, dir string, protected []string, local []net
 		for _, name := range slices.Sorted(maps.Keys(kind)) {
 			if kind[name].File != "" {
 				return Definition{}, fault.Newf("%s comes from a file, but an app is one file; use content or environment", name)
+			}
+			// Compose reads the variable at the start only, so its value is not in data.
+			if variable := kind[name].Environment; variable == vault.RoleID || variable == vault.SecretID {
+				d.refuse(fault.Newf("%s must not have %s, which only the services with access to OpenBao get, as a variable", name, variable))
 			}
 		}
 	}

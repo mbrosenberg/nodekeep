@@ -49,3 +49,21 @@ func TestStreamHidesSecrets(t *testing.T) {
 		t.Errorf("Stream = %q, want %q", got, want)
 	}
 }
+
+func TestNoProxy(t *testing.T) {
+	names := []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
+	for _, name := range names {
+		t.Setenv(name, "http://alex:hunter22@proxy.example.com")
+	}
+	for _, without := range []bool{false, true} {
+		output, err := Host{}.Output(t.Context(), Command{Args: []string{"env"}, NoProxy: without})
+		if err != nil || !strings.Contains(string(output), "PATH=") {
+			t.Fatalf("%v, %s", err, output)
+		}
+		for _, name := range names {
+			if got := strings.Contains(string(output), name+"="); got == without {
+				t.Errorf("NoProxy = %t, and the program has %s: %t", without, name, got)
+			}
+		}
+	}
+}

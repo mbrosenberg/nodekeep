@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
 const example = `# Our photos
@@ -237,6 +238,34 @@ func TestHomeNetworkWarnsOnce(t *testing.T) {
 	}
 }
 
+// TestCheckCredentials looks for the credentials of an app in all that Compose has made of its file.
+// Only web has access.
+func TestCheckCredentials(t *testing.T) {
+	credentials := map[string]string{vault.RoleID: "role-1234", vault.SecretID: "se$cret-5678"}
+	for name, test := range map[string]struct{ data, want string }{
+		"its own":             {`{"services": {"web": {"environment": {"OPENBAO_ROLE_ID": "role-1234", "OPENBAO_SECRET_ID": "se$$cret-5678"}}, "db": {"environment": {"A": "b", "C": null}}}}`, ""},
+		"another name":        {`{"services": {"web": {"environment": {"X": "id=se$$cret-5678"}}}}`, ""},
+		"another service":     {`{"services": {"web": {}, "db": {"environment": {"X": "se$$cret-5678"}}}}`, "db has no access"},
+		"a part of a text":    {`{"services": {"db": {"command": ["run", "--role=role-1234,x"]}}}`, "db has no access"},
+		"a name of something": {`{"services": {"db": {"labels": {"role-1234": "x"}}}}`, "db has no access"},
+		"a label":             {`{"services": {"web": {"labels": {"x": "role-1234"}}}}`, "web can have"},
+		"a hook":              {`{"services": {"web": {"post_start": [{"command": ["x"], "environment": {"X": "role-1234"}}]}}}`, "web can have"},
+		"a config":            {`{"services": {"web": {}}, "configs": {"c": {"content": "a\nse$$cret-5678\n"}}}`, "c has no access"},
+		"at the top":          {`{"services": {"web": {}}, "x-more": "role-1234"}`, "x-more has no access"},
+	} {
+		err := checkCredentials([]byte(test.data), []string{"web"}, credentials)
+		if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
+			t.Errorf("%s: %v, want %q", name, err, test.want)
+		}
+		if err != nil && (strings.Contains(err.Error(), "1234") || strings.Contains(err.Error(), "5678")) {
+			t.Errorf("%s: the error has the credentials: %v", name, err)
+		}
+	}
+	if err := checkCredentials([]byte(`{"services": {"db": {"image": "a:1"}}}`), nil, map[string]string{vault.RoleID: ""}); err != nil {
+		t.Errorf("without credentials: %v", err)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	bomb := "a: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: [*e,*e,*e,*e,*e,*e,*e,*e,*e]\nservices: {web: {image: a}}"
 	for _, text := range []string{"", "services:", "services: []", "- a", "services: {web: {image: a}}\n---\nservices: {web: {image: b}}", bomb} {
@@ -334,6 +363,8 @@ func TestDefine(t *testing.T) {
 		"its file, read only":  {"image: 'a:1', mem_limit: 1m, volumes: ['.:/app:ro']", "", "", ""},
 		"a hook with power":    {"image: 'a:1', mem_limit: 1m, post_start: [{command: [sh], privileged: true}]", "", "", "privileged"},
 		"files":                {"image: a, configs: [c]", "configs: {c: {file: ./c}}", "one file", ""},
+		"a secret of access":   {"image: a, secrets: [s]", "secrets: {s: {environment: OPENBAO_SECRET_ID}}", "OPENBAO_SECRET_ID", ""},
+		"a role in a config":   {"image: a, configs: [c]", "configs: {c: {environment: OPENBAO_ROLE_ID}}", "OPENBAO_ROLE_ID", ""},
 		"a file of variables":  {"image: a, env_file: other.env", "", ".env only", ""},
 		"privileged":           {"image: 'a:1', mem_limit: 1m, privileged: true", "", "", "control the node"},
 		"its own port":         {"image: 'a:1', mem_limit: 1m, ports: ['53:53/udp']", "", "", "53/udp"},

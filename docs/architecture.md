@@ -72,6 +72,8 @@ Each time the agent creates the containers of an app, it lets Docker Compose put
 
 The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
 
+Only the services with access get the last two. The agent gives them to Docker Compose as variables of its process, not in `.env`, and checks that they end up nowhere but in the environment of these services. The agent never gives its own proxy to Docker Compose, because a file could pass it on.
+
 The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep had all rights in OpenBao, though, and can have made another way in. If you suspect that, install the node again with new secrets.
 
 A shell in a container is a run as well. It ends after 15 minutes at the latest, and everything it shows stays in the history.
@@ -287,4 +289,4 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |
 
-Values of secrets reach Docker Compose through files in memory, which exist only while a container is created.
+Values of secrets reach Docker Compose through files in memory, which exist only while a container is created, or as variables of its process.
