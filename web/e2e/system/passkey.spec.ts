@@ -277,6 +277,7 @@ const films = `services:
   films:
     image: busybox:1.37
     init: true
+    mem_limit: 32m
     command: sh -c 'date +%s.%N >> /data/lines; exec sleep infinity'
     volumes: [/srv/media/films:/data]
 `
@@ -306,6 +307,7 @@ async function takeDisk(page: Page, serial: string) {
   await page.getByRole('textbox', { name: 'compose.yaml' }).fill(films)
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Films')
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Films')
   await page.goto(storage)
