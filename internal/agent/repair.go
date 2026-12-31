@@ -208,7 +208,7 @@ func (s *service) registerRepairs() {
 			scope.Locks = append(scope.Locks, volumeLock(part))
 		}
 		// Without anything to go back to, the repair only starts it, and others can do that too.
-		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || len(repair.GetDatabases()) > 0
+		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || repair.GetNewVolume() != "" || len(repair.GetDatabases()) > 0
 		return scope
 	})
 }
