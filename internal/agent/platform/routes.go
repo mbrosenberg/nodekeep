@@ -69,8 +69,8 @@ func (r Route) Title() string {
 	return cmp.Or(r.Device.Title, name)
 }
 
-// target returns what an address leads to.
-func (r Route) target() string {
+// Target returns what an address leads to.
+func (r Route) Target() string {
 	if r.Device != nil {
 		return r.Device.Address
 	}
@@ -337,7 +337,9 @@ func withMark(config, routers object) (string, error) {
 	routers["loaded"] = object{"rule": "Path(`" + markPrefix + hex.EncodeToString(sum[:8]) + "`)", "entryPoints": []string{"traefik"}, "service": "noop@internal", "middlewares": []string{"loaded"}}
 	config["http"].(object)["middlewares"].(object)["loaded"] = object{"redirectRegex": object{"regex": ".*", "replacement": "/ping"}}
 	data, err = json.MarshalIndent(config, "", "  ")
-	return string(data) + "\n", err
+	// Traefik fills in templates before it reads the file, and could give away its secrets that way.
+	// Only text can have two of these next to each other.
+	return strings.ReplaceAll(string(data), "{{", `\u007b\u007b`) + "\n", err
 }
 
 // waitForRoutes returns when Traefik uses a configuration, which takes up to some seconds

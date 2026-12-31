@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +183,7 @@ type traefikConfig struct {
 
 func TestDeviceRoutes(t *testing.T) {
 	named, old, nameless := signer{}.certificate(t, time.Hour, "*.lan"), signer{}.certificate(t, -time.Hour, "nas.lan"), signer{}.certificate(t, time.Hour)
+	attack := signer{}.certificate(t, time.Hour, "{{env `DNS_TOKEN`}}", "*.{{env `DNS_TOKEN`}}", "nas lan")
 	route := func(host, scheme string, certificate *DeviceCertificate, change func(*Route)) Route {
 		r := nas(scheme, certificate)
 		r.Host = host + ".home.example.dev"
@@ -196,6 +199,7 @@ func TestDeviceRoutes(t *testing.T) {
 		route("public", "https", remembered(named, true), nil),
 		route("old", "https", remembered(old, false), nil),
 		route("nameless", "https", remembered(nameless, false), nil),
+		route("attack", "https", remembered(attack, false), nil),
 		route("shut", "https", remembered(named, false), func(r *Route) { r.Shut = true }),
 		route("docker", "http", nil, func(r *Route) { r.Device.Address = "172.18.0.5" }),
 		{Host: "assistant.home.example.dev", App: "assistant", Container: "assistant", Port: 8123, Access: AccessEveryone, OnNode: true},
@@ -215,7 +219,7 @@ func TestDeviceRoutes(t *testing.T) {
 		"named":  {"https://192.168.1.30:5001", "device.lan", true, false},
 		"public": {url: "https://192.168.1.30:5001", name: "device.lan"},
 		// Traefik cannot compare these, so Nodekeep does.
-		"old": {url: "https://192.168.1.30:5001", name: "nas.lan", trusted: true}, "nameless": {url: "https://192.168.1.30:5001", trusted: true},
+		"old": {url: "https://192.168.1.30:5001", name: "nas.lan", trusted: true}, "nameless": {url: "https://192.168.1.30:5001", trusted: true}, "attack": {url: "https://192.168.1.30:5001", trusted: true},
 		"shut": {name: "device.lan", pinned: true}, "docker": {trusted: true},
 		"assistant": {url: "http://192.168.1.10:8123", trusted: true},
 	} {
@@ -239,6 +243,46 @@ func TestDeviceRoutes(t *testing.T) {
 	}
 	if names := networks([]Route{nas("http", nil)}); len(names) > 0 {
 		t.Errorf("Traefik joins %q for a device", names)
+	}
+}
+
+// TestNoTemplates checks that Traefik, which fills in templates in its file, finds none in there.
+func TestNoTemplates(t *testing.T) {
+	const name = "{{{env `DNS_TOKEN`}}}"
+	text, err := withMark(object{"http": object{"middlewares": object{}}, "name": name}, object{})
+	if err != nil || strings.Contains(text, "{{") {
+		t.Errorf("withMark() = %s, %v", text, err)
+	}
+	var config struct{ Name string }
+	if err := json.Unmarshal([]byte(text), &config); err != nil || config.Name != name {
+		t.Errorf("the name is %q, %v", config.Name, err)
+	}
+}
+
+// TestPrivateAuthority checks that one that somebody has added to the node is not public. Traefik
+// does not know it.
+func TestPrivateAuthority(t *testing.T) {
+	public, private := newSigner(t), newSigner(t)
+	dir := t.TempDir()
+	write := func(name string, authority *x509.Certificate) string {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, encodeCertificate(authority.Raw), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("mozilla/Example.crt", public.authority)
+	t.Setenv("SSL_CERT_FILE", write("ca-certificates.crt", private.authority))
+	for by, want := range map[signer]bool{public: true, private: false} {
+		certificate := by.certificate(t, time.Hour, "nas.lan")
+		p := platformAtHome(t, &device{shows: func(string) tls.Certificate { return certificate }})
+		p.Roots = authorities(filepath.Join(dir, "mozilla"))
+		if got, err := p.FindCertificate(t.Context(), nas("https", nil)); err != nil || got.Public != want || !got.EachTime() {
+			t.Errorf("FindCertificate() = %+v, %v, want public = %v", got, err, want)
+		}
+	}
+	if p := New(Platform{Docker: engine(t, nil)}); p.Roots == nil {
+		t.Error("the authorities of the node count as public")
 	}
 }
 
@@ -292,22 +336,35 @@ func TestWatchDevice(t *testing.T) {
 	route := nas("https", remembered(before, false))
 	shut := func(route Route) bool {
 		t.Helper()
-		routes, err := p.Situate(t.Context(), []Route{route})
+		routes, err := p.Situate(t.Context(), []Route{route}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return routes[0].Shut
 	}
-	if err := p.WatchDevice(t.Context(), route); err != nil || shut(route) {
+	home := []netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")}
+	watch := func(route Route) error { return p.WatchDevice(t.Context(), route, home) }
+	if err := watch(route); err != nil || shut(route) {
 		t.Errorf("the same certificate: %v", err)
 	}
 	shown = after
-	if err := p.WatchDevice(t.Context(), route); err == nil || !strings.Contains(err.Error(), "another certificate") || !shut(route) {
+	if err := watch(route); err == nil || !strings.Contains(err.Error(), "another certificate") || !shut(route) {
 		t.Errorf("another certificate: %v", err)
+	}
+	// It writes to the disk only once.
+	saved := time.Now()
+	if err := watch(route); err == nil || !shut(route) {
+		t.Errorf("another certificate for the second time: %v", err)
+	}
+	if err := p.Store.ForgetFacts(t.Context(), factOther, saved); err != nil || shut(route) {
+		t.Errorf("the same certificate is saved again: %v", err)
+	}
+	if err := watch(route); err == nil || !shut(route) {
+		t.Errorf("another certificate for the third time: %v", err)
 	}
 	// Nobody knows more while it is off.
 	box.off = true
-	if err := p.WatchDevice(t.Context(), route); err == nil || !shut(route) {
+	if err := watch(route); err == nil || !shut(route) {
 		t.Errorf("off: %v", err)
 	}
 	box.off = false
@@ -323,7 +380,7 @@ func TestWatchDevice(t *testing.T) {
 	if renamed.Host = "box.home.example.dev"; !shut(renamed) {
 		t.Error("another name opens the way to the device")
 	}
-	if err := p.WatchDevice(t.Context(), accepted); err != nil {
+	if err := watch(accepted); err != nil {
 		t.Errorf("after it was accepted: %v", err)
 	}
 	if err := p.ForgetCertificates(t.Context(), []Route{route}); err != nil || !shut(route) {
@@ -335,12 +392,25 @@ func TestWatchDevice(t *testing.T) {
 	// An authority renews its certificates, but nobody else can.
 	first, renewed := authority.certificate(t, time.Hour, "nas.example.net"), authority.certificate(t, 2*time.Hour, "nas.example.net")
 	shown = renewed
-	if err := p.WatchDevice(t.Context(), nas("https", remembered(first, true))); err != nil {
+	if err := watch(nas("https", remembered(first, true))); err != nil {
 		t.Errorf("a renewed certificate: %v", err)
 	}
 	shown = signer{}.certificate(t, time.Hour, "nas.example.net")
-	if err := p.WatchDevice(t.Context(), nas("https", remembered(first, true))); err == nil {
+	if err := watch(nas("https", remembered(first, true))); err == nil {
 		t.Error("anybody can make a certificate in the name of an authority")
+	}
+	// One that has ended is still that of the device, also after it was renewed some times.
+	ended, never := authority.certificate(t, -time.Hour, "nas.example.net"), signer{}.certificate(t, -time.Hour, "nas.example.net")
+	for _, known := range []tls.Certificate{ended, first} {
+		route := nas("https", remembered(known, true))
+		shown = never
+		if err := watch(route); err == nil || !strings.Contains(err.Error(), "another certificate") || !shut(route) {
+			t.Errorf("an old certificate that no authority has signed: %v", err)
+		}
+		shown = ended
+		if err := watch(route); err == nil || !strings.Contains(err.Error(), "has ended") || shut(route) {
+			t.Errorf("a certificate that has ended: %v", err)
+		}
 	}
 }
 
@@ -401,7 +471,11 @@ func TestAppOnNode(t *testing.T) {
 	p.Docker = engine(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, containers) })
 	routes := []Route{{Host: "assistant.home.example.dev", App: "assistant", Container: "assistant", Port: 8123}, {Host: "photos.home.example.dev", App: "photos", Container: "photos-web", Port: 80}, nas("http", nil)}
 	onNode := func() []bool {
-		situated, err := p.Situate(t.Context(), routes)
+		found, err := p.Docker.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		situated, err := p.Situate(t.Context(), routes, found)
 		if err != nil {
 			t.Fatal(err)
 		}

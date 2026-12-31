@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"slices"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +80,14 @@ func (d Device) atHome(home []netip.Prefix) bool {
 // CheckDevice returns why an address of a device is not in the home network right now. A container
 // can have it, or the node itself.
 func (p *Platform) CheckDevice(ctx context.Context, device Device) error {
+	home, err := p.Home(ctx)
+	if err != nil {
+		return err
+	}
+	return p.checkDevice(ctx, device, home)
+}
+
+func (p *Platform) checkDevice(ctx context.Context, device Device, home []netip.Prefix) error {
 	if err := device.check(); err != nil {
 		return err
 	}
@@ -87,10 +97,6 @@ func (p *Platform) CheckDevice(ctx context.Context, device Device) error {
 	}
 	if device.Address == settings.Address || HasAddress(device.Address) {
 		return errOwnAddress(netip.MustParseAddr(device.Address))
-	}
-	home, err := p.Home(ctx)
-	if err != nil {
-		return err
 	}
 	if !device.atHome(home) {
 		return fault.Newf("%s is in a network of Docker on this node, and not in your home network", device.Address)
@@ -177,32 +183,32 @@ func (c *DeviceCertificate) transport() object {
 	return options
 }
 
+// serverName matches what can be the name of a server. A device writes whatever it likes into its
+// certificate.
+var serverName = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
 // nameOf returns a name for which a certificate is valid, or an address if it has no name. It is
 // empty if there is neither, as in the certificates that many devices make themselves.
 func nameOf(leaf *x509.Certificate) string {
-	names := slices.Clone(leaf.DNSNames)
-	for _, address := range leaf.IPAddresses {
-		names = append(names, address.String())
-	}
-	for _, name := range names {
+	for _, name := range leaf.DNSNames {
 		if below, ok := strings.CutPrefix(name, "*."); ok {
 			name = "device." + below
 		}
-		if leaf.VerifyHostname(name) == nil {
+		if serverName.MatchString(name) && leaf.VerifyHostname(name) == nil {
 			return name
 		}
 	}
+	if len(leaf.IPAddresses) > 0 {
+		return leaf.IPAddresses[0].String()
+	}
 	return ""
 }
-
-// place returns where a device answers.
-func (r Route) place() string { return net.JoinHostPort(r.Device.Address, strconv.Itoa(r.Port)) }
 
 // reach opens a connection to a device.
 func (p *Platform) reach(ctx context.Context, route Route) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, deviceTimeout)
 	defer cancel()
-	conn, err := p.DialHome(ctx, "tcp", route.place())
+	conn, err := p.DialHome(ctx, "tcp", net.JoinHostPort(route.Device.Address, strconv.Itoa(route.Port)))
 	if err != nil {
 		return nil, fault.Newf("Nothing answers on port %d of %s. The device may be off, or have another address now.", route.Port, route.Device.Address)
 	}
@@ -240,7 +246,7 @@ func (p *Platform) FindCertificate(ctx context.Context, route Route) (*DeviceCer
 			return nil, err
 		}
 		if last != nil && last.Equal(chain[0]) {
-			return &DeviceCertificate{PEM: string(encodeCertificate(last.Raw)), Public: p.public(chain, name)}, nil
+			return &DeviceCertificate{PEM: string(encodeCertificate(last.Raw)), Public: p.public(chain, name, time.Now())}, nil
 		}
 		last = chain[0]
 		name = nameOf(last)
@@ -248,32 +254,56 @@ func (p *Platform) FindCertificate(ctx context.Context, route Route) (*DeviceCer
 	return nil, fault.Newf("%s shows another certificate each time, so Nodekeep cannot remember it.", route.Device.Address)
 }
 
-// public reports whether an authority that everyone trusts has signed a certificate for a name.
-func (p *Platform) public(chain []*x509.Certificate, name string) bool {
+// authorities returns those whose certificates are in a directory.
+func authorities(dir string) *x509.CertPool {
+	pool := x509.NewCertPool()
+	files, _ := filepath.Glob(filepath.Join(dir, "*.crt"))
+	for _, file := range files {
+		if data, err := os.ReadFile(file); err == nil {
+			pool.AppendCertsFromPEM(data)
+		}
+	}
+	return pool
+}
+
+// public reports whether an authority that everyone trusts has signed a certificate for a name, which
+// is valid at a time.
+func (p *Platform) public(chain []*x509.Certificate, name string, at time.Time) bool {
 	between := x509.NewCertPool()
 	for _, certificate := range chain[1:] {
 		between.AddCert(certificate)
 	}
-	_, err := chain[0].Verify(x509.VerifyOptions{DNSName: name, Roots: p.Roots, Intermediates: between})
+	_, err := chain[0].Verify(x509.VerifyOptions{DNSName: name, Roots: p.Roots, Intermediates: between, CurrentTime: at})
 	return name != "" && err == nil
 }
 
-// recognizes reports whether a device shows the certificate that Nodekeep remembers.
-func (p *Platform) recognizes(certificate DeviceCertificate, chain []*x509.Certificate) bool {
+var (
+	errOtherCertificate = fault.New("The device shows another certificate than before. Nodekeep does not lead anybody there until you accept it.")
+	errEnded            = fault.New("The certificate of the device has ended, or is not valid yet, so Traefik does not accept it. Renew it on the device.")
+)
+
+// recognize returns errOtherCertificate if a device does not show the certificate that Nodekeep
+// remembers, and errEnded if it does, but Traefik does not accept that one today.
+func (p *Platform) recognize(certificate DeviceCertificate, chain []*x509.Certificate) error {
 	leaf := certificate.leaf()
 	switch {
 	case leaf == nil:
-		return false
-	case certificate.Public: // Traefik does not take one that has ended either.
-		return p.public(chain, nameOf(leaf))
+	case !certificate.Public:
+		if leaf.Equal(chain[0]) {
+			return nil
+		}
+	case p.public(chain, nameOf(leaf), time.Now()):
+		return nil
+	case p.public(chain, nameOf(leaf), chain[0].NotAfter):
+		return errEnded
 	}
-	return leaf.Equal(chain[0])
+	return errOtherCertificate
 }
 
 // LookAt connects to a device, and compares its certificate. other is the one that it shows if that
-// is not the one that Nodekeep remembers.
-func (p *Platform) LookAt(ctx context.Context, route Route) (other *DeviceCertificate, err error) {
-	if err := p.CheckDevice(ctx, *route.Device); err != nil {
+// is not the one that Nodekeep remembers. home are the networks from which devices reach Traefik.
+func (p *Platform) LookAt(ctx context.Context, route Route, home []netip.Prefix) (other *DeviceCertificate, err error) {
+	if err := p.checkDevice(ctx, *route.Device, home); err != nil {
 		return nil, err
 	}
 	if route.Scheme != "https" {
@@ -285,7 +315,10 @@ func (p *Platform) LookAt(ctx context.Context, route Route) (other *DeviceCertif
 	}
 	if certificate := route.Device.Certificate; certificate != nil {
 		chain, err := p.shown(ctx, route, certificate.name())
-		if err != nil || p.recognizes(*certificate, chain) {
+		if err == nil {
+			err = p.recognize(*certificate, chain)
+		}
+		if !errors.Is(err, errOtherCertificate) {
 			return nil, err
 		}
 	}
@@ -295,13 +328,11 @@ func (p *Platform) LookAt(ctx context.Context, route Route) (other *DeviceCertif
 	return other, errOtherCertificate
 }
 
-var errOtherCertificate = fault.New("The device shows another certificate than before. Nodekeep does not lead anybody there until you accept it.")
-
-// known names a device together with the certificate that Nodekeep remembers. What the device shows
-// instead says nothing about any other one.
-func (r Route) known() string {
-	name := r.place()
-	if r.Device.Certificate != nil {
+// Place names what an address leads to, together with the certificate that Nodekeep remembers. What
+// it finds out there says nothing about any other place.
+func (r Route) Place() string {
+	name := r.backend(r.Target())
+	if r.Device != nil && r.Device.Certificate != nil {
 		name += " " + r.Device.Certificate.Fingerprint()
 	}
 	return name
@@ -309,15 +340,20 @@ func (r Route) known() string {
 
 // WatchDevice looks at a device, and returns why visitors do not reach it. What it finds out about
 // the certificate counts for Traefik from the next HoldHome on.
-func (p *Platform) WatchDevice(ctx context.Context, route Route) error {
-	other, err := p.LookAt(ctx, route)
+func (p *Platform) WatchDevice(ctx context.Context, route Route, home []netip.Prefix) error {
+	other, err := p.LookAt(ctx, route, home)
 	switch { // If the device does not answer, nobody knows which certificate it has now.
 	case other != nil:
-		if problem := p.Store.SaveFact(ctx, factOther, route.known(), other); problem != nil {
+		// An SD card wears out, and this can last for weeks.
+		last, problem := store.OptionalFact[DeviceCertificate](ctx, p.Store, factOther, route.Place())
+		if problem == nil && last != *other {
+			problem = p.Store.SaveFact(ctx, factOther, route.Place(), other)
+		}
+		if problem != nil {
 			return problem
 		}
-	case err == nil:
-		return p.Store.RemoveFact(ctx, factOther, route.known())
+	case err == nil, errors.Is(err, errEnded):
+		return errors.Join(err, p.Store.RemoveFact(ctx, factOther, route.Place()))
 	}
 	return err
 }
@@ -331,7 +367,7 @@ func (p *Platform) OtherCertificates(ctx context.Context, routes []Route) (map[s
 		if route.Device == nil {
 			continue
 		}
-		if other, ok := found[route.known()]; ok {
+		if other, ok := found[route.Place()]; ok {
 			others[route.Host] = other
 		}
 	}
@@ -344,7 +380,7 @@ func (p *Platform) ForgetCertificates(ctx context.Context, routes []Route) error
 	found, err := store.Facts[DeviceCertificate](ctx, p.Store, factOther)
 	for _, route := range routes {
 		if route.Device != nil {
-			delete(found, route.known())
+			delete(found, route.Place())
 		}
 	}
 	for name := range found {

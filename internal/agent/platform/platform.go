@@ -57,6 +57,9 @@ const pocketIDPort = 1411
 // serverPort is where the web interface answers in its container.
 const serverPort = 8080
 
+// debianAuthorities has those that Debian trusts, without the ones that somebody has added.
+const debianAuthorities = "/usr/share/ca-certificates/mozilla"
+
 const (
 	// Kinds of documents.
 	KindSettings = "platform"
@@ -151,7 +154,8 @@ type Platform struct {
 	Home func(context.Context) ([]netip.Prefix, error)
 	// DialHome connects to a device at home, or to a port of the node itself.
 	DialHome rest.Dial
-	// Roots are the authorities that everyone trusts. Nil stands for those of the system.
+	// Roots are the authorities that everyone trusts. One that somebody has added to this node is
+	// none of them, because Traefik does not know it in its container.
 	Roots *x509.CertPool
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
@@ -172,7 +176,7 @@ type Platform struct {
 func New(p Platform) *Platform {
 	p.record, p.clients, p.routing, p.gateway, p.onNode = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}, &sync.Map{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
-	p.Home, p.DialHome = p.home, (&net.Dialer{}).DialContext
+	p.Home, p.DialHome, p.Roots = p.home, (&net.Dialer{}).DialContext, authorities(debianAuthorities)
 	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
@@ -494,24 +498,22 @@ func (p *Platform) config(ctx context.Context, settings Settings, routes []Route
 	if err != nil {
 		return "", err
 	}
-	if routes, err = p.Situate(ctx, routes); err != nil {
+	containers, err := p.Docker.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	if routes, err = p.Situate(ctx, routes, containers); err != nil {
 		return "", err
 	}
 	return dynamicConfig(settings, routes, home)
 }
 
-// Situate returns routes with what Nodekeep has found out about where they lead. A container that is
-// not there for a moment, because it starts anew, counts as what it was before.
-func (p *Platform) Situate(ctx context.Context, routes []Route) ([]Route, error) {
+// Situate returns routes with what Nodekeep has found out about where they lead. containers are those
+// of this moment. One that is not there, because it starts anew, counts as what it was before.
+func (p *Platform) Situate(ctx context.Context, routes []Route, containers []docker.Container) ([]Route, error) {
 	routes = slices.Clone(routes)
-	if slices.ContainsFunc(routes, func(r Route) bool { return r.Device == nil }) {
-		containers, err := p.Docker.List(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, container := range containers {
-			p.onNode.Store(container.Name, container.HostNetwork)
-		}
+	for _, container := range containers {
+		p.onNode.Store(container.Name, container.HostNetwork)
 	}
 	others, err := p.OtherCertificates(ctx, routes)
 	if err != nil {

@@ -55,7 +55,7 @@ func (p *Platform) ask(ctx context.Context, route Route, network string) error {
 		}
 	}
 	if err != nil {
-		return fault.Newf("Nothing answers on port %d of %s, where %s leads to.", route.Port, route.target(), route.Host)
+		return fault.Newf("Nothing answers on port %d of %s, where %s leads to.", route.Port, route.Target(), route.Host)
 	}
 	switch {
 	case response.StatusCode >= http.StatusInternalServerError:
