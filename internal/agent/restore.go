@@ -399,7 +399,16 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		}
 		guardNew(plan.Steps, r.name, func() *nodekeepv1.RepairWorkload { return &nodekeepv1.RepairWorkload{Secrets: secretsBefore} }, nil)
 	}
-	plan.Steps = append(plan.Steps, s.readBackupsStep())
+	last := s.readBackupsStep()
+	read := last.Do
+	last.Do = func(ctx context.Context, run *change.Run) error {
+		// This is the last step, because a run that stops before can still go back.
+		if err := s.Backups.AppRestored(ctx, r.name, at); err != nil {
+			run.Warn("The restoration of the node does not know that " + title + " is back. " + text.Sentence(err.Error()))
+		}
+		return read(ctx, run)
+	}
+	plan.Steps = append(plan.Steps, last)
 	plan.Expect(func(ctx context.Context) error {
 		if present {
 			if err := s.sameApp(ctx, r.name, version); err != nil {
@@ -696,20 +705,30 @@ func (s *service) restoreAllApps(ctx context.Context, user store.User, goesOn bo
 // earlier attempt, whose data stays, because the app may have changed it since then.
 func (s *service) restoreNewest(ctx context.Context, user store.User, progress *backup.Restoration, status backup.Status, name string, goesOn bool, run *change.Run) error {
 	data, complete := progress.Has(name)
-	if goesOn && !data && !complete {
-		// Only somebody in the web interface can have started it, with data that is newer.
-		containers, err := s.containersOf(ctx, name)
-		if err != nil {
-			return err
-		}
-		complete = len(containers) > 0
-	}
 	if complete {
 		run.Log("It is back already.")
 		return nil
 	}
 	if !data {
-		if err := s.restoreNewestData(ctx, user, progress.Until, status, name, run); err != nil {
+		// Later ones are from this node, which did not have everything yet.
+		backups := slices.DeleteFunc(status.Of(name), func(b backup.Backup) bool { return b.At.After(progress.Until) })
+		if goesOn {
+			containers, err := s.containersOf(ctx, name)
+			if err != nil {
+				return err
+			}
+			switch {
+			case len(containers) > 0 && len(backups) == 0: // Somebody can also have added it since then.
+				run.Log("It is there already, and has no backup from before.")
+				return nil
+			case len(containers) > 0:
+				return fault.New("Somebody has started it before all of its data was back, so it stays as it is.")
+			}
+		}
+		if len(backups) == 0 {
+			return fault.New("It has no backup.")
+		}
+		if err := s.restoreData(ctx, user, backups[0].ID, name, run); err != nil {
 			return err
 		}
 		progress.Data = append(progress.Data, name)
@@ -731,14 +750,10 @@ func (s *service) restoreNewest(ctx context.Context, user store.User, progress *
 	return s.Backups.SaveRestoration(ctx, progress)
 }
 
-// restoreNewestData brings back the files, the secrets, and the settings of an app, but does
-// not start it. Backups that were made after until do not count.
-func (s *service) restoreNewestData(ctx context.Context, user store.User, until time.Time, status backup.Status, name string, run *change.Run) error {
-	backups := slices.DeleteFunc(status.Of(name), func(b backup.Backup) bool { return b.At.After(until) })
-	if len(backups) == 0 {
-		return fault.New("It has no backup.")
-	}
-	record, err := s.Backups.Record(ctx, backups[0].ID)
+// restoreData brings back the files, the secrets, and the settings of an app from a backup, but
+// does not start it.
+func (s *service) restoreData(ctx context.Context, user store.User, id, name string, run *change.Run) error {
+	record, err := s.Backups.Record(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -765,7 +780,7 @@ func (s *service) restoreNewestData(ctx context.Context, user store.User, until 
 	if err != nil {
 		return err
 	}
-	if err := s.restoreFiles(ctx, restoration{record: record, id: backups[0].ID, name: name, app: record.App, definition: definition}, run); err != nil {
+	if err := s.restoreFiles(ctx, restoration{record: record, id: id, name: name, app: record.App, definition: definition}, run); err != nil {
 		return err
 	}
 	return s.Apps.Save(ctx, user.Actor(), name, record.App)

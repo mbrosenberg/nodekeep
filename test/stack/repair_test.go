@@ -119,7 +119,8 @@ func (b *browser) repaired(id string) store.Run {
 			return false
 		}
 		by := stored(id).UndoneBy
-		return by == "" || stored(by).Status != store.RunRunning
+		// A run is stored as ended a moment before others can have its place.
+		return b.stack.changes.Running(id) == nil && (by == "" || stored(by).Status != store.RunRunning && b.stack.changes.Running(by) == nil)
 	})
 	return stored(id)
 }

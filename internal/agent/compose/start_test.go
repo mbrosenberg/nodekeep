@@ -47,7 +47,6 @@ services:
     environment: {FROM: base, D: "$${HOME} $$x a$$$$b"}
   web:
     extends: {service: base}
-    env_file: [{path: .env, required: false}]
     environment: {TITLE: "it's ${SECRET}", EMPTY: "", UNSET: , HOME: , "K$$Y": "$$x", ODD: "a\x85b\u2028c\x7f\x9f\uFEFF\uFFFE\e\U0001F600 <&>", LINES: "a\nb\n"}
     command: ["sh", "-c", "echo $$1 $${X} ${SECRET}"]
     entrypoint: /bin/x "a b"
@@ -117,7 +116,12 @@ func TestStartMeansTheSame(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	t.Setenv("HOME", "/home/alex")
-	stacks := []Stack{{Name: "photos", Files: map[string]string{FileName: everything, OverrideName: additions}, Values: map[string]string{"SECRET": "p$a$$b \"q\" \\n #x '"}}}
+	const withValues = "env-file"
+	values := map[string]string{"SECRET": "p$a$$b \"q\" \\n #x '"}
+	stacks := []Stack{
+		{Name: "photos", Files: map[string]string{FileName: everything, OverrideName: additions}, Values: values},
+		{Name: withValues, Files: map[string]string{FileName: "services: {web: {image: 'a:1', env_file: [{path: .env, required: false}], environment: {A: b}}}"}, Values: values},
+	}
 	all, err := templates.All()
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +131,10 @@ func TestStartMeansTheSame(t *testing.T) {
 	}
 	for _, stack := range stacks {
 		t.Run(stack.Name, func(t *testing.T) {
+			descriptions := [][]string{{"config", "--format", "json"}, {"config"}, {"config", "--hash=*"}}
+			if stack.Name == withValues {
+				descriptions = descriptions[:2] // The hashes of older versions have only the name of env_file.
+			}
 			c := newCompose(t)
 			describe := func(run command.Command, args ...string) string {
 				t.Helper()
@@ -145,7 +153,7 @@ func TestStartMeansTheSame(t *testing.T) {
 			c.Runner = starter{func(run command.Command) error {
 				started = true
 				file := run.Args[slices.Index(run.Args, "--file")+1]
-				for _, args := range [][]string{{"config", "--format", "json"}, {"config"}, {"config", "--hash=*"}} {
+				for _, args := range descriptions {
 					before, after := describe(run, args...), describe(run, append([]string{"--file", file}, args...)...)
 					if before != after || before == "" {
 						t.Errorf("%q gives\n%s\nand before\n%s", args, after, before)
@@ -180,7 +188,9 @@ func TestStartOfWhatWasChecked(t *testing.T) {
 		link := filepath.Join(c.Path("backup"), ".env")
 		c.Runner = starter{func(run command.Command) error {
 			i := slices.Index(run.Args, "--file")
-			if i < 0 || !slices.Contains(run.Args[i:], "up") || filepath.Dir(run.Args[i+1]) != c.RuntimeDir {
+			// After a failure, Up looks at whether all containers are there.
+			again := started != nil && test.failure != nil && slices.Contains(run.Args, "create")
+			if i < 0 || !again && !slices.Contains(run.Args, "up") || filepath.Dir(run.Args[i+1]) != c.RuntimeDir {
 				t.Errorf("%s: the start is %q", name, run.Args)
 				return nil
 			}

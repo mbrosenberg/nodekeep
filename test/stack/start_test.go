@@ -15,10 +15,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
-func editApp(name, compose string) *nodekeepv1.Change {
-	return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: name, Compose: compose}}}
-}
-
 // connectRegistry gives Nodekeep a token for private images. Compose then gets one more variable
 // at the start.
 func connectRegistry(s *Stack) {
@@ -54,7 +50,7 @@ func TestStartOfWhatWasChecked(t *testing.T) {
 		"in a list":            {"volumes: ['./${DOCKER_CONFIG:+" + strings.Repeat("../", 20) + "run/}docker.sock:/s']", "control the node"},
 		"the processes":        {"pid: '${DOCKER_CONFIG:+host}'", "something else at the start"},
 	} {
-		run, lines := b.apply(editApp("recipes", "services:\n  web:\n    image: ghcr.io/example/recipes:1.9.3\n    mem_limit: 256m\n    "+test.service+"\n"))
+		run, lines := b.apply(editApp(b.app("recipes"), "services:\n  web:\n    image: ghcr.io/example/recipes:1.9.3\n    mem_limit: 256m\n    "+test.service+"\n"))
 		if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(strings.Join(lines, "\n"), test.want) {
 			t.Errorf("%s: run = %v, want it to fail with %q, log:\n%s", name, run, test.want, strings.Join(lines, "\n"))
 		}
@@ -77,7 +73,7 @@ func TestAccessOpensNothing(t *testing.T) {
 		"the socket of Docker": {"volumes: [{type: bind, source: '${OPENBAO_ROLE_ID:+/run/}./docker.sock', target: /s}]", "control the node"},
 		"the processes":        {"pid: '${OPENBAO_SECRET_ID:+host}'", "something else at the start"},
 	} {
-		b.must(editApp("recipes", recipesFile+"    "+test.service+"\n"))
+		b.must(editApp(b.app("recipes"), recipesFile+"    "+test.service+"\n"))
 		run, lines := b.apply(access("web"))
 		if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(strings.Join(lines, "\n"), test.want) {
 			t.Errorf("%s: run = %v, want it to fail with %q, log:\n%s", name, run, test.want, strings.Join(lines, "\n"))
@@ -107,7 +103,7 @@ func TestStartWithSecrets(t *testing.T) {
 networks: {back: {internal: true}}
 secrets: {key: {environment: KEY}}
 `
-	b.must(editApp("recipes", file))
+	b.must(editApp(b.app("recipes"), file))
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "recipes", Services: []string{"web"}}}})
 	web, worker := s.Engine.Find("recipes-web"), s.Engine.Find("recipes-worker")
 	want := s.Vault.Get(vault.App("recipes"))["KEY"]
@@ -120,7 +116,7 @@ secrets: {key: {environment: KEY}}
 	if left := leftovers(t, s, "recipes"); len(left) > 0 {
 		t.Errorf("the start has left %q", left)
 	}
-	_, lines := b.apply(editApp("recipes", file+"# mine\n"))
+	_, lines := b.apply(editApp(b.app("recipes"), file+"# mine\n"))
 	if log := strings.Join(lines, "\n"); !strings.Contains(log, "recipes-web Running") || !strings.Contains(log, "recipes-worker Running") || strings.Contains(log, "Recreated") {
 		t.Errorf("the containers did not stay:\n%s", log)
 	}
@@ -138,12 +134,12 @@ func TestStartWithProfile(t *testing.T) {
     blkio_config: {device_read_bps: [{path: /dev/sda, rate: 12mb}]}
   db: {image: 'postgres:18.1', profiles: [db]}
 `
-	b.must(editApp("recipes", file))
+	b.must(editApp(b.app("recipes"), file))
 	if web := s.Engine.Find("recipes-web"); web == nil || !web.Running || s.Engine.Find("recipes-db") != nil {
 		t.Fatalf("the container is %+v", web)
 	}
 	s.Engine.Containers = append(s.Engine.Containers, &fake.Container{Name: "recipes-db", Image: "postgres:18.1", Project: "recipes", Service: "db", Running: true})
-	b.must(editApp("recipes", file+"# mine\n"))
+	b.must(editApp(b.app("recipes"), file+"# mine\n"))
 	if !s.Engine.Runs("recipes-db") {
 		t.Error("the update stops the database")
 	}

@@ -494,6 +494,10 @@ func TestBrokenAppIsInterrupted(t *testing.T) {
 			s.Engine.Break(web)
 			b.must(stop("photos", ""))
 		}},
+		"Stopped, and does not start": {prepare: func(s *Stack, b *browser) {
+			b.must(stop("photos", ""))
+			s.Engine.Await(database)
+		}},
 		"Ended with an error": {prepare: func(s *Stack, _ *browser) {
 			s.Engine.Crash(database)
 			s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find("photos-db").ID()+"/restart", nil))
@@ -504,7 +508,7 @@ func TestBrokenAppIsInterrupted(t *testing.T) {
 			test.prepare(s, b)
 			app := b.app("photos")
 			compose := strings.Replace(app.GetCompose(), "    environment:\n", "    environment:\n      COLOR: red\n", 1)
-			run := b.interrupted(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}}, after(before(composeUp)))
+			run := b.interrupted(editApp(app, compose), after(before(composeUp)))
 			repair, err := s.Store.Run(t.Context(), run.UndoneBy)
 			if err != nil || !strings.Contains(repair.Summary, "is as it was before, but does not work") {
 				t.Errorf("repair = %+v, %v", repair, err)
@@ -517,6 +521,28 @@ func TestBrokenAppIsInterrupted(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Without its image", func(t *testing.T) {
+		s, b := admin(t)
+		b.must(stop("photos", ""))
+		app := b.app("photos")
+		id := b.killDuring(editApp(app, app.GetCompose()+"# new\n"), after(before(composeUp)))
+		b.photosRun() // The edit has started it.
+		b.restart(func(event string) error {
+			if strings.Contains(event, "--project-name photos ") && (strings.Contains(event, composeUp) || strings.Contains(event, " create ")) {
+				return errors.New("the registry does not answer")
+			}
+			return nil
+		})
+		b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
+		if s.Engine.Runs("photos-web") || s.Engine.Runs("photos-db") {
+			t.Error("the app runs until the next attempt")
+		}
+		s.life.onEvent(nil)
+		b.repaired(id)
+		if s.Engine.Runs("photos-web") || s.Engine.Runs("photos-db") {
+			t.Error("the app runs after the repair")
+		}
+	})
 	t.Run("Broken since then", func(t *testing.T) {
 		s, b := admin(t)
 		id := b.killDuring(setSecret("apps/photos", "DB_PASSWORD", "new"), before(composeUp))

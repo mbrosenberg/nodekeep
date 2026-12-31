@@ -137,7 +137,7 @@ func TestBackUpWhatMayNotStart(t *testing.T) {
 	if saved := b.saved("recipes"); len(saved) != 1 {
 		t.Errorf("backups = %v", saved)
 	}
-	if reason := b.refused(editApp("recipes", app.Compose+"# mine\n")); !strings.Contains(reason, "a file system of the type") {
+	if reason := b.refused(editApp(b.app("recipes"), app.Compose+"# mine\n")); !strings.Contains(reason, "a file system of the type") {
 		t.Errorf("the change is refused with %q", reason)
 	}
 }
@@ -485,6 +485,8 @@ func TestRestoreNodeGoesOn(t *testing.T) {
 		meanwhile func(b *browser, photo string)
 		// photo is what the file has in the end, if that is not from the backup.
 		photo string
+		// missing is what the run says in the end of an app that is not back.
+		missing string
 	}{
 		"Before the settings are back": {at: before(resticBack, "nodekeep.db")},
 		"OpenBao does not start":       {at: before(composeUp, "--project-name openbao "), fails: true},
@@ -505,6 +507,16 @@ func TestRestoreNodeGoesOn(t *testing.T) {
 				b.Fatal(err)
 			}
 			write(b.T, photo, "half")
+		}},
+		"The user starts half of it": {at: before(resticBack, "photos_data"), photo: "half", missing: "these apps are not back: Photos.", meanwhile: func(b *browser, photo string) {
+			if err := os.MkdirAll(filepath.Dir(photo), 0o750); err != nil {
+				b.Fatal(err)
+			}
+			write(b.T, photo, "half")
+			b.visit("/auth/login")
+			app := b.app("photos")
+			b.must(editApp(app, app.GetCompose()+"# new\n"))
+			b.must(addApp(&nodekeepv1.AddApp{Name: "wiki", Title: "Wiki", Compose: "services: {web: {image: 'ghcr.io/example/wiki:1.0.0', container_name: wiki-web}}\n"}))
 		}},
 		"While an app starts":   {at: after(before(composeUp, photos)), photo: "newer"},
 		"Before the second app": {at: before(composeUp, recipes), photo: "newer"},
@@ -547,6 +559,9 @@ func TestRestoreNodeGoesOn(t *testing.T) {
 			}
 			if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 				t.Errorf("the password is %q", got)
+			}
+			if runs, err := s.Store.RunsOf(t.Context(), "restore_node", 1); err != nil || strings.Contains(runs[0].Summary, "not back") != (test.missing != "") || !strings.Contains(runs[0].Summary, test.missing) {
+				t.Errorf("runs = %+v, %v", runs, err)
 			}
 			b.photosRun()
 			if c := s.Engine.Find("recipes-web"); c == nil || !c.Running {
