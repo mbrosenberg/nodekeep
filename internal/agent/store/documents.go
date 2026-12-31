@@ -79,7 +79,7 @@ func (s *Store) Documents(ctx context.Context, kind string) ([]Document, error) 
 func (s *Store) AllDocuments(ctx context.Context) ([]Document, error) { return s.latest(ctx, `TRUE`) }
 
 func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Document, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) }, `
+	return query(ctx, s.db, scanDocument, `
 		SELECT `+documentColumns+` FROM documents
 		WHERE (kind, name, version) IN (SELECT kind, name, MAX(version) FROM documents WHERE `+condition+` GROUP BY kind, name) AND removed = 0
 		ORDER BY kind, name`, args...)
@@ -88,7 +88,7 @@ func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Do
 // Versions returns the versions of a document, newest first. What was before it was removed
 // belongs to another life of the name.
 func (s *Store) Versions(ctx context.Context, kind, name string, limit int) ([]Document, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Document, error) { return scanDocument(rows.Scan) },
+	return query(ctx, s.db, scanDocument,
 		`SELECT `+documentColumns+` FROM documents WHERE kind = ?1 AND name = ?2
 		AND version > (SELECT COALESCE(MAX(version), 0) FROM documents WHERE kind = ?1 AND name = ?2 AND removed = 1)
 		ORDER BY version DESC LIMIT ?3`, kind, name, limit)
