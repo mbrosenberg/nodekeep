@@ -80,6 +80,9 @@ type Stack struct {
 	dir string
 	// life is that of the agent.
 	life *life
+	// terminalTime is how long the terminal of the node stays on, and terminalCheck how often the
+	// agent looks who has it on the screen. Both hold from the next start of the agent on.
+	terminalTime, terminalCheck time.Duration
 }
 
 // runs is the version of Nodekeep.
@@ -92,7 +95,7 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second}
 	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
@@ -222,12 +225,13 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		StrainTime: 10 * time.Minute, // The memory is that of this computer, which may be short of it for a moment.
 		Firewall:   &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Names:      known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},
-		Scanner:  scanner,
-		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
-		VPN:      tailscale,
-		Messages: messenger,
-		Updater:  &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
-		System:   node, Runner: host, Socket: s.Socket, TempDir: dir,
+		Scanner:    scanner,
+		Signed:     &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
+		VPN:        tailscale,
+		Messages:   messenger,
+		Updater:    &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
+		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck,
+		System: node, Runner: host, Socket: s.Socket, TempDir: dir,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})
 	s.Agent = srv
@@ -235,6 +239,9 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		return fmt.Errorf("nothing performs these changes: %v", missing)
 	}
 	if !first {
+		if err := srv.EndShells(ctx); err != nil {
+			return err
+		}
 		// Docker may not answer yet, and the agent starts in any case.
 		_ = backups.CleanUp(ctx)
 		if err := errors.Join(changes.Recover(ctx), changes.Resume(ctx)); err != nil {

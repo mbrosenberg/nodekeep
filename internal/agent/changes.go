@@ -101,6 +101,11 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 			}
 		}
 		response.Run.CanRetry = s.Changes.CanRetry(id)
+		if _, err := store.Fact[recorded](ctx, s.Store, factRecorded, id); err == nil {
+			response.Run.Recorded = true
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		response.Lines = linesToProto(lines)
 		if !explained && (running == nil || running.Explained()) {
 			crashes, err := s.Store.Crashes(ctx, id)

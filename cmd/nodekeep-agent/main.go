@@ -213,7 +213,8 @@ func run(ctx context.Context, cfg config) error {
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		Names:    known, Outgoing: connections,
-		VPN:    tailscale,
+		VPN:        tailscale,
+		Recordings: filepath.Join(stateDir, "terminal"), TerminalTime: 30 * time.Minute, TerminalCheck: 30 * time.Second,
 		System: node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
@@ -224,6 +225,9 @@ func run(ctx context.Context, cfg config) error {
 	// The rest of the start can take long, and the node lives already.
 	go every(ctx, signInterval, "cannot give a sign of life", srv.SignOfLife)
 	go every(ctx, addressInterval, "cannot let Traefik see who comes over the VPN", tailscale.KeepVisitors)
+	if err := srv.EndShells(ctx); err != nil {
+		slog.Error("cannot end the shells that were open", "error", err)
+	}
 	if err := backups.CleanUp(ctx); err != nil {
 		slog.Error("cannot clean up after an interrupted backup", "error", err)
 	}
@@ -247,6 +251,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
+	go every(ctx, copiesInterval, "cannot remove old recordings", srv.ForgetRecordings)
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, networksInterval, "cannot follow the networks of Docker", srv.FollowNetworks)
 	go every(ctx, outgoingInterval, "cannot find out what apps connect to", srv.WatchOutgoing)

@@ -66,6 +66,10 @@ type caller struct {
 	admin bool
 	// session and device are empty for root on the host.
 	session, device string
+	// address is from where the browser has come, and tunnel tells that the request itself says
+	// that it has come through one. The agent hears both from nodekeep-server.
+	address string
+	tunnel  bool
 	// run is the one of a playbook whose module makes the call, or nil.
 	run *change.Run
 }
@@ -129,13 +133,15 @@ func (s *service) identify(r *http.Request, need access) (caller, error) {
 	if err != nil {
 		return caller{}, err
 	}
-	who := caller{User: session.User, admin: session.In(platform.AdminGroup), session: session.ID, device: session.Device}
+	who := caller{User: session.User, admin: isAdmin(session), session: session.ID, device: session.Device, address: r.Header.Get(agentclient.AddressHeader), tunnel: r.Header.Get(agentclient.TunnelHeader) != ""}
 	if need == accessAdmin && !who.admin {
 		s.recordDenial(r.Context(), who.User, r.URL.Path, "Only administrators may do this.")
 		return caller{}, connect.NewError(connect.CodePermissionDenied, errors.New("only administrators may do this"))
 	}
 	return who, nil
 }
+
+func isAdmin(session store.Session) bool { return session.In(platform.AdminGroup) }
 
 var errSignIn = connect.NewError(connect.CodeUnauthenticated, errors.New("sign in to continue"))
 

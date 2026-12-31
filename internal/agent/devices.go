@@ -143,6 +143,7 @@ func (s *service) findDevice(ctx context.Context, person, id string) (store.Devi
 func (s *service) endSessions(ids []string) {
 	s.calls.end(ids)
 	s.terminals.end(ids)
+	s.endNodeTerminal(ids)
 }
 
 // signOutDevice ends the sessions in Pocket ID first, for the same reason as signOut.

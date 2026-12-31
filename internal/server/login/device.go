@@ -104,9 +104,9 @@ func (h *Handler) unseal(value string, target any) error {
 	return json.Unmarshal(data, target)
 }
 
-// addressOf returns from where the browser has come. Traefik replaces what a visitor sends in
+// AddressOf returns from where the browser has come. Traefik replaces what a visitor sends in
 // the header, and nobody else reaches this process.
-func addressOf(r *http.Request) string {
+func AddressOf(r *http.Request) string {
 	forwarded := r.Header.Values("X-Forwarded-For")
 	if len(forwarded) > 0 {
 		all := strings.Split(forwarded[len(forwarded)-1], ",")
@@ -119,9 +119,9 @@ func addressOf(r *http.Request) string {
 	return host
 }
 
-// throughTunnel reports whether a request says that it has come through a tunnel. A visitor could
+// ThroughTunnel reports whether a request says that it has come through a tunnel. A visitor could
 // say so too, but only makes a stranger of themselves with it.
-func throughTunnel(r *http.Request) bool {
+func ThroughTunnel(r *http.Request) bool {
 	return r.Header.Get("Cf-Ray") != "" || r.Header.Get("Tailscale-Funnel-Request") != ""
 }
 

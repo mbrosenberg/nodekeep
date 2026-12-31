@@ -110,6 +110,13 @@ func (s *Store) AppendAudit(ctx context.Context, record AuditRecord) error {
 	return nil
 }
 
+// HasAudit reports whether an event of a run has a text in its details.
+func (s *Store) HasAudit(ctx context.Context, runID, text string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM audit_events WHERE run_id = ? AND instr(detail, ?) > 0)`, runID, text).Scan(&found)
+	return found, err
+}
+
 // chain adds a record to the end of the chain.
 func chain(ctx context.Context, tx *sql.Tx, record AuditRecord) error {
 	event := AuditEvent{AuditRecord: record, PrevHash: hashchain.Genesis}

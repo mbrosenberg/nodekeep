@@ -85,6 +85,12 @@ type Options struct {
 	HoldTime time.Duration
 	// StrainTime is how long the node has to be too hot, or short of memory, until that counts.
 	StrainTime time.Duration
+	// Recordings is the folder with those of the terminal of the node. TerminalTime is how long
+	// this terminal stays on. TerminalCheck is how often the agent looks whether somebody may still
+	// have it on the screen, and how long a shell goes on when nobody has.
+	Recordings    string
+	TerminalTime  time.Duration
+	TerminalCheck time.Duration
 }
 
 type service struct {
@@ -94,6 +100,7 @@ type service struct {
 
 	calls         calls
 	terminals     terminals
+	nodeTerminal  nodeTerminal
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
 	// lastVisit is until when WatchVisitors has read the log of Traefik. It begins with the
@@ -120,7 +127,9 @@ type service struct {
 	watch    watch
 	// strangers gets something when somebody has signed in from a new device.
 	strangers chan struct{}
-	health    health
+	// opened gets something when somebody has turned on the terminal of the node.
+	opened chan struct{}
+	health health
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
 	answers   answers
@@ -151,18 +160,24 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
-	// FollowStrangers sends a message as soon as somebody signs in from a new device.
+	// FollowStrangers sends a message as soon as somebody signs in from a new device, or turns on
+	// the terminal of the node.
 	FollowStrangers func(context.Context) error
 	// WatchDisks asks the disks how they are.
 	WatchDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
+	// EndShells ends the shells of root that another agent has left, and completes their
+	// recordings. It has to come before the first call.
+	EndShells func(context.Context) error
+	// ForgetRecordings removes the recordings that are too old, or too many.
+	ForgetRecordings func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), strangers: make(chan struct{}, 1)}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), strangers: make(chan struct{}, 1), opened: make(chan struct{}, 1)}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -199,7 +214,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.WatchDisks, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.WatchDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

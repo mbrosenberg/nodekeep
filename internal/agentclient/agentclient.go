@@ -19,6 +19,10 @@ const DefaultSocket = "/run/nodekeep/agent.sock"
 const (
 	// SessionHeader carries the token of the session that a call belongs to.
 	SessionHeader = "Nodekeep-Session"
+	// AddressHeader carries from where the browser has come, and TunnelHeader tells that the request
+	// itself says that it has come through a tunnel. nodekeep-server sets both for each call.
+	AddressHeader = "Nodekeep-Address"
+	TunnelHeader  = "Nodekeep-Tunnel"
 	// UnattendedHeader tells that a page makes a call by itself, while nobody uses it. Such a
 	// call does not keep the session alive.
 	UnattendedHeader = "Unattended"

@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// OpenTerminal starts a shell in a container, or one of root on the node. The run lasts until it
+// ends, and records what the user sees.
+message OpenTerminal {
+  // Name of the container. Empty for the node.
+  string container = 1;
+  // Whether it is the terminal of the node. SetNodeTerminal has to turn it on before.
+  bool node = 2;
+}
+
+message StreamTerminalRequest {
+  string run_id = 1;
+}
+
+message StreamTerminalResponse {
+  // Can be empty, so that the connection does not stay silent.
+  bytes output = 1;
+}
+
+message WriteTerminalRequest {
+  string run_id = 1;
+  bytes input = 2 [debug_redact = true];
+  // Size of the window. Zero to keep it.
+  uint32 columns = 3;
+  uint32 rows = 4;
+}
+
+message WriteTerminalResponse {}
+
+// SetNodeTerminal lets the user open the terminal of the node for a while, or ends that for
+// whoever has it.
+message SetNodeTerminal {
+  bool on = 1;
+}
+
+message GetNodeTerminalRequest {}
+
+message GetNodeTerminalResponse {
+  // Until when it is on. Absent if it is off.
+  google.protobuf.Timestamp end_time = 1;
+  // Who has turned it on. Nobody else can open it.
+  string person = 2;
+  // Whether that is the user who asks.
+  bool own = 3;
+  // Why the user cannot open it from where they are. Empty if they can.
+  string blocked = 4;
+  // The run of the shell that the user has open. Empty if there is none.
+  string run_id = 5;
+  // How long it stays on.
+  google.protobuf.Duration lifetime = 6;
+  // The newest one first.
+  repeated Recording recordings = 7;
+}
+
+// Recording is what somebody has seen in the terminal of the node.
+message Recording {
+  // The run of the shell.
+  string run_id = 1;
+  string person = 2;
+  google.protobuf.Timestamp start_time = 3;
+  // Absent while the shell is open.
+  google.protobuf.Timestamp end_time = 4;
+  // How many commands somebody has entered.
+  uint32 commands = 5;
+}
+
+message StreamRecordingRequest {
+  string run_id = 1;
+}
+
+message StreamRecordingResponse {
+  // Only the first response has it.
+  Recording recording = 1;
+  // Why nobody can rely on the recording. Empty if it is as Nodekeep has made it. Only the first
+  // response has it.
+  string problem = 2;
+  repeated RecordingEvent events = 3;
+}
+
+// RecordingEvent is what the shell has written at a time, or a new size of its window.
+message RecordingEvent {
+  // Since the start of the recording.
+  google.protobuf.Duration offset = 1;
+  string output = 2;
+  // Zero if there is output.
+  uint32 columns = 3;
+  uint32 rows = 4;
+}

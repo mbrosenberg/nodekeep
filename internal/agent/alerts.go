@@ -38,6 +38,8 @@ type toldSecurity struct {
 	// Tunnels are the addresses for home that a tunnel leads to, and when somebody has come through
 	// it the last time.
 	Tunnels map[string]time.Time `json:"tunnels"`
+	// TerminalAt is until when the user knows who has turned on the terminal of the node.
+	TerminalAt time.Time `json:"terminalAt,omitzero"`
 }
 
 type toldPerson struct {
@@ -63,27 +65,32 @@ func (s *service) securityNews(ctx context.Context, known *told) ([]news, error)
 	}
 	var found []news
 	var problems []error
-	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newAttackers, s.newTunnels} {
+	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newTerminal, s.newAttackers, s.newTunnels} {
 		more, err := look(ctx, known.Security)
 		found, problems = append(found, more...), append(problems, err)
 	}
 	return found, errors.Join(problems...)
 }
 
-// FollowStrangers sends a message as soon as somebody signs in from a new device. Until the next
-// look at everything, they could otherwise turn the messages off.
+// FollowStrangers sends a message as soon as somebody signs in from a new device, or turns on the
+// terminal of the node. Until the next look at everything, they could otherwise turn the messages
+// off.
 func (s *service) FollowStrangers(ctx context.Context) error {
 	for {
+		var look func(context.Context, *toldSecurity) ([]news, error)
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-s.strangers:
+			look = s.newSignIns
+		case <-s.opened:
+			look = s.newTerminal
 		}
 		if err := s.tellNews(ctx, func(ctx context.Context, known *told) ([]news, error) {
 			if known.Security == nil {
 				return nil, nil
 			}
-			return s.newSignIns(ctx, known.Security)
+			return look(ctx, known.Security)
 		}); err != nil {
 			return err
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 )
 
 const (
-	// terminalLifetime is how long a terminal stays open.
+	// terminalLifetime is how long a terminal in a container stays open.
 	terminalLifetime = 15 * time.Minute
 	// maxScreen bounds what a page sees again that connects a second time.
 	maxScreen = 256 << 10
@@ -33,9 +34,17 @@ type terminals struct {
 	open map[string]*terminal
 }
 
+// program is a shell with a terminal. Closing it ends the shell, and reading then ends too.
+type program interface {
+	io.ReadWriteCloser
+	Resize(ctx context.Context, columns, rows int) error
+}
+
 type terminal struct {
 	subject string
-	shell   *docker.Terminal
+	shell   program
+	// node is the shell of root on the node that it belongs to, or nil for one in a container.
+	node *nodeShell
 	// sessions are those in which the user has it on the screen. terminals.mu guards them.
 	sessions map[string]bool
 
@@ -68,14 +77,19 @@ func (t *terminals) has(id string) bool {
 	return t.open[id] != nil
 }
 
-// of returns a terminal to the user who has opened it.
-func (t *terminals) of(who caller, id string) (*terminal, error) {
+// of returns a terminal to the user who has opened it, if allowed agrees.
+func (t *terminals) of(who caller, id string, allowed func(*terminal) error) (*terminal, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	item := t.open[id]
+	t.mu.Unlock()
 	if item == nil || item.subject != who.Subject {
 		return nil, errNoTerminal
 	}
+	if err := allowed(item); err != nil {
+		return nil, err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	item.sessions[who.session] = true
 	return item, nil
 }
@@ -116,67 +130,98 @@ func (t *terminal) since(position int) (data []byte, next int, changed <-chan st
 	return bytes.Clone(t.output[min(start, len(t.output)):]), t.dropped + len(t.output), t.changed, t.ended
 }
 
-func (s *service) registerTerminal() {
-	s.Changes.Handle("open_terminal", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		name := c.GetOpenTerminal().GetContainer()
-		container, err := s.Docker.Named(ctx, name)
-		if errors.Is(err, docker.ErrNotFound) {
-			return nil, fault.Missing("There is no container named %s.", name)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if container.State != "running" {
-			return nil, fault.Newf("%s does not run.", name)
-		}
-		return &change.Plan{
-			Title: "Open a terminal in " + name, Summary: "The terminal is closed.",
-			Warnings: []string{fmt.Sprintf("It ends after %d minutes. Everything it shows is recorded in the history.", int(terminalLifetime.Minutes()))},
-			Steps: []change.Step{{Title: "Terminal in " + name, Do: func(ctx context.Context, run *change.Run) error {
-				return s.runTerminal(ctx, run, user.Subject, container.ID)
-			}}},
-		}, nil
-	})
+func newTerminal(subject string, shell program) *terminal {
+	return &terminal{subject: subject, shell: shell, sessions: map[string]bool{}, changed: make(chan struct{})}
 }
 
-// runTerminal keeps a shell open until it ends, or its time is over.
-func (s *service) runTerminal(ctx context.Context, run *change.Run, subject, container string) error {
+func (s *service) registerTerminal() {
+	s.Changes.Handle("open_terminal", s.planTerminal)
+	s.Changes.Handle("set_node_terminal", s.planSetNodeTerminal)
+}
+
+func (s *service) planTerminal(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	if c.GetOpenTerminal().GetNode() {
+		return s.planNodeTerminal(ctx)
+	}
+	name := c.GetOpenTerminal().GetContainer()
+	container, err := s.Docker.Named(ctx, name)
+	if errors.Is(err, docker.ErrNotFound) {
+		return nil, fault.Missing("There is no container named %s.", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if container.State != "running" {
+		return nil, fault.Newf("%s does not run.", name)
+	}
+	return &change.Plan{
+		Title: "Open a terminal in " + name, Summary: "The terminal is closed.",
+		Warnings: []string{fmt.Sprintf("It ends after %d minutes. Everything it shows is recorded in the history.", int(terminalLifetime.Minutes()))},
+		Steps: []change.Step{{Title: "Terminal in " + name, Do: func(ctx context.Context, run *change.Run) error {
+			return s.runContainerTerminal(ctx, run, user.Subject, container.ID)
+		}}},
+	}, nil
+}
+
+// runContainerTerminal keeps a shell in a container open. The log of the run has what it shows.
+func (s *service) runContainerTerminal(ctx context.Context, run *change.Run, subject, container string) error {
 	shell, err := s.Docker.OpenTerminal(ctx, container)
 	if err != nil {
 		return err
 	}
-	item := &terminal{subject: subject, shell: shell, sessions: map[string]bool{}, changed: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(ctx, terminalLifetime)
+	defer cancel()
+	var written []string
+	lines := &command.LineWriter{Yield: func(line string) { written = append(written, line) }}
+	err = s.runTerminal(ctx, run, newTerminal(subject, shell), func(data []byte) error {
+		_, _ = lines.Write(data)
+		run.LogAll(written)
+		written = written[:0]
+		return nil
+	})
+	lines.Flush()
+	run.LogAll(written)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		run.Warn("The time of the terminal is over.")
+	}
+	return err
+}
+
+// runTerminal shows a shell until it ends, or ctx does. record gets what it writes before anybody
+// sees that. After an error of record, nobody does.
+func (s *service) runTerminal(ctx context.Context, run *change.Run, item *terminal, record func([]byte) error) error {
 	s.terminals.add(run.ID(), item)
 	run.Notify()
 	defer s.terminals.remove(run.ID())
-	ctx, cancel := context.WithTimeout(ctx, terminalLifetime)
-	defer cancel()
-	// Closing the connection also ends the read below.
-	stop := context.AfterFunc(ctx, func() { _ = shell.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = item.shell.Close() })
 	defer stop()
-	var written []string
-	buffer, lines := make([]byte, 16<<10), &command.LineWriter{Yield: func(line string) { written = append(written, line) }}
+	buffer := make([]byte, 16<<10)
 	for {
-		n, err := shell.Read(buffer)
-		item.write(buffer[:n], err != nil)
-		_, _ = lines.Write(buffer[:n])
-		if err != nil {
-			lines.Flush()
-			run.LogAll(written)
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				run.Warn("The time of the terminal is over.")
-			}
-			return shell.Close()
+		n, err := item.shell.Read(buffer)
+		if record(buffer[:n]) != nil {
+			n = 0
 		}
-		run.LogAll(written)
-		written = written[:0]
+		item.write(buffer[:n], err != nil)
+		if err != nil {
+			return item.shell.Close()
+		}
 	}
 }
 
 func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodekeepv1.StreamTerminalRequest], stream *connect.ServerStream[nodekeepv1.StreamTerminalResponse]) error {
-	item, err := s.terminals.of(callerFrom(ctx), req.Msg.GetRunId())
+	who := callerFrom(ctx)
+	allowed := func(item *terminal) error { return s.mayShow(ctx, who, item) }
+	item, err := s.terminals.of(who, req.Msg.GetRunId(), allowed)
 	if err != nil {
 		return err
+	}
+	var check <-chan time.Time
+	if item.node != nil {
+		item.node.show()
+		defer item.node.hide()
+		ticker := time.NewTicker(s.TerminalCheck)
+		defer ticker.Stop()
+		check = ticker.C
 	}
 	position := 0
 	for {
@@ -191,6 +236,18 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 		}
 		select {
 		case <-changed:
+		case <-check:
+			if err := s.stillAdmin(ctx, who); err != nil {
+				item.node.end("The person is not signed in as an administrator any more.")
+				return err
+			}
+			if err := allowed(item); err != nil {
+				return err
+			}
+			// Proxies close connections that stay silent.
+			if err := stream.Send(&nodekeepv1.StreamTerminalResponse{}); err != nil {
+				return err
+			}
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -198,7 +255,8 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 }
 
 func (s *service) WriteTerminal(ctx context.Context, req *connect.Request[nodekeepv1.WriteTerminalRequest]) (*connect.Response[nodekeepv1.WriteTerminalResponse], error) {
-	item, err := s.terminals.of(callerFrom(ctx), req.Msg.GetRunId())
+	who := callerFrom(ctx)
+	item, err := s.terminals.of(who, req.Msg.GetRunId(), func(item *terminal) error { return s.mayShow(ctx, who, item) })
 	if err != nil {
 		return nil, err
 	}
