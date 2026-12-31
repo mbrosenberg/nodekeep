@@ -352,7 +352,11 @@ func (r smartReport) condition() Condition {
 	}
 	var reasons []string
 	if result.Damaged != nil && *result.Damaged > 0 {
-		reasons = append(reasons, "It reports "+text.Count(int(min(*result.Damaged, math.MaxInt32)), "damaged sector", "damaged sectors")+".") //nolint:gosec // It fits.
+		number := math.MaxInt32
+		if *result.Damaged < math.MaxInt32 {
+			number = int(*result.Damaged)
+		}
+		reasons = append(reasons, "It reports "+text.Count(number, "damaged sector", "damaged sectors")+".")
 	}
 	if warning&nvmeNoSpare != 0 {
 		reasons = append(reasons, "It has hardly any spare memory left.")
