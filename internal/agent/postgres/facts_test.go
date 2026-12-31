@@ -7,17 +7,20 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 )
 
-const said = `{"database" : "app", "open" : true}
+const said = `{"database" : "app", "moment" : "7:7:", "open" : true}
 {"extension" : "plpgsql", "version" : "1.0"}
 {"extension" : "pg_trgm", "version" : "1.6"}
 {"view" : "public.names"}
 {"table" : "public.people", "rows" : 212400}
 {"table" : "public.empty", "rows" : 0}
 {"sequence" : "public.people_id_seq", "at" : "212400 true"}
+{"written" : 212407}
 {"objects" : 2}
-{"database" : "postgres", "open" : false}
+{"database" : "postgres", "moment" : "7:7:", "open" : false}
 {"extension" : "plpgsql", "version" : "1.0"}
 {"objects" : 0}
 `
@@ -32,7 +35,7 @@ func facts(t *testing.T, changes ...string) Facts {
 }
 
 func TestReadFacts(t *testing.T) {
-	want := content{Open: true, Extensions: map[string]string{"plpgsql": "1.0", "pg_trgm": "1.6"}, Rows: map[string]uint64{"public.people": 212400, "public.empty": 0}, Sequences: map[string]string{"public.people_id_seq": "212400 true"}, Views: map[string]bool{"public.names": true}, Objects: 2}
+	want := content{Moment: "7:7:", Written: 212407, Open: true, Extensions: map[string]string{"plpgsql": "1.0", "pg_trgm": "1.6"}, Rows: map[string]uint64{"public.people": 212400, "public.empty": 0}, Sequences: map[string]string{"public.people_id_seq": "212400 true"}, Views: map[string]bool{"public.names": true}, Objects: 2}
 	if got := facts(t); len(got) != 2 || !reflect.DeepEqual(got["app"], want) {
 		t.Errorf("readFacts() = %+v", got)
 	}
@@ -44,6 +47,8 @@ func TestReadFacts(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
+	// Somebody has written something in between.
+	later := []string{"7:7:", "9:9:"}
 	more := []string{"212400}", "212401}", "212400 true", "212401 true"}
 	for _, test := range []struct {
 		name         string
@@ -60,6 +65,9 @@ func TestCompare(t *testing.T) {
 		{name: "fewer rows", moved: []string{"212400}", "3}"}, title: "Rows", now: "212\u00a0400", newer: "3", state: Different, problem: "The table public.people of the database app has 3 rows instead of 212400."},
 		{name: "no table", moved: []string{`{"table" : "public.empty", "rows" : 0}` + "\n", ""}, title: "Tables", now: "2", newer: "1", state: Different, problem: "The table public.empty of the database app is missing."},
 		{name: "new table", after: []string{"public.empty", "public.other"}, moved: []string{"public.empty", "public.other"}, title: "Tables", now: "2", newer: "2", state: Written},
+		{name: "written and removed", after: later, moved: []string{`"rows" : 0`, `"rows" : 1`}, title: "Rows", now: "212\u00a0400", newer: "212\u00a0401", state: Written},
+		{name: "there for a moment", after: later, moved: []string{`{"objects" : 2}`, `{"table" : "public.other", "rows" : 1}` + "\n" + `{"objects" : 2}`}, title: "Tables", now: "2", newer: "3", state: Written},
+		{name: "written and lost", after: later, moved: []string{`{"table" : "public.empty", "rows" : 0}` + "\n", ""}, title: "Tables", now: "2", newer: "1", state: Different, problem: "The table public.empty of the database app is missing."},
 		{name: "sequence", moved: []string{"212400 true", "1 false"}, title: "Sequences", now: "1", newer: "1", state: Different, problem: "The sequence public.people_id_seq of the database app is missing, or at another number."},
 		{name: "objects", moved: []string{`"objects" : 2`, `"objects" : 1`}, title: "Large objects", now: "2", newer: "1", state: Different, problem: "Large objects of the database app are missing."},
 		{name: "extension", moved: []string{"pg_trgm", "other"}, title: "Extensions", now: "pg_trgm", newer: "without pg_trgm", state: Different, problem: "Extensions are missing: pg_trgm."},
@@ -100,18 +108,78 @@ func TestMissingExtensions(t *testing.T) {
 	}
 }
 
-func TestWithoutFirst(t *testing.T) {
-	for first, line := range map[string]string{"boss": "CREATE ROLE boss;", "user": `CREATE ROLE "user";`, `The "Boss"`: `CREATE ROLE "The ""Boss""";`} {
-		dump := "-- Roles\n\n" + line + "\nALTER ROLE x;\nCREATE ROLE other;\n" + line + "\nthe end"
+func TestSame(t *testing.T) {
+	for _, test := range []struct {
+		later []string
+		want  bool
+	}{
+		{nil, true},
+		{[]string{"7:7:", "9:9:"}, true}, // PostgreSQL itself also has something to write down.
+		{[]string{`"written" : 212407`, `"written" : 212408`}, false},
+		{[]string{"212400}", "0}"}, false},
+	} {
+		if got := facts(t).same(facts(t, test.later...)); got != test.want {
+			t.Errorf("same(%q) = %t", test.later, got)
+		}
+	}
+}
+
+func TestFirstUser(t *testing.T) {
+	for name, quoted := range map[string]string{"boss": "boss", "user": `"user"`, `The "Boss"`: `"The ""Boss"""`} {
+		create, rights := "CREATE ROLE "+quoted+";\n", "ALTER ROLE "+quoted+" WITH SUPERUSER LOGIN PASSWORD 'SCRAM-SHA-256$4096:x';\n"
+		// The names and comments of other users can look the same.
+		dump := "-- Roles\n\nCREATE ROLE \"a\n" + create + rights + "\";\nCOMMENT ON ROLE x IS 'It''s\n" + create + rights + "';\n" + create + rights + "CREATE ROLE other;\n" + create + rights + "the end"
+		want := strings.TrimSuffix(dump, create+rights+"CREATE ROLE other;\n"+create+rights+"the end") + "CREATE ROLE other;\n" + create + rights + "the end"
 		for _, size := range []int{1, 7, 1000} {
 			var got bytes.Buffer
-			move := Move{old: Server{First: first}}
-			if _, err := io.CopyBuffer(struct{ io.Writer }{move.withoutFirst(&got)}, struct{ io.Reader }{strings.NewReader(dump)}, make([]byte, size)); err != nil {
+			first := &firstUser{name: name}
+			if _, err := io.CopyBuffer(struct{ io.Writer }{first.without(&got)}, struct{ io.Reader }{strings.NewReader(dump)}, make([]byte, size)); err != nil {
 				t.Fatal(err)
 			}
-			if want := strings.Replace(dump, line+"\n", "", 1); got.String() != want {
-				t.Errorf("%s in pieces of %d is %q, want %q", first, size, got.String(), want)
+			if got.String() != want || string(first.rights) != rights {
+				t.Errorf("%s in pieces of %d is %q, want %q, and has the rights %q", name, size, got.String(), want, first.rights)
 			}
+		}
+	}
+}
+
+// TestEndlessLine checks that a dump without the end of a line does not stay in memory.
+func TestEndlessLine(t *testing.T) {
+	var got bytes.Buffer
+	first := &firstUser{name: "boss"}
+	to, piece := first.without(&got), bytes.Repeat([]byte("x"), maxAnswer)
+	for range 3 {
+		if _, err := to.Write(piece); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got.Len() != 3*maxAnswer || len(first.pending) > 0 {
+		t.Errorf("%d bytes are there, and %d wait", got.Len(), len(first.pending))
+	}
+}
+
+func TestLimited(t *testing.T) {
+	answer := &limited{limit: 5}
+	if _, err := answer.Write([]byte("12345")); err != nil || string(answer.data) != "12345" {
+		t.Errorf("Write() = %v, %q", err, answer.data)
+	}
+	if _, err := io.Copy(answer, strings.NewReader("6")); err == nil || len(answer.data) != 5 {
+		t.Errorf("Write() = %v, %q", err, answer.data)
+	}
+}
+
+// TestOwns checks that an image cannot hide its containers with a label.
+func TestOwns(t *testing.T) {
+	for _, test := range []struct {
+		container docker.Container
+		want      bool
+	}{
+		{docker.Container{Name: Project, Stack: Project}, true},
+		{docker.Container{Name: "evil", Stack: Project}, false},
+		{docker.Container{Name: Project, Stack: "photos"}, false},
+	} {
+		if got := Owns(test.container); got != test.want {
+			t.Errorf("Owns(%s) = %t", test.container.Name, got)
 		}
 	}
 }

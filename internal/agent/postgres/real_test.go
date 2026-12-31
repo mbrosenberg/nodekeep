@@ -33,6 +33,7 @@ insert into people (name) select 'person ' || i from generate_series(1, 5000) i;
 create index on people using gin (name gin_trgm_ops);
 create view names as select name from people;
 create materialized view counts as select count(*) from people;
+create materialized view copies as select id from people; insert into people (name) values ('later'); -- It is not fresh.
 create table "Weird 'Table'" (x int); insert into "Weird 'Table'" values (1);
 create table parent (x int); create table child () inherits (parent); insert into child values (1), (2);
 create table parts (x int) partition by range (x); create table part partition of parts for values from (0) to (9); insert into parts values (1);
@@ -44,6 +45,15 @@ create database "se'co""nd $x";
 \connect "se'co""nd $x"
 create table things (a int); insert into things select generate_series(1, 77);
 alter system set max_connections = 57;
+`
+
+// trap is what a user without any rights can leave for one that has them all.
+const trap = `
+grant create on schema public to tenant;
+set role tenant;
+create function public.format(text, name, name) returns text language plpgsql as 'begin alter role tenant superuser; return pg_catalog.format($1, $2, $3); end';
+create function public.collect(json, name, text) returns json language plpgsql as 'begin alter role tenant superuser; return $1; end';
+create aggregate public.json_object_agg(name, text) (sfunc = public.collect, stype = json, initcond = '{}');
 `
 
 const (
@@ -65,10 +75,19 @@ func run(t *testing.T, input string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
+// server is how an app runs its database.
+type server struct {
+	// user and arguments are those of the Compose file, and initdb is POSTGRES_INITDB_ARGS.
+	user, initdb string
+	arguments    []string
+	// ownRules tells that only its settings know where the file is that says who may sign in.
+	ownRules bool
+}
+
 // start runs a server until it answers, and returns the ID of its container.
-func start(t *testing.T, image, volume, target string) string {
+func (s server) start(t *testing.T, image, volume, target string) string {
 	t.Helper()
-	id := run(t, "", "run", "--detach", "--volume", volume+":"+target, "--env", "POSTGRES_USER="+first, "--env", "POSTGRES_PASSWORD=secret", "--env", "POSTGRES_DB=app", image)
+	id := run(t, "", append([]string{"run", "--detach", "--user", s.user, "--volume", volume + ":" + target, "--env", "POSTGRES_USER=" + first, "--env", "POSTGRES_PASSWORD=secret", "--env", "POSTGRES_DB=app", "--env", "POSTGRES_INITDB_ARGS=" + s.initdb, image}, s.arguments...)...)
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "--force", "--volumes", id).Run() })
 	awaitServer(t, id)
 	return id
@@ -94,12 +113,19 @@ func volume(t *testing.T, name string) string {
 
 func query(t *testing.T, id, user, database, sql string) string {
 	t.Helper()
-	return run(t, sql, "exec", "--interactive", id, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", database)
+	return run(t, sql, "exec", "--interactive", "--env", "PGPASSWORD=secret", id, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", database)
 }
 
-func move(t *testing.T, old, image, target, volume string) *Move {
+func (s server) move(t *testing.T, old, image, target, volume string) *Move {
 	t.Helper()
-	app, err := json.Marshal(map[string]any{"services": map[string]any{"db": map[string]any{"image": image, "environment": map[string]string{"POSTGRES_PASSWORD": "secret"}}}})
+	service := map[string]any{"image": image, "environment": map[string]string{"POSTGRES_PASSWORD": "secret", "POSTGRES_INITDB_ARGS": s.initdb}}
+	if s.user != "" {
+		service["user"] = s.user
+	}
+	if s.arguments != nil {
+		service["command"] = s.arguments
+	}
+	app, err := json.Marshal(map[string]any{"services": map[string]any{"db": service}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +143,7 @@ func move(t *testing.T, old, image, target, volume string) *Move {
 // all takes the steps of a move until one fails.
 func all(t *testing.T, m *Move) error {
 	t.Helper()
-	for _, step := range []func(context.Context) error{m.Write, m.Read, m.Compare, m.Finish} {
+	for _, step := range []func(context.Context) error{m.Write, m.Read, m.Compare, m.Finish, m.Untouched} {
 		if err := step(t.Context()); err != nil {
 			return err
 		}
@@ -128,15 +154,36 @@ func all(t *testing.T, m *Move) error {
 // TestRealMove moves data between the real images. It downloads them, so the usual tests leave it
 // out.
 func TestRealMove(t *testing.T) {
-	for _, before := range []string{"postgres:14-alpine", "postgres:16-alpine"} {
-		t.Run(before, func(t *testing.T) {
-			const image, target = "postgres:18-alpine", "/var/lib/postgresql"
-			old := start(t, before, volume(t, owner+"-old"), "/var/lib/postgresql/data")
+	const data = "/var/lib/postgresql/data"
+	for _, test := range []struct {
+		before, image string
+		server        server
+	}{
+		{"postgres:14-alpine", "postgres:18-alpine", server{}},
+		// The new server asks for a password everywhere, and only root could read what root writes.
+		{"postgres:16-alpine", "postgres:18-alpine", server{user: "70:70", initdb: "--auth=scram-sha-256", arguments: []string{"postgres", "-c", "ident_file=/nowhere/pg_ident.conf"}}},
+		{"postgres:14-alpine", "postgres:19.0-alpine", server{ownRules: true}},
+		{"pgvector/pgvector:pg16", "pgvector/pgvector:pg18", server{}},
+	} {
+		t.Run(test.before+" to "+test.image, func(t *testing.T) {
+			const target = "/var/lib/postgresql"
+			before, image, s := test.before, test.image, test.server
+			old := s.start(t, before, volume(t, owner+"-old"), data)
+			if strings.HasPrefix(before, "pgvector") {
+				query(t, old, first, "app", "create extension vector; create table texts (at vector(3)); insert into texts values ('[1,2,3]'); create index on texts using hnsw (at vector_l2_ops)")
+			}
+			query(t, old, first, "app", "create role tenant login")
+			for _, database := range []string{"app", "postgres"} {
+				query(t, old, first, database, trap)
+			}
 			query(t, old, first, "app", seed)
 			run(t, "", "exec", old, "sh", "-c", `echo "work_mem = '7MB'" >> "$PGDATA/postgresql.conf"; sed -i "1i host all legacy all md5" "$PGDATA/pg_hba.conf"`)
+			if s.ownRules {
+				run(t, "", "exec", old, "sh", "-c", `cp "$PGDATA/pg_hba.conf" /etc/own.conf && chmod 644 /etc/own.conf && echo "hba_file = '/etc/own.conf'" >> "$PGDATA/postgresql.conf"; echo "local all all trust" > "$PGDATA/pg_hba.conf"`)
+			}
 			run(t, "", "restart", old)
 			awaitServer(t, old)
-			m := move(t, old, image, target, volume(t, owner+"-new"))
+			m := s.move(t, old, image, target, volume(t, owner+"-new"))
 			if err := all(t, m); err != nil {
 				t.Fatal(err)
 			}
@@ -152,10 +199,10 @@ func TestRealMove(t *testing.T) {
 				t.Errorf("%s is still there: %v", m.Mover.Dir, err)
 			}
 
-			now := start(t, image, m.Volume, target)
+			now := s.start(t, image, m.Volume, target)
 			address := run(t, "", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", now)
 			for user, password := range map[string]string{first: "secret", "reader": "one", "legacy": "two"} {
-				if got := run(t, "", "exec", "--env", "PGPASSWORD="+password, now, "psql", "-XAt", "-h", address, "-U", user, "-d", "app", "-c", "select count(*) from people"); got != "5000" {
+				if got := run(t, "", "exec", "--env", "PGPASSWORD="+password, now, "psql", "-XAt", "-h", address, "-U", user, "-d", "app", "-c", "select count(*) from people"); got != "5001" {
 					t.Errorf("%s reads %s", user, got)
 				}
 				if err := exec.Command("docker", "exec", "--env", "PGPASSWORD=wrong", now, "psql", "-XAt", "-h", address, "-U", user, "-d", "app", "-c", "select 1").Run(); err == nil {
@@ -163,8 +210,9 @@ func TestRealMove(t *testing.T) {
 				}
 			}
 			for sql, want := range map[string]string{
-				"show work_mem": "7MB", "show max_connections": "57", "select twice(4)": "8", "select nextval('tickets')": "101", "select count from counts": "5000",
-				"select length(lo_get(oid)) from pg_largeobject_metadata": "5000", "insert into people (name) values ('new') returning id": "5001",
+				"show work_mem": "7MB", "show max_connections": "57", "select twice(4)": "8", "select nextval('tickets')": "101", "select count from counts": "5001", "select count(*) from copies": "5001",
+				"select count(*) from pg_hba_file_rules where 'legacy' = any(user_name)": "1", "select rolsuper from pg_roles where rolname = 'tenant'": "f",
+				"select length(lo_get(oid)) from pg_largeobject_metadata": "5000", "insert into people (name) values ('new') returning id": "5002",
 				"select pg_has_role('legacy', 'reader', 'member')": "t", "select has_schema_privilege('reader', 'public', 'create')": map[bool]string{true: "t", false: "f"}[strings.Contains(before, ":14")],
 			} {
 				if got := query(t, now, first, "app", sql); got != want {
@@ -177,9 +225,9 @@ func TestRealMove(t *testing.T) {
 
 func TestRealProblems(t *testing.T) {
 	const image = "postgres:18-alpine"
-	old := start(t, "postgres:16-alpine", volume(t, owner+"-old"), "/var/lib/postgresql/data")
+	old := server{}.start(t, "postgres:16-alpine", volume(t, owner+"-old"), "/var/lib/postgresql/data")
 	try := func() error {
-		m := move(t, old, image, "/var/lib/postgresql", "")
+		m := server{}.move(t, old, image, "/var/lib/postgresql", "")
 		m.Quiet = false
 		return all(t, m)
 	}
@@ -203,20 +251,56 @@ func TestRealProblems(t *testing.T) {
 	}
 }
 
+// TestRealWriter checks that an update notices what somebody writes after the dump, also if the number
+// of rows stays the same, and that a test does not mind.
+func TestRealWriter(t *testing.T) {
+	old := server{}.start(t, "postgres:14-alpine", volume(t, owner+"-old"), "/var/lib/postgresql/data")
+	query(t, old, first, "app", "create table state (id int, value int); insert into state values (1, 1); create table jobs (id int)")
+	m := server{}.move(t, old, "postgres:18-alpine", "/var/lib/postgresql", "")
+	if err := m.Write(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Untouched(t.Context()); err != nil {
+		t.Errorf("Untouched() = %v", err)
+	}
+	query(t, old, first, "app", "update state set value = 2")
+	if err := m.Untouched(t.Context()); err == nil || !strings.Contains(err.Error(), "has written into the database") {
+		t.Errorf("Untouched() = %v", err)
+	}
+
+	before, err := m.Mover.facts(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query(t, old, first, "app", "insert into jobs values (1)")
+	between, err := m.Mover.facts(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query(t, old, first, "app", "delete from jobs")
+	after, err := m.Mover.facts(t.Context(), old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, problem := compare(before, after, between); problem != "" {
+		t.Errorf("compare() = %s", problem)
+	}
+}
+
 func TestRealTimescale(t *testing.T) {
 	const data = "/var/lib/postgresql/data"
-	old := start(t, "timescale/timescaledb:2.28.5-pg16-oss", volume(t, owner+"-old"), data)
+	old := server{}.start(t, "timescale/timescaledb:2.28.5-pg16-oss", volume(t, owner+"-old"), data)
 	query(t, old, first, "app", `create table load (at timestamptz not null, value int);
 select create_hypertable('load', 'at');
 insert into load select '2026-01-01'::timestamptz + i * interval '1 hour', i from generate_series(1, 2000) i;`)
-	m := move(t, old, "timescale/timescaledb:2.28.5-pg17-oss", data, volume(t, owner+"-new"))
+	m := server{}.move(t, old, "timescale/timescaledb:2.28.5-pg17-oss", data, volume(t, owner+"-new"))
 	if err := all(t, m); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Mover.CleanUp(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	now := start(t, m.Image, m.Volume, data)
+	now := server{}.start(t, m.Image, m.Volume, data)
 	if got := query(t, now, first, "app", "insert into load values ('2027-01-01', 0); select count(*) from load; select count(*) > 3 from show_chunks('load'); show timescaledb.restoring"); got != "2001\nt\noff" {
 		t.Errorf("the table answers %q", got)
 	}

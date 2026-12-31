@@ -37,6 +37,7 @@ const (
 	finishFile   = "finish.sql"
 	rulesFile    = "pg_hba.conf"
 	namesFile    = "pg_ident.conf"
+	firstFile    = "first.sql"
 
 	// Spare is the space that a move leaves on a disk.
 	Spare = 1 << 30
@@ -44,7 +45,15 @@ const (
 	startTimeout = 10 * time.Minute
 	// leaveTimeout is how long others may take to close their connections after their end.
 	leaveTimeout = 20 * time.Second
+	// statsDelay is how long PostgreSQL may take to count what a connection has written that ended.
+	statsDelay = time.Second
+	// lookTimeout is for what a server knows without a look at its data.
+	lookTimeout  = 30 * time.Second
 	lookInterval = 500 * time.Millisecond
+	// The image can be of anybody, so nothing that comes out of a container may fill the memory. A
+	// name of a table takes about 100 bytes.
+	maxFacts  = 16 << 20
+	maxAnswer = 1 << 20
 	// logLines is how many lines of a server that has ended are read to find out why.
 	logLines = 40
 )
@@ -53,6 +62,12 @@ const (
 type Problem string
 
 func (p Problem) Error() string { return string(p) }
+
+// Owns reports whether a container is the one of a move. An image can bring the same label, but it
+// cannot choose the name of its container.
+func Owns(container docker.Container) bool {
+	return container.Stack == Project && container.Name == Project
+}
 
 // Mover moves the data of one server at a time.
 type Mover struct {
@@ -92,23 +107,48 @@ type Move struct {
 
 // Look asks a server about itself.
 func (m *Mover) Look(ctx context.Context, container string) (Server, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, lookTimeout, fault.Newf("It has said nothing for %d seconds.", lookTimeout/time.Second))
+	defer cancel()
 	var server Server
-	var answer bytes.Buffer
-	if err := m.Docker.Pipe(ctx, container, aboutScript, &answer); err != nil {
-		return server, plain(err)
+	answer, err := m.ask(ctx, container, aboutScript, maxAnswer)
+	if err != nil {
+		return server, cmp.Or(context.Cause(ctx), err)
 	}
-	if err := json.Unmarshal(answer.Bytes(), &server); err != nil {
+	if err := json.Unmarshal(answer, &server); err != nil {
 		return server, fmt.Errorf("read what a database says about itself: %w", err)
 	}
 	return server, nil
 }
 
 func (m *Mover) facts(ctx context.Context, container string) (Facts, error) {
-	var answer bytes.Buffer
-	if err := m.Docker.Pipe(ctx, container, factsScript, &answer); err != nil {
+	answer, err := m.ask(ctx, container, factsScript, maxFacts)
+	if err != nil {
+		return nil, err
+	}
+	return readFacts(answer)
+}
+
+// ask returns what a script writes in a container, which may not be longer than a limit.
+func (m *Mover) ask(ctx context.Context, container, script string, limit int) ([]byte, error) {
+	answer := &limited{limit: limit}
+	if err := m.Docker.Pipe(ctx, container, script, answer); err != nil {
 		return nil, plain(err)
 	}
-	return readFacts(answer.Bytes())
+	return answer.data, nil
+}
+
+// limited keeps what is written to it, up to a limit.
+type limited struct {
+	data  []byte
+	limit int
+}
+
+func (l *limited) Write(data []byte) (int, error) {
+	if len(l.data)+len(data) > l.limit {
+		return 0, fault.Newf("The database answers with more than %s.", text.Size(uint64(l.limit))) //nolint:gosec // It is one of the constants.
+	}
+	l.data = append(l.data, data...)
+	return len(data), nil
 }
 
 // source is what psql puts in front of an error.
@@ -167,34 +207,46 @@ func (m *Move) Write(ctx context.Context) (err error) {
 		return err
 	}
 	m.Log(fmt.Sprintf("Write %s as SQL", text.Size(m.old.Bytes)))
-	if err := backup.WriteDump(ctx, m.Mover.Docker, filepath.Join(m.Mover.files(), dumpFile), m.Old, dumpScript, m.withoutFirst); err != nil {
+	dump, first := filepath.Join(m.Mover.files(), dumpFile), &firstUser{name: m.old.First}
+	if err := backup.WriteDump(ctx, m.Mover.Docker, dump, m.Old, dumpScript, first.without); err != nil {
 		return plain(err)
 	}
-	if m.after, err = m.Mover.facts(ctx, m.Old); err != nil {
+	if err := errors.Join(os.Chmod(dump, forContainer), m.give(firstFile, first.rights)); err != nil {
 		return err
 	}
-	for file, from := range map[string]string{rulesFile: m.old.Rules, namesFile: m.old.Names} {
-		// A file at another place comes with the image, or with the app.
-		if !host.Within(from, m.old.Folder) {
-			continue
-		}
-		var content bytes.Buffer
-		if err := m.Mover.Docker.Pipe(ctx, m.Old, "cat -- "+quoteShell(from), &content); err != nil {
+	m.after = m.before
+	if !m.Quiet {
+		if m.after, err = m.Mover.facts(ctx, m.Old); err != nil {
 			return err
 		}
-		if err := m.give(file, content.Bytes()); err != nil {
+	}
+	for _, item := range []struct{ file, setting, from string }{{rulesFile, "hba_file", m.old.Rules}, {namesFile, "ident_file", m.old.Names}} {
+		// A file at another place comes with the image or with the app, unless only the settings in
+		// the folder know that place.
+		if _, set := m.old.Settings[item.setting]; !set && !host.Within(item.from, m.old.Folder) {
+			continue
+		}
+		content, err := m.Mover.ask(ctx, m.Old, "cat -- "+quoteShell(item.from), maxAnswer)
+		if err != nil {
+			return err
+		}
+		if err := m.give(item.file, content); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// alone waits until nobody is connected to the old server any more.
+// alone waits until nobody is connected to the old server any more, and until it knows all that they
+// have written.
 func (m *Move) alone(ctx context.Context) error {
 	for end := time.Now().Add(leaveTimeout); ; {
 		server, err := m.Mover.Look(ctx, m.Old)
-		if err != nil || server.Clients == 0 {
+		if err != nil {
 			return err
+		}
+		if server.Clients == 0 {
+			return wait.For(ctx, statsDelay)
 		}
 		if time.Now().After(end) {
 			return fault.New("Something outside of this app is still connected to the database. Stop it first, so that it does not write what would be lost.")
@@ -207,74 +259,14 @@ func (m *Move) alone(ctx context.Context) error {
 
 func quoteShell(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
+// forContainer is the mode of a file that each user in the new container can read, also if the agent
+// has a mask. Nobody else gets into the folder.
+const forContainer = 0o644
+
 // give writes a file for the new container.
 func (m *Move) give(name string, content []byte) error {
 	file := filepath.Join(m.Mover.files(), name)
-	// The mask of the agent must not keep the user in the container from reading it.
-	return errors.Join(os.WriteFile(file, content, 0o644), os.Chmod(file, 0o644))
-}
-
-// withoutFirst leaves out the line that creates the user of the first start, because the new server
-// has it already.
-func (m *Move) withoutFirst(to io.Writer) io.Writer {
-	return &lineFilter{to: to, line: []byte("CREATE ROLE " + identifier(m.old.First) + ";\n")}
-}
-
-var simple = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
-
-// identifier writes a name like PostgreSQL does. A simple one can still be a word of SQL, which
-// PostgreSQL quotes, so lineFilter also knows that form.
-func identifier(name string) string {
-	if simple.MatchString(name) {
-		return name
-	}
-	return quoteName(name)
-}
-
-func quoteName(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
-
-// lineFilter leaves out the first line that is the same as line, also if its name has quotes. All
-// users come before any data, so nothing else can look like it.
-type lineFilter struct {
-	to      io.Writer
-	line    []byte
-	pending []byte
-	done    bool
-}
-
-func (f *lineFilter) Write(data []byte) (int, error) {
-	if f.done {
-		return f.to.Write(data)
-	}
-	f.pending = append(f.pending, data...)
-	for !f.done {
-		end := bytes.IndexByte(f.pending, '\n')
-		if end < 0 {
-			break
-		}
-		line := f.pending[:end+1]
-		f.pending = f.pending[end+1:]
-		if bytes.Equal(line, f.line) || bytes.Equal(line, quotedLine(f.line)) {
-			f.done = true
-			break
-		}
-		if _, err := f.to.Write(line); err != nil {
-			return 0, err
-		}
-	}
-	if f.done && len(f.pending) > 0 {
-		if _, err := f.to.Write(f.pending); err != nil {
-			return 0, err
-		}
-		f.pending = nil
-	}
-	return len(data), nil
-}
-
-// quotedLine returns the line with quotes around a simple name.
-func quotedLine(line []byte) []byte {
-	name := strings.TrimSuffix(strings.TrimPrefix(string(line), "CREATE ROLE "), ";\n")
-	return []byte("CREATE ROLE " + quoteName(name) + ";\n")
+	return errors.Join(os.WriteFile(file, content, forContainer), os.Chmod(file, forContainer))
 }
 
 // variables are those that say how the image prepares an empty folder. No other one gets into the
@@ -369,7 +361,7 @@ func (m *Move) Read(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Stack == Project })
+	i := slices.IndexFunc(containers, Owns)
 	if i < 0 {
 		return fault.New("The container of the new version is gone.")
 	}
@@ -526,7 +518,7 @@ func (m *Move) finish() []byte {
 			sql.WriteString("grant create on schema public to public;\n")
 		}
 		if _, ok := m.before[name].Extensions[timescale]; ok {
-			sql.WriteString("select timescaledb_post_restore();\n")
+			sql.WriteString("select format('select %I.timescaledb_post_restore()', nspname) from pg_extension e join pg_namespace n on n.oid = extnamespace where extname = '" + timescale + "' \\gexec\n")
 		}
 		// Without it, the first queries on much data are slow.
 		sql.WriteString("analyze;\n")
@@ -540,16 +532,6 @@ func (m *Move) Compare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if m.Quiet {
-		now, err := m.Mover.facts(ctx, m.Old)
-		if err != nil {
-			return err
-		}
-		if _, changed := compare(m.before, m.before, now); changed != "" {
-			return fault.New("Something has written into the database in the meantime: " + changed)
-		}
-		m.after = m.before
-	}
 	checks, problem := compare(m.before, m.after, moved)
 	if m.checks = checks; problem != "" {
 		return Problem(problem)
@@ -557,17 +539,35 @@ func (m *Move) Compare(ctx context.Context) error {
 	return nil
 }
 
-// Finish gives the new server the rules of the old one about who may sign in, and starts it once more
-// as the app will. After that, it ends properly.
+// Untouched returns an error if somebody has written into the old server since the move has begun.
+func (m *Move) Untouched(ctx context.Context) error {
+	if err := m.alone(ctx); err != nil {
+		return err
+	}
+	now, err := m.Mover.facts(ctx, m.Old)
+	if err != nil {
+		return err
+	}
+	if !m.before.same(now) {
+		return fault.New("Something outside of this app has written into the database in the meantime. Stop it first, so that nothing is lost.")
+	}
+	return nil
+}
+
+// Finish gives the new server the rules of the old one about who may sign in, and the password of its
+// first user. It starts it once more as the app will, and then ends it properly.
 func (m *Move) Finish(ctx context.Context) error {
-	if host.Within(m.old.Rules, m.old.Folder) && host.Within(m.old.Names, m.old.Folder) {
-		var wrong bytes.Buffer
-		if err := m.Mover.Docker.Pipe(ctx, m.container, rulesScript, &wrong); err != nil {
-			return plain(err)
-		}
-		if line := strings.TrimSpace(wrong.String()); line != "" {
-			return Problem(Title(m.Image) + " does not understand the pg_hba.conf of the old one, " + text.Sentence(line))
-		}
+	wrong, err := m.Mover.ask(ctx, m.container, rulesScript, maxAnswer)
+	if err != nil {
+		return err
+	}
+	if len(wrong) > 0 {
+		first, _, _ := strings.Cut(string(wrong), "\n")
+		file, reason, _ := strings.Cut(first, "|")
+		return Problem(Title(m.Image) + " does not understand the " + file + " of the old one. " + text.Sentence(reason))
+	}
+	if err := m.run(ctx, firstScript); err != nil {
+		return m.refused(err)
 	}
 	begin := time.Now()
 	if err := errors.Join(m.Mover.Docker.Restart(ctx, m.container), m.answers(ctx)); err != nil {

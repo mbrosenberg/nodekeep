@@ -51,15 +51,20 @@ func (s Server) Refused() string {
 
 // content is what a database has, by name.
 type content struct {
+	// Moment names the changes that the server had finished by then. It stays the same as long as
+	// nobody writes anything.
+	Moment string
+	// Written counts all rows that somebody has added, changed, or removed.
+	Written uint64
 	// Open tells that everyone may add something to the schema public.
-	Open       bool              `json:"open"`
-	Extensions map[string]string `json:"extensions"`
+	Open       bool
+	Extensions map[string]string
 	// Rows are by table.
-	Rows map[string]uint64 `json:"rows"`
+	Rows map[string]uint64
 	// Sequences are where each one is.
-	Sequences map[string]string `json:"sequences"`
-	Views     map[string]bool   `json:"views"`
-	Objects   uint64            `json:"objects"`
+	Sequences map[string]string
+	Views     map[string]bool
+	Objects   uint64
 }
 
 // Facts are what all databases of a server have.
@@ -70,17 +75,17 @@ func readFacts(data []byte) (Facts, error) {
 	facts, name := Facts{}, ""
 	for line := range bytes.Lines(data) {
 		var item struct {
-			Database, Extension, Version, View, Table, Sequence, At string
-			Open                                                    bool
-			Rows                                                    uint64
-			Objects                                                 *uint64
+			Database, Moment, Extension, Version, View, Table, Sequence, At string
+			Open                                                            bool
+			Rows                                                            uint64
+			Written, Objects                                                *uint64
 		}
 		if err := json.Unmarshal(line, &item); err != nil {
 			return nil, fmt.Errorf("read what a database has: %w", err)
 		}
 		if item.Database != "" {
 			name = item.Database
-			facts[name] = content{Open: item.Open, Extensions: map[string]string{}, Rows: map[string]uint64{}, Sequences: map[string]string{}, Views: map[string]bool{}}
+			facts[name] = content{Moment: item.Moment, Open: item.Open, Extensions: map[string]string{}, Rows: map[string]uint64{}, Sequences: map[string]string{}, Views: map[string]bool{}}
 			continue
 		}
 		database, ok := facts[name]
@@ -95,6 +100,9 @@ func readFacts(data []byte) (Facts, error) {
 			database.Rows[item.Table] = item.Rows
 		case item.Sequence != "":
 			database.Sequences[item.Sequence] = item.At
+		case item.Written != nil:
+			database.Written = *item.Written
+			facts[name] = database
 		case item.Objects != nil:
 			database.Objects = *item.Objects
 			facts[name] = database
@@ -230,7 +238,9 @@ func compare(before, after, moved Facts) (checks []Check, problem string) {
 			old, last, now := olds[item], lasts[item], news[item]
 			switch {
 			case old == now:
-			case old != last:
+			// While somebody writes, the old server can have had something else in between. What is
+			// not there at all is still a problem.
+			case old != last, now != "" && before[item.database].Moment != after[item.database].Moment:
 				if check.State == Same {
 					check.State = Written
 				}
@@ -260,6 +270,12 @@ func compare(before, after, moved Facts) (checks []Check, problem string) {
 		checks = append(checks, check)
 	}
 	return checks, problem
+}
+
+// same reports whether nobody has written anything between two looks at the same server.
+func (f Facts) same(later Facts) bool {
+	_, problem := compare(f, f, later)
+	return problem == "" && maps.EqualFunc(f, later, func(a, b content) bool { return a.Written == b.Written })
 }
 
 // size returns how many things there are, or the sum of their numbers.
