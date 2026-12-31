@@ -23,7 +23,10 @@ updates:
           - "*"
 
   - package-ecosystem: github-actions
-    directory: /
+    # The first one stands for the workflows.
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     commit-message:
