@@ -370,7 +370,7 @@ func TestChangeFiles(t *testing.T) {
 	}
 
 	plan := b.plan(removeFiles(top, "series", "notes.txt"))
-	if !plan.GetFinal() || !strings.Contains(plan.GetWarnings()[0], "2 files are deleted, with 10 B. Only a backup") {
+	if plan.GetFinal() || len(plan.GetWarnings()) > 0 {
 		t.Errorf("plan = %v", plan)
 	}
 	if _, log := b.follow(b.begin(plan)); !slices.Contains(log, "series") || !slices.Contains(log, "notes.txt") {

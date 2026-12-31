@@ -159,17 +159,17 @@ func TestUpgradeDatabase(t *testing.T) {
 		t.Errorf("log = %s", log)
 	}
 
-	// The way back loses what the app has saved since then, so somebody has to agree.
+	// The way back is without what the app has saved since then. That stays for a while.
 	s.Engine.Insert(newData)
 	back := b.plan(undo(run))
-	if !back.GetFinal() || !strings.Contains(strings.Join(back.GetWarnings(), " "), "All that Photos has saved since then is lost.") {
+	if back.GetFinal() || !strings.Contains(strings.Join(back.GetWarnings(), " "), "What Photos has saved since then is not in it.") {
 		t.Errorf("undo = %v", back)
-	}
-	if _, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: back.GetId()})); err == nil {
-		t.Error("it goes back without asking")
 	}
 	b.undo(run)
 	b.databaseAsBefore()
+	if kept := b.onlyKept(); kept.GetTitle() != newData || kept.GetBlocked() != "" {
+		t.Errorf("kept = %v", kept)
+	}
 	if s.Engine.Rows(oldData) != 212_407 {
 		t.Errorf("the old data has %d rows", s.Engine.Rows(oldData))
 	}

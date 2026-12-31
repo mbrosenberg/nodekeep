@@ -58,6 +58,19 @@ func (v *Vault) Get(path string) map[string]string {
 	return maps.Clone(versions[len(versions)-1].values)
 }
 
+// Paths returns the secrets whose path begins with a prefix.
+func (v *Vault) Paths(prefix string) []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var paths []string
+	for path := range v.secrets {
+		if strings.HasPrefix(path, prefix) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
 // Access returns the credentials that work.
 func (v *Vault) Access() []string {
 	v.mu.Lock()

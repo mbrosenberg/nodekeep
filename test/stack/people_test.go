@@ -222,7 +222,7 @@ func TestPeople(t *testing.T) {
 		t.Errorf("GetSession() after the sign-out = %v", err)
 	}
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePerson{RemovePerson: &nodekeepv1.RemovePerson{Id: robin.GetId()}}})
-	if b.somebody("robin-exaemple") != nil {
+	if b.somebody("robin-exaemple").GetKeptUntil() == nil {
 		t.Error("the person is still there")
 	}
 	b.undo(run)
