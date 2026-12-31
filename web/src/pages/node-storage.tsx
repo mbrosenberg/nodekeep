@@ -65,7 +65,7 @@ function Disks({ disks }: { disks: Disk[] }) {
           { title: 'Used', cell: ({ disk }) => <Used disk={disk} /> },
           { title: 'For', cell: ({ disk }) => disk.uses.join(', ') },
           { title: 'Health', cell: ({ disk }) => <Health disk={disk} /> },
-          { title: '', cell: ({ disk }) => <Action disk={disk} /> },
+          { title: '', cell: ({ disk }) => <Action disk={disk} others={disks.some(({ name }) => name && name !== disk.name)} /> },
         ]}
       />
     </Section>
@@ -116,7 +116,18 @@ function trouble({ name, blocked, missing, repair }: Disk): { tone: Tone; text: 
   return repair ? { tone: 'critical', text: 'Does not work' } : { tone: 'high', text: 'Not ready yet' }
 }
 
-function Action({ disk }: { disk: Disk }) {
+const wantsOther = [DiskHealth.WEAK, DiskHealth.FAILING]
+
+/** others tells that there is another disk in use to which data can go. */
+function Action({ disk, others }: { disk: Disk; others: boolean }) {
+  // It can only be removed once no app has data on it.
+  if (disk.hasData && !disk.blocked && (disk.name || others)) {
+    return (
+      <Actions>
+        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} quiet={!wantsOther.includes(disk.health)} to="/nodes/storage/move" search={{ disk: disk.name || undefined }} />
+      </Actions>
+    )
+  }
   if (disk.name) {
     return (
       <Actions>

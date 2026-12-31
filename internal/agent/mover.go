@@ -941,6 +941,7 @@ func (m *mover) finish(ctx context.Context) error {
 		m.appSizes.at = time.Time{}
 		m.appSizes.mu.Unlock()
 	}
+	m.forgetContents()
 	return errors.Join(m.Store.RemoveFact(ctx, factMove, m.key), m.Store.Sync(ctx))
 }
 

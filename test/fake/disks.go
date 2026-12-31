@@ -113,6 +113,11 @@ func (h *Host) Unplug(name string) error {
 	if d.Open {
 		return err
 	}
+	for folder, source := range h.mounts() {
+		if source == "/dev/"+d.partition() {
+			err = errors.Join(err, h.hide(folder, d))
+		}
+	}
 	return errors.Join(err, h.remount(func(source, _ string) bool { return source == "/dev/"+d.partition() }, ""))
 }
 
@@ -306,7 +311,11 @@ func (h *Host) mountUnit(action, name string) error {
 	}
 	folder = value("Where")
 	if action == "stop" {
-		return h.remount(func(_, at string) bool { return at == folder }, "")
+		source := h.mounts()[folder]
+		if err := h.remount(func(_, at string) bool { return at == folder }, ""); err != nil || !strings.HasPrefix(source, "/dev/") {
+			return err
+		}
+		return h.hide(folder, h.disk(filepath.Base(source)))
 	}
 	target, err := os.Readlink(filepath.Join(h.Root, value("What")))
 	if err != nil {
@@ -315,5 +324,28 @@ func (h *Host) mountUnit(action, name string) error {
 	if d := h.disk(filepath.Base(target)); d.Damaged || d.Checking {
 		return errors.New("Job for " + name + " failed.")
 	}
+	if err := h.show(folder, h.disk(filepath.Base(target))); err != nil {
+		return err
+	}
 	return h.remount(func(string, string) bool { return false }, "/dev/"+filepath.Base(target)+" "+folder+" "+value("Type")+" rw 0 0\n")
+}
+
+// Unmounted returns where a file of a disk is while the disk is not mounted.
+func (h *Host) Unmounted(uuid, file string) string {
+	return filepath.Join(h.Root, "unmounted", uuid, file)
+}
+
+// hide keeps the files of a disk that is not mounted any more, and leaves an empty folder.
+func (h *Host) hide(folder string, d *Disk) error {
+	at, kept := filepath.Join(h.Root, folder), h.Unmounted(d.UUID, "")
+	return errors.Join(os.RemoveAll(kept), os.MkdirAll(filepath.Dir(kept), 0o700), os.Rename(at, kept), os.Mkdir(at, 0o755))
+}
+
+// show brings the files of a disk back that hide has kept.
+func (h *Host) show(folder string, d *Disk) error {
+	at, kept := filepath.Join(h.Root, folder), h.Unmounted(d.UUID, "")
+	if _, err := os.Stat(kept); err != nil {
+		return nil // It was never mounted.
+	}
+	return errors.Join(os.Remove(at), os.Rename(kept, at))
 }

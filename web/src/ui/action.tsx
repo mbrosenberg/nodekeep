@@ -49,6 +49,7 @@ const words = {
   'Add place': { look: 'primary', icon: 'plus' },
   'Swap places': {},
   'Use disk': { look: 'primary' },
+  'Move data': { look: 'primary' },
   Allow: {},
   Block: {},
   Unblock: {},

@@ -968,7 +968,8 @@ type HealthProblem struct {
 	// Such as "The disk “Media” is about to fail".
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Text  string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	// What it is about: the services, or the path of the file system. Empty for the others.
+	// What it is about: the services, the path of the file system, or the names of the disks in use
+	// on which apps have data. Empty for the others.
 	Subjects      []string `protobuf:"bytes,4,rep,name=subjects,proto3" json:"subjects,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1167,7 +1168,9 @@ type Disk struct {
 	Missing bool `protobuf:"varint,18,opt,name=missing,proto3" json:"missing,omitempty"`
 	// For UseDisk with the same name, which then checks the file system and mounts it. Empty if that
 	// is not what the disk needs.
-	Repair        string `protobuf:"bytes,19,opt,name=repair,proto3" json:"repair,omitempty"`
+	Repair string `protobuf:"bytes,19,opt,name=repair,proto3" json:"repair,omitempty"`
+	// Apps keep data on it. A disk in use cannot be removed then.
+	HasData       bool `protobuf:"varint,20,opt,name=has_data,json=hasData,proto3" json:"has_data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1333,6 +1336,13 @@ func (x *Disk) GetRepair() string {
 		return x.Repair
 	}
 	return ""
+}
+
+func (x *Disk) GetHasData() bool {
+	if x != nil {
+		return x.HasData
+	}
+	return false
 }
 
 // DiskPart is a file system on a disk that nobody uses.
@@ -1807,12 +1817,11 @@ func (x *GetMoveOptionsResponse) GetBackups() bool {
 
 // MovableApp is an app with data that can go to another disk.
 type MovableApp struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Parts []*MovablePart         `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
-	// What does not go with it, and why, such as "/etc/localtime belongs to Debian".
-	Stays         []string `protobuf:"bytes,4,rep,name=stays,proto3" json:"stays,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Parts         []*MovablePart         `protobuf:"bytes,3,rep,name=parts,proto3" json:"parts,omitempty"`
+	Stays         []*StayingPart         `protobuf:"bytes,4,rep,name=stays,proto3" json:"stays,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1868,11 +1877,66 @@ func (x *MovableApp) GetParts() []*MovablePart {
 	return nil
 }
 
-func (x *MovableApp) GetStays() []string {
+func (x *MovableApp) GetStays() []*StayingPart {
 	if x != nil {
 		return x.Stays
 	}
 	return nil
+}
+
+// StayingPart is what does not go with an app.
+type StayingPart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Such as "The folder /srv/music stays, because Radio uses it too."
+	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// The disk in use on which it is. Empty for all others.
+	Disk          string `protobuf:"bytes,2,opt,name=disk,proto3" json:"disk,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StayingPart) Reset() {
+	*x = StayingPart{}
+	mi := &file_nodekeep_v1_node_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StayingPart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StayingPart) ProtoMessage() {}
+
+func (x *StayingPart) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_node_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StayingPart.ProtoReflect.Descriptor instead.
+func (*StayingPart) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *StayingPart) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *StayingPart) GetDisk() string {
+	if x != nil {
+		return x.Disk
+	}
+	return ""
 }
 
 // MovablePart is a volume or a folder that belongs to the app alone.
@@ -1890,7 +1954,7 @@ type MovablePart struct {
 
 func (x *MovablePart) Reset() {
 	*x = MovablePart{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1902,7 +1966,7 @@ func (x *MovablePart) String() string {
 func (*MovablePart) ProtoMessage() {}
 
 func (x *MovablePart) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1915,7 +1979,7 @@ func (x *MovablePart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovablePart.ProtoReflect.Descriptor instead.
 func (*MovablePart) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{24}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MovablePart) GetDisk() string {
@@ -1962,7 +2026,7 @@ type MoveTarget struct {
 
 func (x *MoveTarget) Reset() {
 	*x = MoveTarget{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1974,7 +2038,7 @@ func (x *MoveTarget) String() string {
 func (*MoveTarget) ProtoMessage() {}
 
 func (x *MoveTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1987,7 +2051,7 @@ func (x *MoveTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveTarget.ProtoReflect.Descriptor instead.
 func (*MoveTarget) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *MoveTarget) GetName() string {
@@ -2074,7 +2138,7 @@ type MoveData struct {
 
 func (x *MoveData) Reset() {
 	*x = MoveData{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2086,7 +2150,7 @@ func (x *MoveData) String() string {
 func (*MoveData) ProtoMessage() {}
 
 func (x *MoveData) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2099,7 +2163,7 @@ func (x *MoveData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveData.ProtoReflect.Descriptor instead.
 func (*MoveData) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{26}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *MoveData) GetApps() []string {
@@ -2153,7 +2217,7 @@ type MovedData struct {
 
 func (x *MovedData) Reset() {
 	*x = MovedData{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[27]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2165,7 +2229,7 @@ func (x *MovedData) String() string {
 func (*MovedData) ProtoMessage() {}
 
 func (x *MovedData) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[27]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2178,7 +2242,7 @@ func (x *MovedData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovedData.ProtoReflect.Descriptor instead.
 func (*MovedData) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{27}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *MovedData) GetApp() string {
@@ -2218,7 +2282,7 @@ type RestartNode struct {
 
 func (x *RestartNode) Reset() {
 	*x = RestartNode{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[28]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +2294,7 @@ func (x *RestartNode) String() string {
 func (*RestartNode) ProtoMessage() {}
 
 func (x *RestartNode) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[28]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +2307,7 @@ func (x *RestartNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestartNode.ProtoReflect.Descriptor instead.
 func (*RestartNode) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{28}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{29}
 }
 
 // ShutDownNode turns the computer off.
@@ -2255,7 +2319,7 @@ type ShutDownNode struct {
 
 func (x *ShutDownNode) Reset() {
 	*x = ShutDownNode{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[29]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2267,7 +2331,7 @@ func (x *ShutDownNode) String() string {
 func (*ShutDownNode) ProtoMessage() {}
 
 func (x *ShutDownNode) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[29]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2280,7 +2344,7 @@ func (x *ShutDownNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutDownNode.ProtoReflect.Descriptor instead.
 func (*ShutDownNode) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{29}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{30}
 }
 
 type ChangeNode struct {
@@ -2293,7 +2357,7 @@ type ChangeNode struct {
 
 func (x *ChangeNode) Reset() {
 	*x = ChangeNode{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[30]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2305,7 +2369,7 @@ func (x *ChangeNode) String() string {
 func (*ChangeNode) ProtoMessage() {}
 
 func (x *ChangeNode) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[30]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2318,7 +2382,7 @@ func (x *ChangeNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeNode.ProtoReflect.Descriptor instead.
 func (*ChangeNode) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{30}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ChangeNode) GetHostName() string {
@@ -2346,7 +2410,7 @@ type ChangeNodeAddress struct {
 
 func (x *ChangeNodeAddress) Reset() {
 	*x = ChangeNodeAddress{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[31]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2358,7 +2422,7 @@ func (x *ChangeNodeAddress) String() string {
 func (*ChangeNodeAddress) ProtoMessage() {}
 
 func (x *ChangeNodeAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[31]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2371,7 +2435,7 @@ func (x *ChangeNodeAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeNodeAddress.ProtoReflect.Descriptor instead.
 func (*ChangeNodeAddress) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{31}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ChangeNodeAddress) GetAddressing() *NodeAddressing {
@@ -2392,7 +2456,7 @@ type AddSshKey struct {
 
 func (x *AddSshKey) Reset() {
 	*x = AddSshKey{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[32]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2404,7 +2468,7 @@ func (x *AddSshKey) String() string {
 func (*AddSshKey) ProtoMessage() {}
 
 func (x *AddSshKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[32]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2417,7 +2481,7 @@ func (x *AddSshKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddSshKey.ProtoReflect.Descriptor instead.
 func (*AddSshKey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{32}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *AddSshKey) GetUser() string {
@@ -2444,7 +2508,7 @@ type RemoveSshKey struct {
 
 func (x *RemoveSshKey) Reset() {
 	*x = RemoveSshKey{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[33]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2456,7 +2520,7 @@ func (x *RemoveSshKey) String() string {
 func (*RemoveSshKey) ProtoMessage() {}
 
 func (x *RemoveSshKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[33]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2469,7 +2533,7 @@ func (x *RemoveSshKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSshKey.ProtoReflect.Descriptor instead.
 func (*RemoveSshKey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{33}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RemoveSshKey) GetUser() string {
@@ -2496,7 +2560,7 @@ type ControlService struct {
 
 func (x *ControlService) Reset() {
 	*x = ControlService{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[34]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2508,7 +2572,7 @@ func (x *ControlService) String() string {
 func (*ControlService) ProtoMessage() {}
 
 func (x *ControlService) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[34]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2521,7 +2585,7 @@ func (x *ControlService) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlService.ProtoReflect.Descriptor instead.
 func (*ControlService) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{34}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ControlService) GetName() string {
@@ -2550,7 +2614,7 @@ type CleanUp struct {
 
 func (x *CleanUp) Reset() {
 	*x = CleanUp{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[35]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2562,7 +2626,7 @@ func (x *CleanUp) String() string {
 func (*CleanUp) ProtoMessage() {}
 
 func (x *CleanUp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[35]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2575,7 +2639,7 @@ func (x *CleanUp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CleanUp.ProtoReflect.Descriptor instead.
 func (*CleanUp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{35}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CleanUp) GetOnlyImages() bool {
@@ -2602,7 +2666,7 @@ type UseDisk struct {
 
 func (x *UseDisk) Reset() {
 	*x = UseDisk{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[36]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2614,7 +2678,7 @@ func (x *UseDisk) String() string {
 func (*UseDisk) ProtoMessage() {}
 
 func (x *UseDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[36]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2627,7 +2691,7 @@ func (x *UseDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UseDisk.ProtoReflect.Descriptor instead.
 func (*UseDisk) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{36}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *UseDisk) GetName() string {
@@ -2693,7 +2757,7 @@ type EraseDisk struct {
 
 func (x *EraseDisk) Reset() {
 	*x = EraseDisk{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[37]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2705,7 +2769,7 @@ func (x *EraseDisk) String() string {
 func (*EraseDisk) ProtoMessage() {}
 
 func (x *EraseDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[37]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2718,7 +2782,7 @@ func (x *EraseDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EraseDisk.ProtoReflect.Descriptor instead.
 func (*EraseDisk) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{37}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *EraseDisk) GetId() string {
@@ -2745,7 +2809,7 @@ type RemoveDisk struct {
 
 func (x *RemoveDisk) Reset() {
 	*x = RemoveDisk{}
-	mi := &file_nodekeep_v1_node_proto_msgTypes[38]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2757,7 +2821,7 @@ func (x *RemoveDisk) String() string {
 func (*RemoveDisk) ProtoMessage() {}
 
 func (x *RemoveDisk) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_node_proto_msgTypes[38]
+	mi := &file_nodekeep_v1_node_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2770,7 +2834,7 @@ func (x *RemoveDisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveDisk.ProtoReflect.Descriptor instead.
 func (*RemoveDisk) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{38}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *RemoveDisk) GetName() string {
@@ -2846,7 +2910,7 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x12GetStorageResponse\x12'\n" +
 	"\x05disks\x18\x01 \x03(\v2\x11.nodekeep.v1.DiskR\x05disks\x12+\n" +
 	"\x04uses\x18\x02 \x03(\v2\x17.nodekeep.v1.StorageUseR\x04uses\x125\n" +
-	"\tremovable\x18\x03 \x03(\v2\x17.nodekeep.v1.StorageUseR\tremovable\"\xcb\x05\n" +
+	"\tremovable\x18\x03 \x03(\v2\x17.nodekeep.v1.StorageUseR\tremovable\"\xe6\x05\n" +
 	"\x04Disk\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x1d\n" +
@@ -2869,7 +2933,8 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x05parts\x18\x10 \x03(\v2\x15.nodekeep.v1.DiskPartR\x05parts\x12\x18\n" +
 	"\ablocked\x18\x11 \x01(\tR\ablocked\x12\x18\n" +
 	"\amissing\x18\x12 \x01(\bR\amissing\x12\x16\n" +
-	"\x06repair\x18\x13 \x01(\tR\x06repairB\x0f\n" +
+	"\x06repair\x18\x13 \x01(\tR\x06repair\x12\x19\n" +
+	"\bhas_data\x18\x14 \x01(\bR\ahasDataB\x0f\n" +
 	"\r_worn_percentB\x16\n" +
 	"\x14_temperature_celsiusB\x12\n" +
 	"\x10_damaged_sectors\"\xa7\x01\n" +
@@ -2910,13 +2975,16 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x16GetMoveOptionsResponse\x12+\n" +
 	"\x04apps\x18\x01 \x03(\v2\x17.nodekeep.v1.MovableAppR\x04apps\x121\n" +
 	"\atargets\x18\x02 \x03(\v2\x17.nodekeep.v1.MoveTargetR\atargets\x12\x18\n" +
-	"\abackups\x18\x03 \x01(\bR\abackups\"|\n" +
+	"\abackups\x18\x03 \x01(\bR\abackups\"\x96\x01\n" +
 	"\n" +
 	"MovableApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12.\n" +
-	"\x05parts\x18\x03 \x03(\v2\x18.nodekeep.v1.MovablePartR\x05parts\x12\x14\n" +
-	"\x05stays\x18\x04 \x03(\tR\x05stays\"p\n" +
+	"\x05parts\x18\x03 \x03(\v2\x18.nodekeep.v1.MovablePartR\x05parts\x12.\n" +
+	"\x05stays\x18\x04 \x03(\v2\x18.nodekeep.v1.StayingPartR\x05stays\"5\n" +
+	"\vStayingPart\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x12\n" +
+	"\x04disk\x18\x02 \x01(\tR\x04disk\"p\n" +
 	"\vMovablePart\x12\x12\n" +
 	"\x04disk\x18\x01 \x01(\tR\x04disk\x12\"\n" +
 	"\n" +
@@ -3024,7 +3092,7 @@ func file_nodekeep_v1_node_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_nodekeep_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_nodekeep_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_nodekeep_v1_node_proto_goTypes = []any{
 	(ServiceState)(0),              // 0: nodekeep.v1.ServiceState
 	(HealthProblemKind)(0),         // 1: nodekeep.v1.HealthProblemKind
@@ -3054,25 +3122,26 @@ var file_nodekeep_v1_node_proto_goTypes = []any{
 	(*GetMoveOptionsRequest)(nil),  // 25: nodekeep.v1.GetMoveOptionsRequest
 	(*GetMoveOptionsResponse)(nil), // 26: nodekeep.v1.GetMoveOptionsResponse
 	(*MovableApp)(nil),             // 27: nodekeep.v1.MovableApp
-	(*MovablePart)(nil),            // 28: nodekeep.v1.MovablePart
-	(*MoveTarget)(nil),             // 29: nodekeep.v1.MoveTarget
-	(*MoveData)(nil),               // 30: nodekeep.v1.MoveData
-	(*MovedData)(nil),              // 31: nodekeep.v1.MovedData
-	(*RestartNode)(nil),            // 32: nodekeep.v1.RestartNode
-	(*ShutDownNode)(nil),           // 33: nodekeep.v1.ShutDownNode
-	(*ChangeNode)(nil),             // 34: nodekeep.v1.ChangeNode
-	(*ChangeNodeAddress)(nil),      // 35: nodekeep.v1.ChangeNodeAddress
-	(*AddSshKey)(nil),              // 36: nodekeep.v1.AddSshKey
-	(*RemoveSshKey)(nil),           // 37: nodekeep.v1.RemoveSshKey
-	(*ControlService)(nil),         // 38: nodekeep.v1.ControlService
-	(*CleanUp)(nil),                // 39: nodekeep.v1.CleanUp
-	(*UseDisk)(nil),                // 40: nodekeep.v1.UseDisk
-	(*EraseDisk)(nil),              // 41: nodekeep.v1.EraseDisk
-	(*RemoveDisk)(nil),             // 42: nodekeep.v1.RemoveDisk
-	(*timestamppb.Timestamp)(nil),  // 43: google.protobuf.Timestamp
+	(*StayingPart)(nil),            // 28: nodekeep.v1.StayingPart
+	(*MovablePart)(nil),            // 29: nodekeep.v1.MovablePart
+	(*MoveTarget)(nil),             // 30: nodekeep.v1.MoveTarget
+	(*MoveData)(nil),               // 31: nodekeep.v1.MoveData
+	(*MovedData)(nil),              // 32: nodekeep.v1.MovedData
+	(*RestartNode)(nil),            // 33: nodekeep.v1.RestartNode
+	(*ShutDownNode)(nil),           // 34: nodekeep.v1.ShutDownNode
+	(*ChangeNode)(nil),             // 35: nodekeep.v1.ChangeNode
+	(*ChangeNodeAddress)(nil),      // 36: nodekeep.v1.ChangeNodeAddress
+	(*AddSshKey)(nil),              // 37: nodekeep.v1.AddSshKey
+	(*RemoveSshKey)(nil),           // 38: nodekeep.v1.RemoveSshKey
+	(*ControlService)(nil),         // 39: nodekeep.v1.ControlService
+	(*CleanUp)(nil),                // 40: nodekeep.v1.CleanUp
+	(*UseDisk)(nil),                // 41: nodekeep.v1.UseDisk
+	(*EraseDisk)(nil),              // 42: nodekeep.v1.EraseDisk
+	(*RemoveDisk)(nil),             // 43: nodekeep.v1.RemoveDisk
+	(*timestamppb.Timestamp)(nil),  // 44: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_node_proto_depIdxs = []int32{
-	43, // 0: nodekeep.v1.GetNodeResponse.boot_time:type_name -> google.protobuf.Timestamp
+	44, // 0: nodekeep.v1.GetNodeResponse.boot_time:type_name -> google.protobuf.Timestamp
 	6,  // 1: nodekeep.v1.GetNodeResponse.network:type_name -> nodekeep.v1.NodeNetwork
 	8,  // 2: nodekeep.v1.GetNodeResponse.users:type_name -> nodekeep.v1.NodeUser
 	7,  // 3: nodekeep.v1.NodeNetwork.now:type_name -> nodekeep.v1.NodeAddressing
@@ -3080,7 +3149,7 @@ var file_nodekeep_v1_node_proto_depIdxs = []int32{
 	9,  // 5: nodekeep.v1.NodeUser.keys:type_name -> nodekeep.v1.SshKey
 	12, // 6: nodekeep.v1.ListServicesResponse.services:type_name -> nodekeep.v1.NodeService
 	0,  // 7: nodekeep.v1.NodeService.state:type_name -> nodekeep.v1.ServiceState
-	43, // 8: nodekeep.v1.NodeService.since:type_name -> google.protobuf.Timestamp
+	44, // 8: nodekeep.v1.NodeService.since:type_name -> google.protobuf.Timestamp
 	15, // 9: nodekeep.v1.GetHealthResponse.problems:type_name -> nodekeep.v1.HealthProblem
 	1,  // 10: nodekeep.v1.HealthProblem.kind:type_name -> nodekeep.v1.HealthProblemKind
 	18, // 11: nodekeep.v1.GetStorageResponse.disks:type_name -> nodekeep.v1.Disk
@@ -3088,22 +3157,23 @@ var file_nodekeep_v1_node_proto_depIdxs = []int32{
 	21, // 13: nodekeep.v1.GetStorageResponse.removable:type_name -> nodekeep.v1.StorageUse
 	20, // 14: nodekeep.v1.Disk.mounts:type_name -> nodekeep.v1.DiskMount
 	2,  // 15: nodekeep.v1.Disk.health:type_name -> nodekeep.v1.DiskHealth
-	43, // 16: nodekeep.v1.Disk.health_time:type_name -> google.protobuf.Timestamp
+	44, // 16: nodekeep.v1.Disk.health_time:type_name -> google.protobuf.Timestamp
 	19, // 17: nodekeep.v1.Disk.parts:type_name -> nodekeep.v1.DiskPart
 	24, // 18: nodekeep.v1.GetAppSizesResponse.sizes:type_name -> nodekeep.v1.AppSize
 	27, // 19: nodekeep.v1.GetMoveOptionsResponse.apps:type_name -> nodekeep.v1.MovableApp
-	29, // 20: nodekeep.v1.GetMoveOptionsResponse.targets:type_name -> nodekeep.v1.MoveTarget
-	28, // 21: nodekeep.v1.MovableApp.parts:type_name -> nodekeep.v1.MovablePart
-	2,  // 22: nodekeep.v1.MoveTarget.health:type_name -> nodekeep.v1.DiskHealth
-	31, // 23: nodekeep.v1.MoveData.back:type_name -> nodekeep.v1.MovedData
-	7,  // 24: nodekeep.v1.ChangeNodeAddress.addressing:type_name -> nodekeep.v1.NodeAddressing
-	3,  // 25: nodekeep.v1.ControlService.action:type_name -> nodekeep.v1.ServiceAction
-	41, // 26: nodekeep.v1.UseDisk.erase:type_name -> nodekeep.v1.EraseDisk
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	30, // 20: nodekeep.v1.GetMoveOptionsResponse.targets:type_name -> nodekeep.v1.MoveTarget
+	29, // 21: nodekeep.v1.MovableApp.parts:type_name -> nodekeep.v1.MovablePart
+	28, // 22: nodekeep.v1.MovableApp.stays:type_name -> nodekeep.v1.StayingPart
+	2,  // 23: nodekeep.v1.MoveTarget.health:type_name -> nodekeep.v1.DiskHealth
+	32, // 24: nodekeep.v1.MoveData.back:type_name -> nodekeep.v1.MovedData
+	7,  // 25: nodekeep.v1.ChangeNodeAddress.addressing:type_name -> nodekeep.v1.NodeAddressing
+	3,  // 26: nodekeep.v1.ControlService.action:type_name -> nodekeep.v1.ServiceAction
+	42, // 27: nodekeep.v1.UseDisk.erase:type_name -> nodekeep.v1.EraseDisk
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_node_proto_init() }
@@ -3113,8 +3183,8 @@ func file_nodekeep_v1_node_proto_init() {
 	}
 	file_nodekeep_v1_node_proto_msgTypes[14].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[15].OneofWrappers = []any{}
-	file_nodekeep_v1_node_proto_msgTypes[24].OneofWrappers = []any{}
-	file_nodekeep_v1_node_proto_msgTypes[36].OneofWrappers = []any{
+	file_nodekeep_v1_node_proto_msgTypes[25].OneofWrappers = []any{}
+	file_nodekeep_v1_node_proto_msgTypes[37].OneofWrappers = []any{
 		(*UseDisk_Erase)(nil),
 		(*UseDisk_Keep)(nil),
 	}
@@ -3124,7 +3194,7 @@ func file_nodekeep_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_node_proto_rawDesc), len(file_nodekeep_v1_node_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   39,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

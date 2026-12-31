@@ -182,7 +182,7 @@ func TestMoveData(t *testing.T) {
 	}
 	b.photosWork()
 	b.isTidy()
-	b.plan(removeDisk("films"))
+	b.must(removeDisk("films"))
 }
 
 // TestMoveDataWithBackup checks that a backup comes first, and that later ones have the files too.
@@ -405,31 +405,12 @@ func TestOldContainersStart(t *testing.T) {
 	}
 }
 
-// lose takes the disk films away, with its files.
-func (s *Stack) lose(b *browser) (bring func()) {
-	b.Helper()
-	s.unplug(b)
-	aside := filepath.Join(b.TempDir(), "films")
-	if err := errors.Join(os.Rename(s.place("/srv/films"), aside), os.MkdirAll(s.place("/srv/films"), 0o755)); err != nil {
-		b.Fatal(err)
-	}
-	return func() {
-		b.Helper()
-		s.replug(b)
-		s.holdDisks(b)
-		if err := errors.Join(os.RemoveAll(s.place("/srv/films")), os.Rename(aside, s.place("/srv/films"))); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 // TestDiskIsGone goes on with the old copy when the disk with the data does not come back.
 func TestDiskIsGone(t *testing.T) {
 	s, b := withData(t)
 	run := b.must(moveData("films", "photos"))
 	put(t, s.place(volumeOnFilms+"/new.txt"), "new")
-	bring := s.lose(b)
-	s.holdDisks(b)
+	s.unplug(b)
 	b.eventually("the app stands still", func() bool { s.holdDisks(b); return !s.Engine.Runs("photos-db") })
 	b.quiet()
 	plan := b.plan(undo(run))
@@ -445,7 +426,8 @@ func TestDiskIsGone(t *testing.T) {
 	b.eventually("the app works", func() bool { return s.Engine.Runs("photos-db") })
 
 	// What only the disk has does not go by itself.
-	bring()
+	s.replug(b)
+	s.holdDisks(b)
 	if err := s.Agent.TidyMoves(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +452,7 @@ func TestDiskIsGone(t *testing.T) {
 func TestDiskGoesWhileItMoves(t *testing.T) {
 	s, b := withData(t)
 	b.killDuring(moveData("films", "photos"), before("docker DELETE", "/volumes/photos_data"))
-	bring := s.lose(b)
+	s.unplug(b)
 	b.restart(nil)
 	b.eventually("the repair waits", func() bool {
 		owed := s.changes.Owed()
@@ -488,7 +470,8 @@ func TestDiskGoesWhileItMoves(t *testing.T) {
 		t.Errorf("the picture = %q", got)
 	}
 	b.photosWork()
-	bring()
+	s.replug(b)
+	s.holdDisks(b)
 }
 
 // TestOldCopyGoes checks that an old copy goes after a while, and that an undo works without it.
@@ -556,6 +539,37 @@ func TestTwoMoves(t *testing.T) {
 		t.Errorf("run = %v", run)
 	}
 	b.isMoved()
+}
+
+// TestFailingDiskAsksToMove checks that the note of a disk leads to its data only while there is some.
+func TestFailingDiskAsksToMove(t *testing.T) {
+	s, b := withData(t)
+	s.Host.SetSmart("/dev/sdb", failing)
+	note := func() *nodekeepv1.HealthProblem {
+		t.Helper()
+		b.disk("/srv/films") // The page asks the disk how it is.
+		response, err := b.api.GetHealth(t.Context(), connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(response.Msg.GetProblems(), func(problem *nodekeepv1.HealthProblem) bool {
+			return problem.GetKind() == nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS
+		})
+		return response.Msg.GetProblems()[i]
+	}
+	if got := note(); len(got.GetSubjects()) > 0 || !strings.Contains(got.GetText(), "Back up now") {
+		t.Errorf("problem = %v", got)
+	}
+	if b.disk("/srv/films").GetHasData() || !b.disk("/").GetHasData() {
+		t.Error("the data is not on the disk of the system")
+	}
+	b.must(moveData("films", "photos"))
+	if !b.disk("/srv/films").GetHasData() {
+		t.Error("the data is not on the disk")
+	}
+	if got := note(); !slices.Equal(got.GetSubjects(), []string{"films"}) || !strings.HasSuffix(got.GetText(), "Photos keeps data on it. Move the data to another disk, and replace this one.") {
+		t.Errorf("problem = %v", got)
+	}
 }
 
 func TestMoveOptions(t *testing.T) {

@@ -88,7 +88,7 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 			if len(named[i]) > 1 || len(found[i].Mounts) > 1 { // It is only a part of the disk.
 				item.SizeBytes = disk.Systems[used.UUID]
 			}
-			item.Name, item.DisplayName, item.Uses = name, titleOf(name), s.usesOf(h, table, item)
+			item.Name, item.DisplayName, item.Uses, item.HasData = name, titleOf(name), s.usesOf(h, table, item), h.hasAppsOn(name)
 			if trouble := s.troubleOf(ctx, name, used); trouble != nil {
 				item.Blocked, item.Uses, item.Mounts = trouble.reason, s.usesOfLost(ctx, h, name), nil
 				if trouble.broken {
@@ -124,6 +124,7 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 		if disk.System() {
 			// Nearly everything is there, so the names would say nothing.
 			_, release := s.Host.Name()
+			item.HasData = slices.ContainsFunc(h.users, func(user folderUser) bool { return user.app != "" && !user.reads && table.Same(user.folder, "/") })
 			item.Uses = append(strings.Fields(release)[:min(1, len(strings.Fields(release)))], usesOfSystem(len(h.apps), slices.Contains(item.GetUses(), "Backups"))...)
 		}
 		item.DisplayName = cmp.Or(displayName(item, disk), disk.Title)

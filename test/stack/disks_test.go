@@ -238,6 +238,9 @@ func TestDiskInUse(t *testing.T) {
 	}
 	// A volume of Docker can be on a disk too, and an app can wait for one without a container.
 	b.must(keepDisk("portable", portable))
+	if err := os.Mkdir(filepath.Join(b.stack.Host.Root, "srv/portable/links"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: "services:\n  web:\n    image: ghcr.io/example/links:1.0.0\n    volumes: [data:/data]\nvolumes:\n  data:\n    driver_opts: {type: none, o: bind, device: /srv/portable/links}\n"}))
 	if got := b.refused(removeDisk("portable")); !strings.Contains(got, "Links uses this disk") {
 		t.Errorf("refused = %q", got)
@@ -715,8 +718,7 @@ func TestLinkOnDisk(t *testing.T) {
 	s.holdDisks(b)
 	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
 	b.quiet()
-	link := filepath.Join(s.Host.Root, "srv/films/holidays")
-	if err := os.Symlink("/etc", link); err != nil {
+	if err := os.Symlink("/etc", s.Host.Unmounted(films, "holidays")); err != nil {
 		t.Fatal(err)
 	}
 	s.replug(b)
@@ -736,7 +738,7 @@ func TestLinkOnDisk(t *testing.T) {
 			t.Errorf("refused = %q", got)
 		}
 	}
-	if err := os.Remove(link); err != nil {
+	if err := os.Remove(filepath.Join(s.Host.Root, "srv/films/holidays")); err != nil {
 		t.Fatal(err)
 	}
 	s.holdDisks(b)

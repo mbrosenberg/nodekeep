@@ -109,7 +109,8 @@ message HealthProblem {
   // Such as "The disk “Media” is about to fail".
   string title = 2;
   string text = 3;
-  // What it is about: the services, or the path of the file system. Empty for the others.
+  // What it is about: the services, the path of the file system, or the names of the disks in use
+  // on which apps have data. Empty for the others.
   repeated string subjects = 4;
 }
 
@@ -174,6 +175,8 @@ message Disk {
   // For UseDisk with the same name, which then checks the file system and mounts it. Empty if that
   // is not what the disk needs.
   string repair = 19;
+  // Apps keep data on it. A disk in use cannot be removed then.
+  bool has_data = 20;
 }
 
 // DiskPart is a file system on a disk that nobody uses.
@@ -249,8 +252,15 @@ message MovableApp {
   string name = 1;
   string title = 2;
   repeated MovablePart parts = 3;
-  // What does not go with it, and why, such as "/etc/localtime belongs to Debian".
-  repeated string stays = 4;
+  repeated StayingPart stays = 4;
+}
+
+// StayingPart is what does not go with an app.
+message StayingPart {
+  // Such as "The folder /srv/music stays, because Radio uses it too."
+  string text = 1;
+  // The disk in use on which it is. Empty for all others.
+  string disk = 2;
 }
 
 // MovablePart is a volume or a folder that belongs to the app alone.

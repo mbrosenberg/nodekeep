@@ -1,0 +1,94 @@
+import { expect, test } from '@playwright/test'
+import { ended, ok, signIn } from './node'
+
+test('moves the data of an app to another disk, and back', async ({ page }) => {
+  await signIn(page, '/nodes/storage')
+  await page.getByRole('link', { name: 'Use disk Example Films' }).click()
+  await page.getByRole('radio', { name: /^Keep what is on it/ }).check()
+  await page.getByRole('textbox', { name: 'Name' }).fill('media')
+  await page.getByRole('button', { name: 'Use disk' }).click()
+  await ended(page, 'Use the USB disk as media')
+  await ok(page)
+
+  await page.getByRole('link', { name: 'Move data from System' }).click()
+  const photos = page.getByRole('checkbox', { name: /^Photos/ })
+  await photos.check()
+  await expect(page.getByText(/ of database$/)).toBeVisible()
+  await expect(page.getByRole('radio', { name: /^Media.* free, health is good/ })).toBeChecked()
+  await expect(page.getByRole('region', { name: 'Space on Media' })).toContainText(/Now.*After/)
+  const steps = page.getByRole('table', { name: 'What happens' })
+  await expect(steps.getByRole('row', { name: /Stop Photos, copy the rest/ })).toContainText('Photos does not answer')
+  await expect(page.getByText('There is no place for backups')).toBeVisible()
+  const move = page.getByRole('button', { name: 'Move data' })
+  await photos.uncheck()
+  await expect(move).toBeDisabled()
+  await photos.check()
+  await move.click()
+  await ended(page, 'Move the data of Photos to Media')
+  await ok(page)
+
+  // The disk has the data now, and the other one an old copy.
+  const media = page.getByRole('row', { name: /Example Films/ })
+  await expect(media).toContainText('Photos')
+  await expect(media.getByRole('button', { name: 'Remove Media' })).toHaveCount(0)
+  await expect(page.getByText('Old copies of moved data')).toBeVisible()
+  await media.getByRole('link', { name: 'Move data from Media' }).click()
+  await expect(page.getByRole('checkbox', { name: /^Photos/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  await page.goto('/history')
+  await page.getByRole('link', { name: /Move the data of Photos to Media/ }).first().click()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await ended(page, 'Undo: Move the data of Photos to Media')
+  await page.goto('/nodes/storage')
+  await page.getByRole('button', { name: 'Remove Media' }).click()
+  await ended(page, 'Remove the disk media')
+})
+
+test('saves the data of a disk that is about to fail', async ({ page }) => {
+  await page.route('**/GetHealth', (route) =>
+    route.fulfill({
+      json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Films and Photos keep data on it. Move the data to another disk, and replace this one.', subjects: ['media'] }] },
+    }),
+  )
+  const gigabytes = (number: number) => String(number * 2 ** 30)
+  await page.route('**/GetMoveOptions*', (route) =>
+    route.fulfill({
+      json: {
+        apps: [
+          { name: 'films', title: 'Films', parts: [{ disk: 'media', sizeBytes: gigabytes(571) }], stays: [{ text: 'The folder /srv/media/music stays, because Radio uses it too.', disk: 'media' }] },
+          { name: 'photos', title: 'Photos', parts: [{ disk: 'media', sizeBytes: gigabytes(274) }, { disk: 'media', sizeBytes: gigabytes(3), database: true }] },
+          { name: 'radio', title: 'Radio', stays: [{ text: 'The folder /srv/media/music stays, because Films uses it too.', disk: 'media' }] },
+          { name: 'wiki', title: 'Wiki', parts: [{ sizeBytes: gigabytes(1) }] },
+        ],
+        targets: [
+          { displayName: 'System', title: 'NVMe disk', usedBytes: gigabytes(151), totalBytes: gigabytes(238), freeBytes: gigabytes(77), health: 'DISK_HEALTH_GOOD', bytesPerSecond: String(500 * 2 ** 20) },
+          { name: 'archive', displayName: 'Archive', title: 'USB disk', totalBytes: gigabytes(1863), freeBytes: gigabytes(1853), health: 'DISK_HEALTH_GOOD', bytesPerSecond: String(100 * 2 ** 20) },
+          { name: 'media', displayName: 'Media', title: 'USB disk', usedBytes: gigabytes(848), totalBytes: gigabytes(932), freeBytes: gigabytes(74), health: 'DISK_HEALTH_FAILING', bytesPerSecond: String(100 * 2 ** 20) },
+          { name: 'stick', displayName: 'Stick', title: 'USB disk', blocked: 'Its file system exFAT knows neither owners nor rights, and most apps need both.' },
+        ],
+        backups: true,
+      },
+    }),
+  )
+  await signIn(page)
+  await page.getByRole('link', { name: 'Move data: The disk “Media” is about to fail' }).click()
+  const what = page.getByRole('region', { name: 'What', exact: true })
+  await expect(what.getByRole('checkbox', { name: /^Films 571 GB of files/ })).toBeChecked()
+  await expect(what.getByRole('checkbox', { name: /^Photos 274 GB of files, 3.0 GB of database/ })).toBeChecked()
+  await expect(what.getByRole('checkbox')).toHaveCount(2)
+  await expect(what.getByText('The folder /srv/media/music stays, because Films uses it too.')).toBeVisible()
+  await expect(page.getByRole('radio', { name: /^Stick/ })).toBeDisabled()
+
+  const move = page.getByRole('button', { name: 'Move data' })
+  await page.getByRole('radio', { name: /^System/ }).check()
+  await expect(page.getByText('There is not enough space on System')).toBeVisible()
+  await expect(move).toBeDisabled()
+  await page.getByRole('radio', { name: /^Archive/ }).check()
+  await expect(move).toBeEnabled()
+  await expect(page.getByRole('region', { name: 'Space on Media' })).toContainText('After0 B of 932 GB')
+  const steps = page.getByRole('table', { name: 'What happens' })
+  await expect(steps.getByRole('row')).toHaveCount(6)
+  await expect(steps.getByRole('row', { name: /Copy while the apps run/ })).toContainText('2 h 30 min')
+  await expect(steps.getByRole('row', { name: /Stop both, copy the rest/ })).toContainText('Films and Photos do not answer')
+})

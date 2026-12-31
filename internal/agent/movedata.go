@@ -74,7 +74,13 @@ type dataLook struct {
 	// parts can go to another disk, and stays says what cannot, both by the name of the app. lost
 	// are the parts on a disk that does not work right now.
 	parts, lost map[string][]appPart
-	stays       map[string][]string
+	stays       map[string][]staying
+}
+
+// staying is what does not go with an app.
+type staying struct {
+	text string
+	disk string // the name of the disk in use on which it is, or empty
 }
 
 // lookAtData finds out which data can go to another disk. read asks the disks how they are.
@@ -83,7 +89,7 @@ func (s *service) lookAtData(ctx context.Context, read bool) (*dataLook, error) 
 	if err != nil {
 		return nil, err
 	}
-	look := &dataLook{holdings: h, definitions: map[string]apps.Definition{}, trouble: map[string]*diskTrouble{}, parts: map[string][]appPart{}, lost: map[string][]appPart{}, stays: map[string][]string{}}
+	look := &dataLook{holdings: h, definitions: map[string]apps.Definition{}, trouble: map[string]*diskTrouble{}, parts: map[string][]appPart{}, lost: map[string][]appPart{}, stays: map[string][]staying{}}
 	if look.table, err = s.System.MountTable(); err != nil {
 		return nil, err
 	}
@@ -99,7 +105,7 @@ func (s *service) lookAtData(ctx context.Context, read bool) (*dataLook, error) 
 			return nil, err
 		}
 		if err != nil {
-			look.stays[name] = []string{"Nodekeep cannot read its compose.yaml right now. " + text.Sentence(err.Error())}
+			look.stays[name] = []staying{{text: "Nodekeep cannot read its compose.yaml right now. " + text.Sentence(err.Error())}}
 			continue
 		}
 		look.definitions[name] = definition
@@ -133,18 +139,28 @@ func (l *dataLook) add(part appPart) {
 	part.disk = name
 	switch trouble := l.trouble[name]; {
 	case !known:
-		l.stay(part.app, part.title(), "is on a disk that is not in use here")
+		l.stay(part.app, part.title(), part.path, "is on a disk that is not in use here")
 	case trouble != nil:
 		l.lost[part.app] = append(l.lost[part.app], part)
-		l.stay(part.app, part.title(), "is on the disk "+name+", which "+trouble.state)
+		l.stay(part.app, part.title(), part.path, "is on the disk "+name+", which "+trouble.state)
 	default:
 		part.whole = l.table.At(part.path) == part.path
 		l.parts[part.app] = append(l.parts[part.app], part)
 	}
 }
 
-func (l *dataLook) stay(app, what, why string) {
-	l.stays[app] = append(l.stays[app], text.Capitalize(what)+" "+why+".")
+func (l *dataLook) stay(app, what, path, why string) {
+	disk, _ := l.diskOf(path)
+	l.stays[app] = append(l.stays[app], staying{text.Capitalize(what) + " " + why + ".", disk})
+}
+
+// whatStays says what does not go with an app.
+func (l *dataLook) whatStays(app string) []string {
+	var sentences []string
+	for _, stays := range l.stays[app] {
+		sentences = append(sentences, stays.text)
+	}
+	return sentences
 }
 
 // databaseIn reports whether a container with a database uses a part.
@@ -186,15 +202,15 @@ func (s *service) lookAtVolumes(look *dataLook, app string, containers []docker.
 		}
 		switch {
 		case volume.External:
-			look.stay(app, what, "is older than the app, and not its own")
+			look.stay(app, what, part.path, "is older than the app, and not its own")
 		case volume.Placed:
-			look.stay(app, what, "is where compose.yaml says")
+			look.stay(app, what, part.path, "is where compose.yaml says")
 		case found.Folder == "":
-			look.stay(app, what, "has its files somewhere else already")
+			look.stay(app, what, part.path, "has its files somewhere else already")
 		case other != "":
-			look.stay(app, what, "stays, because "+other+" uses it too")
+			look.stay(app, what, part.path, "stays, because "+other+" uses it too")
 		case !part.placed && look.table.At(part.path) != look.table.At(dockerFolder(part.path)):
-			look.stay(app, what, "stays, because Docker has a disk of its own for volumes")
+			look.stay(app, what, part.path, "stays, because Docker has a disk of its own for volumes")
 		default:
 			look.add(part)
 		}
@@ -220,7 +236,7 @@ func (s *service) lookAtFolders(look *dataLook, app string) {
 		what := "the folder " + folder.Path
 		stay := func(why string) {
 			left = append(left, folder.Path)
-			look.stay(app, what, why)
+			look.stay(app, what, folder.Path, why)
 		}
 		part := appPart{app: app, folder: definition.Placement.Named(folder.Path), path: folder.Path}
 		part.database = look.databaseIn(app, func(c docker.Container) bool { return slices.Contains(c.Folders, folder.Path) })
@@ -412,7 +428,7 @@ func (s *service) planMoveData(ctx context.Context, user store.User, c *nodekeep
 				warnings = append(warnings, "Programs of the node, such as a file share, find "+part.path+" at "+to+" then.")
 			}
 		}
-		warnings = append(warnings, look.stays[name]...)
+		warnings = append(warnings, look.whatStays(name)...)
 	}
 	if len(m.move.Items) == 0 {
 		if !there && len(warnings) == 0 {
@@ -451,7 +467,7 @@ func (s *service) planMoveBack(ctx context.Context, user store.User, look *dataL
 		parts := slices.Concat(here, look.lost[moved.GetApp()])
 		i := slices.IndexFunc(parts, func(part appPart) bool { return part.is(moved) })
 		if i < 0 {
-			return nil, fault.Newf("Nodekeep cannot bring %s of %s back. %s", cmp.Or(moved.GetVolume(), moved.GetFolder()), look.apps[moved.GetApp()].Title, cmp.Or(strings.Join(look.stays[moved.GetApp()], " "), "The app does not use it any more."))
+			return nil, fault.Newf("Nodekeep cannot bring %s of %s back. %s", cmp.Or(moved.GetVolume(), moved.GetFolder()), look.apps[moved.GetApp()].Title, cmp.Or(strings.Join(look.whatStays(moved.GetApp()), " "), "The app does not use it any more."))
 		}
 		part, away, place := parts[i], i >= len(here), moved.GetPlace()
 		if part.place() == place {
@@ -649,7 +665,10 @@ func (s *service) GetMoveOptions(ctx context.Context, req *connect.Request[nodek
 	}
 	response := &nodekeepv1.GetMoveOptionsResponse{Backups: len(look.places.all()) > 0}
 	for name, app := range look.apps {
-		item := &nodekeepv1.MovableApp{Name: name, Title: app.Title, Stays: look.stays[name]}
+		item := &nodekeepv1.MovableApp{Name: name, Title: app.Title}
+		for _, stays := range look.stays[name] {
+			item.Stays = append(item.Stays, &nodekeepv1.StayingPart{Text: stays.text, Disk: stays.disk})
+		}
 		for _, part := range look.parts[name] {
 			movable := &nodekeepv1.MovablePart{Disk: part.disk, Database: part.database}
 			if req.Msg.GetSizes() {
