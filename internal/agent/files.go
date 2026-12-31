@@ -377,9 +377,11 @@ func (s *service) ListFiles(ctx context.Context, req *connect.Request[nodekeepv1
 	}
 	users, _ := p.usersAt(folder)
 	if user := databaseOf(users); user != nil {
-		response.Database = &nodekeepv1.RunningDatabase{Workload: user.app, Container: user.container.Name}
-		if service, ok := platform.Find(user.container.Stack); ok {
-			response.Database.Workload = service.Name
+		response.Database = &nodekeepv1.RunningDatabase{Container: user.container.Name}
+		stack := user.container.Stack
+		_, isApp := p.apps[stack]
+		if _, isService := platform.Find(stack); isApp || isService {
+			response.Database.Workload = stack
 		}
 	}
 	for _, user := range users {

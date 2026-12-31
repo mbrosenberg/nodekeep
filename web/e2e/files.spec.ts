@@ -237,6 +237,21 @@ test('only shows the files of a database that runs', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0)
 })
 
+test('says why the files of a disk are not there', async ({ page }) => {
+  await page.route('**/ListFilePlaces', async (route) => {
+    const response = await route.fetch()
+    const places = await response.json()
+    places.disks?.unshift({ title: 'Archive', path: { folder: '/srv/archive' }, sizeBytes: '2000000000000', blocked: 'It is not connected.' })
+    await route.fulfill({ response, json: places })
+  })
+  await signIn(page, '/files?folder=/srv/archive&path=films')
+  await expect(page.getByText('Archive cannot be used right now')).toBeVisible()
+  await expect(page.getByRole('main')).toContainText('It is not connected.')
+  await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Show the disks' }).click()
+  await expect(page).toHaveURL(/\/nodes\/storage$/)
+})
+
 test('shows the places first on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, '/files')
