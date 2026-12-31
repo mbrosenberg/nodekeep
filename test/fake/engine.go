@@ -672,21 +672,23 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 		respond(w, http.StatusCreated, e.describe(body.Name))
 		return
 	}
+	entries, _ := os.ReadDir(e.Volumes)
 	if name == "" {
 		volumes := []map[string]any{}
-		entries, _ := os.ReadDir(e.Volumes)
 		for _, entry := range entries {
 			volumes = append(volumes, e.describe(entry.Name()))
 		}
 		respond(w, http.StatusOK, map[string]any{"Volumes": volumes})
 		return
 	}
-	if _, err := os.Stat(filepath.Join(e.Volumes, name)); err != nil {
+	// Only a name from the folder becomes a part of a path.
+	i := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == name })
+	if i < 0 {
 		respond(w, http.StatusNotFound, map[string]string{"message": "no such volume"})
 		return
 	}
 	if r.Method == http.MethodDelete {
-		_ = os.RemoveAll(filepath.Join(e.Volumes, name))
+		_ = os.RemoveAll(filepath.Join(e.Volumes, entries[i].Name()))
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
