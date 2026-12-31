@@ -2,6 +2,7 @@ package text
 
 import (
 	"testing"
+	"time"
 )
 
 func TestCleanRemovesWhatCannotBeSeen(t *testing.T) {
@@ -31,6 +32,36 @@ func TestCleanRemovesWhatCannotBeSeen(t *testing.T) {
 	for _, r := range "a \u00e9\u4e2d\U0001f600" {
 		if Unprintable(r) {
 			t.Errorf("Unprintable(%U) = true", r)
+		}
+	}
+}
+
+func TestList(t *testing.T) {
+	for want, items := range map[string][]string{
+		"":                          nil,
+		"Photos":                    {"Photos"},
+		"Photos and Wiki":           {"Photos", "Wiki"},
+		"Photos, Recipes, and Wiki": {"Photos", "Recipes", "Wiki"},
+		"a, b, c, d, e, and f":      {"a", "b", "c", "d", "e", "f"},
+		"a, b, c, d, e, and 2 more": {"a", "b", "c", "d", "e", "f", "g"},
+	} {
+		if got := List(items); got != want {
+			t.Errorf("List(%q) = %q, want %q", items, got, want)
+		}
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for long, want := range map[time.Duration]string{
+		20 * time.Second:                "less than a minute",
+		time.Minute:                     "1 minute",
+		14*time.Minute + 20*time.Second: "14 minutes",
+		119 * time.Minute:               "119 minutes",
+		200 * time.Minute:               "3 hours",
+		50 * time.Hour:                  "2 days",
+	} {
+		if got := Duration(long); got != want {
+			t.Errorf("Duration(%s) = %q, want %q", long, got, want)
 		}
 	}
 }
