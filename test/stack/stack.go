@@ -28,6 +28,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/email"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/hardening"
@@ -68,6 +69,7 @@ type Stack struct {
 	Internet *fake.Internet
 	Home     *fake.Home
 	VPN      *fake.Tailscale
+	Mail     *fake.MailServer
 	Store    *store.Store
 	Agent    *agent.Server
 
@@ -79,6 +81,8 @@ type Stack struct {
 	stop                []func()
 	// dir has the files of the agent.
 	dir string
+	// relay is where apps hand over their emails.
+	relay relay
 	// life is that of the agent.
 	life *life
 	// terminalTime is how long the terminal of the node stays on, and terminalCheck how often the
@@ -96,7 +100,7 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Mail: fake.NewMailServer(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second}
 	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
@@ -166,7 +170,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		return err
 	}
 	db := s.Store
-	life.stop = append(life.stop, func() { _ = db.Close() }, end)
+	life.stop = append(life.stop, func() { _ = db.Close() }, s.relay.end, end)
 	bus, node := &events.Bus{}, &system.System{Runner: host, Root: s.Host.Root, Statfs: s.Host.Statfs}
 	changes, err := change.NewEngine(ctx, s.Store, bus, node.Boot())
 	if err != nil {
@@ -192,7 +196,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		return err
 	}
 	messenger := messages.New(s.Store, services.Vault, services.FindName)
-	messenger.HTTP = internet
+	messenger.HTTP, messenger.Mail = internet, email.Sender{Dial: s.Mail.Dial, TLS: s.Mail.TLS}
 	collector := hostinfo.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
 	go recorder.Run(alive)
@@ -226,10 +230,10 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		StrainTime: 10 * time.Minute, // The memory is that of this computer, which may be short of it for a moment.
 		Firewall:   &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Names:      known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},
-		Scanner:    scanner,
-		Signed:     &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
-		VPN:        tailscale,
-		Messages:   messenger,
+		Scanner:  scanner,
+		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
+		VPN:      tailscale,
+		Messages: messenger, ListenEmail: s.relay.listen, RelayPause: 50 * time.Millisecond,
 		Updater:    &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
 		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck,
 		System: node, Runner: host, Socket: s.Socket, TempDir: dir,
@@ -257,6 +261,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	life.stop = append(life.stop, func() { _ = srv.Close() })
 	go every(alive, changes.Retry)
 	go every(alive, backups.Wake)
+	go every(alive, srv.HoldEmail)
 	return nil
 }
 

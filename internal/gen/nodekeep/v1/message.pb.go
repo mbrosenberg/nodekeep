@@ -27,8 +27,8 @@ type MessageSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Address of a topic of ntfy, for push messages. Empty for none.
 	PushAddress string `protobuf:"bytes,1,opt,name=push_address,json=pushAddress,proto3" json:"push_address,omitempty"`
-	// Absent for no emails.
-	Email *EmailServer `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	// Address that gets them by email, for which there has to be a mail server. Empty for none.
+	EmailTo string `protobuf:"bytes,5,opt,name=email_to,json=emailTo,proto3" json:"email_to,omitempty"`
 	// Names of the kinds that the user does not want.
 	Muted []string `protobuf:"bytes,3,rep,name=muted,proto3" json:"muted,omitempty"`
 	// Address of a service that tells the user if the calls of the node stop. Empty for none.
@@ -74,11 +74,11 @@ func (x *MessageSettings) GetPushAddress() string {
 	return ""
 }
 
-func (x *MessageSettings) GetEmail() *EmailServer {
+func (x *MessageSettings) GetEmailTo() string {
 	if x != nil {
-		return x.Email
+		return x.EmailTo
 	}
-	return nil
+	return ""
 }
 
 func (x *MessageSettings) GetMuted() []string {
@@ -95,100 +95,20 @@ func (x *MessageSettings) GetSignOfLifeAddress() string {
 	return ""
 }
 
-// EmailServer sends messages by email.
-type EmailServer struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Host  string                 `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
-	Port  int32                  `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
-	// Empty if the server asks for none.
-	User string `protobuf:"bytes,3,opt,name=user,proto3" json:"user,omitempty"`
-	// Addresses of the sender and of the user.
-	From          string `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`
-	To            string `protobuf:"bytes,5,opt,name=to,proto3" json:"to,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EmailServer) Reset() {
-	*x = EmailServer{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EmailServer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EmailServer) ProtoMessage() {}
-
-func (x *EmailServer) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EmailServer.ProtoReflect.Descriptor instead.
-func (*EmailServer) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *EmailServer) GetHost() string {
-	if x != nil {
-		return x.Host
-	}
-	return ""
-}
-
-func (x *EmailServer) GetPort() int32 {
-	if x != nil {
-		return x.Port
-	}
-	return 0
-}
-
-func (x *EmailServer) GetUser() string {
-	if x != nil {
-		return x.User
-	}
-	return ""
-}
-
-func (x *EmailServer) GetFrom() string {
-	if x != nil {
-		return x.From
-	}
-	return ""
-}
-
-func (x *EmailServer) GetTo() string {
-	if x != nil {
-		return x.To
-	}
-	return ""
-}
-
 // SetMessages replaces the settings. Without a place in them, no messages are sent any more,
 // and without an address for it, nobody gets a sign of life.
 type SetMessages struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Settings *MessageSettings       `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
-	// Empty to keep the ones from before, as long as the server is the same.
+	// Empty to keep the one from before, as long as the topic is the same.
 	PushToken     string `protobuf:"bytes,2,opt,name=push_token,json=pushToken,proto3" json:"push_token,omitempty"`
-	EmailPassword string `protobuf:"bytes,3,opt,name=email_password,json=emailPassword,proto3" json:"email_password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SetMessages) Reset() {
 	*x = SetMessages{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -200,7 +120,7 @@ func (x *SetMessages) String() string {
 func (*SetMessages) ProtoMessage() {}
 
 func (x *SetMessages) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -213,7 +133,7 @@ func (x *SetMessages) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMessages.ProtoReflect.Descriptor instead.
 func (*SetMessages) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *SetMessages) GetSettings() *MessageSettings {
@@ -230,13 +150,6 @@ func (x *SetMessages) GetPushToken() string {
 	return ""
 }
 
-func (x *SetMessages) GetEmailPassword() string {
-	if x != nil {
-		return x.EmailPassword
-	}
-	return ""
-}
-
 // SendMessage sends one to the user, for example from a playbook.
 type SendMessage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -248,7 +161,7 @@ type SendMessage struct {
 
 func (x *SendMessage) Reset() {
 	*x = SendMessage{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -260,7 +173,7 @@ func (x *SendMessage) String() string {
 func (*SendMessage) ProtoMessage() {}
 
 func (x *SendMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -273,7 +186,7 @@ func (x *SendMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessage.ProtoReflect.Descriptor instead.
 func (*SendMessage) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SendMessage) GetTitle() string {
@@ -298,7 +211,7 @@ type GetMessagesRequest struct {
 
 func (x *GetMessagesRequest) Reset() {
 	*x = GetMessagesRequest{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -310,7 +223,7 @@ func (x *GetMessagesRequest) String() string {
 func (*GetMessagesRequest) ProtoMessage() {}
 
 func (x *GetMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -323,14 +236,15 @@ func (x *GetMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessagesRequest.ProtoReflect.Descriptor instead.
 func (*GetMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{3}
 }
 
 type GetMessagesResponse struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Settings         *MessageSettings       `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
-	HasPushToken     bool                   `protobuf:"varint,2,opt,name=has_push_token,json=hasPushToken,proto3" json:"has_push_token,omitempty"`
-	HasEmailPassword bool                   `protobuf:"varint,3,opt,name=has_email_password,json=hasEmailPassword,proto3" json:"has_email_password,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Settings     *MessageSettings       `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
+	HasPushToken bool                   `protobuf:"varint,2,opt,name=has_push_token,json=hasPushToken,proto3" json:"has_push_token,omitempty"`
+	// Whether there is a mail server that can send messages.
+	HasMailServer bool `protobuf:"varint,10,opt,name=has_mail_server,json=hasMailServer,proto3" json:"has_mail_server,omitempty"`
 	// What messages can be about.
 	Kinds []*MessageKind `protobuf:"bytes,4,rep,name=kinds,proto3" json:"kinds,omitempty"`
 	// Why the last message has not arrived everywhere. Empty if it has.
@@ -347,7 +261,7 @@ type GetMessagesResponse struct {
 
 func (x *GetMessagesResponse) Reset() {
 	*x = GetMessagesResponse{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -359,7 +273,7 @@ func (x *GetMessagesResponse) String() string {
 func (*GetMessagesResponse) ProtoMessage() {}
 
 func (x *GetMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -372,7 +286,7 @@ func (x *GetMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessagesResponse.ProtoReflect.Descriptor instead.
 func (*GetMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetMessagesResponse) GetSettings() *MessageSettings {
@@ -389,9 +303,9 @@ func (x *GetMessagesResponse) GetHasPushToken() bool {
 	return false
 }
 
-func (x *GetMessagesResponse) GetHasEmailPassword() bool {
+func (x *GetMessagesResponse) GetHasMailServer() bool {
 	if x != nil {
-		return x.HasEmailPassword
+		return x.HasMailServer
 	}
 	return false
 }
@@ -450,7 +364,7 @@ type MessageKind struct {
 
 func (x *MessageKind) Reset() {
 	*x = MessageKind{}
-	mi := &file_nodekeep_v1_message_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -462,7 +376,7 @@ func (x *MessageKind) String() string {
 func (*MessageKind) ProtoMessage() {}
 
 func (x *MessageKind) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_message_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_message_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -475,7 +389,7 @@ func (x *MessageKind) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageKind.ProtoReflect.Descriptor instead.
 func (*MessageKind) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_message_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MessageKind) GetName() string {
@@ -503,37 +417,31 @@ var File_nodekeep_v1_message_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_message_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/message.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xab\x01\n" +
+	"\x19nodekeep/v1/message.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9c\x01\n" +
 	"\x0fMessageSettings\x12!\n" +
-	"\fpush_address\x18\x01 \x01(\tR\vpushAddress\x12.\n" +
-	"\x05email\x18\x02 \x01(\v2\x18.nodekeep.v1.EmailServerR\x05email\x12\x14\n" +
+	"\fpush_address\x18\x01 \x01(\tR\vpushAddress\x12\x19\n" +
+	"\bemail_to\x18\x05 \x01(\tR\aemailTo\x12\x14\n" +
 	"\x05muted\x18\x03 \x03(\tR\x05muted\x12/\n" +
-	"\x14sign_of_life_address\x18\x04 \x01(\tR\x11signOfLifeAddress\"m\n" +
-	"\vEmailServer\x12\x12\n" +
-	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\x05R\x04port\x12\x12\n" +
-	"\x04user\x18\x03 \x01(\tR\x04user\x12\x12\n" +
-	"\x04from\x18\x04 \x01(\tR\x04from\x12\x0e\n" +
-	"\x02to\x18\x05 \x01(\tR\x02to\"\x97\x01\n" +
+	"\x14sign_of_life_address\x18\x04 \x01(\tR\x11signOfLifeAddressJ\x04\b\x02\x10\x03\"q\n" +
 	"\vSetMessages\x128\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1c.nodekeep.v1.MessageSettingsR\bsettings\x12\"\n" +
 	"\n" +
-	"push_token\x18\x02 \x01(\tB\x03\x80\x01\x01R\tpushToken\x12*\n" +
-	"\x0eemail_password\x18\x03 \x01(\tB\x03\x80\x01\x01R\remailPassword\"7\n" +
+	"push_token\x18\x02 \x01(\tB\x03\x80\x01\x01R\tpushTokenJ\x04\b\x03\x10\x04\"7\n" +
 	"\vSendMessage\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"\x14\n" +
 	"\x12GetMessagesRequest\"\xdf\x03\n" +
 	"\x13GetMessagesResponse\x128\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1c.nodekeep.v1.MessageSettingsR\bsettings\x12$\n" +
-	"\x0ehas_push_token\x18\x02 \x01(\bR\fhasPushToken\x12,\n" +
-	"\x12has_email_password\x18\x03 \x01(\bR\x10hasEmailPassword\x12.\n" +
+	"\x0ehas_push_token\x18\x02 \x01(\bR\fhasPushToken\x12&\n" +
+	"\x0fhas_mail_server\x18\n" +
+	" \x01(\bR\rhasMailServer\x12.\n" +
 	"\x05kinds\x18\x04 \x03(\v2\x18.nodekeep.v1.MessageKindR\x05kinds\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12=\n" +
 	"\fproblem_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\vproblemTime\x12*\n" +
 	"\x11free_push_address\x18\a \x01(\tR\x0ffreePushAddress\x12/\n" +
 	"\x14sign_of_life_problem\x18\b \x01(\tR\x11signOfLifeProblem\x12T\n" +
-	"\x19sign_of_life_problem_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x15signOfLifeProblemTime\"K\n" +
+	"\x19sign_of_life_problem_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x15signOfLifeProblemTimeJ\x04\b\x03\x10\x04\"K\n" +
 	"\vMessageKind\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -551,29 +459,27 @@ func file_nodekeep_v1_message_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_message_proto_rawDescData
 }
 
-var file_nodekeep_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_nodekeep_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_nodekeep_v1_message_proto_goTypes = []any{
 	(*MessageSettings)(nil),       // 0: nodekeep.v1.MessageSettings
-	(*EmailServer)(nil),           // 1: nodekeep.v1.EmailServer
-	(*SetMessages)(nil),           // 2: nodekeep.v1.SetMessages
-	(*SendMessage)(nil),           // 3: nodekeep.v1.SendMessage
-	(*GetMessagesRequest)(nil),    // 4: nodekeep.v1.GetMessagesRequest
-	(*GetMessagesResponse)(nil),   // 5: nodekeep.v1.GetMessagesResponse
-	(*MessageKind)(nil),           // 6: nodekeep.v1.MessageKind
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
+	(*SetMessages)(nil),           // 1: nodekeep.v1.SetMessages
+	(*SendMessage)(nil),           // 2: nodekeep.v1.SendMessage
+	(*GetMessagesRequest)(nil),    // 3: nodekeep.v1.GetMessagesRequest
+	(*GetMessagesResponse)(nil),   // 4: nodekeep.v1.GetMessagesResponse
+	(*MessageKind)(nil),           // 5: nodekeep.v1.MessageKind
+	(*timestamppb.Timestamp)(nil), // 6: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_message_proto_depIdxs = []int32{
-	1, // 0: nodekeep.v1.MessageSettings.email:type_name -> nodekeep.v1.EmailServer
-	0, // 1: nodekeep.v1.SetMessages.settings:type_name -> nodekeep.v1.MessageSettings
-	0, // 2: nodekeep.v1.GetMessagesResponse.settings:type_name -> nodekeep.v1.MessageSettings
-	6, // 3: nodekeep.v1.GetMessagesResponse.kinds:type_name -> nodekeep.v1.MessageKind
-	7, // 4: nodekeep.v1.GetMessagesResponse.problem_time:type_name -> google.protobuf.Timestamp
-	7, // 5: nodekeep.v1.GetMessagesResponse.sign_of_life_problem_time:type_name -> google.protobuf.Timestamp
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	0, // 0: nodekeep.v1.SetMessages.settings:type_name -> nodekeep.v1.MessageSettings
+	0, // 1: nodekeep.v1.GetMessagesResponse.settings:type_name -> nodekeep.v1.MessageSettings
+	5, // 2: nodekeep.v1.GetMessagesResponse.kinds:type_name -> nodekeep.v1.MessageKind
+	6, // 3: nodekeep.v1.GetMessagesResponse.problem_time:type_name -> google.protobuf.Timestamp
+	6, // 4: nodekeep.v1.GetMessagesResponse.sign_of_life_problem_time:type_name -> google.protobuf.Timestamp
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_message_proto_init() }
@@ -587,7 +493,7 @@ func file_nodekeep_v1_message_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_message_proto_rawDesc), len(file_nodekeep_v1_message_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -72,6 +72,7 @@ const pages: Place[] = [
   ...Object.values(sections).flatMap(({ title, tabs }) => tabs.filter((tab) => tab.title !== title && tab.title !== 'Overview').map((tab) => ({ ...tab, kind: title }))),
   { title: 'Settings', kind: 'Nodekeep', link: { to: '/settings' } },
   { title: 'Messages', kind: 'Settings', link: { to: '/settings/messages' } },
+  { title: 'Email', kind: 'Settings', link: { to: '/settings/email' } },
 ]
 
 const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)

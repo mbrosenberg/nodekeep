@@ -718,7 +718,7 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if name == "" {
-		names := slices.Collect(maps.Keys(e.networks))
+		names := append(slices.Collect(maps.Keys(e.networks)), "bridge")
 		for _, c := range e.Containers {
 			names = append(names, c.Networks...)
 		}
@@ -726,8 +726,12 @@ func (e *Engine) network(w http.ResponseWriter, r *http.Request, name, action st
 		networks := []map[string]any{}
 		for _, network := range slices.Compact(names) {
 			project, _, _ := strings.Cut(network, "_")
+			place := map[string]string{"Subnet": "172.20.0.0/16", "Gateway": "172.20.0.1"}
+			if network == "bridge" {
+				place = map[string]string{"Subnet": "172.17.0.0/16", "Gateway": "172.17.0.1"}
+			}
 			networks = append(networks, map[string]any{"Name": network, "Id": networkID(network), "Driver": cmp.Or(e.drivers[network], "bridge"), "Options": map[string]string{}, "Labels": map[string]string{"com.docker.compose.project": project},
-				"IPAM": map[string]any{"Config": []map[string]string{{"Subnet": "172.20.0.0/16"}}}})
+				"Internal": e.networks[network], "IPAM": map[string]any{"Config": []map[string]string{place}}})
 		}
 		respond(w, http.StatusOK, networks)
 		return

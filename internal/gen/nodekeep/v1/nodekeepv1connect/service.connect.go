@@ -143,6 +143,12 @@ const (
 	// NodekeepServiceGetMessagesProcedure is the fully-qualified name of the NodekeepService's
 	// GetMessages RPC.
 	NodekeepServiceGetMessagesProcedure = "/nodekeep.v1.NodekeepService/GetMessages"
+	// NodekeepServiceGetEmailProcedure is the fully-qualified name of the NodekeepService's GetEmail
+	// RPC.
+	NodekeepServiceGetEmailProcedure = "/nodekeep.v1.NodekeepService/GetEmail"
+	// NodekeepServiceListEmailsProcedure is the fully-qualified name of the NodekeepService's
+	// ListEmails RPC.
+	NodekeepServiceListEmailsProcedure = "/nodekeep.v1.NodekeepService/ListEmails"
 	// NodekeepServiceGetReleaseProcedure is the fully-qualified name of the NodekeepService's
 	// GetRelease RPC.
 	NodekeepServiceGetReleaseProcedure = "/nodekeep.v1.NodekeepService/GetRelease"
@@ -307,6 +313,10 @@ type NodekeepServiceClient interface {
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
+	// GetEmail returns the mail server, and the apps that send with it.
+	GetEmail(context.Context, *connect.Request[v1.GetEmailRequest]) (*connect.Response[v1.GetEmailResponse], error)
+	// ListEmails returns the last emails of an app, without what is in them and who got them.
+	ListEmails(context.Context, *connect.Request[v1.ListEmailsRequest]) (*connect.Response[v1.ListEmailsResponse], error)
 	// GetRelease returns the version of Nodekeep, and when it has looked for a newer one.
 	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
 	// ExportSettings returns everything that the user has set up, without secrets.
@@ -626,6 +636,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getEmail: connect.NewClient[v1.GetEmailRequest, v1.GetEmailResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetEmailProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetEmail")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listEmails: connect.NewClient[v1.ListEmailsRequest, v1.ListEmailsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListEmailsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListEmails")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getRelease: connect.NewClient[v1.GetReleaseRequest, v1.GetReleaseResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetReleaseProcedure,
@@ -855,6 +879,8 @@ type nodekeepServiceClient struct {
 	getPlaybook         *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
 	readPlaybook        *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
 	getMessages         *connect.Client[v1.GetMessagesRequest, v1.GetMessagesResponse]
+	getEmail            *connect.Client[v1.GetEmailRequest, v1.GetEmailResponse]
+	listEmails          *connect.Client[v1.ListEmailsRequest, v1.ListEmailsResponse]
 	getRelease          *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
 	exportSettings      *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
 	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
@@ -1063,6 +1089,16 @@ func (c *nodekeepServiceClient) ReadPlaybook(ctx context.Context, req *connect.R
 // GetMessages calls nodekeep.v1.NodekeepService.GetMessages.
 func (c *nodekeepServiceClient) GetMessages(ctx context.Context, req *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error) {
 	return c.getMessages.CallUnary(ctx, req)
+}
+
+// GetEmail calls nodekeep.v1.NodekeepService.GetEmail.
+func (c *nodekeepServiceClient) GetEmail(ctx context.Context, req *connect.Request[v1.GetEmailRequest]) (*connect.Response[v1.GetEmailResponse], error) {
+	return c.getEmail.CallUnary(ctx, req)
+}
+
+// ListEmails calls nodekeep.v1.NodekeepService.ListEmails.
+func (c *nodekeepServiceClient) ListEmails(ctx context.Context, req *connect.Request[v1.ListEmailsRequest]) (*connect.Response[v1.ListEmailsResponse], error) {
+	return c.listEmails.CallUnary(ctx, req)
 }
 
 // GetRelease calls nodekeep.v1.NodekeepService.GetRelease.
@@ -1279,6 +1315,10 @@ type NodekeepServiceHandler interface {
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
+	// GetEmail returns the mail server, and the apps that send with it.
+	GetEmail(context.Context, *connect.Request[v1.GetEmailRequest]) (*connect.Response[v1.GetEmailResponse], error)
+	// ListEmails returns the last emails of an app, without what is in them and who got them.
+	ListEmails(context.Context, *connect.Request[v1.ListEmailsRequest]) (*connect.Response[v1.ListEmailsResponse], error)
 	// GetRelease returns the version of Nodekeep, and when it has looked for a newer one.
 	GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error)
 	// ExportSettings returns everything that the user has set up, without secrets.
@@ -1594,6 +1634,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetEmailHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetEmailProcedure,
+		svc.GetEmail,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetEmail")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListEmailsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListEmailsProcedure,
+		svc.ListEmails,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListEmails")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceGetReleaseHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetReleaseProcedure,
 		svc.GetRelease,
@@ -1856,6 +1910,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceReadPlaybookHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetMessagesProcedure:
 			nodekeepServiceGetMessagesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetEmailProcedure:
+			nodekeepServiceGetEmailHandler.ServeHTTP(w, r)
+		case NodekeepServiceListEmailsProcedure:
+			nodekeepServiceListEmailsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetReleaseProcedure:
 			nodekeepServiceGetReleaseHandler.ServeHTTP(w, r)
 		case NodekeepServiceExportSettingsProcedure:
@@ -2063,6 +2121,14 @@ func (UnimplementedNodekeepServiceHandler) ReadPlaybook(context.Context, *connec
 
 func (UnimplementedNodekeepServiceHandler) GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetMessages is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetEmail(context.Context, *connect.Request[v1.GetEmailRequest]) (*connect.Response[v1.GetEmailResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetEmail is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListEmails(context.Context, *connect.Request[v1.ListEmailsRequest]) (*connect.Response[v1.ListEmailsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListEmails is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetRelease(context.Context, *connect.Request[v1.GetReleaseRequest]) (*connect.Response[v1.GetReleaseResponse], error) {

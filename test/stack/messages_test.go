@@ -55,7 +55,7 @@ func TestMessages(t *testing.T) {
 	send := &nodekeepv1.Change{Change: &nodekeepv1.Change_SendMessage{SendMessage: &nodekeepv1.SendMessage{Title: "Hello"}}}
 	b.refused(send)
 	b.refused(setMessages(&nodekeepv1.MessageSettings{PushAddress: "https://ntfy.sh/"}, ""))
-	b.refused(setMessages(&nodekeepv1.MessageSettings{Email: &nodekeepv1.EmailServer{Host: "smtp.example.com", Port: 465, User: "alex", From: "alex@example.com", To: "alex@example.com"}}, ""))
+	b.refused(setMessages(&nodekeepv1.MessageSettings{EmailTo: "alex@example.com"}, ""))
 
 	// Nothing is saved that does not work.
 	s.Internet.Silent = true

@@ -597,7 +597,7 @@ func TestNodeTerminalAlert(t *testing.T) {
 	b := signInFrom(t, s, fake.Alex, "100.101.102.103", firefox)
 	b.must(acceptDevice(fake.Alex.Subject, b.devicesOf("alex")["Firefox on Windows"].GetId()))
 	s.look(b)
-	go func() { _ = s.Agent.FollowStrangers(t.Context()) }()
+	go func() { _ = s.Agent.FollowAlarms(t.Context()) }()
 	for range 2 { // Each time counts.
 		b.must(setNodeTerminal(true))
 		want := s.terminalMessage(b, "Alex Example has turned on the terminal of the node", "Firefox on Windows, from 100.101.102.103 over the VPN")

@@ -224,7 +224,7 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	}
 	if !device.Known {
 		detail += " Nobody has seen this device before."
-		s.lookNow()
+		s.alarm()
 	}
 	s.record(ctx, user, title, detail)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)

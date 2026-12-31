@@ -11,6 +11,7 @@ import "nodekeep/v1/backup.proto";
 import "nodekeep/v1/change.proto";
 import "nodekeep/v1/container.proto";
 import "nodekeep/v1/docker.proto";
+import "nodekeep/v1/email.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
@@ -175,6 +176,14 @@ service NodekeepService {
 
   // GetMessages returns where messages go, and about what.
   rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // GetEmail returns the mail server, and the apps that send with it.
+  rpc GetEmail(GetEmailRequest) returns (GetEmailResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListEmails returns the last emails of an app, without what is in them and who got them.
+  rpc ListEmails(ListEmailsRequest) returns (ListEmailsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   // GetRelease returns the version of Nodekeep, and when it has looked for a newer one.

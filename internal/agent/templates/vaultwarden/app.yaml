@@ -6,3 +6,14 @@ app_signs_in: true
 callbacks: [/identity/connect/oidc-signin]
 limits: Everyone who uses it needs an email address in Nodekeep.
 first: Open it, and choose the single sign-on. Then choose a master password for your vault, which nobody can restore.
+email:
+  text: Invitations, codes for the sign-in, and warnings about new devices.
+  variables:
+    vaultwarden:
+      SMTP_HOST: ${EMAIL_HOST}
+      SMTP_PORT: ${EMAIL_PORT}
+      SMTP_SECURITY: "off"
+      SMTP_FROM: ${EMAIL_FROM}
+      SMTP_FROM_NAME: Vaultwarden
+      SMTP_USERNAME: ${EMAIL_USER}
+      SMTP_PASSWORD: ${EMAIL_PASSWORD}

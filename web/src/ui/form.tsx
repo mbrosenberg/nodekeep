@@ -239,7 +239,21 @@ export function CheckBox({ label, checked, some = false, onChange }: CheckBoxPro
   )
 }
 
-export function Toggle({ title, text, checked, onChange }: { title: string; text?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
+/** A number in the middle of a text. */
+export function NumberInText({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <input
+      aria-label={label}
+      inputMode="numeric"
+      autoComplete="off"
+      value={value}
+      onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
+      className="border-line bg-log mx-2 w-16 rounded-md border px-2 py-0.5 text-center max-md:min-h-11 max-md:text-base"
+    />
+  )
+}
+
+export function Toggle({ title, text, checked, onChange }: { title: ReactNode; text?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="flex cursor-pointer items-center gap-3.5 px-4 py-2.5">
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-primary size-4 flex-none" />

@@ -299,7 +299,7 @@ func (s *service) tellOpened(ctx context.Context, what string, device store.Devi
 	if err := s.Store.SaveFact(ctx, factOpened, change.NewID(), opened{time.Now(), what, describeDevice(device), until}); err != nil {
 		return err
 	}
-	s.lookNow()
+	s.alarm()
 	return nil
 }
 

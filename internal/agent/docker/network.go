@@ -44,6 +44,10 @@ type Network struct {
 	// Subnets are the addresses that its containers have. They are empty if the containers are
 	// next to the devices of the home network, with addresses from there.
 	Subnets []netip.Prefix
+	// Gateway is the IPv4 address of the node in the network. It may be invalid.
+	Gateway netip.Addr
+	// Internal tells that its containers reach nothing outside of it.
+	Internal bool
 }
 
 // Networks returns all networks.
@@ -54,14 +58,17 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 		Driver  string
 		Options map[string]string
 		Labels  map[string]string
-		IPAM    struct{ Config []struct{ Subnet string } }
+		IPAM    struct {
+			Config []struct{ Subnet, Gateway string }
+		}
+		Internal bool
 	}
 	if err := c.getJSON(ctx, "/networks", nil, &list); err != nil {
 		return nil, err
 	}
 	var networks []Network
 	for _, item := range list {
-		network := Network{ID: item.ID, Name: item.Name, Project: item.Labels["com.docker.compose.project"]}
+		network := Network{ID: item.ID, Name: item.Name, Project: item.Labels["com.docker.compose.project"], Internal: item.Internal}
 		if item.Driver == "bridge" {
 			network.Interface = cmp.Or(item.Options["com.docker.network.bridge.name"], "br-"+item.ID[:min(len(item.ID), 12)])
 		}
@@ -69,6 +76,9 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 			for _, config := range item.IPAM.Config {
 				if subnet, err := netip.ParsePrefix(config.Subnet); err == nil {
 					network.Subnets = append(network.Subnets, subnet.Masked())
+				}
+				if gateway, err := netip.ParseAddr(config.Gateway); err == nil && gateway.Is4() && item.Driver == "bridge" {
+					network.Gateway = gateway
 				}
 			}
 		}

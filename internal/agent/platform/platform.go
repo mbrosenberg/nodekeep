@@ -69,6 +69,7 @@ const (
 	KindAccess   = "access"
 	KindSignOn   = "sign-on"
 	KindOutgoing = "outgoing"
+	KindEmail    = "email"
 
 	// Names of secrets of the services.
 	DNSToken           = "DNS_TOKEN"
