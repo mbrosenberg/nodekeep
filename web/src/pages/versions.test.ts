@@ -1,0 +1,53 @@
+import { create, type MessageInitShape } from '@bufbuild/protobuf'
+import { timestampFromDate } from '@bufbuild/protobuf/wkt'
+import { expect, test } from 'vitest'
+import { PatchKind, ScanTargetSchema, VersionState } from '../gen/nodekeep/v1/security_pb'
+import { newestVersionOf } from './versions'
+
+const today = new Date()
+today.setHours(3, 12, 0, 0)
+const checkTime = timestampFromDate(today)
+const longAgo = timestampFromDate(new Date(2020, 11, 28, 9))
+const image = 'ghcr.io/example/photos:2.4.0'
+const update = { kind: PatchKind.VERSION, from: '2.4.0', to: '2.5.0' }
+const rebuild = { kind: PatchKind.REBUILD, from: 'nightly', to: 'nightly' }
+
+test.each<[string, MessageInitShape<typeof ScanTargetSchema>, ReturnType<typeof newestVersionOf>]>([
+  ['is silent about what nobody checks', { image }, undefined],
+  ['shows a newer version', { image, update, versionCheck: { state: VersionState.COMPARED, checkTime } }, { title: '2.5.0 is there', text: 'Checked today 03:12' }],
+  ['says that there is none', { image, versionCheck: { state: VersionState.COMPARED, checkTime } }, { title: 'You have the newest', text: 'Checked today 03:12' }],
+  [
+    'tells a database that does not fit from one that is not there',
+    { image, versionCheck: { state: VersionState.COMPARED, checkTime, otherData: 'PostgreSQL 18 is there. Its data does not fit.' } },
+    { title: 'You have the newest that fits', text: 'PostgreSQL 18 is there. Its data does not fit. Checked today 03:12.' },
+  ],
+  [
+    'says since when nobody knows it, and why',
+    { image, versionCheck: { state: VersionState.UNCHECKED, checkTime: longAgo, failTime: checkTime, reason: 'GitHub refuses the token for images.', token: true } },
+    { title: 'Not checked since 28 December 2020', text: 'GitHub refuses the token for images.', unknown: true, remedy: 'token' },
+  ],
+  [
+    'does not hide a version that it has found before',
+    { image, update, versionCheck: { state: VersionState.UNCHECKED, failTime: checkTime, reason: 'Docker Hub does not answer.' } },
+    { title: 'Not checked since today 03:12', text: '2.5.0 is there. Docker Hub does not answer.', unknown: true },
+  ],
+  [
+    'names a tag that nobody can compare',
+    { image: 'registry.example.com:5000/wiki:nightly', versionCheck: { state: VersionState.INCOMPARABLE, checkTime, reason: 'It names no version.' } },
+    { title: 'Cannot compare “nightly”', text: 'It names no version.', unknown: true, remedy: 'tag' },
+  ],
+  [
+    'names the beginning of a digest',
+    { image: 'registry.example.com:5000/wiki@sha256:0123456789abcdef', versionCheck: { state: VersionState.INCOMPARABLE, reason: 'It names only a digest.' } },
+    { title: 'Cannot compare “sha256:0123456789ab”', text: 'It names only a digest.', unknown: true, remedy: 'tag' },
+  ],
+  [
+    'offers a new build of a tag that nobody can compare',
+    { image: 'example/wiki:nightly', update: rebuild, versionCheck: { state: VersionState.INCOMPARABLE, checkTime, reason: 'It names no version.' } },
+    { title: 'nightly was built again', text: 'It names no version.', remedy: 'tag' },
+  ],
+  ['knows an image of the node', { image, versionCheck: { state: VersionState.LOCAL, checkTime } }, { title: 'Built on this node', text: 'No registry has newer versions of it.' }],
+  ['waits for the first check', { image, versionCheck: { state: VersionState.NEW } }, { title: 'Not checked yet', text: '' }],
+])('%s', (_, target, want) => {
+  expect(newestVersionOf(create(ScanTargetSchema, target))).toEqual(want)
+})
