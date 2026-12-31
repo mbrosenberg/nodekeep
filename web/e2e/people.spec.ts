@@ -60,3 +60,39 @@ test('shows nothing but apps to people who are no administrators', async ({ page
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('link', { name: 'Sign in with passkey' })).toBeVisible()
 })
+
+test('warns about a new device, and signs it out at once', async ({ page, browser }) => {
+  await signIn(page, '/people')
+  const other = await browser.newContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7; rv:147.0) Gecko/20100101 Firefox/147.0', extraHTTPHeaders: { 'X-Forwarded-For': '203.0.113.24' } })
+  const stranger = await other.newPage()
+  await signIn(stranger, '/people')
+
+  await page.getByRole('link', { name: 'Alex Example', exact: true }).click()
+  await expect(page.getByText('A device that nobody has seen before signed in').first()).toBeVisible()
+  await expect(page.getByText(/^Firefox on macOS, from 203\.0\.113\.24 on the internet, today/)).toBeVisible()
+  const devices = page.getByRole('table', { name: 'Signed in now' })
+  const row = devices.getByRole('row').filter({ hasText: 'Firefox on macOS' })
+  await expect(row).toContainText('New device')
+  await expect(devices.getByRole('row').filter({ hasText: 'This device' })).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'That was me Firefox on macOS' }).click()
+  await ended(page, 'Accept a device of Alex Example')
+  await ok(page)
+  await expect(row).toContainText('Seen since today')
+
+  await row.getByRole('button', { name: 'Sign out' }).click()
+  await ended(page, 'Sign out a device of Alex Example')
+  // The other browser has not asked for anything since then.
+  await expect(stranger.getByRole('link', { name: 'Sign in with passkey' })).toBeVisible()
+  await ok(page)
+  await expect(row).toHaveCount(0)
+  await expect(devices.getByRole('row').filter({ hasText: 'This device' })).toHaveCount(1)
+  await other.close()
+})
+
+test('says that a tunnel leads to an address for home', async ({ page }) => {
+  await signIn(page, '/routing')
+  await expect(page.getByRole('row').filter({ hasText: 'photos.home.example.dev' })).toContainText('Refused a tunnel')
+  await page.getByRole('link', { name: 'Change photos.home.example.dev' }).click()
+  await expect(page.getByText(/^Somebody came through a tunnel/)).toBeVisible()
+})
