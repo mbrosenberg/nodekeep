@@ -203,7 +203,7 @@ If a disk is missing, Nodekeep sends a message, and stops the apps with files on
 
 If the node cannot mount a disk although it is connected, its file system is damaged. `Fix` repairs what it can, and mounts the disk. This can lose the damaged files. If the disk has the only copy of something, copy the whole disk first.
 
-**To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead.
+**To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead. If Nodekeep still has [an old copy](#move-data-to-another-disk) of the data of an app, the list offers `Go back` as well.
 
 `Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it. Remove a disk before you disconnect it.
 
@@ -216,18 +216,22 @@ Under **Nodes → Storage**, `Move data` brings the data of apps from one disk t
 All volumes of an app move, and the folders below `/srv` that only this app uses. The page names what stays, and why. You do not have to change `compose.yaml`: Nodekeep remembers where the data is. The page Storage shows it.
 
 1. Nodekeep checks the space. It leaves some of it free for everything else on the disk.
-2. It backs up the apps, if there is a place for backups.
-3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit.
+2. It backs up the apps, if there is a place for backups. If the last backup of an app has failed, it makes none, and the page says so.
+3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit. Other apps can be updated and backed up meanwhile.
 4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
-5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place.
+5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place, with what they have written meanwhile.
 
-The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier.
+The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier. Neither of them touches a copy that can be the only one, for example because the disk with the data is missing. Under **Old data of apps**, the page Storage lists what never goes by itself, each with the reason and with `Remove`.
 
-**`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied. If the new disk is gone, there is nothing to copy from. The undo then goes on with the old copy, and says from when it is. Nodekeep asks before.
+**`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied.
+
+**If the new disk is gone**, there is nothing to copy from. The page Storage then says from when the old copy is, and `Go back` lets the apps go on with it. What they have written since then is lost if the disk does not come back, so Nodekeep asks before. This also works if another disk has taken the place already.
 
 **If the power fails** meanwhile, the apps start with the data in the old place or in the new one, and never with half of it.
 
 **If the disk is about to fail**, it may not be able to read some files. Nodekeep names them, and moves nothing. Delete them, or restore them from a backup, and move the data again.
+
+Volumes go into the folder `nodekeep-volumes` of the disk. An app that can change all of the disk could change them too, so Nodekeep refuses to have both on one disk. Give such an app only a folder of the disk.
 
 A folder that moves gets another path. If another program on the node uses it, such as a file share, give the new path to that program. The run names it.
 
