@@ -56,7 +56,7 @@ func (m DatabaseMove) Move(text string, current map[string]string) (compose, vol
 			declared = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 			set(file.root.Content[0], "volumes", declared)
 		}
-		set(declared, volume, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null"})
+		set(declared, volume, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle})
 		return file.String(), volume, values, nil
 	}
 	places := map[*yaml.Node]string{}

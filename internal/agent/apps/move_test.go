@@ -73,7 +73,12 @@ volumes:
     volumes:
       - db_18:/var/lib/postgresql
 volumes:
-  db_18:
+  db_18: {}
+`},
+		{"folder in one line", "", `services: {db: {image: "postgres:14.20", volumes: ["/srv/db:/var/lib/postgresql/data"]}}
+volumes: {other: {}}
+`, `services: {db: {image: "postgres:18.1", volumes: ['db_18:/var/lib/postgresql']}}
+volumes: {other: {}, db_18: {}}
 `},
 	} {
 		t.Run(test.name, func(t *testing.T) {
