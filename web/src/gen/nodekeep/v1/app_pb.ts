@@ -544,7 +544,7 @@ export type ListImageTagsResponse = Message<"nodekeep.v1.ListImageTagsResponse">
   tags: string[];
 
   /**
-   * Whether its data only fits versions with the same first number.
+   * Whether it is a database. Its data may not fit a version with another first number.
    *
    * @generated from field: bool database = 4;
    */

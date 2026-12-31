@@ -147,7 +147,7 @@ message ListImageTagsResponse {
   string tag = 2;
   // Tags of the registry that fit the node, the newest version first.
   repeated string tags = 3;
-  // Whether its data only fits versions with the same first number.
+  // Whether it is a database. Its data may not fit a version with another first number.
   bool database = 4;
 }
 

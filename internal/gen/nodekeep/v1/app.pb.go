@@ -1020,7 +1020,7 @@ type ListImageTagsResponse struct {
 	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
 	// Tags of the registry that fit the node, the newest version first.
 	Tags []string `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty"`
-	// Whether its data only fits versions with the same first number.
+	// Whether it is a database. Its data may not fit a version with another first number.
 	Database      bool `protobuf:"varint,4,opt,name=database,proto3" json:"database,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

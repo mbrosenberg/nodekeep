@@ -45,6 +45,32 @@ test('leads from a tag without a version to one with a version', async ({ page }
   await ended(page, 'Remove Journal')
 })
 
+test('says since when nobody knows the versions of an image, and leads to the token', async ({ page }) => {
+  await signIn(page, '/add-app')
+  await page.getByRole('radio', { name: /^A Compose file/ }).check()
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill('name: poster\nservices:\n  web:\n    image: ghcr.io/example/poster:1.0.0\n')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).uncheck()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Poster')
+  await page.goto('/apps')
+  await page.getByRole('button', { name: 'Check for new versions' }).click()
+  await ended(page, 'Look for new versions')
+  await expect(page.getByRole('main')).toContainText('Nodekeep could not check Poster')
+  await ok(page)
+  const row = page.getByRole('row', { name: /^Poster/ })
+  await expect(row).toContainText(/Not checked since today \d\d:\d\d/)
+  await expect(row.getByRole('button', { name: /^Update/ })).toHaveCount(0)
+  await row.getByRole('link', { name: /^Change/ }).click()
+  await expect(page).toHaveURL(/\/settings/)
+
+  await page.goto('/apps/poster/configuration')
+  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('button', { name: 'Remove Poster' }).click()
+  await agree(page, 'Remove Poster?')
+  await ended(page, 'Remove Poster')
+})
+
 test('says when there is nothing newer, and what does not fit', async ({ page }) => {
   await scan(page)
   await page.goto('/apps')

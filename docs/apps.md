@@ -167,7 +167,7 @@ Every hour, the job "New versions" under Automation asks the registries whether 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
 
-A version of a database with another first number is only a note, because its data does not fit it.
+A version of a database with another first number is only a note. The data of PostgreSQL never fits it. For other databases, read its release notes before you change to it.
 
 If the version is a variable with a default or a value, such as `photos:${VERSION:-2.4.1}`, `Update` changes it where it stands: in the Compose file, or in Secrets. If it is not clear which variable that is, or if something else uses it too, Nodekeep changes nothing and says so. Change it yourself then.
 
@@ -195,8 +195,9 @@ Nodekeep only offers a tag of the same form, with the same variant. So `17.4-alp
 
 If it does not know the newest version, it says that too, and leads to what helps:
 
-- **Cannot compare** means that the tag names no version, such as `nightly` or `main`, or that the newer versions have another form. `Change` shows the tags of the registry, with the newest version at the top, and without those for another processor. The one that you choose is an update like any other.
+- **Cannot compare** means that the tag names no version, such as `nightly` or `main`, that the newer versions have another form, or that the image names a digest for which its tag no longer stands. `Change` shows the tags of the registry, with the newest version at the top, and without those for another processor. The one that you choose is an update like any other.
 - **Not checked since** means that the registry gives no answer about the image. If GitHub refuses the token for images, or does not show the image, `Change` leads to the tokens under Settings. A registry that is silent, or that takes no more requests, shows up after a day. Until then, the last answer counts, and you see when that was.
+- **Built on this node** means that no registry has the image. Build it again to update it.
 
 ### A new Compose file in the repository
 
