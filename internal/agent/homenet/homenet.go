@@ -49,12 +49,15 @@ func Own() []string {
 	return slices.Compact(networks)
 }
 
-// ofDocker matches the interfaces that Docker makes. The bridge of a home can have a name such as
-// "br-lan".
+// ofDocker matches the names that Docker chooses for its interfaces. The bridge of a home can
+// have a name such as "br-lan".
 var ofDocker = regexp.MustCompile(`^(docker.*|br-[0-9a-f]{12}|veth.*)$`)
 
-// Local returns the networks that the node itself is in, without those of Docker.
-func Local() []netip.Prefix { return networksOf(ofDocker.MatchString) }
+// Local returns the networks that the node itself is in, without those of Docker. bridges are the
+// interfaces of its networks, which can have a name of their own.
+func Local(bridges []string) []netip.Prefix {
+	return networksOf(func(device string) bool { return ofDocker.MatchString(device) || slices.Contains(bridges, device) })
+}
 
 // networksOf returns the networks of all interfaces that are not left out.
 func networksOf(leaveOut func(device string) bool) []netip.Prefix {

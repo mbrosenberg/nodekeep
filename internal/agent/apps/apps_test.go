@@ -2,6 +2,8 @@ package apps
 
 import (
 	"errors"
+	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -9,11 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/compose"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
@@ -191,7 +196,7 @@ func TestReferences(t *testing.T) {
 
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,15 +214,15 @@ func TestDefineReadsValues(t *testing.T) {
 func TestSubnets(t *testing.T) {
 	home := []netip.Prefix{netip.MustParsePrefix("192.168.1.10/24"), netip.MustParsePrefix("10.8.0.2/32"), netip.MustParsePrefix("fd00:9::5/64")}
 	for subnet, refused := range map[string]bool{
-		"172.28.0.0/24": false, "10.0.0.0/24": false, "192.168.2.0/24": false, "fd00:1::/64": false, "0": false, "0/24": false,
+		"172.28.0.0/24": false, "10.0.0.0/24": false, "192.168.2.0/24": false, "fd00:1::/64": false, "": false,
 		"1.1.1.0/24": true, "100.64.0.0/24": true, "169.254.1.0/24": true, "127.0.0.0/8": true, "0.0.0.0/0": true, "172.0.0.0/8": true, "10.0.0.0/7": true,
 		"192.168.1.0/30": true, "192.168.0.0/16": true, "192.168.1.5/24": true, "10.8.0.0/24": true,
 		"2001:db8::/64": true, "fd00:9::/80": true, "fd00::/16": true, "fe80::/64": true, "::/0": true, "::ffff:1.1.1.0/120": true, "::ffff:172.28.0.0/120": true,
-		"192.168.1.0/024": true, "home": true,
+		"192.168.1.0/024": true, "home": true, "0": true, "0.0/24": true,
 	} {
 		for _, driver := range []string{"", "bridge", "macvlan"} {
 			data := `{"services": {"web": {"image": "a:1", "networks": {"n": null}}}, "networks": {"n": {"name": "links_n", "driver": "` + driver + `", "ipam": {"config": [{"subnet": "172.29.0.0/24"}, {"subnet": "` + subnet + `"}]}}}}`
-			d, err := define("links", []byte(data), t.TempDir(), nil, home, nil)
+			d, err := define("links", []byte(data), t.TempDir(), nil, func() []netip.Prefix { return home }, nil, nil)
 			if err != nil || len(d.Services) != 1 {
 				t.Fatalf("%s: the app consists of %+v, %v", subnet, d, err)
 			}
@@ -228,11 +233,63 @@ func TestSubnets(t *testing.T) {
 	}
 }
 
+// TestSubnetWaits has addresses with a variable. Whoever adds the app can enter its value only if the
+// file is not refused before.
+func TestSubnetWaits(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
+	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	for name, test := range map[string]struct {
+		network, more string
+		values        map[string]string
+		refusal       string
+	}{
+		"all of it":         {"ipam: {config: [{subnet: '${NET}'}]}", "", nil, ""},
+		"a part":            {"ipam: {config: [{subnet: '${NET}.0/24'}]}", "", nil, ""},
+		"in the middle":     {"ipam: {config: [{subnet: '172.${NET}.0.0/16'}]}", "", nil, ""},
+		"behind a merge":    {"<<: *net", "x-net: &net {ipam: {config: [{subnet: '${NET}.0/24'}]}}", nil, ""},
+		"with a value":      {"ipam: {config: [{subnet: '${NET}.0/24'}]}", "", map[string]string{"NET": "1.1.1"}, "1.1.1.0/24"},
+		"with a default":    {"ipam: {config: [{subnet: '${NET:-1.1.1}.0/24'}]}", "", nil, "1.1.1.0/24"},
+		"needed elsewhere":  {"ipam: {config: [{subnet: '${NET:-172.28.0}.0/24'}]}", "x-more: '${NET}'", nil, ""},
+		"another variable":  {"ipam: {config: [{subnet: 1.1.1.0/24}]}, labels: {x: '${NET}'}", "", nil, "1.1.1.0/24"},
+		"the bridge's name": {"ipam: {config: [{subnet: '${NET}'}]}, driver_opts: {com.docker.network.bridge.name: '${NAME}'}", "", nil, "leave out"},
+	} {
+		_, _, err := a.Define(t.Context(), "links", test.more+"\nservices: {web: {image: 'a:1', networks: [n]}}\nnetworks: {n: {"+test.network+"}}", test.values)
+		if test.refusal == "" && err != nil || test.refusal != "" && (err == nil || !strings.Contains(err.Error(), test.refusal)) {
+			t.Errorf("%s: %v, want %q", name, err, test.refusal)
+		}
+	}
+	const two = "services: {web: {image: 'a:1', networks: [n, m]}}\nnetworks: {n: {ipam: {config: [{subnet: '${NET}.0/24'}]}}, m: {ipam: {config: [{subnet: 1.1.1.0/24}]}}}"
+	if _, _, err := a.Define(t.Context(), "links", two, nil); err == nil || !strings.Contains(err.Error(), "the network m") {
+		t.Errorf("next to another one: %v", err)
+	}
+}
+
+// TestLocalLeavesOutDocker has a network of Docker with an interface that does not have the usual name.
+func TestLocalLeavesOutDocker(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Id": "05f7ace6f599bbbb", "Driver": "bridge", "Options": {"com.docker.network.bridge.name": "lo"}}]`))
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	a := &Apps{Docker: docker.NewClient(socket, 0)}
+	if got, own := a.local(t.Context())(), netip.MustParsePrefix("127.0.0.0/8"); slices.Contains(got, own) || !slices.Contains(homenet.Local(nil), own) {
+		t.Errorf("the networks of the node are %v", got)
+	}
+}
+
 // TestHomeNetworkWarnsOnce has two services in one network that Docker does not separate from home.
 func TestHomeNetworkWarnsOnce(t *testing.T) {
 	const data = `{"services": {"web": {"image": "a:1", "mem_limit": "1", "networks": {"n": null}}, "db": {"image": "b:1", "mem_limit": "1", "networks": {"n": null}}},
 		"networks": {"n": {"name": "links_n", "driver": "ipvlan"}, "default": {"name": "links_default"}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil)
 	if want := []string{"The network n uses the driver ipvlan. Its containers are directly in the home network, past the firewall, the limit of the app, and the sign-in."}; err != nil || !slices.Equal(d.Warnings, want) {
 		t.Errorf("warnings %q, %v, want %q", d.Warnings, err, want)
 	}
@@ -251,7 +308,10 @@ func TestCheckCredentials(t *testing.T) {
 		"a label":             {`{"services": {"web": {"labels": {"x": "role-1234"}}}}`, "web can have"},
 		"a hook":              {`{"services": {"web": {"post_start": [{"command": ["x"], "environment": {"X": "role-1234"}}]}}}`, "web can have"},
 		"a config":            {`{"services": {"web": {}}, "configs": {"c": {"content": "a\nse$$cret-5678\n"}}}`, "c has no access"},
-		"at the top":          {`{"services": {"web": {}}, "x-more": "role-1234"}`, "x-more has no access"},
+		"a shared block":      {`{"services": {"web": {"environment": {"X": "role-1234"}}}, "x-env": {"X": "role-1234"}, "x-more": "role-1234"}`, ""},
+		"with a service":      {`{"services": {"db": {"environment": {"X": "role-1234"}}}, "x-env": {"X": "role-1234"}}`, "db has no access"},
+		"a name like a block": {`{"services": {"x-db": {"environment": {"X": "role-1234"}}}}`, "x-db has no access"},
+		"at the top":          {`{"services": {"web": {}}, "more": "role-1234"}`, "more has no access"},
 	} {
 		err := checkCredentials([]byte(test.data), []string{"web"}, credentials)
 		if test.want == "" && err != nil || test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {

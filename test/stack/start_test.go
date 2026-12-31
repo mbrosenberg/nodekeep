@@ -108,6 +108,11 @@ func TestCredentialsStayWithAccess(t *testing.T) {
 		}
 	}
 
+	b.must(editApp("recipes", "x-env: &env {ID: '${OPENBAO_ROLE_ID:-}', "+line+"}\n"+recipesFile+"    environment: *env\n"+db+"env_file: .env}\n"))
+	if web := s.Engine.Find("recipes-web").Environment; web["ID"] == "" || web["ID"] != web["OPENBAO_ROLE_ID"] || web["X"] != web["OPENBAO_SECRET_ID"] {
+		t.Errorf("with a shared block, web has %v", web)
+	}
+
 	before := s.Engine.Find("recipes-db").ID()
 	for name, file := range map[string]string{
 		"a reference": db + "environment: {" + line + "}}\n",

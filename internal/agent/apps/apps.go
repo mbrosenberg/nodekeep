@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -220,6 +221,10 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
+	waiting, err := file.waiting(values)
+	if err != nil {
+		return nil, Definition{}, err
+	}
 	filled := map[string]string{}
 	for _, item := range file.References() {
 		if value, ok := values[item.Name]; ok {
@@ -232,8 +237,18 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), homenet.Local(), nil)
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), waiting, nil)
 	return file, definition, err
+}
+
+// local returns the networks of the node itself, without those of Docker.
+func (a *Apps) local(ctx context.Context) func() []netip.Prefix {
+	return func() []netip.Prefix {
+		// Without an answer, those with a name of their own count as networks of the node, and
+		// Docker cannot start an app either.
+		bridges, _ := a.Docker.Bridges(ctx)
+		return homenet.Local(bridges)
+	}
 }
 
 // Definition returns what an app consists of, with the values that it has now. An app that runs
@@ -379,15 +394,15 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 		if err := checkCredentials(data, access.Services, credentials); err != nil {
 			return err
 		}
-		return a.checkStart(name, data, definition, given)
+		return a.checkStart(ctx, name, data, definition, given)
 	}
 	return stack, definition, check, nil
 }
 
 // checkStart checks what really starts. given are the names of networks and in them that Nodekeep
 // has added, by service. Everything else has to be like in the definition that the user has seen.
-func (a *Apps) checkStart(name string, data []byte, seen Definition, given map[string][]string) error {
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), homenet.Local(), given)
+func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string) error {
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), nil, given)
 	if err == nil {
 		err = definition.refused
 	}
@@ -404,13 +419,15 @@ func (a *Apps) checkStart(name string, data []byte, seen Definition, given map[s
 
 // checkCredentials refuses a start with which the credentials for OpenBao get to anything but the
 // environment of the services with access. data has all values filled in, so it does not matter
-// how the file asks for them.
+// how the file asks for them. A block that begins with "x-" gets to no container by itself, and what
+// refers to it has the values too.
 func checkCredentials(data []byte, services []string, credentials map[string]string) error {
 	secrets := slices.DeleteFunc(slices.Collect(maps.Values(credentials)), func(secret string) bool { return secret == "" })
 	var project map[string]any
 	if err := json.Unmarshal(bytes.ReplaceAll(data, []byte("$$"), []byte("$")), &project); err != nil {
 		return fault.New("Docker Compose did not answer properly")
 	}
+	maps.DeleteFunc(project, func(key string, _ any) bool { return strings.HasPrefix(key, "x-") })
 	for _, kind := range slices.Sorted(maps.Keys(project)) {
 		parts, ok := project[kind].(map[string]any)
 		if !ok {

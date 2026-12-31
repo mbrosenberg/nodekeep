@@ -207,8 +207,9 @@ const (
 	defaultBridge = "com.docker.network.bridge.default_bridge"
 )
 
-// check returns why an app must not have the network. local are those of the node itself.
-func (n network) check(local []netip.Prefix) error {
+// check returns why an app must not have the network. local returns those of the node itself. waiting
+// tells that a variable in the addresses has no value yet.
+func (n network) check(local func() []netip.Prefix, waiting bool) error {
 	// The firewall knows a network by its interface. Docker would take one that exists already, or
 	// one with a name that the rules cannot have, and then no limit holds.
 	if _, ok := n.DriverOpts[bridgeName]; ok {
@@ -217,19 +218,19 @@ func (n network) check(local []netip.Prefix) error {
 	if value, ok := n.DriverOpts[defaultBridge]; ok && value != "false" {
 		return fault.New("must have an interface of its own; leave out " + defaultBridge)
 	}
-	if !n.bridged() {
+	if !n.bridged() || waiting {
 		return nil
 	}
 	for _, config := range n.IPAM.Config {
-		if address, _, _ := strings.Cut(config.Subnet, "/"); address == "" || address == "0" {
-			continue // Docker chooses one, or a variable has no value yet. Docker refuses that.
+		if config.Subnet == "" {
+			continue // Docker chooses one.
 		}
 		// The node sends whatever is for these addresses to the app, also from its own programs.
 		subnet, err := netip.ParsePrefix(config.Subnet)
 		if err != nil || !homenet.Private(subnet) {
 			return fault.Newf("must not have the addresses %s, which are not private; take some within 172.16.0.0/12, or leave the choice to Docker", config.Subnet)
 		}
-		for _, own := range local {
+		for _, own := range local() {
 			if own.Overlaps(subnet) {
 				return fault.Newf("must not have the addresses %s, because the node is in the network %s; take others, or leave the choice to Docker", config.Subnet, own.Masked())
 			}
@@ -262,9 +263,10 @@ func containerName(app, service string) string {
 
 // define reads what Compose has made of a file. It refuses what would let the app take
 // over Nodekeep, and warns of what gives it power over the node. dir is the directory of
-// the app, and protected are those that no app may see. local are the networks of the node. given
-// are networks of Nodekeep, and names in them, that a service has from Nodekeep itself.
-func define(app string, data []byte, dir string, protected []string, local []netip.Prefix, given map[string][]string) (Definition, error) {
+// the app, and protected are those that no app may see. local returns the networks of the node.
+// waiting are the networks of the file with a variable in their addresses that has no value. given are
+// networks of Nodekeep, and names in them, that a service has from Nodekeep itself.
+func define(app string, data []byte, dir string, protected []string, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
 	var file resolved
 	// Compose escapes the dollar signs of its answer, so that it can read it again.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -288,7 +290,7 @@ func define(app string, data []byte, dir string, protected []string, local []net
 			d.Shared = append(d.Shared, name)
 			d.Warnings = append(d.Warnings, "It joins the network "+name+", so other containers there can reach it.")
 		}
-		if err := file.Networks[key].check(local); err != nil {
+		if err := file.Networks[key].check(local, slices.Contains(waiting, key)); err != nil {
 			d.refuse(fault.Newf("the network %s %w", key, err))
 		}
 		if !file.Networks[key].bridged() {
