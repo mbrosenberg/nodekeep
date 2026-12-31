@@ -167,7 +167,7 @@ func (s *Store) Runs(ctx context.Context, ids []string) (map[string]Run, error) 
 	if err != nil {
 		return nil, err
 	}
-	runs, err := query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	runs, err := query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE id IN (SELECT value FROM json_each(?))`, string(list))
 	byID := make(map[string]Run, len(runs))
 	for _, run := range runs {
@@ -178,13 +178,13 @@ func (s *Store) Runs(ctx context.Context, ids []string) (map[string]Run, error) 
 
 // UnfinishedRuns returns the runs that were in progress when the agent stopped.
 func (s *Store) UnfinishedRuns(ctx context.Context) ([]Run, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	return query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE status = 'running' ORDER BY sequence`)
 }
 
 // RunsToRecover returns the runs that have left something to repair, the oldest first.
 func (s *Store) RunsToRecover(ctx context.Context) ([]Run, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	return query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE status <> 'running' AND recovery <> '' ORDER BY sequence`)
 }
 
@@ -207,10 +207,10 @@ func (s *Store) AppendLines(ctx context.Context, runID string, count int, lines 
 
 // Lines returns the log of a run after the given number of lines.
 func (s *Store) Lines(ctx context.Context, runID string, after int) ([]Line, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Line, error) {
+	return query(ctx, s.db, func(scan func(...any) error) (Line, error) {
 		var line Line
 		var logged int64
-		err := rows.Scan(&logged, &line.Level, &line.Text)
+		err := scan(&logged, &line.Level, &line.Text)
 		line.Time = fromMicros(logged)
 		return line, err
 	}, `SELECT logged_at, level, text FROM run_lines WHERE run_id = ? AND sequence > ? ORDER BY sequence`, runID, after)
@@ -226,10 +226,10 @@ const (
 // History returns up to limit events that contain search, newest first. before leaves
 // out the events from this sequence number on, unless it is zero.
 func (s *Store) History(ctx context.Context, before int64, limit int, search string) ([]AuditEvent, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (AuditEvent, error) {
+	return query(ctx, s.db, func(scan func(...any) error) (AuditEvent, error) {
 		var event AuditEvent
 		var occurred int64
-		err := rows.Scan(&event.Sequence, &occurred, &event.Actor, &event.Action, &event.Target, &event.Outcome, &event.Detail, &event.RunID)
+		err := scan(&event.Sequence, &occurred, &event.Actor, &event.Action, &event.Target, &event.Outcome, &event.Detail, &event.RunID)
 		event.OccurredAt = fromMicros(occurred)
 		return event, err
 	}, `
@@ -246,7 +246,7 @@ type reader interface {
 }
 
 // query returns what scan makes of each row.
-func query[T any](ctx context.Context, db reader, scan func(*sql.Rows) (T, error), statement string, args ...any) ([]T, error) {
+func query[T any](ctx context.Context, db reader, scan func(func(...any) error) (T, error), statement string, args ...any) ([]T, error) {
 	rows, err := db.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read database: %w", err)
@@ -254,7 +254,7 @@ func query[T any](ctx context.Context, db reader, scan func(*sql.Rows) (T, error
 	defer rows.Close()
 	var list []T
 	for rows.Next() {
-		item, err := scan(rows)
+		item, err := scan(rows.Scan)
 		if err != nil {
 			return nil, fmt.Errorf("read database: %w", err)
 		}
@@ -274,7 +274,7 @@ func (s *Store) LastJobs(ctx context.Context) (map[string]Run, error) {
 }
 
 func (s *Store) lastRuns(ctx context.Context, key func(Run) string, sequences string, args ...any) (map[string]Run, error) {
-	runs, err := query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	runs, err := query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE sequence IN (`+sequences+`)`, args...)
 	found := make(map[string]Run, len(runs))
 	for _, run := range runs {
@@ -285,12 +285,12 @@ func (s *Store) lastRuns(ctx context.Context, key func(Run) string, sequences st
 
 // Children returns the runs that another run has started, the oldest first.
 func (s *Store) Children(ctx context.Context, parent string) ([]Run, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	return query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE parent = ? ORDER BY sequence`, parent)
 }
 
 // RunsOf returns the newest runs that have made one kind of change.
 func (s *Store) RunsOf(ctx context.Context, kind string, limit int) ([]Run, error) {
-	return query(ctx, s.db, func(rows *sql.Rows) (Run, error) { return scanRun(rows.Scan) },
+	return query(ctx, s.db, scanRun,
 		`SELECT `+runColumns+` FROM runs WHERE kind = ? ORDER BY sequence DESC LIMIT ?`, kind, limit)
 }

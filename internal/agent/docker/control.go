@@ -82,11 +82,20 @@ type unhealthy string
 
 func (u unhealthy) Error() string { return string(u) }
 
+// startError is the error of containers that are there, but of which some could not start.
+type startError struct{ error }
+
+func (e startError) Unwrap() error { return e.error }
+
+// CannotStart marks an error that has kept containers from starting, although Docker has created
+// all of them, such as a port that something else uses.
+func CannotStart(err error) error { return startError{err} }
+
 // IsUnhealthy reports whether an error says of containers that they do not work, and nothing
 // else. Docker has done all that it was asked for then.
 func IsUnhealthy(err error) bool {
 	switch err := err.(type) { //nolint:errorlint // It looks at each error in the chain.
-	case unhealthy:
+	case unhealthy, startError:
 		return true
 	case interface{ Unwrap() []error }:
 		return !slices.ContainsFunc(err.Unwrap(), func(err error) bool { return !IsUnhealthy(err) })

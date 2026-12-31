@@ -87,7 +87,7 @@ test('installs a version that may be from somebody else only on the page that sa
   await scan(page)
   const doubt = 'release@example.com has signed the version that runs, but nobody this one.'
   // What the agent says about it, without the packages in the image that have patches of their own.
-  await page.route(/\/(ListVulnerabilities|ListScanTargets|GetVulnerability)$/, async (route) => {
+  await page.route(/\/(ListVulnerabilities|GetSecuritySummary|GetVulnerability)$/, async (route) => {
     const response = await route.fetch()
     const text = (await response.text()).replaceAll(/("id":\s*"image\/ghcr\.io\/example\/photos:2\.4\.0)"/g, `$1@sha256:1","doubt":${JSON.stringify(doubt)}`)
     const answer = JSON.parse(text, (_, value) => (value?.doubt ? { ...value, harmless: false } : value))

@@ -119,7 +119,8 @@ func (b *browser) repaired(id string) store.Run {
 			return false
 		}
 		by := stored(id).UndoneBy
-		return by == "" || stored(by).Status != store.RunRunning
+		// A run is stored as ended a moment before others can have its place.
+		return b.stack.changes.Running(id) == nil && (by == "" || stored(by).Status != store.RunRunning && b.stack.changes.Running(by) == nil)
 	})
 	return stored(id)
 }
@@ -288,7 +289,7 @@ func TestRepairWaitsForTheDisk(t *testing.T) {
 	b.restart(unplugged)
 	b.eventually("the repair fails", func() bool { return b.workload("photos").GetInterruption().GetProblem() != "" })
 	interruption := b.workload("photos").GetInterruption()
-	if interruption.GetRunId() != id || !interruption.GetIncomplete() || interruption.GetNextTime() == nil || !strings.Contains(interruption.GetProblem(), "Is it connected?") {
+	if !strings.HasPrefix(interruption.GetRunTitle(), "Restore Photos from ") || !interruption.GetIncomplete() || interruption.GetNextTime() == nil || !strings.Contains(interruption.GetProblem(), "Is it connected?") {
 		t.Errorf("interruption = %v", interruption)
 	}
 	if s.Engine.Find("photos-web") != nil || read(photo) != "half" {

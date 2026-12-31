@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -155,8 +156,8 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		h.Engine.down(project, slices.Contains(c.Args, "--volumes"), yield)
 	case slices.Contains(c.Args, "pull"):
 		yield("Image Pulled")
-	case slices.Contains(c.Args, "up"):
-		containers, err := h.resolve(ctx, c, project)
+	case slices.Contains(c.Args, "up") || slices.Contains(c.Args, "create"):
+		containers, inactive, err := h.resolve(ctx, c, project)
 		if err != nil {
 			return err
 		}
@@ -164,7 +165,7 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		if i := slices.Index(c.Args, "--no-deps"); i >= 0 {
 			only = c.Args[i+1:]
 		}
-		return h.Engine.up(project, containers, only, yield)
+		return h.Engine.up(project, containers, inactive, only, slices.Contains(c.Args, "up"), yield)
 	}
 	return nil
 }
@@ -175,12 +176,25 @@ func isRestic(c command.Command) bool {
 	return c.Args[0] == "nice" && slices.Contains(c.Args, "restic")
 }
 
-// resolve reads the files of a project like Docker Compose does.
-func (h *Host) resolve(ctx context.Context, c command.Command, project string) ([]*Container, error) {
-	c.Args = append(slices.Clone(c.Args[:slices.Index(c.Args, "up")]), "config", "--format", "json")
+// resolve reads the files of a project like Docker Compose does. inactive are the services that it
+// does not start, because they belong to a profile.
+func (h *Host) resolve(ctx context.Context, c command.Command, project string) (containers []*Container, inactive []string, err error) {
+	named := map[string]any{}
+	if i := slices.Index(c.Args, "--file"); i >= 0 {
+		data, err := os.ReadFile(c.Args[i+1])
+		if err != nil {
+			return nil, nil, err
+		}
+		var file struct{ Services map[string]any }
+		if err := json.Unmarshal(data, &file); err != nil {
+			return nil, nil, err
+		}
+		named = file.Services
+	}
+	c.Args = append(slices.Clone(c.Args[:slices.IndexFunc(c.Args, func(arg string) bool { return arg == "up" || arg == "create" })]), "config", "--format", "json")
 	data, err := command.Host{}.Output(ctx, c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Compose escapes the dollar signs of its answer.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -190,9 +204,8 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		Volumes  map[string]struct{ Name string }
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var containers []*Container
 	for name, config := range file.Services {
 		var service struct {
 			Image       string
@@ -211,10 +224,10 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			}
 		}
 		if err := json.Unmarshal(config, &service); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if service.Container == "" {
-			return nil, errors.New(name + " has no name for its container")
+			return nil, nil, errors.New(name + " has no name for its container")
 		}
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
@@ -242,5 +255,10 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		containers = append(containers, container)
 	}
 	slices.SortFunc(containers, func(a, b *Container) int { return strings.Compare(a.Name, b.Name) })
-	return containers, nil
+	for name := range named {
+		if _, ok := file.Services[name]; !ok {
+			inactive = append(inactive, name)
+		}
+	}
+	return containers, inactive, nil
 }

@@ -47,8 +47,9 @@ message Workload {
 // Interruption tells that a run about a workload has ended together with the agent, and that
 // its repair has not worked so far.
 message Interruption {
-  // The run that was interrupted.
-  string run_id = 1;
+  reserved 1;
+  reserved "run_id";
+  // Title of the run that was interrupted.
   string run_title = 2;
   // Why the last attempt did not work.
   string problem = 3;

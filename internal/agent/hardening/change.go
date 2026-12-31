@@ -168,13 +168,8 @@ func Save(dir string, changes []Change) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, changesFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = file.Write(data)
 	// The power can fail while the changes are made, and then this has to be on the disk.
-	return errors.Join(err, file.Sync(), file.Close())
+	return atomicfile.Write(filepath.Join(dir, changesFile), string(data), 0o600)
 }
 
 // ErrNothingKept means that nobody knows any more how the node was before.

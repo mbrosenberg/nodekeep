@@ -242,6 +242,8 @@ rebuild() {
     --from sftp://alex@127.0.0.1/backups --recovery-key-file "$key"
   expect "The data of the app is back" prints "$old" head -n 1 "$data"
   expect "The app runs" within 60 prints running health notes
+  expect "No values are left in memory" within 30 prints "" \
+    find /run/nodekeep-agent -name '*.env' -o -name '*.compose.json' -o -name '*.docker-*'
   # shellcheck disable=SC2016 # The other shell replaces it.
   expect "The people are back" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
   expect "The firewall is back" nft list table inet nodekeep

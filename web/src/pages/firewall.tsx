@@ -2,9 +2,9 @@ import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protob
 import { Link, useSearch } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { AttackKind, type Attacker, type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
@@ -318,10 +318,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
           <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={(limited) => change({ limited })} />
         </div>
       )}
-      <div className="flex gap-3">
-        <Button word="Cancel" onClick={cancel} />
-        <Button word="Save" submit disabled={propose.isPending} />
-      </div>
+      <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>
   )
 }

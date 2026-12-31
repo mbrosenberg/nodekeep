@@ -168,9 +168,28 @@ func TestVariables(t *testing.T) {
 	}
 }
 
+func TestReferences(t *testing.T) {
+	for text, want := range map[string][]Reference{
+		"${A:-${B}}":                          {{"A", true}, {"B", true}},
+		"${A-x${B:?no}y}${C}":                 {{"A", true}, {"B", true}, {"C", false}},
+		"${A:+${B:-$C}}/$D":                   {{"A", true}, {"B", true}, {"C", true}, {"D", false}},
+		`${A:-{"x": "${B}"}} ${C?}`:           {{"A", true}, {"B", true}, {"C", false}},
+		"{${A}}${B}":                          {{"A", false}, {"B", false}},
+		"$${A:-${B}} ${COMPOSE_PROJECT_NAME}": {{"B", false}, {"COMPOSE_PROJECT_NAME", true}},
+	} {
+		if got := references(text); !slices.Equal(got, want) {
+			t.Errorf("references(%q) = %v, want %v", text, got, want)
+		}
+	}
+	file := parse(t, "services: {web: {image: a, environment: {URL: '${URL:-http://${HOST}}', 'A$KEY': b}}}")
+	if names, _ := file.Uses("web"); !slices.Equal(names, []string{"URL", "HOST"}) || len(Missing(file, nil)) > 0 {
+		t.Errorf("web uses %q, and %q are missing", names, Missing(file, nil))
+	}
+}
+
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +211,43 @@ func TestParseRefuses(t *testing.T) {
 	}
 }
 
+// TestCheckRefuses has files that Compose must not even read. A key with a tag is the same for
+// Compose as one without it.
+func TestCheckRefuses(t *testing.T) {
+	const more = "\n  base: {image: b}\n"
+	for name, test := range map[string]struct{ text, want string }{
+		"a file":                {"services: {web: {extends: {service: x, file: other.yaml}}}", "one file"},
+		"a file only":           {"services: {web: {extends: {file: other.yaml}}}", "one file"},
+		"a binary key":          {"services: {web: {extends: {service: x, !!binary ZmlsZQ==: other.yaml}}}", "a key"},
+		"a tagged extends":      {"services: {web: {!!binary ZXh0ZW5kcw==: {service: x, file: other.yaml}}}", "a key"},
+		"a tagged env_file":     {"services: {web: {image: a, !!binary ZW52X2ZpbGU=: /etc/shadow}}", "a key"},
+		"a tagged include":      {"!!binary aW5jbHVkZQ==: [other.yaml]\nservices: {web: {image: a}}", "a key"},
+		"a key of its own kind": {"services: {web: {image: a, labels: {!mine x: y}}}", "a key"},
+		"a number":              {"services: {web: {image: a, labels: {1: y}}}", "a key"},
+		"a key by its name":     {"x-key: &key file\nservices: {web: {extends: {service: x, *key : other.yaml}}}", "a key"},
+		"a list as a key":       {"services: {web: {image: a, labels: {[a]: y}}}", "a key"},
+		"behind an anchor":      {"x-base: &base {!!binary ZmlsZQ==: other.yaml, service: x}\nservices: {web: {extends: *base}}", "a key"},
+		"behind a merge":        {"x-base: &base {file: other.yaml}\nservices: {web: {extends: {<<: *base, service: x}}}", "one file"},
+		"a merge of its own":    {"services: {web: {extends: {service: x, !!merge file: other.yaml}}}", "a key"},
+		"a list":                {"services: {web: {extends: [x]}}", "one file"},
+		"no name":               {"services: {web: {extends: {service: [x]}}}", "one file"},
+	} {
+		if err := parse(t, test.text).check(); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want it refused with %q", name, err, test.want)
+		}
+	}
+	for _, text := range []string{
+		"services:\n  web: {extends: base}" + more,
+		"services:\n  web: {extends: {service: base}}" + more,
+		"x-base: &base {service: base}\nservices:\n  web: {extends: *base}" + more,
+		"x-all: &all {mem_limit: 1m}\nservices:\n  web: {<<: *all, 'image': \"a\", labels: {yes: x, \"1\": y, ? z : w}}" + more,
+	} {
+		if err := parse(t, text).check(); err != nil {
+			t.Errorf("%v in\n%s", err, text)
+		}
+	}
+}
+
 // TestDefine checks what an app may do, with the real Docker Compose.
 func TestDefine(t *testing.T) {
 	if exec.Command("docker", "compose", "version").Run() != nil {
@@ -202,7 +258,7 @@ func TestDefine(t *testing.T) {
 	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	t.Setenv("HOME", t.TempDir())
 	data := filepath.Join(c.Path("links"), "data")
-	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link"))); err != nil {
+	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link")), os.Symlink(dir, filepath.Join(data, "a:b"))); err != nil {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct{ service, more, refusal, warning string }{
@@ -223,6 +279,11 @@ func TestDefine(t *testing.T) {
 		"two of them":         {"image: a, deploy: {replicas: 2}", "", "one of each", ""},
 		"a merged file":       {"image: a, <<: {env_file: /etc/shadow}", "", ".env only", ""},
 		"a file of labels":    {"image: a, label_file: /etc/passwd", "", "one file", ""},
+		"a file before":       {"image: a, pre_start: [{env_file: /etc/shadow}]", "", ".env only", ""},
+		"another container":   {"image: a, pre_start: [{command: [id], volumes: ['/run/docker.sock:/s']}]", "", "pre_start", ""},
+		"a job":               {"image: a", "jobs: {j: {image: a, triggers: {manual: true}, volumes: ['/run/docker.sock:/s']}}", "jobs", ""},
+		"a model":             {"image: a, models: [m]", "models: {m: {model: example/m}}", "models", ""},
+		"a model of no one":   {"image: 'a:1', mem_limit: 1m", "models: {m: {model: example/m}}", "", ""},
 		"a program":           {"provider: {type: sh}", "", "program of the node", ""},
 		"the socket":          {"image: a, use_api_socket: true", "", "control the node", ""},
 		"other volumes":       {"image: a, volumes_from: ['container:openbao']", "", "outside of the app", ""},
@@ -244,6 +305,23 @@ func TestDefine(t *testing.T) {
 		"ours from home":      {"image: a, volumes: ['~/../" + filepath.Base(dir) + "/keys:/k:ro']", "", "control the node", ""},
 		"a relative device":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: 'ro,bind', device: run/docker.sock}}}", "control the node", ""},
 		"a relative layer":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=srv:run/nodekeep'}}}", "control the node", ""},
+		"the processes":       {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: proc, device: proc}}}", "control the node", ""},
+		"the kernel":          {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: sysfs, device: sysfs, o: ro}}}", "control the node", ""},
+		"a disk":              {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2}}}", `of the type "ext4"`, ""},
+		"a disk, read only":   {"image: a, volumes: ['data:/d:ro']", "volumes: {data: {driver_opts: {type: ext4, device: /dev/sda2, o: ro}}}", `of the type "ext4"`, ""},
+		"a relative disk":     {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: btrfs, device: dev/mmcblk0p2}}}", `of the type "btrfs"`, ""},
+		"no type":             {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: '', device: /dev/sda2}}}", "control the node", ""},
+		"another option":      {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {Type: proc}}}", "the option Type", ""},
+		"a bind of any type":  {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, o: 'addr=192.0.2.1,bind', device: run/nodekeep}}}", "control the node", ""},
+		"memory":              {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: tmpfs, device: tmpfs, o: 'size=100m'}}}", "", ""},
+		"a Windows drive":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: cifs, device: '//192.0.2.1/etc', o: 'username=alex,password=x'}}}", "", ""},
+		"a limited volume":    {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {size: 10g}}}", "", ""},
+		"another driver":      {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver: example/driver}}", "", "The volume data uses the driver example/driver"},
+		"an escaped layer":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/run/node\\keep:/srv'}}}", "backslash", ""},
+		"an escaped device":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '/run/node\\keep'}}}", "backslash", ""},
+		"back from a link":    {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: none, o: bind, device: '" + data + "/link/../" + filepath.Base(dir) + "/keys'}}}", "control the node", ""},
+		"a home of a name":    {"image: a, volumes: ['~alex/../../photos:/p']", "", "control the node", ""},
+		"a colon in a name":   {"image: a, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv,upperdir=" + data + "/a:b,workdir=/srv/w'}}}", "control the node", ""},
 		"a network drive":     {"image: 'a:1', mem_limit: 1m, volumes: ['data:/d']", "volumes: {data: {driver_opts: {type: nfs, device: ':/run/nodekeep', o: 'addr=192.0.2.1,rw'}}}", "", ""},
 		"containerd":          {"image: a, volumes: ['/run/containerd/containerd.sock:/s:ro']", "", "control the node", ""},
 		"another socket":      {"image: 'a:1', mem_limit: 1m, volumes: ['/run/dbus:/d:ro']", "", "", "programs of the node in /run/dbus"},
@@ -274,6 +352,65 @@ func TestDefine(t *testing.T) {
 		if got := definition.Services[0].Container; got != "links-web" {
 			t.Errorf("%s: container %s", name, got)
 		}
+	}
+}
+
+// TestNestedFolders checks what a container can do with a folder of which another one gets a part:
+// put a link in the place of that part.
+func TestNestedFolders(t *testing.T) {
+	if exec.Command("docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose is not installed")
+	}
+	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
+	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	outside, media := t.TempDir(), t.TempDir()
+	own := c.Path("links")
+	if err := errors.Join(
+		os.MkdirAll(filepath.Join(own, "data", "logs"), 0o755), os.MkdirAll(filepath.Join(media, "music"), 0o755),
+		os.Symlink(outside, filepath.Join(media, "out")), os.Symlink(outside+"/later", filepath.Join(media, "later")), os.Symlink("logs", filepath.Join(own, "data", "in")),
+		os.Symlink(filepath.Join(own, "data"), filepath.Join(media, "to-data")),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct{ web, db, volume, refusal, warning string }{
+		"a part":             {"./data:/d", "./data/logs:/l:ro", "", "", "links-db gets ./data/logs, which links-web can replace by a link to another folder of the node."},
+		"a deeper part":      {"./data:/d", "./data/logs/a/b:/l", "", "", "links-db gets ./data/logs/a/b, which"},
+		"the same folder":    {"./data:/d", "./data:/l", "", "", ""},
+		"next to it":         {"./data:/d", "./data-2:/l", "", "", ""},
+		"nobody changes it":  {"./data:/d:ro", "./data/logs:/l", "", "", ""},
+		"a link within":      {"./data:/d", "./data/in:/l", "", "", "links-db gets ./data/in, which"},
+		"a link out":         {media + ":/d", media + "/out:/l", "", "leads through a link", ""},
+		"a link to nothing":  {media + ":/d", media + "/later:/l", "", "leads through a link", ""},
+		"below a link out":   {media + ":/d", media + "/out/x:/l", "", "leads through a link", ""},
+		"nobody changes out": {media + ":/d:ro", media + "/out:/l", "", "", ""},
+		"through a link":     {"./data:/d", media + "/to-data/logs:/l", "", "", "links-db gets " + media + "/to-data/logs, which"},
+		"of the node":        {media + ":/d", media + "/music:/l", "", "", "links-db gets " + media + "/music, which"},
+		"a volume":           {media + ":/d", "music:/l", media + "/music", "", "links-db gets " + media + "/music, which"},
+		"below a volume":     {"music:/d", media + "/music/a:/l", media + "/music", "", "links-db gets " + media + "/music/a, which"},
+		"a volume of a link": {media + ":/d", "music:/l", media + "/out", "leads through a link", ""},
+	} {
+		text := "services:\n  web: {image: 'a:1', mem_limit: 1m, volumes: ['" + test.web + "']}\n  db: {image: 'b:1', mem_limit: 1m, volumes: ['" + test.db + "']}\n"
+		if test.volume != "" {
+			text += "volumes: {music: {driver_opts: {type: none, o: bind, device: '" + test.volume + "'}}}\n"
+		}
+		_, definition, err := a.Define(t.Context(), "links", text, nil)
+		if test.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), test.refusal) {
+				t.Errorf("%s: %v, want it refused with %q", name, err, test.refusal)
+			}
+			// The backup of an app that runs already still needs to know its data.
+			if _, definition, err := a.describe(t.Context(), "links", text, nil); err != nil || len(definition.Services) != 2 {
+				t.Errorf("%s: the app consists of %+v, %v", name, definition, err)
+			}
+			continue
+		}
+		if got := strings.Join(definition.Warnings, " "); err != nil || test.warning == "" && got != "" || !strings.Contains(got, test.warning) {
+			t.Errorf("%s: %v, warnings %q, want %q", name, err, got, test.warning)
+		}
+	}
+	_, definition, err := a.Define(t.Context(), "links", "services: {web: {image: 'a:1', mem_limit: 1m, volumes: ['./data:/d', './data/logs:/l']}}", nil)
+	if want := []string{"links-web gets ./data/logs, which it can replace by a link to another folder of the node."}; err != nil || !slices.Equal(definition.Warnings, want) {
+		t.Errorf("one container with both: %v, warnings %q, want %q", err, definition.Warnings, want)
 	}
 }
 
@@ -323,6 +460,14 @@ volumes:
 	}
 	if want := []Folder{{Path: "/etc", System: true}, {Path: "/srv/books", ReadOnly: true}, {Path: "/srv/media"}}; !slices.Equal(got.Folders, want) {
 		t.Errorf("folders = %+v", got.Folders)
+	}
+}
+
+// TestImages checks that an image behind an anchor has its own name, and not that of the anchor.
+func TestImages(t *testing.T) {
+	file := parse(t, "x-image: &img 'example/web:1.0'\nx-base: &base {image: *img}\nservices: {web: {image: *img}, worker: {<<: *base}, db: {image: 'postgres:18.1'}, own: {build: .}}")
+	if got := file.Images(); !slices.Equal(got, []string{"example/web:1.0", "postgres:18.1"}) {
+		t.Errorf("Images() = %q", got)
 	}
 }
 

@@ -372,8 +372,7 @@ func (x *Workload) GetInterruption() *Interruption {
 // its repair has not worked so far.
 type Interruption struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The run that was interrupted.
-	RunId    string `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Title of the run that was interrupted.
 	RunTitle string `protobuf:"bytes,2,opt,name=run_title,json=runTitle,proto3" json:"run_title,omitempty"`
 	// Why the last attempt did not work.
 	Problem string `protobuf:"bytes,3,opt,name=problem,proto3" json:"problem,omitempty"`
@@ -413,13 +412,6 @@ func (x *Interruption) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Interruption.ProtoReflect.Descriptor instead.
 func (*Interruption) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_workload_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *Interruption) GetRunId() string {
-	if x != nil {
-		return x.RunId
-	}
-	return ""
 }
 
 func (x *Interruption) GetRunTitle() string {
@@ -798,15 +790,14 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\aproblem\x18\a \x01(\tR\aproblem\x12%\n" +
 	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\x12=\n" +
 	"\finterruption\x18\n" +
-	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\"\xb5\x01\n" +
-	"\fInterruption\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1b\n" +
+	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\"\xac\x01\n" +
+	"\fInterruption\x12\x1b\n" +
 	"\trun_title\x18\x02 \x01(\tR\brunTitle\x12\x18\n" +
 	"\aproblem\x18\x03 \x01(\tR\aproblem\x127\n" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incomplete\"\xdc\x04\n" +
+	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xdc\x04\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +

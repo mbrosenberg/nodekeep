@@ -18,7 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 )
@@ -93,20 +96,69 @@ func (c *Compose) Write(stack Stack) error {
 	return nil
 }
 
+// Check looks at what Compose has made of a stack, in JSON, before anything of it starts. If it
+// returns an error, nothing does.
+type Check func(resolved []byte) error
+
 // Up writes a stack, and starts its containers. It creates those again that have
-// changed. If the caller names services, the others stay as they are.
-func (c *Compose) Up(ctx context.Context, stack Stack, log func(string), services ...string) error {
+// changed. If the caller names services, the others stay as they are. check may be nil. The error
+// is one of [docker.CannotStart] if all containers are there as the stack says, but do not all start.
+func (c *Compose) Up(ctx context.Context, stack Stack, check Check, log func(string), services ...string) error {
 	args := []string{"up", "--detach", "--remove-orphans", "--quiet-pull", "--no-build"}
 	if len(services) > 0 {
 		args = append(append(args, "--no-deps"), services...)
 	}
-	return c.withFiles(ctx, stack, func(env []string) error { return c.stream(ctx, stack, env, log, args...) })
+	err := c.run(ctx, stack, check, log, args...)
+	if err == nil || ctx.Err() != nil || len(services) > 0 {
+		return err
+	}
+	// Compose does not say what has failed. It creates all containers before it starts the first
+	// one, so there is nothing left to create if only a start did not work.
+	if c.run(ctx, stack, check, func(string) {}, "create", "--no-build", "--pull", "never") != nil {
+		return err
+	}
+	return docker.CannotStart(err)
 }
 
-// Pull downloads the images of a stack, while its containers still run.
-func (c *Compose) Pull(ctx context.Context, stack Stack, log func(string)) error {
+// Pull downloads the images of a stack, while its containers still run. check may be nil.
+func (c *Compose) Pull(ctx context.Context, stack Stack, check Check, log func(string)) error {
+	return c.run(ctx, stack, check, log, "pull", "--quiet", "--ignore-buildable", "--policy", "missing")
+}
+
+// run calls Compose for a stack. After a check, Compose does not get the files of the stack, but
+// only what the check has seen: a second look at them could give something else. All that comes on
+// top are the names of the services that do not start.
+func (c *Compose) run(ctx context.Context, stack Stack, check Check, log func(string), args ...string) error {
 	return c.withFiles(ctx, stack, func(env []string) error {
-		return c.stream(ctx, stack, env, log, "pull", "--quiet", "--ignore-buildable", "--policy", "missing")
+		if check == nil {
+			return c.stream(ctx, stack, env, log, args...)
+		}
+		data, err := c.config(ctx, c.Path(stack.Name), stack, env)
+		if err != nil {
+			return err
+		}
+		project, err := readable(data)
+		if err != nil {
+			return err
+		}
+		if data, err = encode(project); err != nil {
+			return err
+		}
+		if err := check(data); err != nil {
+			return err
+		}
+		if err := nameInactive(project, stack); err != nil {
+			return err
+		}
+		if data, err = encode(project); err != nil {
+			return err
+		}
+		// An app may have the name "backup", and backup.json belongs to the backups.
+		file := filepath.Join(c.RuntimeDir, stack.Name+".compose.json")
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			return errors.Join(err, remove(file))
+		}
+		return errors.Join(c.stream(ctx, stack, env, log, append([]string{"--file", file}, args...)...), remove(file))
 	})
 }
 
@@ -212,16 +264,120 @@ func (c *Compose) Resolve(ctx context.Context, stack Stack) ([]byte, error) {
 	if _, err := temporary.provideValues(dir, stack); err != nil {
 		return nil, err
 	}
-	run := temporary.command(dir, stack, "config", "--format", "json", "--no-path-resolution")
-	run.Timeout = time.Minute
+	// Relative paths would lead to a place next to the temporary directory.
+	data, err := c.config(ctx, dir, stack, nil, "--no-path-resolution")
+	return bytes.ReplaceAll(data, []byte(dir), []byte(c.Path(stack.Name))), err
+}
+
+// config returns what Compose makes of the files of a stack in a directory, in JSON.
+func (c *Compose) config(ctx context.Context, dir string, stack Stack, env []string, options ...string) ([]byte, error) {
+	var args []string
+	for _, name := range []string{FileName, OverrideName} {
+		if _, ok := stack.Files[name]; ok {
+			args = append(args, "--file", filepath.Join(dir, name))
+		}
+	}
+	run := c.command(dir, stack, append(append(args, "config", "--format", "json"), options...)...)
+	run.Env, run.Timeout = env, time.Minute
 	data, err := c.Runner.Output(ctx, run)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		return nil, fault.New(strings.ReplaceAll(err.Error(), dir+"/", ""))
 	}
 	if !json.Valid(data) {
 		return nil, fault.New("Docker Compose did not answer properly")
 	}
-	return bytes.ReplaceAll(data, []byte(dir), []byte(c.Path(stack.Name))), nil
+	return data, nil
+}
+
+// readable changes an answer of Compose so that it means the same if Compose reads it as a file.
+func readable(data []byte) (map[string]any, error) {
+	var file any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&file); err != nil {
+		return nil, fault.New("Docker Compose did not answer properly")
+	}
+	project, ok := restoreKeys(file).(map[string]any)
+	if !ok {
+		return nil, fault.New("Docker Compose did not answer properly")
+	}
+	services, _ := project["services"].(map[string]any)
+	for _, service := range services {
+		options, _ := service.(map[string]any)
+		deploy, _ := options["deploy"].(map[string]any)
+		// Compose would warn of it, although the user has not written it.
+		if placement, ok := deploy["placement"].(map[string]any); ok && len(placement) == 0 {
+			delete(deploy, "placement")
+		}
+		// Compose writes "Path" for a device here, but reads "path" only.
+		limits, _ := options["blkio_config"].(map[string]any)
+		for _, limit := range limits {
+			devices, _ := limit.([]any)
+			for _, device := range devices {
+				fields, _ := device.(map[string]any)
+				for _, name := range slices.Collect(maps.Keys(fields)) {
+					value := fields[name]
+					delete(fields, name)
+					fields[strings.ToLower(name)] = value
+				}
+			}
+		}
+	}
+	return project, nil
+}
+
+// nameInactive adds the services to a project that Compose has left out, because they belong to a
+// profile and none is active. Compose must know their names: another service may name one that it
+// can do without, and their containers would be removed as leftovers. There is no image, so Compose
+// refuses to start such a service even if somebody asks for it.
+func nameInactive(project map[string]any, stack Stack) error {
+	var file struct{ Services map[string]yaml.Node }
+	if err := yaml.Unmarshal([]byte(stack.Files[FileName]), &file); err != nil {
+		return err
+	}
+	services, ok := project["services"].(map[string]any)
+	if !ok {
+		services = map[string]any{}
+		project["services"] = services
+	}
+	for name := range file.Services {
+		if _, ok := services[name]; !ok {
+			services[name] = map[string]any{"profiles": []string{"inactive"}}
+		}
+	}
+	return nil
+}
+
+// special are the characters that JSON has as they are, but that YAML changes or refuses.
+var special = regexp.MustCompile(`[\x{7f}-\x{9f}\x{feff}\x{fffe}\x{ffff}]`)
+
+// encode returns a project as a file for Compose.
+func encode(project map[string]any) ([]byte, error) {
+	data, err := json.Marshal(project)
+	return special.ReplaceAllFunc(data, func(character []byte) []byte {
+		return fmt.Appendf(nil, `\u%04x`, []rune(string(character))[0])
+	}), err
+}
+
+// restoreKeys returns a value whose keys have their own dollar signs again. Compose has escaped
+// them, but looks for variables only in what belongs to a key.
+func restoreKeys(value any) any {
+	switch value := value.(type) {
+	case []any:
+		for i, item := range value {
+			value[i] = restoreKeys(item)
+		}
+	case map[string]any:
+		restored := make(map[string]any, len(value))
+		for key, item := range value {
+			restored[strings.ReplaceAll(key, "$$", "$")] = restoreKeys(item)
+		}
+		return restored
+	}
+	return value
 }
 
 // provideValues lets Compose read the values of a stack from .env, which is a link to a

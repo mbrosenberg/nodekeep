@@ -556,18 +556,6 @@ func imagePatches(image *target, newer newerImage) []*patch {
 	return patches
 }
 
-func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodekeepv1.ListScanTargetsRequest]) (*connect.Response[nodekeepv1.ListScanTargetsResponse], error) {
-	view, err := s.security(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response := &nodekeepv1.ListScanTargetsResponse{}
-	for _, target := range view.targets {
-		response.Targets = append(response.Targets, target.proto())
-	}
-	return connect.NewResponse(response), nil
-}
-
 // totals sums up all targets. A vulnerability that is in several places counts once.
 func (v *securityView) totals() *nodekeepv1.SecurityTotals {
 	totals, patched := &nodekeepv1.SecurityTotals{}, map[string]bool{}
@@ -693,11 +681,13 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		if len(findings) == 0 {
 			continue
 		}
-		details, err := store.OptionalFact[map[string]scan.Detail](ctx, s.Store, factDetails, target.fact())
-		if err != nil {
-			return nil, err
-		}
-		if detail := details[req.Msg.GetId()]; response.Description == "" {
+		// The details of a target are large, and those of the first one that has any are enough.
+		if response.Description == "" {
+			details, err := store.OptionalFact[map[string]scan.Detail](ctx, s.Store, factDetails, target.fact())
+			if err != nil {
+				return nil, err
+			}
+			detail := details[req.Msg.GetId()]
 			response.Description, response.Links = detail.Description, detail.References
 			if !detail.Published.IsZero() {
 				response.PublishTime = timestamppb.New(detail.Published)
@@ -713,7 +703,9 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 			if err != nil && !errors.Is(err, docker.ErrNotFound) {
 				return nil, err
 			}
-			root = root || err == nil && detail.Confinement.Root()
+			if root = err == nil && detail.Confinement.Root(); root {
+				break
+			}
 		}
 		for _, finding := range findings {
 			risk := view.risk(target, finding)

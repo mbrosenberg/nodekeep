@@ -19,60 +19,76 @@ const (
 	// streamGrace is how long streams go on after shutdown was requested, so that short
 	// requests can finish.
 	streamGrace = 2 * time.Second
-	// bodyTimeout is how long a client may take to send the body of a request.
-	// Bodies are small: the largest one that a daemon accepts has 128 KiB.
+	// bodyTimeout is how long a client may send nothing before the body of a request is
+	// complete.
 	bodyTimeout = 30 * time.Second
+	// bodyLimit is how long all of the body may take. The largest one that a daemon accepts
+	// has 4 MiB, which also a slow line can send in this time.
+	bodyLimit = 10 * time.Minute
 	// maxHeaderBytes bounds the header of a request. Cookies and the headers of
 	// a reverse proxy fit many times.
 	maxHeaderBytes = 64 << 10
 )
 
 // NewServer returns an HTTP server for handler with the limits shared by the
-// Nodekeep daemons. A client cannot keep a connection open by sending a header
-// or a body slowly, or not at all. Responses have no time limit, because some
+// Nodekeep daemons. A client cannot keep a connection open for long by sending a
+// header or a body slowly, or not at all. Responses have no time limit, because some
 // of them are streams.
 func NewServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           bodyDeadline(handler, bodyTimeout),
+		Handler:           bodyDeadline(handler, bodyTimeout, bodyLimit),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
 }
 
-// bodyDeadline gives the body of each request until timeout to arrive. The
-// deadline ends with the body: a handler may take longer, and its response
-// longer still.
-func bodyDeadline(next http.Handler, timeout time.Duration) http.Handler {
+// bodyDeadline ends a request if nothing of its body arrives for timeout, or if the body is
+// not complete after limit. The deadline ends with the body: a handler may take longer, and
+// its response longer still.
+func bodyDeadline(next http.Handler, timeout, limit time.Duration) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 			next.ServeHTTP(w, r)
 			return
 		}
-		control := http.NewResponseController(w)
-		if err := control.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		body := &deadlineBody{ReadCloser: r.Body, connection: http.NewResponseController(w), timeout: timeout, end: time.Now().Add(limit)}
+		if err := body.extend(); err != nil {
 			// A writer that knows no deadlines is not a connection.
 			next.ServeHTTP(w, r)
 			return
 		}
 		// Not lifted when the handler returns without reading the body: the server
 		// then reads what is left of it, and needs the deadline too.
-		r.Body = &deadlineBody{ReadCloser: r.Body, lift: func() { _ = control.SetReadDeadline(time.Time{}) }}
+		r.Body = body
 		next.ServeHTTP(w, r)
 	})
 }
 
-// deadlineBody lifts the read deadline once all of the body was read.
+// deadlineBody moves the read deadline on with all that arrives, and lifts it once all of the
+// body was read.
 type deadlineBody struct {
 	io.ReadCloser
-	lift func()
-	once sync.Once
+	connection *http.ResponseController
+	timeout    time.Duration
+	end        time.Time
+	lift       sync.Once
+}
+
+func (b *deadlineBody) extend() error {
+	deadline := time.Now().Add(b.timeout)
+	if deadline.After(b.end) {
+		deadline = b.end
+	}
+	return b.connection.SetReadDeadline(deadline)
 }
 
 func (b *deadlineBody) Read(data []byte) (int, error) {
 	n, err := b.ReadCloser.Read(data)
 	if errors.Is(err, io.EOF) {
-		b.once.Do(b.lift)
+		b.lift.Do(func() { _ = b.connection.SetReadDeadline(time.Time{}) })
+	} else if n > 0 {
+		_ = b.extend()
 	}
 	return n, err
 }

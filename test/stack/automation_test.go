@@ -322,12 +322,8 @@ func TestNewestVersion(t *testing.T) {
 	}
 	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services:\n  web:\n    image: ghcr.io/example/photos:2.4.0\n  old:\n    image: ghcr.io/example/photos:2.4.1\n"}))
 	b.scan(&nodekeepv1.Scan{})
-	targets, err := b.api.ListScanTargets(t.Context(), connect.NewRequest(&nodekeepv1.ListScanTargetsRequest{}))
-	if err != nil {
-		t.Fatal(err)
-	}
 	versions := map[string]string{}
-	for _, target := range targets.Msg.GetTargets() {
+	for _, target := range b.summary().GetTargets() {
 		versions[target.GetImage()] = target.GetUpdate().GetTo()
 	}
 	if versions["ghcr.io/example/photos:2.4.0"] != "2.4.1" || versions["ghcr.io/example/photos:2.4.1"] != "3.0.0" {

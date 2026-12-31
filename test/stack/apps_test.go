@@ -69,6 +69,11 @@ func (b *browser) undo(run *nodekeepv1.Run) {
 	b.must(undo(run))
 }
 
+// editApp changes the compose.yaml of an app.
+func editApp(app *nodekeepv1.App, compose string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: app.GetName(), Version: app.GetVersion(), Compose: compose}}}
+}
+
 func addApp(app *nodekeepv1.AddApp) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AddApp{AddApp: app}}
 }
@@ -444,6 +449,20 @@ func TestChangeAnApp(t *testing.T) {
 	}}}})
 	if web := s.Engine.Find("photos-web"); web.Limit != limit || web.Environment["TITLE"] != "Family: photos" {
 		t.Errorf("container = %+v", web)
+	}
+}
+
+// TestNewVersionBehindAnAnchor changes an image that the services only refer to. The plan has the
+// same steps as for one that they name.
+func TestNewVersionBehindAnAnchor(t *testing.T) {
+	_, b := admin(t)
+	edit := func(image string) *nodekeepv1.Change {
+		file := "x-image: &img ghcr.io/example/recipes:" + image + "\nservices: {web: {image: *img, mem_limit: 256m}}\n"
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "recipes", Compose: file}}}
+	}
+	b.must(edit("1.9.2"))
+	if plan := b.plan(edit("1.9.3")); !slices.Contains(plan.GetSteps(), "Download the images") {
+		t.Errorf("the plan has the steps %q", plan.GetSteps())
 	}
 }
 

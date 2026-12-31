@@ -4,7 +4,7 @@ import { api, Topic, useCall } from '../api'
 import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
 import { type Column, Columns, Empty, Facts, Item, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
@@ -282,10 +282,7 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
           {file && <p className="text-muted basis-full break-all">{many.map((entry) => entry.name).join(', ') || 'There is no line such as NAME=value in this file.'}</p>}
         </div>
       )}
-      <div className="flex gap-3">
-        <Button word="Cancel" onClick={cancel} />
-        <Button word="Save" submit disabled={!ready || propose.isPending} />
-      </div>
+      <SaveOrCancel cancel={cancel} disabled={!ready} pending={propose.isPending} />
     </form>
   )
 }
@@ -370,10 +367,7 @@ function NewValue({ secret }: { secret: Secret }) {
             <TextField title="Value" value={value} onChange={(value) => change({ value })} secret required />
           </Fields>
         )}
-        <div className="flex gap-3">
-          <Button word="Cancel" onClick={cancel} />
-          <Button word="Save" submit disabled={(way === 'own' && !value) || propose.isPending} />
-        </div>
+        <SaveOrCancel cancel={cancel} disabled={way === 'own' && !value} pending={propose.isPending} />
       </form>
     </Section>
   )

@@ -306,6 +306,26 @@ func TestGetVulnerability(t *testing.T) {
 	}
 }
 
+// TestVulnerabilityInSeveralPlaces checks that a page about one tells of each place, and
+// describes it once.
+func TestVulnerabilityInSeveralPlaces(t *testing.T) {
+	_, b := admin(t)
+	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Compose: "services:\n  web:\n    image: ghcr.io/example/photos:2.4.1\n"}))
+	b.scan(&nodekeepv1.Scan{})
+	response, err := b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: "CVE-2099-0104"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workloads []string
+	for _, place := range response.Msg.GetPlaces() {
+		workloads = append(workloads, place.GetTarget().GetWorkloads()...)
+	}
+	slices.Sort(workloads)
+	if !slices.Equal(workloads, []string{"gallery", "photos"}) || response.Msg.GetDescription() != "A prepared archive makes zlib write beyond its memory." || response.Msg.GetPublishTime() == nil || len(response.Msg.GetLinks()) == 0 {
+		t.Errorf("vulnerability = %v", response.Msg)
+	}
+}
+
 func updateAll(names ...string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_UpdateWorkloads{UpdateWorkloads: &nodekeepv1.UpdateWorkloads{Names: names}}}
 }

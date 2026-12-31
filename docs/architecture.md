@@ -37,12 +37,12 @@ If a run has failed, `OK` leads to the form, with everything that the user has e
 
 The power can fail in the middle of a run, and the agent can end. Before each step that stops an app or changes its data, the run stores what brings the app back to how it was. When the agent starts again, it makes this repair as a run of its own, and the history shows both.
 
-- **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the version, the secrets, and the other settings of before. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again.
+- **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the version, the secrets, and the other settings of before. An app that was stopped is stopped again, and one that did not work before counts as repaired as soon as it is as it was, even if Docker Compose cannot start it. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again. If an app that was removed should have come back from a backup, OpenBao has the secrets of before again.
 - **What was finished stays.** In a run for several apps, such as `Update all`, only the one that was not finished goes back. A run that was complete except for its last look around counts as succeeded. If an app has run with the data of a restoration for more than 15 minutes, it stays as it is, because its data is newer than the backup.
-- **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change.
+- **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change. `Update all` leaves out what waits, and says so.
 - **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or other settings to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
 - **If a repair can never work**, for example because the backup is lost, `Start` starts the app with the data as it is, and `Restart` keeps other settings as they are. Nodekeep asks before, because it forgets the repair then.
-- **A repair that is interrupted** goes on at the next start. It does not bring back the data a second time after it has started the app.
+- **A repair that is interrupted** goes on at the next start. It does not bring back the data a second time after it has started the app. If two runs about the same service were interrupted, the repair of the older one comes first.
 
 A run that fails takes back its steps itself. If that is not possible for an app, for example because the disk with the backups is gone, the same repair does it later.
 
@@ -67,6 +67,8 @@ No container has the socket of Docker. Traefik reads its routes from files. The 
 An app is a Compose file with a name. The agent keeps every version of it, writes it as it is, and puts what it adds into a second file next to it: the names of the containers, their networks, and the secrets.
 
 A Compose file cannot take over the node: the agent refuses the socket of Docker, the networks and the names of the platform, files outside of the app, and everything else that would get past its checks. Traefik finds each container under a name that no Compose file can use, so an app cannot take the place of another one either. What is only unwise, such as a container that runs as root, is a warning.
+
+Each time the agent creates the containers of an app, it lets Docker Compose put both files and all values together once. It checks the result, and gives Docker Compose this result to start, not the files. So the values cannot turn a harmless file into another one after the check.
 
 The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, where each app has a place of its own. An app that wants to talk to OpenBao itself gets a role that can open this place only, and the variables `OPENBAO_ADDR`, `OPENBAO_ROLE_ID` and `OPENBAO_SECRET_ID`. OpenBao records each of its requests.
 
@@ -198,7 +200,7 @@ The system test fixes all rules on a new Debian, and lets OpenSCAP look for what
 - **A test** restores a backup into a folder on the node, and compares each file with its checksum. If there is no space for that, the test reads and checks all of it instead.
 - **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back. So does the agent itself [after an interruption](#after-an-interruption).
 - **A volume, a folder, or a file** comes back on its own, while everything else of the app stays as it is. The app stands still meanwhile, and there is a backup and an undo here too. If another container uses the same files, the user has to stop it first. A folder that has backups of Nodekeep in it does not come back as a whole, because they would be deleted. The agent does not follow a link on the way to a file, because a container can put one there that leads out of its volume. The user can also download a file, or a folder as a ZIP file of up to 2 GB. The history shows who has done so.
-- **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup.
+- **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup. If that stops too early, the same command goes on. A file next to the database says until the end what is back already: the settings, the secrets, and the data of an app never come back a second time over newer ones. Backups that the node itself makes meanwhile do not count, because it does not have everything yet. If somebody has started an app before all of its data was back, it stays as it is, and the run names it: `Restore` under `Backups` brings back the rest.
 - **Old backups** go away by themselves. What remains is all of the last 3 days, one for each of 14 days, 8 weeks, and 12 months.
 
 The agent mounts a disk for backups only while it uses it. For SFTP, the node has a key of its own, which comes from the recovery key: a new node can therefore open the old backups without another change on the server.
@@ -285,4 +287,4 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |
 
-Values of secrets reach Docker Compose through a file in memory, which exists only while a container is created.
+Values of secrets reach Docker Compose through files in memory, which exist only while a container is created.

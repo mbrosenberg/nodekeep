@@ -47,15 +47,22 @@ func reply(asked []byte, addresses ...string) []byte {
 // upstream is a DNS server that knows a few names.
 func upstream(t *testing.T) (port string) {
 	t.Helper()
-	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	var conn net.PacketConn
+	var listener net.Listener
+	var err error
+	for range 10 { // Another program can have the port for TCP.
+		if conn, err = net.ListenPacket("udp4", "127.0.0.1:0"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		if listener, err = net.Listen("tcp4", conn.LocalAddr().String()); err == nil {
+			break
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp4", conn.LocalAddr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close(); listener.Close() })
+	t.Cleanup(func() { listener.Close() })
 	var many []string
 	for i := range 60 {
 		many = append(many, fmt.Sprintf("203.0.113.%d", i+1))

@@ -6,16 +6,9 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
-message ListScanTargetsRequest {}
-
-message ListScanTargetsResponse {
-  // The node comes first.
-  repeated ScanTarget targets = 1;
-}
-
 message GetSecuritySummaryRequest {}
 
-// GetSecuritySummaryResponse has only numbers.
+// GetSecuritySummaryResponse has numbers for each target, but no single vulnerability.
 message GetSecuritySummaryResponse {
   // The node comes first.
   repeated ScanTarget targets = 1;
