@@ -3,9 +3,9 @@ import type { FormEvent, ReactNode } from 'react'
 import { api, useCall } from '../api'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { CodeField, Fields, FileField, SearchField, TextField } from '../ui/form'
+import { CodeField, Fields, FileField, SaveOrCancel, SearchField, TextField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
@@ -309,10 +309,7 @@ function FileEditor({ volume, path: before, opened, onEdit, savedBy: openedBy }:
         </Fields>
       )}
       {!file && <CodeField label="Content" value={text} onChange={edit} />}
-      <div className="flex gap-3">
-        <Button word="Cancel" onClick={cancel} />
-        <Button word="Save" submit disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old) || propose.isPending} />
-      </div>
+      <SaveOrCancel cancel={cancel} disabled={path === '' || path.endsWith('/') || (old !== undefined && text === old)} pending={propose.isPending} />
     </form>
   )
 }

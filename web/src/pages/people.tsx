@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, TextField, Toggle } from '../ui/form'
+import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Columns, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm, usePropose } from '../ui/propose'
@@ -166,10 +166,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
           <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={draft.blocked} onChange={(blocked) => change({ blocked })} />
         </div>
       )}
-      <div className="flex gap-3">
-        <Button word="Cancel" onClick={cancel} />
-        <Button word="Save" submit disabled={propose.isPending} />
-      </div>
+      <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>
   )
 }

@@ -2,9 +2,9 @@ import { Link, useSearch } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
-import { Actions, Button, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, SelectField } from '../ui/form'
+import { Fields, SaveOrCancel, SelectField } from '../ui/form'
 import { dayOf } from '../ui/format'
 import { Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
@@ -152,10 +152,7 @@ function AddressForm({ host, route, suggested, domain }: { host?: string; route?
       <Section title="Address" note="Nodekeep creates its name at home and its certificate">
         <RouteFields route={shown} onChange={(route) => change({ route })} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
       </Section>
-      <div className="flex gap-3">
-        <Button word="Cancel" onClick={cancel} />
-        <Button word="Save" submit disabled={services.length === 0 || propose.isPending} />
-      </div>
+      <SaveOrCancel cancel={cancel} disabled={services.length === 0} pending={propose.isPending} />
     </form>
   )
 }
