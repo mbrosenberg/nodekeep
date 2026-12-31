@@ -45,6 +45,13 @@ export function duration(milliseconds: number): string {
   return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`
 }
 
+/** Returns for example "27 min", for a time of which nobody has to know the seconds. */
+export function roughly(milliseconds: number): string {
+  const minutes = Math.round(milliseconds / 60_000)
+  if (minutes < 1) return 'less than a minute'
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
 const units = ['B', 'KB', 'MB', 'GB', 'TB']
 
 export function bytes(value: bigint | number): string {

@@ -212,6 +212,15 @@ test('accepts what Nodekeep cannot fix', async ({ page }) => {
   await ended(page, 'Undo: Accept: No container can harm the node or the others')
 })
 
+test('leads to the terminal for what somebody has to do on the node', async ({ page }) => {
+  await check(page)
+  await page.getByRole('searchbox').fill('sudo asks')
+  await row(page, 'sudo asks who it is').click()
+  await expect(page.getByText('Give the user a password, and then take NOPASSWD: out of this line')).toBeVisible()
+  await page.getByRole('link', { name: 'Open terminal' }).click()
+  await expect(page).toHaveURL('/nodes/terminal')
+})
+
 test('leaves the caret where somebody types', async ({ page }) => {
   await check(page)
   const search = page.getByRole('searchbox')

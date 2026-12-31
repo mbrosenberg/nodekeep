@@ -306,6 +306,12 @@ export function Note({ title, children, action, tone = 'critical' }: { title: st
   )
 }
 
+export const Loading = () => (
+  <p role="status" className="text-muted">
+    Loading
+  </p>
+)
+
 interface Loaded<T> {
   data: T | undefined
   error: unknown
@@ -324,9 +330,5 @@ export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: 
       </Note>
     )
   }
-  return (
-    <p role="status" className="text-muted">
-      Loading
-    </p>
-  )
+  return <Loading />
 }

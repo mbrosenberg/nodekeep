@@ -38,15 +38,15 @@ func TestAddressOf(t *testing.T) {
 		{[]string{"10.0.0.1, 203.0.113.24"}, "203.0.113.24"},
 		{[]string{"10.0.0.1", "203.0.113.24"}, "203.0.113.24"},
 	} {
-		if got := addressOf(request(http.Header{"X-Forwarded-For": test.forwarded})); got != test.want {
-			t.Errorf("addressOf(%q) = %q, want %q", test.forwarded, got, test.want)
+		if got := AddressOf(request(http.Header{"X-Forwarded-For": test.forwarded})); got != test.want {
+			t.Errorf("AddressOf(%q) = %q, want %q", test.forwarded, got, test.want)
 		}
 	}
 	if got := userAgent(request(http.Header{"User-Agent": {strings.Repeat("ü", maxUserAgent)}})); len(got) != maxUserAgent {
 		t.Errorf("userAgent() has %d bytes", len(got))
 	}
-	if throughTunnel(request(http.Header{})) || !throughTunnel(request(http.Header{"Cf-Ray": {"1"}})) || !throughTunnel(request(http.Header{"Tailscale-Funnel-Request": {"?1"}})) {
-		t.Error("throughTunnel() is wrong")
+	if ThroughTunnel(request(http.Header{})) || !ThroughTunnel(request(http.Header{"Cf-Ray": {"1"}})) || !ThroughTunnel(request(http.Header{"Tailscale-Funnel-Request": {"?1"}})) {
+		t.Error("ThroughTunnel() is wrong")
 	}
 }
 

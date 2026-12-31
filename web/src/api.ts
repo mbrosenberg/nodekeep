@@ -101,6 +101,7 @@ export async function follow(signal: AbortSignal, once: () => Promise<boolean>) 
   let wait = 1
   while (!signal.aborted) {
     wait = (await once()) ? 1 : Math.min(wait * 2, 30)
+    if (signal.aborted) return
     await new Promise((done) => setTimeout(done, wait * 1000))
   }
 }
@@ -137,6 +138,9 @@ export function messageOf(error: unknown): string {
   const sentence = text.charAt(0).toUpperCase() + text.slice(1)
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`
 }
+
+/** Whether another attempt gets the same answer. */
+export const isFinal = (error: unknown) => [Code.NotFound, Code.PermissionDenied, Code.Unauthenticated].includes(ConnectError.from(error).code)
 
 export function isSignedOut(error: unknown): boolean {
   return error !== null && ConnectError.from(error).code === Code.Unauthenticated

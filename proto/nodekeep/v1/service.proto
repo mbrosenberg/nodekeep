@@ -25,6 +25,7 @@ import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/session.proto";
+import "nodekeep/v1/terminal.proto";
 import "nodekeep/v1/vpn.proto";
 import "nodekeep/v1/workload.proto";
 
@@ -307,6 +308,14 @@ service NodekeepService {
   rpc StreamTerminal(StreamTerminalRequest) returns (stream StreamTerminalResponse);
   // WriteTerminal sends what the user types in a terminal.
   rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
+  // GetNodeTerminal returns who can open the terminal of the node, and what was recorded there.
+  rpc GetNodeTerminal(GetNodeTerminalRequest) returns (GetNodeTerminalResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // StreamRecording returns what somebody has seen in the terminal of the node.
+  rpc StreamRecording(StreamRecordingRequest) returns (stream StreamRecordingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // WatchEvents tells which data has changed, so that a view can load it again.
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {

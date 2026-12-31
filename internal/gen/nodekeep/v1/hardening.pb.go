@@ -193,7 +193,9 @@ type HardeningRule struct {
 	Effects []string `protobuf:"bytes,9,rep,name=effects,proto3" json:"effects,omitempty"`
 	// What a fix changes: the name of a file or a setting, and below it the lines that differ,
 	// with "-" or "+" in front.
-	Lines         []string `protobuf:"bytes,10,rep,name=lines,proto3" json:"lines,omitempty"`
+	Lines []string `protobuf:"bytes,10,rep,name=lines,proto3" json:"lines,omitempty"`
+	// Whether the user has to do something on the node itself.
+	Terminal      bool `protobuf:"varint,11,opt,name=terminal,proto3" json:"terminal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -296,6 +298,13 @@ func (x *HardeningRule) GetLines() []string {
 		return x.Lines
 	}
 	return nil
+}
+
+func (x *HardeningRule) GetTerminal() bool {
+	if x != nil {
+		return x.Terminal
+	}
+	return false
 }
 
 // CheckHardening compares the node with the rules. It changes nothing.
@@ -496,7 +505,7 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\x15ListHardeningResponse\x120\n" +
 	"\x05rules\x18\x01 \x03(\v2\x1a.nodekeep.v1.HardeningRuleR\x05rules\x129\n" +
 	"\n" +
-	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\x8d\x02\n" +
+	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\xa9\x02\n" +
 	"\rHardeningRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
@@ -508,7 +517,8 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\bproblems\x18\b \x03(\tR\bproblems\x12\x18\n" +
 	"\aeffects\x18\t \x03(\tR\aeffects\x12\x14\n" +
 	"\x05lines\x18\n" +
-	" \x03(\tR\x05lines\"\x10\n" +
+	" \x03(\tR\x05lines\x12\x1a\n" +
+	"\bterminal\x18\v \x01(\bR\bterminal\"\x10\n" +
 	"\x0eCheckHardening\")\n" +
 	"\fFixHardening\x12\x19\n" +
 	"\brule_ids\x18\x01 \x03(\tR\aruleIds\"+\n" +

@@ -148,28 +148,3 @@ message LogEntry {
   // Whether it looks like a problem.
   bool problem = 4;
 }
-
-// OpenTerminal starts a shell in a container. The run lasts until it ends, and records
-// what the user sees.
-message OpenTerminal {
-  // Name of the container.
-  string container = 1;
-}
-
-message StreamTerminalRequest {
-  string run_id = 1;
-}
-
-message StreamTerminalResponse {
-  bytes output = 1;
-}
-
-message WriteTerminalRequest {
-  string run_id = 1;
-  bytes input = 2 [debug_redact = true];
-  // Size of the window. Zero to keep it.
-  uint32 columns = 3;
-  uint32 rows = 4;
-}
-
-message WriteTerminalResponse {}

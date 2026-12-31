@@ -1,6 +1,6 @@
 import { timestampFromDate } from '@bufbuild/protobuf/wkt'
 import { expect, test } from 'vitest'
-import { bytes, count, dayOf, duration, nameOf, part } from './format'
+import { bytes, count, dayOf, duration, nameOf, part, roughly } from './format'
 
 test('days', () => {
   const now = new Date(2026, 5, 15, 12)
@@ -26,4 +26,8 @@ test('counts', () => {
 
 test('names of actors', () => {
   expect([nameOf('alex@example.com (3f1c)'), nameOf('root'), nameOf('Schedule')]).toEqual(['alex@example.com', 'root', 'Schedule'])
+})
+
+test('says roughly how long something takes', () => {
+  expect([20_000, 1_620_000, 3_720_000].map(roughly)).toEqual(['less than a minute', '27 min', '1 h 2 min'])
 })

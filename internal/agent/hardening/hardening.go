@@ -53,6 +53,8 @@ type Finding struct {
 	Details []string `json:"details,omitempty"`
 	// Blocked is why Nodekeep cannot fix it.
 	Blocked string `json:"blocked,omitempty"`
+	// Terminal tells that the user has to do something on the node itself.
+	Terminal bool `json:"terminal,omitempty"`
 	// Impossible tells that the node cannot fulfill the rule as it is, whatever the user does.
 	// Blocked says why.
 	Impossible bool `json:"impossible,omitempty"`
@@ -165,10 +167,13 @@ type Draft struct {
 
 func (d *Draft) add(changes ...Change) { d.Changes = append(d.Changes, changes...) }
 
-// found adds something that only the user can repair.
+// found adds something that only the user can repair, on the node itself.
 func (d *Draft) found(format string, args ...any) {
-	d.Details = append(d.Details, fmt.Sprintf(format, args...))
+	d.Details, d.Terminal = append(d.Details, fmt.Sprintf(format, args...)), true
 }
+
+// byHand says why Nodekeep cannot fix it, but the user can, on the node itself.
+func (d *Draft) byHand(why string) { d.Blocked, d.Terminal = why, true }
 
 // impossible says why the node cannot fulfill the rule as it is.
 func (d *Draft) impossible(why string) { d.Blocked, d.Impossible = why, true }

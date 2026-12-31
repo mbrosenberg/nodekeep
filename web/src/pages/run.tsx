@@ -1,15 +1,16 @@
 import { durationMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useParams } from '@tanstack/react-router'
-import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api, follow, messageOf, queries } from '../api'
 import { type CrashReport, LogLevel, type Run, type RunLogLine, type RunStep, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
+import { LazyTerminal } from '../ui/lazy-terminal'
 import { LastLines, Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
-import { Lines, Note, Page, Section, Status } from '../ui/parts'
+import { Lines, Loading, Note, Page, Section, Status } from '../ui/parts'
 import { useRetry } from '../ui/propose'
 import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
@@ -22,9 +23,6 @@ import { Took } from './took'
 import { resultKey, useRunResult } from './use-run-result'
 import { useSecrets } from './use-secrets'
 import { Warnings } from './warnings'
-
-// Few people ever open one, and it is as large as everything else together.
-const Terminal = lazy(() => import('../ui/terminal'))
 
 const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]: 'warning', [LogLevel.ERROR]: 'problem' }
 
@@ -170,7 +168,7 @@ export function RunPage() {
   if (!run) {
     return (
       <Page title="Run" path={path}>
-        {error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <p role="status">Loading</p>}
+        {error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />}
       </Page>
     )
   }
@@ -189,6 +187,7 @@ export function RunPage() {
       actions={
         <>
           {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(succeeded)} />}
+          {run.recorded && <ButtonLink word="Show" label="Show the recording" to="/nodes/terminal/$id" params={{ id }} />}
           {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />}
         </>
       }
@@ -220,11 +219,7 @@ export function RunPage() {
         {!failed && <Fact name="Result">{!running ? run.summary : run.trial ? 'Not known yet' : 'Not known yet. It goes on if you leave this page.'}</Fact>}
       </dl>
       {failed && <Reason run={run} crashes={crashes.map(({ report }) => report)} />}
-      {run.terminal && (
-        <Suspense fallback={<p role="status">Loading</p>}>
-          <Terminal run={id} />
-        </Suspense>
-      )}
+      {run.terminal && <LazyTerminal run={id} />}
       <div className="flex flex-wrap items-start gap-5">
         <div className="min-w-0 flex-[1_1_280px]">
           <Section title="Steps">

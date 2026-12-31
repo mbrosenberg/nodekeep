@@ -1,9 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit'
-import { Terminal as Screen } from '@xterm/xterm'
-import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef } from 'react'
-import { api, messageOf } from '../api'
+import { api, follow, isFinal, messageOf } from '../api'
 import { useNotice } from './notice-context'
+import { openScreen } from './screen'
 
 /** The shell of a run. Only the user who has opened it can see and use it. */
 export default function Terminal({ run }: { run: string }) {
@@ -12,15 +11,9 @@ export default function Terminal({ run }: { run: string }) {
   useEffect(() => {
     if (!box.current) return
     const abort = new AbortController()
-    const screen = new Screen({
-      fontFamily: "'Geist Mono Variable', ui-monospace, monospace",
-      fontSize: 13,
-      cursorBlink: true,
-      theme: { background: '#050505', foreground: '#f4f4f4', cursor: '#63e6b8', selectionBackground: '#2c4a40' },
-    })
+    const screen = openScreen(box.current, { cursorBlink: true })
     const fit = new FitAddon()
     screen.loadAddon(fit)
-    screen.open(box.current)
     screen.focus()
 
     // One request after the other, so that the input arrives in the order in which it was typed.
@@ -40,7 +33,11 @@ export default function Terminal({ run }: { run: string }) {
       }
       sending = false
     }
+    // A program can ask the screen something, which answers as if somebody had typed that. Once the
+    // program has ended, a second answer would be in the next command.
+    let repeating = false
     screen.onData((input) => {
+      if (repeating) return
       queue += input
       void send()
     })
@@ -50,19 +47,37 @@ export default function Terminal({ run }: { run: string }) {
     const observer = new ResizeObserver(() => fit.fit())
     observer.observe(box.current)
 
-    const read = async () => {
+    // A shell goes on for a while without the page, so it tries again after a lost connection.
+    const reading = new AbortController()
+    abort.signal.addEventListener('abort', () => reading.abort())
+    void follow(reading.signal, async () => {
+      let heard = false
       try {
-        for await (const { output } of api.streamTerminal({ runId: run }, { signal: abort.signal })) screen.write(output)
+        for await (const { output, shown } of api.streamTerminal({ runId: run }, { signal: abort.signal })) {
+          if (!heard) screen.reset() // Each connection begins with what was there before.
+          heard = true
+          if (shown) screen.write('', () => (repeating = true))
+          screen.write(output, () => (repeating = false))
+        }
+        reading.abort()
       } catch (error) {
-        if (!abort.signal.aborted) screen.write(`\r\n${messageOf(error)}\r\n`)
+        if (isFinal(error)) {
+          reading.abort()
+          screen.write(`\r\n${messageOf(error)}\r\n`)
+        }
       }
-    }
-    void read()
+      return heard
+    })
     return () => {
       abort.abort()
       observer.disconnect()
       screen.dispose()
     }
   }, [run, notice])
-  return <div ref={box} role="group" aria-label="Terminal" className="border-line bg-log h-[60vh] overflow-hidden rounded-[10px] border p-3" />
+  // The screen fits itself into its box, of which it does not see the padding.
+  return (
+    <div role="group" aria-label="Terminal" className="border-line bg-log h-[50vh] overflow-hidden rounded-[10px] border p-3">
+      <div ref={box} className="h-full" />
+    </div>
+  )
 }

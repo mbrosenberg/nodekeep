@@ -70,20 +70,10 @@ func (b *browser) filesIn(at *nodekeepv1.FilePath) string {
 	return strings.Join(names, " ")
 }
 
-// history returns the newest entries.
-func (b *browser) history(number int) []*nodekeepv1.HistoryEntry {
-	b.Helper()
-	response, err := b.api.ListHistory(b.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{}))
-	if err != nil {
-		b.Fatal(err)
-	}
-	return response.Msg.GetEntries()[:number]
-}
-
 func (b *browser) historyTitles(number int) []string {
 	b.Helper()
 	var titles []string
-	for _, entry := range b.history(number) {
+	for _, entry := range b.history("")[:number] {
 		titles = append(titles, entry.GetTitle())
 	}
 	return titles
@@ -729,7 +719,7 @@ func TestUpload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := b.history(1)[0]; got.GetTitle() != "Add 2 files to Films" || got.GetDetail() != "2 B. many/a.txt, many/b.txt" {
+	if got := b.history("")[0]; got.GetTitle() != "Add 2 files to Films" || got.GetDetail() != "2 B. many/a.txt, many/b.txt" {
 		t.Errorf("history = %v", got)
 	}
 
@@ -946,7 +936,7 @@ func TestUploadBelongsToOnePerson(t *testing.T) {
 	if _, err := sam.upload(at, "a.txt", "x", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.history(1)[0]; got.GetTitle() != "Add a.txt to recipes_data" || !strings.HasPrefix(got.GetActor(), "Sam Example") {
+	if got := b.history("")[0]; got.GetTitle() != "Add a.txt to recipes_data" || !strings.HasPrefix(got.GetActor(), "Sam Example") {
 		t.Errorf("history = %v", got)
 	}
 }
@@ -1034,7 +1024,7 @@ func TestDownload(t *testing.T) {
 	if status != http.StatusOK || header.Get("Content-Disposition") != "attachment; filename=Films.zip" {
 		t.Errorf("status = %d, header = %v", status, header)
 	}
-	if entry := b.history(1)[0]; entry.GetDetail() != "holidays, notes.txt" {
+	if entry := b.history("")[0]; entry.GetDetail() != "holidays, notes.txt" {
 		t.Errorf("the history does not say what it was: %v", entry)
 	}
 	archive, err := zip.NewReader(bytes.NewReader([]byte(body)), int64(len(body)))
@@ -1070,7 +1060,7 @@ func TestDownload(t *testing.T) {
 	}
 	many := strings.Split(b.filesIn(inFolder("/srv/films", "many")), " ")
 	b.prepare(inFolder("/srv/films", "many"), many...)
-	if entries := b.history(3); entries[2].GetTitle() != entries[0].GetTitle() || !strings.Contains(entries[2].GetDetail(), many[0]) || !strings.HasSuffix(entries[0].GetDetail(), many[len(many)-1]) {
+	if entries := b.history(""); entries[2].GetTitle() != entries[0].GetTitle() || !strings.Contains(entries[2].GetDetail(), many[0]) || !strings.HasSuffix(entries[0].GetDetail(), many[len(many)-1]) {
 		t.Errorf("the history does not name all files: %v", entries)
 	}
 	if status, _, _ := b.get("/download/unknown", nil); status != http.StatusNotFound {

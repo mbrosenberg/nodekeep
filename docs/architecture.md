@@ -151,7 +151,7 @@ Nodekeep recognizes a browser by a cookie with a random token, and not by what i
 
 - **The first device of a person is known**, and so is each browser that was signed in before Nodekeep recognized devices. Each other one stays unknown until an administrator says that it is fine. A move to another domain is a new beginning, because the cookies and the passkeys of the old one do not work there: the first device of each person at the new domain is known.
 - **An unknown device is only a warning.** It can do what the person can. Signing it out also forgets it, so that it is unknown again the next time.
-- **Signing out a device** ends each session at Pocket ID with which it has signed in, and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. Only the own sign-in of an app can go on. Nodekeep does not know of it, so `Sign out everywhere` is there also if the list is empty.
+- **Signing out a device** ends each session at Pocket ID with which it has signed in, and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. The terminal of the node ends too, if one of these sessions has turned it on. Only the own sign-in of an app can go on. Nodekeep does not know of it, so `Sign out everywhere` is there also if the list is empty.
 - **From where somebody comes** is the address that Traefik has seen. Nodekeep does not believe a header that a visitor has sent.
 - **Nobody knows which passkey somebody has used**, because Pocket ID does not tell it.
 
@@ -284,6 +284,7 @@ Every minute, the agent looks for what the user does not know yet:
 - a service of Debian that has failed, unless it only waits or tidies up. The one that loads the firewall when the node starts counts too.
 - a new version of Nodekeep
 - somebody who signs in from a device that nobody has seen before. This message does not wait for the next minute, and it comes also if the device is accepted or signed out at once.
+- somebody who turns on the terminal of the node, or uses it on another device or from another address. Each time is a message of its own, also if it can go out only later.
 - somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
 - attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
 - an app that has sent as many emails as it may. There is at most one message in a day for each app.
@@ -346,7 +347,17 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **A restart** is a run like any other. Before it, the agent writes down which boot it was. After it, the run continues, and ends once the platform is healthy again.
 - **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
 - **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
+- **A shell of root** runs for the page Terminal, see below.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+### The terminal
+
+[`nodeterminal.go`](../internal/agent/nodeterminal.go) decides who gets a shell of root, and [`shell`](../internal/agent/shell) runs it.
+
+- **Turning it on** gives one administrator the right to it for 30 minutes. The agent keeps this right in its memory only, so a restart ends it. A playbook and `nodekeepctl` cannot turn it on. There is one shell at a time, and one run in the history for each.
+- **The place** counts as for the sign-ins from a new device: a private network of the node or the VPN, but neither a container nor a tunnel, see [At home, or from the internet](apps.md#at-home-or-from-the-internet). `nodekeep-server` passes on the address and whether a tunnel was in between. The agent looks at both before somebody turns on, opens or sees the shell, and then every 30 seconds, together with the session and the rights of the person. Somebody who tries it from elsewhere is in the history, and so is another device or address of the person that uses the open shell. While Docker does not answer, the networks count that it had last. So the terminal can repair Docker, unless the agent has started only after Docker has failed.
+- **systemd runs the shell** as a service of its own in `nodekeep-terminal.slice`, with a limit for memory and processes. It ends with everything in it: when the shell ends, when the right does, when no page has shown it for 30 seconds, and with the agent, also if that one crashes. Only what root hands over to somebody else, such as another service of systemd or cron, goes on.
+- **The recording** is what the shell writes, with the times and the size of the window, in the format of [asciinema](https://docs.asciinema.org/manual/asciicast/v2/), compressed. What somebody types is in it only if the shell shows it. The shell also writes an invisible mark before each command, and the agent counts these. A shell that the agent cannot record ends, and so does one that has written 32 MB. An entry in the history has the SHA-256 of what the agent has written, not of what is on the disk at the end. So the page says so if the shell itself or somebody later has changed or removed the file. If the agent ends before the shell, the next one completes the recording with the checksum of the file as it finds it, and the history says that. An open recording can be seen only where the terminal can be used. Recordings go after a year, and earlier if all of them take more than 200 MB. Files without a recording go after a day. They are not in the backups. [`recordings.go`](../internal/agent/recordings.go) does all that.
 
 ## Disks
 
@@ -402,6 +413,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
+| `/var/lib/nodekeep/terminal` | The recordings of the terminal of the node |
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/sigstore` | The keys of Sigstore, which the agent downloads once a day. It may be deleted. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |

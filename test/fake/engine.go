@@ -1008,10 +1008,10 @@ func (e *Engine) terminal(w http.ResponseWriter, id string) {
 		return
 	}
 	defer conn.Close()
-	shell(conn, stream.Reader, name)
+	containerShell(conn, stream.Reader, name)
 }
 
-func shell(conn net.Conn, input *bufio.Reader, name string) {
+func containerShell(conn net.Conn, input *bufio.Reader, name string) {
 	prompt := name + ":/$ "
 	fmt.Fprintf(conn, "HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n%s", prompt)
 	var line []byte

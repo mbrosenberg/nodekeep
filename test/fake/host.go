@@ -62,6 +62,8 @@ type Host struct {
 	connections []Connection
 	// attackers are why nftables keeps somebody out, by address.
 	attackers map[string]string
+	// shells are the terminals of those of root, by their service.
+	shells map[string]*os.File
 }
 
 // Inputs returns what programs in a container have read from their standard input.
@@ -111,7 +113,12 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return []byte(listeners), nil
 	case "systemd-detect-virt":
 		return []byte("none\n"), nil
+	case "systemd-run":
+		return nil, h.openShell(c.Args)
 	case "systemctl":
+		if c.Args[1] == "stop" && isShell(c.Args[2]) {
+			return nil, h.stopShells(c.Args[2])
+		}
 		return h.systemctl(c.Args[1:])
 	case "journalctl":
 		return h.logSize(c.Args), nil
