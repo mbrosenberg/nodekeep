@@ -697,3 +697,11 @@ func TestGive(t *testing.T) {
 		t.Error("Give() to a service that does not exist has worked")
 	}
 }
+
+func TestIsSecret(t *testing.T) {
+	for name, want := range map[string]bool{"DB_PASSWORD": true, "SMTP_PWD": true, "SESSION_SALT": true, "auth_cookie": true, "TITLE": false, "DB_HOST": false} {
+		if got := IsSecret(name); got != want {
+			t.Errorf("IsSecret(%q) = %t", name, got)
+		}
+	}
+}

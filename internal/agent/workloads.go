@@ -32,21 +32,19 @@ type workload struct {
 	silent string
 	// owed is the repair that it waits for, or nil.
 	owed *change.Owed
-	// crashes say why containers did not start in a run, by their names.
-	crashes map[string]string
 }
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
 
 // problem says why the workload does not work. It is empty if it does, or if somebody has
-// stopped it.
-func (w workload) problem() string {
+// stopped it. crashes are the reasons that crashesOf has found.
+func (w workload) problem(crashes map[string]string) string {
 	if !w.canStop() && len(w.containers) == 0 {
 		return "It has no container."
 	}
 	for _, container := range w.containers {
 		if reason := problemWith(container); reason != "" {
-			return cmp.Or(w.crashes[container.Name], reason)
+			return cmp.Or(crashes[container.Name], reason)
 		}
 		if !w.canStop() && !runs(container) {
 			return "The container " + container.Name + " does not run."
@@ -83,7 +81,7 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	projects, crashes := map[string][]docker.Container{}, s.crashesOf(ctx, containers)
+	projects := map[string][]docker.Container{}
 	for _, container := range containers {
 		_, isApp := known[container.Stack]
 		if _, isService := platform.Find(container.Stack); !isApp && !isService {
@@ -95,10 +93,10 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	for i := range platform.Services {
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
-		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], crashes: crashes, owed: s.owed(service.Name)})
+		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name)})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], crashes: crashes, silent: s.answers.byApp(name), owed: s.owed(name)})
+		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil
@@ -131,9 +129,10 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 	if err != nil {
 		return nil, err
 	}
+	crashes := s.crashesOf(ctx, containers)
 	response := &nodekeepv1.ListWorkloadsResponse{Unmanaged: containersToProto(unmanaged)}
 	for _, app := range apps {
-		item := workloadToProto(app)
+		item := workloadToProto(app, crashes)
 		item.SourceChanged = changed[app.name]
 		for _, route := range routes {
 			if route.App == app.name {
@@ -143,13 +142,13 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 		response.Apps = append(response.Apps, item)
 	}
 	for _, service := range services {
-		response.Platform = append(response.Platform, workloadToProto(service))
+		response.Platform = append(response.Platform, workloadToProto(service, crashes))
 	}
 	return connect.NewResponse(response), nil
 }
 
-func workloadToProto(w workload) *nodekeepv1.Workload {
-	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(), Interruption: interruptionToProto(w.owed)}
+func workloadToProto(w workload, crashes map[string]string) *nodekeepv1.Workload {
+	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed)}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}
@@ -340,7 +339,7 @@ func (s *service) registerWorkloads() {
 // planGiven plans to start an app with the variables that it has missed when the same change was
 // tried before. The containers of today would never get them. There is no plan if there are none.
 func (s *service) planGiven(ctx context.Context, user store.User, verb string, w workload) (*change.Plan, error) {
-	if !slices.ContainsFunc(change.Retried(ctx), func(crash store.Crash) bool { return crash.Workload == w.name && crash.Missing != "" }) {
+	if !slices.ContainsFunc(change.Retried(ctx), func(missed change.Missed) bool { return missed.Workload == w.name }) {
 		return nil, nil
 	}
 	plan, err := s.planAppVersion(ctx, user, verb, w.name, 0, func(*apps.App) error { return nil })

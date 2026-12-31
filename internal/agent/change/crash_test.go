@@ -18,7 +18,7 @@ var errCrash = errors.New("the container web does not work")
 // crashes returns a plan whose last step fails, and writes down what happens.
 func crashes(log *[]string) func() *Plan {
 	return func() *Plan {
-		return &Plan{Title: "Update Photos", Back: "Go back to 2.4.0", Steps: []Step{recorder(log, "save", nil), recorder(log, "start", errCrash)}}
+		return &Plan{Title: "Update Photos", Back: "Go back to 2.4.0", Restored: "Photos runs with 2.4.0 again.", Steps: []Step{recorder(log, "save", nil), recorder(log, "start", errCrash)}}
 	}
 }
 
@@ -27,29 +27,22 @@ func TestExplainsBeforeGoingBack(t *testing.T) {
 	var log []string
 	handle(engine, crashes(&log))
 	crash := store.Crash{Container: "web", Workload: "photos", Reason: "web did not start: DB_PASSWORD is missing", Missing: "DB_PASSWORD"}
-	engine.Examine = func(_ context.Context, _ time.Time, err error) Describe {
+	engine.Examine = func(_ context.Context, _ time.Time, err error) []store.Crash {
 		if !errors.Is(err, errCrash) {
 			t.Errorf("error = %v", err)
 		}
 		log = append(log, "examine")
-		tries := 0
-		return func(context.Context) ([]store.Crash, error) {
-			log = append(log, "describe")
-			if tries++; tries == 1 {
-				return []store.Crash{{Container: "web", Reason: "web did not start"}}, errors.New("OpenBao does not answer")
-			}
-			return []store.Crash{crash}, nil
-		}
+		return []store.Crash{crash}
 	}
 	id := apply(t, engine, restart("photos")).ID
 	run := finish(t, engine, id)
-	if want := []string{"save", "start", "examine", "describe", "undo start", "undo save", "describe"}; !slices.Equal(log, want) {
+	if want := []string{"save", "start", "examine", "undo start", "undo save"}; !slices.Equal(log, want) {
 		t.Errorf("order = %q, want %q", log, want)
 	}
 	if run.Status != store.RunFailed || run.Summary != crash.Reason+"." {
 		t.Errorf("run = %+v", run)
 	}
-	if last := run.Steps[len(run.Steps)-1]; last.Title != "Go back to 2.4.0" || !last.GoesBack || last.Status != store.StepDone {
+	if last := run.Steps[len(run.Steps)-1]; last.Title != "Go back to 2.4.0" || last.Result != "Photos runs with 2.4.0 again." || !last.GoesBack || last.Status != store.StepDone {
 		t.Errorf("last step = %+v", last)
 	}
 	if got, err := db.Crashes(t.Context(), id); err != nil || len(got) != 1 || got[0].Missing != "DB_PASSWORD" {
@@ -60,14 +53,26 @@ func TestExplainsBeforeGoingBack(t *testing.T) {
 	}
 }
 
+// Nothing says that something works again if the way back has failed.
+func TestExplainsWithoutGoingBack(t *testing.T) {
+	engine, _ := newEngine(t)
+	var log []string
+	handle(engine, func() *Plan {
+		plan := crashes(&log)()
+		plan.Steps[0].Undo = func(context.Context, *Run) error { return errors.New("no space left") }
+		return plan
+	})
+	run := finish(t, engine, apply(t, engine, restart("photos")).ID)
+	if last := run.Steps[len(run.Steps)-1]; !last.GoesBack || last.Status != store.StepFailed || last.Result != "" {
+		t.Errorf("last step = %+v", last)
+	}
+}
+
 // Whatever goes wrong while somebody looks for the reason, the run goes back and says what it knows.
 func TestExplainsNothing(t *testing.T) {
-	for name, examine := range map[string]func(context.Context, time.Time, error) Describe{
-		"not about containers": func(context.Context, time.Time, error) Describe { return nil },
-		"panic":                func(context.Context, time.Time, error) Describe { panic("bug") },
-		"nothing is there any more": func(context.Context, time.Time, error) Describe {
-			return func(context.Context) ([]store.Crash, error) { return nil, errors.New("Docker does not answer") }
-		},
+	for name, examine := range map[string]func(context.Context, time.Time, error) []store.Crash{
+		"not about containers": func(context.Context, time.Time, error) []store.Crash { return nil },
+		"panic":                func(context.Context, time.Time, error) []store.Crash { panic("bug") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			engine, _ := newEngine(t)
@@ -85,70 +90,113 @@ func TestExplainsNothing(t *testing.T) {
 	}
 }
 
-func TestPlanAgain(t *testing.T) {
+// tries is a change that fails until it works, and that asks for another variable each time.
+type tries struct {
+	engine *Engine
+	works  bool
+	asks   string
+	// known is what the planner has learned last.
+	known []Missed
+}
+
+func newTries(t *testing.T) *tries {
 	engine, _ := newEngine(t)
-	now := time.Now()
-	engine.now = func() time.Time { return now }
-	var log []string
-	works := false
-	var known []store.Crash
+	r := &tries{engine: engine, asks: "DB_PASSWORD"}
 	engine.Handle("restart", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*Plan, error) {
-		known = Retried(ctx)
+		r.known = Retried(ctx)
+		var log []string
 		plan := crashes(&log)()
-		if works {
+		if r.works {
 			plan.Steps = plan.Steps[:1]
 		}
 		plan.Title = "Restart " + c.GetRestart().GetContainer()
 		return plan, nil
 	})
-	engine.Examine = func(context.Context, time.Time, error) Describe {
-		return func(context.Context) ([]store.Crash, error) {
-			return []store.Crash{{Workload: "photos", Reason: "no", Missing: "DB_PASSWORD"}}, nil
-		}
+	engine.Examine = func(context.Context, time.Time, error) []store.Crash {
+		return []store.Crash{{Workload: "photos", Service: "web", Container: "photos-web", Reason: "no", Missing: r.asks}}
 	}
-	first := finish(t, engine, apply(t, engine, restart("photos")).ID).ID
-	if known != nil || !engine.CanRetry(first) || !slices.Equal(engine.Missed()["photos"], []string{"DB_PASSWORD"}) {
-		t.Errorf("known = %+v, CanRetry() = %t", known, engine.CanRetry(first))
+	return r
+}
+
+// again tries a run again, for another administrator than the one of the run.
+func (r *tries) again(t *testing.T, id string) string {
+	t.Helper()
+	sam := store.User{Subject: "sam", Name: "Sam"}
+	plan, err := r.engine.PlanAgain(t.Context(), sam, id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// Another administrator can go on.
-	again := func() string {
-		t.Helper()
-		sam := store.User{Subject: "sam", Name: "Sam"}
-		plan, err := engine.PlanAgain(t.Context(), sam, first)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if plan.GetTitle() != "Restart photos" || len(known) != 1 || known[0].Missing != "DB_PASSWORD" {
-			t.Errorf("plan = %+v, known = %+v", plan, known)
-		}
-		run, err := engine.Apply(t.Context(), sam, plan.GetId(), false, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return finish(t, engine, run.ID).ID
+	if plan.GetTitle() != "Restart photos" {
+		t.Errorf("plan = %+v", plan)
 	}
-	if second := again(); !engine.CanRetry(first) || !engine.CanRetry(second) {
-		t.Error("a change that has failed twice cannot be tried again")
+	run, err := r.engine.Apply(t.Context(), sam, plan.GetId(), false, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	works = true
-	if again(); engine.CanRetry(first) {
-		t.Error("a change that has worked can be tried again")
+	return finish(t, r.engine, run.ID).ID
+}
+
+// variables returns what the planner knows from the tries before.
+func (r *tries) variables() (names []string) {
+	for _, missed := range r.known {
+		names = append(names, missed.Variable)
 	}
-	if _, err := engine.PlanAgain(t.Context(), alex, first); !errors.Is(err, ErrNoRetry) {
-		t.Errorf("PlanAgain() = %v", err)
+	return names
+}
+
+func TestPlanAgain(t *testing.T) {
+	r := newTries(t)
+	first := finish(t, r.engine, apply(t, r.engine, restart("photos")).ID).ID
+	if r.known != nil || !r.engine.CanRetry(first) || !slices.Equal(r.engine.Missed()["photos"], []string{"DB_PASSWORD"}) {
+		t.Errorf("known = %+v, CanRetry() = %t", r.known, r.engine.CanRetry(first))
+	}
+	// Most programs name one variable, and the next one only once they have the first.
+	r.asks = "MAIL_HOST"
+	second := r.again(t, first)
+	if want := (Missed{"photos", "web", "photos-web", "DB_PASSWORD"}); !slices.Equal(r.known, []Missed{want}) {
+		t.Errorf("known = %+v", r.known)
+	}
+	third := r.again(t, second)
+	if got := r.variables(); !slices.Equal(got, []string{"DB_PASSWORD", "MAIL_HOST"}) {
+		t.Errorf("the third try knows %q", got)
+	}
+	// The first run has only its own.
+	r.again(t, first)
+	if got := r.variables(); !slices.Equal(got, []string{"DB_PASSWORD"}) {
+		t.Errorf("another second try knows %q", got)
 	}
 
-	works = false
+	r.works = true
+	r.again(t, third)
+	if got := r.variables(); !slices.Equal(got, []string{"DB_PASSWORD", "MAIL_HOST"}) {
+		t.Errorf("the last try knows %q", got)
+	}
+	for _, id := range []string{first, second, third} {
+		if _, err := r.engine.PlanAgain(t.Context(), alex, id); r.engine.CanRetry(id) || !errors.Is(err, ErrNoRetry) {
+			t.Errorf("a change that has worked can be tried again: %v", err)
+		}
+	}
+	if missed := r.engine.Missed(); len(missed) > 0 {
+		t.Errorf("Missed() = %v", missed)
+	}
+}
+
+// The changes can have secrets, so they do not stay in memory.
+func TestForgetsFailures(t *testing.T) {
+	r := newTries(t)
+	now := time.Now()
+	r.engine.now = func() time.Time { return now }
 	var ids []string
 	for i := range maxFailed + 1 {
 		now = now.Add(time.Minute)
-		ids = append(ids, finish(t, engine, apply(t, engine, restart(fmt.Sprint(i))).ID).ID)
+		ids = append(ids, finish(t, r.engine, apply(t, r.engine, restart(fmt.Sprint(i))).ID).ID)
 	}
-	if engine.CanRetry(ids[0]) || !engine.CanRetry(ids[1]) {
+	if r.engine.CanRetry(ids[0]) || !r.engine.CanRetry(ids[1]) {
 		t.Error("the engine does not forget the oldest change")
 	}
-	if now = now.Add(failedLifetime + time.Minute); engine.CanRetry(ids[1]) || len(engine.Missed()) > 0 {
-		t.Error("a change can be tried again for ever")
+	now = now.Add(failedLifetime + time.Minute)
+	if len(r.engine.Missed()) > 0 || len(r.engine.failed) > 0 || r.engine.CanRetry(ids[1]) {
+		t.Errorf("%d changes stay for ever", len(r.engine.failed))
 	}
 }
 
@@ -158,7 +206,7 @@ func TestCanceledRunIsNotExplained(t *testing.T) {
 	handle(engine, func() *Plan {
 		return &Plan{Steps: []Step{{Title: "wait", Do: func(ctx context.Context, _ *Run) error { close(started); <-ctx.Done(); return errCrash }}}}
 	})
-	engine.Examine = func(context.Context, time.Time, error) Describe {
+	engine.Examine = func(context.Context, time.Time, error) []store.Crash {
 		t.Error("somebody looks at the containers")
 		return nil
 	}

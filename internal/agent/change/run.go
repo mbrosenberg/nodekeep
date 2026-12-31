@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,8 +49,8 @@ type Run struct {
 	subject string
 	// change is what the plan is about.
 	change *nodekeepv1.Change
-	// retries is the ID of the failed run whose change this one makes again, or empty.
-	retries string
+	// retries is the failed change that this run makes again, or nil.
+	retries *failed
 	// first is the step with which the run begins, or goes on.
 	first int
 	// complete tells that only extra steps are left. Nothing takes the change back any more.
@@ -62,6 +63,8 @@ type Run struct {
 	lines int
 	// stepped is when the step in progress has begun.
 	stepped time.Time
+	// explained tells that the store has why containers did not start.
+	explained bool
 	// waiting are the last ones of these lines, which are not stored yet.
 	waiting []store.Line
 	ended   bool
@@ -473,9 +476,16 @@ func (r *Run) perform() {
 		if errors.Is(err, errCanceled) {
 			status = store.RunCanceled
 		}
-		explained := r.explain(err)
+		crashes := r.explain(err)
 		left, problem := r.takeBack(failed)
-		summary = cmp.Or(explained(), summary)
+		if len(crashes) > 0 {
+			r.engine.keepFailed(r, crashes)
+			var reasons []string
+			for _, crash := range crashes {
+				reasons = append(reasons, crash.Reason+".")
+			}
+			summary = strings.Join(reasons, " ")
+		}
 		if problem != nil {
 			// The user has to know that the host is neither in the old nor the new state.
 			summary += " It could not be taken back completely: " + text.Sentence(problem.Error())
@@ -507,7 +517,7 @@ func (r *Run) perform() {
 		}
 	}
 	if status == store.RunSucceeded {
-		r.engine.forgetFailed(r.retries)
+		r.engine.forgetTries(r.retries)
 		if err := r.engine.repaired(ctx, r); err != nil {
 			slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
 		}
@@ -677,6 +687,7 @@ func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 	if len(problems) > 0 {
 		r.setStep(back, store.StepFailed)
 	} else if back >= 0 {
+		r.update(func(state *store.Run) { state.Steps[back].Result = r.plan.Restored })
 		r.setStep(back, store.StepDone)
 	}
 	return left, errors.Join(problems...)

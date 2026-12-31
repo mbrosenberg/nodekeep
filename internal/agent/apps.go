@@ -478,13 +478,14 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	}
 	old, err := apps.Parse(before.Compose)
 	if err == nil {
-		plan.Back = goBack(old.Images(), file.Images())
+		setBack(plan, before.Title, old.Images(), file.Images())
 	}
 	if err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
 		// Another version can change the data so that the one of today does not read it any more.
 		if err := s.backupFirst(ctx, name, before.Title, plan); err != nil {
 			return nil, err
 		}
+		warnOfData(plan, len(plan.Steps) > 0)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Apps.Pull(ctx, name, after, run.Log)
 		}})
@@ -498,42 +499,53 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	return plan, nil
 }
 
-// goBack is the title of the step that goes back to the images of before. It is empty if they are the
-// same, or if more than one is different.
-func goBack(before, after []string) string {
+// setBack says how a run goes back to the images of before if it fails, and what works then.
+func setBack(plan *change.Plan, title string, before, after []string) {
+	plan.Restored = title + " runs as before."
+	// With several other images, no version is the one of the app.
 	gone := slices.DeleteFunc(slices.Clone(before), func(image string) bool { return slices.Contains(after, image) })
-	if len(gone) != 1 {
-		return ""
+	if len(gone) == 1 {
+		version := readImage(gone[0]).Version()
+		plan.Back, plan.Restored = "Go back to "+version, title+" runs with "+version+" again."
 	}
-	return "Go back to " + readImage(gone[0]).Version()
+}
+
+// warnOfData adds to what works after going back that the data does not go back. saved tells that the
+// run makes a backup first.
+func warnOfData(plan *change.Plan, saved bool) {
+	if saved {
+		plan.Restored += " If the new version has changed its data, restore the backup from before."
+	} else {
+		plan.Restored += " The new version may have changed its data."
+	}
 }
 
 // giveMissing lets the services of an app get the variables that they have missed when the same
 // change was tried before, if the app has a secret with that name now.
 func (s *service) giveMissing(ctx context.Context, name string, app *apps.App) ([]*nodekeepv1.Difference, error) {
 	var given []*nodekeepv1.Difference
-	for _, crash := range change.Retried(ctx) {
-		if crash.Workload != name || crash.Missing == "" {
+	for _, missed := range change.Retried(ctx) {
+		if missed.Workload != name {
 			continue
 		}
 		values, err := s.Apps.Values(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := values[crash.Missing]; !ok {
+		if _, ok := values[missed.Variable]; !ok {
 			continue
 		}
 		file, err := apps.Parse(app.Compose)
 		if err != nil {
 			return nil, err
 		}
-		isNew, err := file.Give(crash.Service, crash.Missing)
+		isNew, err := file.Give(missed.Service, missed.Variable)
 		if err != nil {
 			return nil, err
 		}
 		if isNew {
 			app.Compose = file.String()
-			given = append(given, &nodekeepv1.Difference{Label: crash.Missing, After: "The secret of the app, for " + crash.Container})
+			given = append(given, &nodekeepv1.Difference{Label: missed.Variable, After: "The secret of the app, for " + missed.Container})
 		}
 	}
 	return given, nil

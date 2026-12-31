@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -72,7 +71,7 @@ func (s *service) GetRunResult(ctx context.Context, req *connect.Request[nodekee
 
 func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1.StreamRunRequest], stream *connect.ServerStream[nodekeepv1.StreamRunResponse]) error {
 	id, sent := req.Msg.GetRunId(), 0
-	var known []store.Crash
+	explained := false
 	for {
 		// The channel comes first: what changes after this line wakes the loop again.
 		var changed <-chan struct{}
@@ -103,14 +102,12 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		}
 		response.Run.CanRetry = s.Changes.CanRetry(id)
 		response.Lines = linesToProto(lines)
-		if run.Status != store.RunRunning || slices.ContainsFunc(run.Steps, func(step store.Step) bool { return step.Status == store.StepFailed }) {
+		if !explained && (running == nil || running.Explained()) {
 			crashes, err := s.Store.Crashes(ctx, id)
 			if err != nil {
 				return err
 			}
-			if !reflect.DeepEqual(crashes, known) {
-				known, response.Crashes = crashes, crashesToProto(crashes)
-			}
+			explained, response.Crashes = true, crashesToProto(crashes)
 		}
 		if err := stream.Send(response); err != nil {
 			return err
@@ -228,7 +225,7 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 		result.EndTime = timestamppb.New(*run.FinishedAt)
 	}
 	for step := range slices.Values(run.Steps) {
-		item := &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status], GoesBack: step.GoesBack}
+		item := &nodekeepv1.RunStep{Title: step.Title, Status: stepStatuses[step.Status], GoesBack: step.GoesBack, Result: step.Result}
 		if step.Took > 0 {
 			item.Took = durationpb.New(step.Took)
 		}

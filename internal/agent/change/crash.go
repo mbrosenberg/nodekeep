@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strings"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -21,82 +22,61 @@ const (
 	maxFailed      = 20
 )
 
-// Describe returns why containers did not start. Next to an error, the reports are not complete,
-// and Describe can be called again.
-type Describe func(ctx context.Context) ([]store.Crash, error)
+// Missed is a variable that a container has asked for, and that its app can get.
+type Missed struct{ Workload, Service, Container, Variable string }
 
 // failed is the change of a run in which containers did not start.
 type failed struct {
-	change  *nodekeepv1.Change
-	crashes []store.Crash
-	at      time.Time
+	change *nodekeepv1.Change
+	// first is the ID of the run that has made the change for the first time.
+	first string
+	// missed is what containers have asked for in all tries, because most programs only name the
+	// first value that they do not have.
+	missed []Missed
+	at     time.Time
 }
 
-// explain keeps why containers did not start, before the run goes back. The function that it
-// returns does the rest after that, and gives the reason, or nothing if it was not about
-// containers.
-func (r *Run) explain(cause error) func() string {
-	none := func() string { return "" }
+// explain finds out why containers did not start, and stores it. The run must not have gone back
+// yet: the containers would be gone, and OpenBao would not know the secrets of this run any more.
+// There is nothing if the error is not about containers.
+func (r *Run) explain(cause error) (crashes []store.Crash) {
 	if r.engine.Examine == nil || errors.Is(cause, errCanceled) || r.ctx.Err() != nil {
-		return none
+		return nil
 	}
-	var describe Describe
-	var crashes []store.Crash
-	var problem error
-	bounded := func(do func(ctx context.Context) error) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), examineTimeout)
-		defer cancel()
-		// Whatever happens here, the run has to go back.
-		if problem = guard(func() error { return do(ctx) }); problem != nil {
-			slog.Warn("cannot find out all about containers that did not start", "run", r.state.ID, "error", problem)
-		}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), examineTimeout)
+	defer cancel()
+	// Whatever happens here, the run has to go back.
+	if err := guard(func() error { crashes = r.engine.Examine(ctx, r.state.StartedAt, cause); return nil }); err != nil {
+		slog.Error("cannot find out why containers did not start", "run", r.state.ID, "error", err)
 	}
-	report := func(ctx context.Context) (err error) {
-		if crashes, err = describe(ctx); len(crashes) > 0 {
-			r.saveCrashes(crashes)
-		}
-		return err
+	if len(crashes) > 0 {
+		r.saveCrashes(crashes)
 	}
-	bounded(func(ctx context.Context) error {
-		if describe = r.engine.Examine(ctx, r.state.StartedAt, cause); describe == nil {
-			return nil
-		}
-		return report(ctx)
-	})
-	if describe == nil {
-		return none
-	}
-	return func() string {
-		// What was missing before may be there now, such as an OpenBao that has gone back.
-		if problem != nil {
-			bounded(report)
-		}
-		if len(crashes) == 0 {
-			return ""
-		}
-		r.engine.keepFailed(r, crashes)
-		var reasons []string
-		for _, crash := range crashes {
-			reasons = append(reasons, crash.Reason+".")
-		}
-		return strings.Join(reasons, " ")
-	}
+	return crashes
 }
 
 func (r *Run) saveCrashes(crashes []store.Crash) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.secrets) > 0 {
-		for i := range crashes {
-			for j, line := range crashes[i].Lines {
-				crashes[i].Lines[j].Text = r.redactor.Clean(line.Text)
-			}
+	for i := range crashes {
+		crash := &crashes[i]
+		crash.Reason, crash.Hint = r.clean(crash.Reason), r.clean(crash.Hint)
+		for j := range crash.Lines {
+			crash.Lines[j].Text = r.clean(crash.Lines[j].Text)
 		}
 	}
 	if err := r.engine.store.SaveCrashes(context.WithoutCancel(r.ctx), r.state.ID, crashes); err != nil {
 		slog.Error("cannot store why containers did not start", "run", r.state.ID, "error", err)
 	}
+	r.explained = true
 	r.notify()
+}
+
+// Explained reports whether the store has the reasons why containers did not start in this run.
+func (r *Run) Explained() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.explained
 }
 
 // keepFailed keeps the change of a run, so that somebody can try it again. A repair comes again by
@@ -105,9 +85,20 @@ func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
 	if run.change == nil || run.parent != nil || run.plan.Repairs != nil {
 		return
 	}
+	item := failed{change: run.change, first: run.state.ID, at: e.now()}
+	if run.retries != nil {
+		item.first, item.missed = run.retries.first, slices.Clone(run.retries.missed)
+	}
+	for _, crash := range crashes {
+		missed := Missed{crash.Workload, crash.Service, crash.Container, crash.Missing}
+		if crash.Missing != "" && !slices.Contains(item.missed, missed) {
+			item.missed = append(item.missed, missed)
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.failed[run.state.ID] = failed{run.change, crashes, e.now()}
+	e.forgetFailures()
+	e.failed[run.state.ID] = item
 	for len(e.failed) > maxFailed {
 		oldest := ""
 		for id, item := range e.failed {
@@ -119,10 +110,19 @@ func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
 	}
 }
 
-func (e *Engine) forgetFailed(id string) {
+// forgetFailures drops the changes that are too old to be tried again. The caller holds e.mu.
+func (e *Engine) forgetFailures() {
+	maps.DeleteFunc(e.failed, func(_ string, item failed) bool { return e.now().After(item.at.Add(failedLifetime)) })
+}
+
+// forgetTries drops a change that has worked, with all tries before.
+func (e *Engine) forgetTries(done *failed) {
+	if done == nil {
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	delete(e.failed, id)
+	maps.DeleteFunc(e.failed, func(_ string, item failed) bool { return item.first == done.first })
 }
 
 // CanRetry reports whether the change of a failed run can be planned again.
@@ -134,11 +134,8 @@ func (e *Engine) CanRetry(id string) bool {
 func (e *Engine) failedRun(id string) (failed, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.forgetFailures()
 	item, ok := e.failed[id]
-	if ok && e.now().After(item.at.Add(failedLifetime)) {
-		delete(e.failed, id)
-		return failed{}, false
-	}
 	return item, ok
 }
 
@@ -147,24 +144,23 @@ func (e *Engine) failedRun(id string) (failed, bool) {
 func (e *Engine) Missed() map[string][]string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	missed := map[string][]string{}
+	e.forgetFailures()
+	names := map[string][]string{}
 	for _, item := range e.failed {
-		for _, crash := range item.crashes {
-			if crash.Missing != "" && !e.now().After(item.at.Add(failedLifetime)) {
-				missed[crash.Workload] = append(missed[crash.Workload], crash.Missing)
-			}
+		for _, missed := range item.missed {
+			names[missed.Workload] = append(names[missed.Workload], missed.Variable)
 		}
 	}
-	return missed
+	return names
 }
 
 type retriedKey struct{}
 
-// Retried returns why containers did not start when the change was tried before. The planner can
-// then do better.
-func Retried(ctx context.Context) []store.Crash {
-	crashes, _ := ctx.Value(retriedKey{}).([]store.Crash)
-	return crashes
+// Retried returns what containers have missed when the change was tried before. The planner can then
+// give it to them.
+func Retried(ctx context.Context) []Missed {
+	missed, _ := ctx.Value(retriedKey{}).([]Missed)
+	return missed
 }
 
 // PlanAgain plans the change of a failed run again.
@@ -173,5 +169,5 @@ func (e *Engine) PlanAgain(ctx context.Context, user store.User, id string) (*no
 	if !ok {
 		return nil, ErrNoRetry
 	}
-	return e.plan(context.WithValue(ctx, retriedKey{}, item.crashes), user, item.change, id)
+	return e.plan(context.WithValue(ctx, retriedKey{}, item.missed), user, item.change, &item)
 }

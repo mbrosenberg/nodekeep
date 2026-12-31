@@ -82,6 +82,8 @@ type Step struct {
 	Took time.Duration `json:"took,omitempty"`
 	// GoesBack tells that the step takes back what the others have done.
 	GoesBack bool `json:"goes_back,omitempty"`
+	// Result is what is true after the step, in full sentences, or empty.
+	Result string `json:"result,omitempty"`
 }
 
 // Line is one line in the log of a run.

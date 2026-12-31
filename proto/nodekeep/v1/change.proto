@@ -250,6 +250,8 @@ message RunStep {
   google.protobuf.Duration took = 3;
   // Whether the step takes back what the others have done, because one of them has failed.
   bool goes_back = 4;
+  // What is true after the step, such as "Photos runs with 2.4.0 again.", or empty.
+  string result = 5;
 }
 
 enum StepStatus {
@@ -271,7 +273,7 @@ message StreamRunResponse {
   Run run = 1;
   // New lines of its log.
   repeated RunLogLine lines = 2;
-  // All containers that did not start, if there is something new about them.
+  // All containers that did not start. They come once, as soon as the reasons are known.
   repeated CrashReport crashes = 3;
 }
 
@@ -283,7 +285,7 @@ message CrashReport {
   string workload = 2;
   // One sentence without a period, such as "photos-web did not start: DB_PASSWORD is missing".
   string reason = 3;
-  // What to do about it, in one sentence.
+  // What to do about it. Empty if there is a missing variable.
   string hint = 4;
   // The variable that the container has asked for, if the user can give the app a value for it.
   string missing_variable = 5;

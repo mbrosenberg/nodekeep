@@ -109,6 +109,8 @@ type Plan struct {
 	// Back is the title of the step that takes everything back if the run fails, such as "Go back to
 	// 2.4.0". The default is "Go back".
 	Back string
+	// Restored says what works again after that step, such as "Photos runs with 2.4.0 again."
+	Restored string
 	// Subject is what the change is about, for example the path of a secret. With it, the
 	// runs about one thing can be found.
 	Subject string
@@ -220,8 +222,8 @@ type waiting struct {
 	plan    *Plan
 	subject string
 	made    time.Time
-	// retries is the ID of the failed run whose change this is, or empty.
-	retries string
+	// retries is the failed change that this is again, or nil.
+	retries *failed
 }
 
 // Engine plans and performs changes. It is safe for concurrent use.
@@ -237,10 +239,9 @@ type Engine struct {
 	// It is longer after each one.
 	Pause time.Duration
 	// Examine finds out why containers did not start in a run that began at since and has ended with
-	// an error. It keeps what it needs of them in memory, because they are gone once the run has
-	// gone back. It returns nil if the error has nothing to do with containers. Set it before the
+	// an error. It returns nothing if the error has nothing to do with containers. Set it before the
 	// first run.
-	Examine func(ctx context.Context, since time.Time, err error) Describe
+	Examine func(ctx context.Context, since time.Time, err error) []store.Crash
 	// boot identifies the last start of the node, and the version of Nodekeep.
 	boot string
 	// returning are the runs that go on after they have restarted the node or the agent.
@@ -371,10 +372,10 @@ func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv
 
 // Plan returns what change will do. The plan waits for the user until it expires.
 func (e *Engine) Plan(ctx context.Context, user store.User, change *nodekeepv1.Change) (*nodekeepv1.Plan, error) {
-	return e.plan(ctx, user, change, "")
+	return e.plan(ctx, user, change, nil)
 }
 
-func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change, retries string) (*nodekeepv1.Plan, error) {
+func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.Change, retries *failed) (*nodekeepv1.Plan, error) {
 	plan, err := e.Prepare(ctx, user, change)
 	if err != nil {
 		return nil, err

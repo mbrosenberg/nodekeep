@@ -91,13 +91,3 @@ func known(at time.Time) time.Time {
 	}
 	return at.UTC()
 }
-
-// Architecture returns for which processors an image is made, such as "arm64".
-func (c *Client) Architecture(ctx context.Context, imageID string) (string, error) {
-	if !validImageID.MatchString(imageID) {
-		return "", ErrInvalidID
-	}
-	var image struct{ Architecture string }
-	err := c.getJSON(ctx, "/images/"+imageID+"/json", nil, &image)
-	return image.Architecture, err
-}

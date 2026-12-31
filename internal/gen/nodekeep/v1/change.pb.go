@@ -2622,7 +2622,9 @@ type RunStep struct {
 	// How long it took. Absent until it has ended, and if nobody knows.
 	Took *durationpb.Duration `protobuf:"bytes,3,opt,name=took,proto3" json:"took,omitempty"`
 	// Whether the step takes back what the others have done, because one of them has failed.
-	GoesBack      bool `protobuf:"varint,4,opt,name=goes_back,json=goesBack,proto3" json:"goes_back,omitempty"`
+	GoesBack bool `protobuf:"varint,4,opt,name=goes_back,json=goesBack,proto3" json:"goes_back,omitempty"`
+	// What is true after the step, such as "Photos runs with 2.4.0 again.", or empty.
+	Result        string `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2685,6 +2687,13 @@ func (x *RunStep) GetGoesBack() bool {
 	return false
 }
 
+func (x *RunStep) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
 type StreamRunRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
@@ -2735,7 +2744,7 @@ type StreamRunResponse struct {
 	Run *Run `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
 	// New lines of its log.
 	Lines []*RunLogLine `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
-	// All containers that did not start, if there is something new about them.
+	// All containers that did not start. They come once, as soon as the reasons are known.
 	Crashes       []*CrashReport `protobuf:"bytes,3,rep,name=crashes,proto3" json:"crashes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2801,7 +2810,7 @@ type CrashReport struct {
 	Workload string `protobuf:"bytes,2,opt,name=workload,proto3" json:"workload,omitempty"`
 	// One sentence without a period, such as "photos-web did not start: DB_PASSWORD is missing".
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
-	// What to do about it, in one sentence.
+	// What to do about it. Empty if there is a missing variable.
 	Hint string `protobuf:"bytes,4,opt,name=hint,proto3" json:"hint,omitempty"`
 	// The variable that the container has asked for, if the user can give the app a value for it.
 	MissingVariable string `protobuf:"bytes,5,opt,name=missing_variable,json=missingVariable,proto3" json:"missing_variable,omitempty"`
@@ -3380,12 +3389,13 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\tcan_retry\x18\x0f \x01(\bR\bcanRetry\"Z\n" +
 	"\x05Trial\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x125\n" +
-	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"\x9c\x01\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"\xb4\x01\n" +
 	"\aRunStep\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12/\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x17.nodekeep.v1.StepStatusR\x06status\x12-\n" +
 	"\x04took\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x04took\x12\x1b\n" +
-	"\tgoes_back\x18\x04 \x01(\bR\bgoesBack\")\n" +
+	"\tgoes_back\x18\x04 \x01(\bR\bgoesBack\x12\x16\n" +
+	"\x06result\x18\x05 \x01(\tR\x06result\")\n" +
 	"\x10StreamRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x9a\x01\n" +
 	"\x11StreamRunResponse\x12\"\n" +

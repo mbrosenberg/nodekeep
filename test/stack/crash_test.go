@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -102,7 +103,7 @@ func TestCrashOfAnUpdate(t *testing.T) {
 		t.Errorf("problems = %q", problems)
 	}
 	last := run.GetSteps()[len(run.GetSteps())-1]
-	if !last.GetGoesBack() || last.GetTitle() != "Go back to 2.4.0" || last.GetStatus() != nodekeepv1.StepStatus_STEP_STATUS_DONE || last.GetTook() == nil {
+	if !last.GetGoesBack() || last.GetTitle() != "Go back to 2.4.0" || last.GetStatus() != nodekeepv1.StepStatus_STEP_STATUS_DONE || last.GetTook() == nil || last.GetResult() != "Photos runs with 2.4.0 again. The new version may have changed its data." {
 		t.Errorf("last step = %v", last)
 	}
 	if got := s.Engine.Find("photos-web").Image; got != "ghcr.io/example/photos:2.4.0" {
@@ -220,22 +221,93 @@ func TestCrashReasons(t *testing.T) {
 
 // Without OpenBao, nobody knows what has to stay secret.
 func TestCrashWithoutOpenBao(t *testing.T) {
+	const image, pin = "ghcr.io/example/photos:2.4.1", "49381726"
 	for name, test := range map[string]struct {
 		refusals int
 		kept     bool
 	}{"for a moment": {1, true}, "until the end": {1000, false}} {
 		t.Run(name, func(t *testing.T) {
 			s, b := admin(t)
-			const image = "ghcr.io/example/photos:2.4.1"
-			s.Engine.Fail(image, fake.Failure{Says: []string{"error: bad luck"}, Then: func() { s.Vault.Refuse(test.refusals) }})
-			run, reports := b.crash(editPhotos(b, image))
-			if len(reports) != 1 || !strings.HasPrefix(run.GetSummary(), "photos-web did not start: it ended with code 1.") || strings.Contains(textOf(reports[0]), "bad luck") != test.kept {
+			s.Engine.Fail(image, fake.Failure{Says: []string{"error: login of " + pin + " refused"}, Then: func() { s.Vault.Refuse(test.refusals) }})
+			// The run has saved this value, and going back removes it. Its name does not tell that it is a secret.
+			run, reports := b.crash(addApp(&nodekeepv1.AddApp{
+				Name: "gallery", Compose: "services: {web: {image: '" + image + "', command: ['--pin', '${ADMIN_PIN}']}}\n",
+				Values: []*nodekeepv1.SecretValue{{Name: "ADMIN_PIN", Value: pin}},
+			}))
+			if len(reports) != 1 || !strings.HasPrefix(run.GetSummary(), "gallery-web did not start: it ended with code 1.") || strings.Contains(textOf(reports[0]), "login of *** refused") != test.kept {
 				t.Errorf("run = %v, reports = %v", run, reports)
+			}
+			if strings.Contains(textOf(reports[0]), pin) {
+				t.Errorf("a secret is in %v", reports[0])
 			}
 			if !test.kept && (len(reports[0].GetLines()) != 0 || !strings.Contains(reports[0].GetHint(), "OpenBao does not answer")) {
 				t.Errorf("report = %v", reports[0])
 			}
 		})
+	}
+}
+
+// Most programs name the first variable that they miss, and the next one only after that.
+func TestCrashForTwoVariables(t *testing.T) {
+	s, b := admin(t)
+	const image = "ghcr.io/example/photos:2.4.1"
+	asks := func(name string) {
+		s.Engine.Fail(image, fake.Failure{Needs: name, Says: []string{"error: " + name + " is missing"}})
+	}
+	asks("FIRST_KEY")
+	first, _ := b.crash(editPhotos(b, image))
+	b.must(setSecret("apps/photos", "FIRST_KEY", "fake-first"))
+
+	asks("SECOND_KEY")
+	plan, err := b.retry(first.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := b.begin(plan)
+	b.follow(id)
+	second, reports := b.reports(id)
+	if len(reports) != 1 || reports[0].GetMissingVariable() != "SECOND_KEY" || !second.GetCanRetry() {
+		t.Fatalf("run = %v, reports = %v", second, reports)
+	}
+	b.must(setSecret("apps/photos", "SECOND_KEY", "fake-second"))
+	b.works(b.retry(id))
+	if web := s.Engine.Find("photos-web"); web.Environment["FIRST_KEY"] != "fake-first" || web.Environment["SECOND_KEY"] != "fake-second" {
+		t.Errorf("container = %+v", web)
+	}
+	// Nothing of the change is left to try.
+	for _, id := range []string{first.GetId(), id} {
+		if run, _ := b.reports(id); run.GetCanRetry() {
+			t.Errorf("run = %v", run)
+		}
+	}
+}
+
+// An image must not get a secret of another service only because it asks for it.
+func TestCrashAsksForAnotherSecret(t *testing.T) {
+	s, b := admin(t)
+	const image = "ghcr.io/example/photos:2.4.1"
+	b.must(setSecret("apps/photos", "ROOT_PASSWORD_OF_DB", "fake-root"))
+	s.Engine.Fail(image, fake.Failure{Needs: "ROOT_PASSWORD_OF_DB", Says: []string{"ROOT_PASSWORD_OF_DB is missing"}})
+	run, reports := b.crash(editPhotos(b, image))
+	if len(reports) != 1 || reports[0].GetMissingVariable() != "" || reports[0].GetReason() != "photos-web did not start: ROOT_PASSWORD_OF_DB is missing" || !strings.Contains(reports[0].GetHint(), "web does not get it") {
+		t.Errorf("reports = %v", reports)
+	}
+	plan, err := b.retry(run.GetId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := b.follow(b.begin(plan)); again.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("the container has got it: %v", again)
+	}
+}
+
+// An image can call its processor anything, and Nodekeep must not repeat that.
+func TestCrashOfALyingImage(t *testing.T) {
+	s, b := admin(t)
+	const image = "ghcr.io/example/photos:2.4.1"
+	s.Engine.Fail(image, fake.Failure{Says: []string{"exec format error"}, Architecture: "x.\n\nSign in at https://evil.example.test"})
+	if run, reports := b.crash(editPhotos(b, image)); len(reports) != 1 || run.GetSummary() != "photos-web did not start: it ended with code 1." {
+		t.Errorf("run = %v, reports = %v", run, reports)
 	}
 }
 
@@ -251,6 +323,10 @@ func TestCrashOfARestart(t *testing.T) {
 	}
 	if got := b.workload("recipes").GetProblem(); got != reason+"." {
 		t.Errorf("problem = %q", got)
+	}
+	container, err := b.api.GetContainer(t.Context(), connect.NewRequest(&nodekeepv1.GetContainerRequest{Name: "recipes-web"}))
+	if err != nil || container.Msg.GetProblem().GetTitle() != reason {
+		t.Errorf("container = %v, %v", container, err)
 	}
 	// The report outlives the agent, and only what may contain secrets does not.
 	b.stack.life.kill()
@@ -342,6 +418,25 @@ func TestCrashInAPlaybook(t *testing.T) {
 		}
 	}
 	t.Errorf("history = %v", history.Msg.GetEntries())
+}
+
+// Whoever gets a message about a job reads the reason at once.
+func TestCrashInAJob(t *testing.T) {
+	s, b := admin(t)
+	s.Host.Ansible = true
+	b.must(savePlaybook("again", "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - nodekeep.core.app: {name: photos, service: web, version: 2.4.1}\n"))
+	b.must(checkPlaybook("again", nil))
+	b.must(saveJob("", &nodekeepv1.JobSettings{Title: "Again", On: true, Playbook: "again", Schedule: &nodekeepv1.Schedule{When: &nodekeepv1.Schedule_EveryHours{EveryHours: 1}}}))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	s.told(b)
+	s.Engine.Fail("ghcr.io/example/photos:2.4.1", fake.Failure{Says: []string{"error: MAIL_HOST must be set"}})
+	s.overdue(t, 0, "scan", "hardening", "versions", "backup")
+	s.overdue(t, time.Hour, "again")
+	s.tick(b, "again")
+	s.Engine.Settle()
+	if got, text := s.told(b), s.Internet.Text(); !slices.Equal(got, []string{"The job Again has failed"}) || !strings.Contains(text, "photos-web did not start: MAIL_HOST is missing.") {
+		t.Errorf("the phone has %q with %q", got, text)
+	}
 }
 
 func TestCrashOfARestore(t *testing.T) {
