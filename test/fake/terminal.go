@@ -105,6 +105,10 @@ func rootShell(tty *os.File) {
 			_, err = lines.ReadString('\n')
 			show(tty, true)
 			_, _ = tty.WriteString("\npasswd: password updated successfully\n")
+		case "clear":
+			_, _ = tty.WriteString("\x1b[H\x1b[2J\x1b[3J")
+		case "vi":
+			ask(tty, lines)
 		case "yes":
 			for err == nil {
 				_, err = tty.WriteString(strings.Repeat("y\n", 1000))
@@ -118,8 +122,19 @@ func rootShell(tty *os.File) {
 	}
 }
 
+// ask lets the screen of the user say where its cursor is, as an editor does.
+func ask(tty *os.File, answer *bufio.Reader) {
+	setTerminal(tty, unix.ECHO|unix.ICANON, false)
+	defer setTerminal(tty, unix.ECHO|unix.ICANON, true)
+	_, _ = tty.WriteString("\x1b[6n")
+	_, _ = answer.ReadString('R')
+	_, _ = tty.WriteString("-- INSERT --\n")
+}
+
 // show sets whether a terminal shows what somebody types.
-func show(tty *os.File, on bool) {
+func show(tty *os.File, on bool) { setTerminal(tty, unix.ECHO, on) }
+
+func setTerminal(tty *os.File, flags uint32, on bool) {
 	control, err := tty.SyscallConn()
 	if err != nil {
 		return
@@ -129,9 +144,9 @@ func show(tty *os.File, on bool) {
 		if err != nil {
 			return
 		}
-		state.Lflag &^= unix.ECHO
+		state.Lflag &^= flags
 		if on {
-			state.Lflag |= unix.ECHO
+			state.Lflag |= flags
 		}
 		_ = unix.IoctlSetTermios(int(fd), unix.TCSETS, state)
 	})

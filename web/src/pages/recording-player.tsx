@@ -7,7 +7,7 @@ import { count, when } from '../ui/format'
 import { Load, Note, Page } from '../ui/parts'
 import { openScreen } from '../ui/screen'
 import { Length } from './recording-length'
-import { pauses } from './replay'
+import { pauses, type Shown, wholeOf } from './replay'
 
 interface Recorded {
   recording?: Recording
@@ -25,7 +25,16 @@ async function load(run: string, signal: AbortSignal) {
   return recorded
 }
 
-const show = (screen: Terminal, { output, columns, rows }: RecordingEvent) => (columns ? screen.resize(columns, rows) : screen.write(output))
+/** How much the screen draws at once, so that the page still answers. */
+const portion = 1 << 16
+
+/** Shows something, and waits until the screen has it. A new size would otherwise overtake what was written before. */
+async function show(screen: Terminal, { output, columns, rows }: Shown) {
+  if (columns) screen.resize(columns, rows)
+  for (let start = 0; start < output.length; start += portion) {
+    await new Promise<void>((done) => screen.write(output.slice(start, start + portion), done))
+  }
+}
 
 /** Shows a recording as a whole, to read and scroll, or plays it from its beginning. */
 export default function RecordingPlayer({ run }: { run: string }) {
@@ -62,21 +71,17 @@ function Playback({ events, playing, onEnd }: { events: RecordingEvent[]; playin
   }, [onEnd])
   useEffect(() => {
     if (!box.current) return
-    const screen = openScreen(box.current, { disableStdin: true, cursorInactiveStyle: 'none', scrollback: 100_000 })
-    if (!playing) {
-      for (const event of events) show(screen, event)
-      return () => screen.dispose()
-    }
+    const screen = openScreen(box.current, { disableStdin: true, cursorInactiveStyle: 'none', scrollback: 100_000, scrollOnEraseInDisplay: !playing })
     const abort = new AbortController()
     const play = async () => {
-      const waits = pauses(events)
-      for (const [index, event] of events.entries()) {
+      const waits = playing ? pauses(events) : []
+      for (const [index, event] of (playing ? events : wholeOf(events)).entries()) {
         const wait = waits[index]
         if (wait) await new Promise((done) => setTimeout(done, wait))
         if (abort.signal.aborted) return
-        show(screen, event)
+        await show(screen, event)
       }
-      end.current()
+      if (playing && !abort.signal.aborted) end.current()
     }
     void play()
     return () => {

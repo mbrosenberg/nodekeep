@@ -337,21 +337,23 @@ func TestWhatIsNotPossible(t *testing.T) {
 		impossible bool
 		// why is a part of what the user reads. Without it, Nodekeep can fix the rule.
 		why string
+		// terminal tells that the user can do it on the node itself.
+		terminal bool
 	}{
 		"no audit log in the kernel":       {rule: "audit-users", impossible: true, why: "has no audit log"},
 		"no audit log, and its size":       {rule: "audit-size", impossible: true, why: "has no audit log"},
 		"an audit log":                     {files: audited("root=/dev/sda1 audit=1\n"), rule: "audit-users"},
 		"the audit log of another node":    {files: audited(""), container: true, rule: "audit-users", impossible: true, why: "belongs to its host"},
-		"the start turns off the log":      {files: audited("audit=0 rootwait\n"), rule: "audit-users", why: `"audit=0"`},
-		"the start turns it off for good":  {files: audited("audit=OFF audit=1\n"), rule: "audit-size", why: "/boot/firmware/cmdline.txt"},
-		"GRUB turns off the log":           {files: map[string]string{loginuid: "", cmdline: "audit=0\n", "etc/default/grub": ""}, gone: []string{pi}, rule: "audit-users", why: "run update-grub"},
+		"the start turns off the log":      {files: audited("audit=0 rootwait\n"), rule: "audit-users", why: `"audit=0"`, terminal: true},
+		"the start turns it off for good":  {files: audited("audit=OFF audit=1\n"), rule: "audit-size", why: "/boot/firmware/cmdline.txt", terminal: true},
+		"GRUB turns off the log":           {files: map[string]string{loginuid: "", cmdline: "audit=0\n", "etc/default/grub": ""}, gone: []string{pi}, rule: "audit-users", why: "run update-grub", terminal: true},
 		"AppArmor is off":                  {rule: "apparmor"},
 		"no AppArmor in the kernel":        {gone: []string{apparmor}, rule: "apparmor", impossible: true, why: "has no AppArmor"},
 		"the AppArmor of another node":     {container: true, rule: "apparmor", impossible: true, why: "belongs to its host"},
-		"AppArmor, and an unknown start":   {gone: []string{pi}, rule: "apparmor", why: "how this node starts"},
+		"AppArmor, and an unknown start":   {gone: []string{pi}, rule: "apparmor", why: "how this node starts", terminal: true},
 		"a start without GRUB":             {rule: "boot-password", impossible: true, why: "without GRUB"},
 		"a start with GRUB":                {files: map[string]string{"boot/grub/grub.cfg": ""}, rule: "boot-password", why: "restart by itself"},
-		"a disk that fstab does not know":  {files: map[string]string{"proc/self/mounts": "/dev/sda1 /home ext4 rw 0 0\n"}, rule: "partitions", why: "/etc/fstab"},
+		"a disk that fstab does not know":  {files: map[string]string{"proc/self/mounts": "/dev/sda1 /home ext4 rw 0 0\n"}, rule: "partitions", why: "/etc/fstab", terminal: true},
 		"nobody has a key":                 {gone: []string{"home/alex/.ssh/authorized_keys"}, rule: "ssh-keys", why: "Add one"},
 		"a program that the user installs": {rule: "file-watch", why: "install AIDE"},
 	} {
@@ -369,7 +371,7 @@ func TestWhatIsNotPossible(t *testing.T) {
 				}
 			}
 			finding := check(t, node, test.rule)[test.rule]
-			if finding.Holds() || finding.Impossible != test.impossible || finding.Fixable() != (test.why == "") || !strings.Contains(finding.Blocked, test.why) {
+			if finding.Holds() || finding.Impossible != test.impossible || finding.Terminal != test.terminal || finding.Fixable() != (test.why == "") || !strings.Contains(finding.Blocked, test.why) {
 				t.Errorf("finding = %+v", finding)
 			}
 		})

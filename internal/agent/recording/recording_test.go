@@ -24,6 +24,18 @@ func record(t *testing.T) (*Recorder, string) {
 	return r, path
 }
 
+// end closes a recording, whose checksum has to be that of its file.
+func end(t *testing.T, r *Recorder, path string) {
+	t.Helper()
+	sum, err := r.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now, err := Checksum(path); err != nil || now != sum {
+		t.Errorf("Close() = %s, and the file has %s, %v", sum, now, err)
+	}
+}
+
 // play returns the output of a recording, and the sizes of its window.
 func play(t *testing.T, path string) (text string, sizes [][2]int) {
 	t.Helper()
@@ -60,9 +72,10 @@ func TestRecording(t *testing.T) {
 		t.Errorf("Commands() = %d, want 2", got)
 	}
 	// Bytes that are no text do not end the recording.
-	if err := errors.Join(r.Output([]byte{0xff, 'x', 0xe4}), r.Close()); err != nil {
+	if err := r.Output([]byte{0xff, 'x', 0xe4}); err != nil {
 		t.Fatal(err)
 	}
+	end(t, r, path)
 	text, sizes := play(t, path)
 	if text != want+"\ufffdx\ufffd" {
 		t.Errorf("the recording has %q", text)
@@ -93,9 +106,10 @@ func TestRecordingInProgress(t *testing.T) {
 			t.Fatal("nothing has reached the disk")
 		}
 	}
-	if err := errors.Join(r.Output(bytes.Repeat([]byte("next "), 1000)), r.Close()); err != nil {
+	if err := r.Output(bytes.Repeat([]byte("next "), 1000)); err != nil {
 		t.Fatal(err)
 	}
+	end(t, r, path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -123,9 +137,7 @@ func TestRecordingFull(t *testing.T) {
 			t.Fatalf("Output() = %v", err)
 		}
 	}
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
-	}
+	end(t, r, path)
 	if text, _ := play(t, path); len(text) != MaxOutput {
 		t.Errorf("the recording has %d bytes", len(text))
 	}
@@ -145,7 +157,7 @@ func TestDiskFull(t *testing.T) {
 			t.Fatal("Output() hides that writing fails")
 		}
 	}
-	if r.Close() == nil {
+	if _, err := r.Close(); err == nil {
 		t.Error("Close() hides that writing has failed")
 	}
 	if _, err := Create("/dev/full/none", 80, 24); err == nil {

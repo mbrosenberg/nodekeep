@@ -21,9 +21,9 @@ import (
 const (
 	// slice has all shells, so that the agent finds those that it has lost.
 	slice = "nodekeep-terminal.slice"
-	// spare is how much longer than its time systemd lets a shell run. It ends one that the agent
+	// Spare is how much longer than its time systemd lets a shell run. It ends one that the agent
 	// has not ended.
-	spare = 10 * time.Second
+	Spare = 10 * time.Second
 	// stopTimeout is how long systemd may take to end a shell and all of its programs.
 	stopTimeout  = 20 * time.Second
 	writeTimeout = 10 * time.Second
@@ -73,7 +73,7 @@ func (s *Shell) start(path string, lifetime time.Duration) []string {
 		"StandardInput=tty-force", "StandardOutput=tty", "StandardError=tty", "TTYPath=" + path, "TTYReset=yes", "TTYVHangup=yes",
 		// It ends with the agent.
 		"BindsTo=nodekeep-agent.service", "After=nodekeep-agent.service",
-		"RuntimeMaxSec=" + strconv.Itoa(int((lifetime + spare).Seconds())),
+		"RuntimeMaxSec=" + strconv.Itoa(int((lifetime + Spare).Seconds())),
 		// A shell ignores the signal that ends other programs, but not that its terminal is gone.
 		"SendSIGHUP=yes", "TimeoutStopSec=2",
 		"MemoryMax=50%", "TasksMax=1024", "OOMPolicy=continue",

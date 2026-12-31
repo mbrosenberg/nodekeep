@@ -170,11 +170,13 @@ type Platform struct {
 	gateway *atomic.Bool
 	// onNode has the containers that used the network of the node when they were there last.
 	onNode *sync.Map
+	// networks are the last ones that Docker had.
+	networks *atomic.Pointer[[]docker.Network]
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.record, p.clients, p.routing, p.gateway, p.onNode = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}, &sync.Map{}
+	p.record, p.clients, p.routing, p.gateway, p.onNode, p.networks = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}, &sync.Map{}, &atomic.Pointer[[]docker.Network]{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
 	p.Home, p.DialHome, p.Roots = p.home, (&net.Dialer{}).DialContext, authorities(debianAuthorities)
 	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
@@ -527,10 +529,15 @@ func (p *Platform) Situate(ctx context.Context, routes []Route, containers []doc
 	return routes, nil
 }
 
-// home returns the networks that count as home for Traefik.
+// home returns the networks that count as home for Traefik. Nobody but Docker makes networks for
+// containers, so while it does not answer, there are none but the last ones that it had.
 func (p *Platform) home(ctx context.Context) ([]netip.Prefix, error) {
 	all, err := p.Docker.Networks(ctx)
-	if err != nil {
+	if err == nil {
+		p.networks.Store(&all)
+	} else if last := p.networks.Load(); last != nil {
+		all = *last
+	} else {
 		return nil, err
 	}
 	var containers []netip.Prefix

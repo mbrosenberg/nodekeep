@@ -45,13 +45,16 @@ type terminal struct {
 	shell   program
 	// node is the shell of root on the node that it belongs to, or nil for one in a container.
 	node *nodeShell
-	// sessions are those in which the user has it on the screen. terminals.mu guards them.
+	// sessions are those in which the user has a shell in a container on the screen. terminals.mu
+	// guards them.
 	sessions map[string]bool
 
 	mu sync.Mutex
 	// output is the end of what the shell has written, and dropped how much came before.
 	output  []byte
 	dropped int
+	// shown is how much of all output a page has got.
+	shown   int
 	changed chan struct{} // closed when there is more output
 	ended   bool
 }
@@ -88,13 +91,16 @@ func (t *terminals) of(who caller, id string, allowed func(*terminal) error) (*t
 	if err := allowed(item); err != nil {
 		return nil, err
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	item.sessions[who.session] = true
+	if item.node == nil {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		item.sessions[who.session] = true
+	}
 	return item, nil
 }
 
-// end closes the terminals that were on the screen in some sessions only, which have ended.
+// end closes the terminals in containers that were on the screen in some sessions only, which have
+// ended.
 func (t *terminals) end(sessions []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -128,6 +134,15 @@ func (t *terminal) since(position int) (data []byte, next int, changed <-chan st
 	defer t.mu.Unlock()
 	start := max(position-t.dropped, 0)
 	return bytes.Clone(t.output[min(start, len(t.output)):]), t.dropped + len(t.output), t.changed, t.ended
+}
+
+// show notes that a page gets all output up to a position, and returns up to where one had it before.
+func (t *terminal) show(position int) (before int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	before = t.shown
+	t.shown = max(t.shown, position)
+	return before
 }
 
 func newTerminal(subject string, shell program) *terminal {
@@ -210,8 +225,7 @@ func (s *service) runTerminal(ctx context.Context, run *change.Run, item *termin
 
 func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodekeepv1.StreamTerminalRequest], stream *connect.ServerStream[nodekeepv1.StreamTerminalResponse]) error {
 	who := callerFrom(ctx)
-	allowed := func(item *terminal) error { return s.mayShow(ctx, who, item) }
-	item, err := s.terminals.of(who, req.Msg.GetRunId(), allowed)
+	item, err := s.terminals.of(who, req.Msg.GetRunId(), func(item *terminal) error { return s.mayUse(ctx, who, item) })
 	if err != nil {
 		return err
 	}
@@ -223,9 +237,16 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 		defer ticker.Stop()
 		check = ticker.C
 	}
-	position := 0
+	position, before := 0, item.show(0)
 	for {
 		data, next, changed, ended := item.since(position)
+		item.show(next)
+		if shown := min(before-(next-len(data)), len(data)); shown > 0 {
+			if err := stream.Send(&nodekeepv1.StreamTerminalResponse{Output: data[:shown], Shown: true}); err != nil {
+				return err
+			}
+			data = data[shown:]
+		}
 		if len(data) > 0 {
 			if err := stream.Send(&nodekeepv1.StreamTerminalResponse{Output: data}); err != nil {
 				return err
@@ -238,10 +259,12 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 		case <-changed:
 		case <-check:
 			if err := s.stillAdmin(ctx, who); err != nil {
-				item.node.end("The person is not signed in as an administrator any more.")
+				if errors.Is(err, errSignIn) && who.session == item.node.on.session {
+					s.turnOffLater(item.node.on, "The person is not signed in as an administrator any more.")
+				}
 				return err
 			}
-			if err := allowed(item); err != nil {
+			if err := s.mayUse(ctx, who, item); err != nil {
 				return err
 			}
 			// Proxies close connections that stay silent.
@@ -256,12 +279,18 @@ func (s *service) StreamTerminal(ctx context.Context, req *connect.Request[nodek
 
 func (s *service) WriteTerminal(ctx context.Context, req *connect.Request[nodekeepv1.WriteTerminalRequest]) (*connect.Response[nodekeepv1.WriteTerminalResponse], error) {
 	who := callerFrom(ctx)
-	item, err := s.terminals.of(who, req.Msg.GetRunId(), func(item *terminal) error { return s.mayShow(ctx, who, item) })
+	item, err := s.terminals.of(who, req.Msg.GetRunId(), func(item *terminal) error {
+		if item.node != nil && item.node.admits(who.visitor()) {
+			return nil // Another look at each key would let them wait.
+		}
+		return s.mayUse(ctx, who, item)
+	})
 	if err != nil {
 		return nil, err
 	}
 	if columns, rows := req.Msg.GetColumns(), req.Msg.GetRows(); columns > 0 && rows > 0 {
-		if err := item.shell.Resize(ctx, int(min(columns, 1000)), int(min(rows, 1000))); err != nil {
+		// Nobody can read what a program draws in a window without space.
+		if err := item.shell.Resize(ctx, int(min(max(columns, 20), 1000)), int(min(max(rows, 5), 1000))); err != nil {
 			return nil, err
 		}
 	}

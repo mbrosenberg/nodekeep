@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"os"
@@ -21,8 +22,10 @@ import (
 const (
 	// MaxOutput is how much a terminal can write into one recording.
 	MaxOutput = 32 << 20
-	// flushInterval bounds what is lost of a recording if the power fails.
+	// flushInterval bounds what is lost of a recording if the agent ends at once, and syncInterval
+	// if the power fails. A sync each second would be much work for an SD card.
 	flushInterval = time.Second
+	syncInterval  = 30 * time.Second
 
 	output = "o"
 	resize = "r"
@@ -52,6 +55,7 @@ type Recorder struct {
 
 	mu    sync.Mutex
 	file  *os.File
+	sum   hash.Hash
 	zip   *gzip.Writer
 	begun time.Time
 	size  int
@@ -59,10 +63,12 @@ type Recorder struct {
 	partial []byte
 	// marked is how much of the next mark was there.
 	marked, commands int
-	// waiting tells that something is not on the disk yet.
-	waiting bool
-	failed  error
-	done    chan struct{}
+	// waiting tells that something is not in the file yet, and unsynced that something in it may not
+	// be on the disk. synced is when all of it was there the last time.
+	waiting, unsynced bool
+	synced            time.Time
+	failed            error
+	done              chan struct{}
 }
 
 // Create begins a recording of a window. There must be no such file yet.
@@ -71,7 +77,8 @@ func Create(path string, columns, rows int) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Recorder{file: file, zip: gzip.NewWriter(file), begun: time.Now(), done: make(chan struct{})}
+	r := &Recorder{file: file, sum: sha256.New(), begun: time.Now(), done: make(chan struct{})}
+	r.zip = gzip.NewWriter(summed{file, r.sum})
 	if err := errors.Join(r.write(header{2, columns, rows, r.begun.Unix()}), r.flush()); err != nil {
 		return nil, errors.Join(err, file.Close(), os.Remove(path))
 	}
@@ -79,7 +86,7 @@ func Create(path string, columns, rows int) (*Recorder, error) {
 	return r, nil
 }
 
-// follow brings what is new to the disk every now and then.
+// follow brings what is new to the file every now and then.
 func (r *Recorder) follow() {
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
@@ -90,7 +97,7 @@ func (r *Recorder) follow() {
 		case <-ticker.C:
 		}
 		r.mu.Lock()
-		if r.waiting && r.failed == nil {
+		if (r.waiting || r.unsynced) && r.failed == nil {
 			r.failed = r.flush()
 		}
 		r.mu.Unlock()
@@ -98,8 +105,17 @@ func (r *Recorder) follow() {
 }
 
 func (r *Recorder) flush() error {
-	r.waiting = false
-	return errors.Join(r.zip.Flush(), r.file.Sync())
+	if r.waiting {
+		if err := r.zip.Flush(); err != nil {
+			return err
+		}
+		r.waiting, r.unsynced = false, true
+	}
+	if !r.unsynced || time.Since(r.synced) < syncInterval {
+		return nil
+	}
+	r.unsynced, r.synced = false, time.Now()
+	return r.file.Sync()
 }
 
 func (r *Recorder) write(value any) error {
@@ -173,19 +189,32 @@ func (r *Recorder) count(data []byte) {
 	}
 }
 
-// Close ends the recording. What it has so far stays, also after an error.
-func (r *Recorder) Close() error {
+// Close ends the recording, and returns the SHA-256 of what is in its file. What it has so far
+// stays, also after an error.
+func (r *Recorder) Close() (sum string, err error) {
 	close(r.done)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var err error
 	if r.failed == nil && len(r.partial) > 0 {
 		err = r.event(output, string(r.partial))
 	}
 	if errors.Is(r.failed, ErrFull) {
 		r.failed = nil // All before is there.
 	}
-	return errors.Join(r.failed, err, r.zip.Close(), r.file.Sync(), r.file.Close())
+	err = errors.Join(r.failed, err, r.zip.Close(), r.file.Sync(), r.file.Close())
+	return hex.EncodeToString(r.sum.Sum(nil)), err
+}
+
+// summed is a file with the checksum of what was written to it. A full disk can take only a part.
+type summed struct {
+	file *os.File
+	sum  hash.Hash
+}
+
+func (s summed) Write(data []byte) (int, error) {
+	n, err := s.file.Write(data)
+	_, _ = s.sum.Write(data[:n])
+	return n, err
 }
 
 // complete returns where the last character ends that is there as a whole.

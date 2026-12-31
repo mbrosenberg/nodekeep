@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -28,39 +25,36 @@ import (
 )
 
 const (
-	// factOpened is when somebody has turned on the terminal of the node the last time.
+	// factOpened are those who can use the terminal of the node since a time, until there was a
+	// message about it.
 	factOpened = "terminal"
-	// factRecorded are the recordings of this terminal, by the ID of their run.
-	factRecorded = "recording"
-
-	// Recordings are kept for a year, unless all of them together become too large.
-	recordingLifetime = 365 * 24 * time.Hour
-	maxRecordings     = 200 << 20
-	recordingEnd      = ".cast.gz"
-	// maxEvents is how much of a recording a page gets at once.
-	maxEvents = 256 << 10
 
 	theNodeTerminal = "the terminal of the node"
 	turnedOff       = "Somebody has turned the terminal off."
 )
 
-var errTerminalOff = fault.New("The terminal of the node is off. Turn it on first.")
+var (
+	errTerminalOff = fault.New("The terminal of the node is off. Turn it on first.")
+	errNoPlace     = fault.Of(connect.CodeUnavailable, "Nodekeep cannot find out whether you are at home, because Docker does not answer.")
+)
 
-// opened is how somebody has turned on the terminal of the node.
+// opened is what a message says about somebody who can use the terminal of the node.
 type opened struct {
-	At      time.Time `json:"at"`
-	Name    string    `json:"name"`
-	Browser string    `json:"browser"`
-	Origin  string    `json:"origin"`
+	At time.Time `json:"at"`
+	// What says who has done what, and Device on which one and from where.
+	What   string `json:"what"`
+	Device string `json:"device"`
+	// Until is when the terminal turns off at the latest.
+	Until time.Time `json:"until"`
 }
 
-// recorded describes a recording. Its file is named after the run.
-type recorded struct {
-	Name     string    `json:"name"`
-	Begun    time.Time `json:"begun"`
-	Ended    time.Time `json:"ended,omitzero"`
-	Commands int       `json:"commands"`
+// visitor is a browser at a place.
+type visitor struct {
+	device, address string
+	tunnel          bool
 }
+
+func (c caller) visitor() visitor { return visitor{c.device, c.address, c.tunnel} }
 
 // nodeTerminal is whether somebody can open a shell of root on the node. Only the memory has it,
 // so it is off after each start of the agent.
@@ -78,6 +72,11 @@ type permission struct {
 	// both.
 	run   string
 	shell *nodeShell
+
+	// known are the browsers that are in the history, and in a message. meeting is locked until
+	// both have a new one.
+	meeting sync.Mutex
+	known   map[visitor]bool
 }
 
 // now returns the permission that holds, and the run of its shell.
@@ -97,7 +96,7 @@ func (n *nodeTerminal) turnOn(who caller, lifetime time.Duration, expired func(*
 	if err := n.free(who); err != nil {
 		return nil, err
 	}
-	on := &permission{caller: who, until: time.Now().Add(lifetime)}
+	on := &permission{caller: who, until: time.Now().Add(lifetime), known: map[visitor]bool{who.visitor(): true}}
 	on.timer = time.AfterFunc(lifetime, func() { expired(on) })
 	n.on = on
 	return on, nil
@@ -147,6 +146,7 @@ func (n *nodeTerminal) release(on *permission) {
 // nodeShell is what a shell of root on the node has, next to one in a container.
 type nodeShell struct {
 	*shell.Shell
+	on       *permission
 	recorder *recording.Recorder
 	// patience is how long the shell goes on when nobody has it on the screen.
 	patience time.Duration
@@ -156,6 +156,8 @@ type nodeShell struct {
 	alone   *time.Timer
 	// why says who or what has ended the shell. It is empty if it has ended by itself.
 	why string
+	// admitted is when the agent has found out the last time that a browser may use the shell.
+	admitted map[visitor]time.Time
 }
 
 // Resize also tells the recording the size of the window.
@@ -189,62 +191,126 @@ func (n *nodeShell) hide() {
 	}
 }
 
-// away says why somebody cannot use the terminal of the node from where they are, or nothing.
-func (s *service) away(ctx context.Context, who caller) string {
+// admit notes that a browser may use the shell right now.
+func (n *nodeShell) admit(who visitor) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.admitted[who] = time.Now()
+}
+
+// admits reports whether the agent has looked at a browser only a moment ago.
+func (n *nodeShell) admits(who visitor) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return time.Since(n.admitted[who]) < n.patience
+}
+
+// place returns from where somebody comes, or an error if they cannot use the terminal of the node
+// from there.
+func (s *service) place(ctx context.Context, who caller) (string, error) {
 	if who.session == "" {
-		return "The terminal of the node is only for the web interface."
+		return "", fault.Of(connect.CodePermissionDenied, "The terminal of the node is only for the web interface.")
 	}
 	home, err := s.Platform.Home(ctx)
 	if err != nil {
 		slog.Warn("cannot find out which networks are at home", "error", err)
-		return "Nodekeep cannot find out whether you are at home, because Docker does not answer."
+		return "", errNoPlace
 	}
-	const only = " The terminal opens only at home or in the VPN."
-	switch originOf(who.address, who.tunnel, home) {
+	why := "Nodekeep does not know from where you come."
+	switch origin := originOf(who.address, who.tunnel, home); origin {
 	case fromHome, fromVPN:
-		return ""
+		return origin, nil
 	case fromInternet:
-		return "You come from the internet." + only
+		why = "You come from the internet."
 	case fromTunnel:
-		return "You come through a tunnel or a container." + only
+		why = "You come through a tunnel or a container."
 	}
-	return "Nodekeep does not know from where you come." + only
+	return "", fault.Of(connect.CodePermissionDenied, why+" The terminal opens only at home or in the VPN.")
 }
 
-// besideHome is away as an error. The history shows who has tried.
-func (s *service) besideHome(ctx context.Context, who caller) error {
-	why := s.away(ctx, who)
-	if why == "" {
-		return nil
+// besideHome is place for somebody who tries to use the terminal. The history shows who was refused.
+func (s *service) besideHome(ctx context.Context, who caller) (string, error) {
+	origin, err := s.place(ctx, who)
+	if err != nil && who.session != "" && !errors.Is(err, errNoPlace) {
+		s.recordDenial(ctx, who.User, text.Capitalize(theNodeTerminal), "From "+who.address+". "+err.Error())
 	}
-	if who.session != "" {
-		s.recordDenial(ctx, who.User, text.Capitalize(theNodeTerminal), "From "+who.address+". "+why)
-	}
-	return fault.Of(connect.CodePermissionDenied, why)
+	return origin, err
 }
 
-// mayShow returns an error if somebody cannot use a terminal from where they are.
-func (s *service) mayShow(ctx context.Context, who caller, item *terminal) error {
+// mayUse returns an error if somebody cannot use a terminal from where they are.
+func (s *service) mayUse(ctx context.Context, who caller, item *terminal) error {
 	if item.node == nil {
 		return nil
 	}
-	return s.besideHome(ctx, who)
+	origin, err := s.besideHome(ctx, who)
+	if err != nil {
+		return err
+	}
+	if err := s.meet(ctx, item.node.on, who, origin); err != nil {
+		return err
+	}
+	item.node.admit(who.visitor())
+	return nil
+}
+
+// meet tells about a browser that has not turned the terminal on itself. The right to it belongs to
+// the person, so this can be a second one of theirs, or a stolen session.
+func (s *service) meet(ctx context.Context, on *permission, who caller, origin string) error {
+	on.meeting.Lock()
+	defer on.meeting.Unlock()
+	if on.known[who.visitor()] {
+		return nil
+	}
+	device, err := s.deviceOf(ctx, who, origin)
+	if err != nil {
+		return err
+	}
+	where := " on another device"
+	if who.device == on.device {
+		where = " from another address"
+	}
+	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: who.Actor(), Action: "terminal", Target: "Used " + theNodeTerminal + where, Outcome: store.OutcomeSuccess, Detail: describeDevice(device) + "."}); err != nil {
+		return err
+	}
+	if err := s.tellOpened(ctx, who.Name+" uses "+theNodeTerminal+where, device, on.until); err != nil {
+		return err
+	}
+	on.known[who.visitor()] = true
+	return nil
+}
+
+// deviceOf returns the device that somebody uses, with the address that it has now.
+func (s *service) deviceOf(ctx context.Context, who caller, origin string) (store.Device, error) {
+	device, err := s.Store.Device(ctx, who.Subject, who.device)
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
+	}
+	device.Address, device.Origin = who.address, origin
+	return device, err
+}
+
+// tellOpened lets a message go out at once about somebody who can use the terminal. It stays until it
+// has arrived.
+func (s *service) tellOpened(ctx context.Context, what string, device store.Device, until time.Time) error {
+	// What happens before somebody wants messages is no news later.
+	if settings, err := s.Messages.Settings(ctx); err != nil || !settings.Anywhere() {
+		return err
+	}
+	if err := s.Store.SaveFact(ctx, factOpened, change.NewID(), opened{time.Now(), what, describeDevice(device), until}); err != nil {
+		return err
+	}
+	s.lookNow()
+	return nil
 }
 
 // stillAdmin returns an error if a session has ended meanwhile, or is not that of an administrator
 // any more.
 func (s *service) stillAdmin(ctx context.Context, who caller) error {
-	session, err := s.Store.Session(ctx, who.session)
-	if errors.Is(err, store.ErrNotFound) {
-		return errSignIn
+	session, err := s.validSession(ctx, "", who.session)
+	if err == nil && !isAdmin(session) {
+		err = errSignIn
 	}
-	if err != nil {
-		return err
-	}
-	if now := time.Now(); !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) || !isAdmin(session) {
-		return errSignIn
-	}
-	return nil
+	return err
 }
 
 func (s *service) planSetNodeTerminal(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -261,15 +327,19 @@ func (s *service) planSetNodeTerminal(ctx context.Context, _ store.User, c *node
 					return nil
 				}
 				s.turnOff(on, turnedOff)
-				_, err := s.Changes.Wait(ctx, run)
+				ended, err := s.Changes.Wait(ctx, run)
 				if errors.Is(err, store.ErrNotFound) { // There was no shell.
-					err = nil
+					return nil
+				}
+				if err == nil && ended.Status == store.RunFailed {
+					err = fault.New("Nobody can open the terminal any more, but its shell has not ended as it should. " + ended.Summary)
 				}
 				return err
 			},
 		}}}, nil
 	}
-	if err := s.besideHome(ctx, who); err != nil {
+	origin, err := s.besideHome(ctx, who)
+	if err != nil {
 		return nil, err
 	}
 	free := func(context.Context) error {
@@ -280,15 +350,10 @@ func (s *service) planSetNodeTerminal(ctx context.Context, _ store.User, c *node
 	if err := free(ctx); err != nil {
 		return nil, err
 	}
-	device, err := s.Store.Device(ctx, who.Subject, who.device)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
-	}
-	home, err := s.Platform.Home(ctx)
+	device, err := s.deviceOf(ctx, who, origin)
 	if err != nil {
 		return nil, err
 	}
-	device.Address, device.Origin = who.address, originOf(who.address, who.tunnel, home)
 	return &change.Plan{
 		Title: "Turn on " + theNodeTerminal, Topics: topics,
 		Warnings: []string{"Until it turns off, you are root on this node, and nothing takes back what you do there."},
@@ -300,13 +365,9 @@ func (s *service) planSetNodeTerminal(ctx context.Context, _ store.User, c *node
 			if err != nil {
 				return err
 			}
-			if err := s.Store.SaveFact(ctx, factOpened, nodeTarget, opened{time.Now(), who.Name, device.Browser, device.Origin}); err != nil {
+			if err := s.tellOpened(ctx, who.Name+" has turned on "+theNodeTerminal, device, on.until); err != nil {
 				s.turnOff(on, "")
-				return err // Without it, nobody would get a message.
-			}
-			select {
-			case s.opened <- struct{}{}:
-			default: // Somebody is about to look already.
+				return err
 			}
 			run.SetSummary("It is on until " + on.until.Local().Format("15:04") + ", for " + describeDevice(device) + ".")
 			return nil
@@ -349,7 +410,8 @@ func (s *service) endNodeTerminal(sessions []string) {
 
 func (s *service) planNodeTerminal(ctx context.Context) (*change.Plan, error) {
 	who := callerFrom(ctx)
-	if err := s.besideHome(ctx, who); err != nil {
+	origin, err := s.besideHome(ctx, who)
+	if err != nil {
 		return nil, err
 	}
 	if on, _ := s.nodeTerminal.now(); on == nil {
@@ -358,18 +420,14 @@ func (s *service) planNodeTerminal(ctx context.Context) (*change.Plan, error) {
 	return &change.Plan{
 		Title: "Open " + theNodeTerminal, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE},
 		Steps: []change.Step{{Title: text.Capitalize(theNodeTerminal), Do: func(ctx context.Context, run *change.Run) error {
-			return s.runNodeTerminal(ctx, run, who)
+			return s.runNodeTerminal(ctx, run, who, origin)
 		}}},
 	}, nil
 }
 
-func (s *service) recordingFile(id string) string {
-	return filepath.Join(s.Recordings, id+recordingEnd)
-}
-
 // runNodeTerminal keeps a shell of root open, and records what it shows. Without a recording,
 // there is no shell.
-func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who caller) error {
+func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who caller, origin string) error {
 	on, err := s.nodeTerminal.claim(who, run.ID())
 	if err != nil {
 		return err
@@ -378,24 +436,26 @@ func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who call
 	if err := s.stillAdmin(ctx, who); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(s.Recordings, 0o700); err != nil {
-		return fmt.Errorf("record the terminal: %w", err)
-	}
-	// Until there is an end, the next start of the agent completes the recording.
-	about := recorded{Name: who.Name, Begun: time.Now()}
-	if err := s.Store.SaveFact(ctx, factRecorded, run.ID(), about); err != nil {
+	if err := s.meet(ctx, on, who, origin); err != nil {
 		return err
 	}
-	recorder, err := recording.Create(s.recordingFile(run.ID()), 80, 24)
+	device, err := s.deviceOf(ctx, who, origin)
 	if err != nil {
-		return errors.Join(fmt.Errorf("record the terminal: %w", err), s.forgetRecording(ctx, run.ID()))
+		return err
 	}
-	recorder.Mark = shell.Mark
+	about := recorded{Name: who.Name, Begun: time.Now()}
+	recorder, err := s.beginRecording(ctx, run.ID(), about)
+	if err != nil {
+		return err
+	}
+	// The rest has to happen also if somebody ends the run.
+	after := context.WithoutCancel(ctx)
 	root, err := shell.Open(ctx, s.Runner, run.ID(), time.Until(on.until))
 	if err != nil {
-		return errors.Join(err, recorder.Close(), s.forgetRecording(context.WithoutCancel(ctx), run.ID()))
+		_, problem := recorder.Close()
+		return errors.Join(err, problem, s.forgetRecording(after, run.ID()))
 	}
-	node := &nodeShell{Shell: root, recorder: recorder, patience: s.TerminalCheck}
+	node := &nodeShell{Shell: root, on: on, recorder: recorder, patience: s.TerminalCheck, admitted: map[visitor]time.Time{}}
 	node.alone = time.AfterFunc(node.patience, func() { node.end("Nobody had it on the screen any more.") })
 	defer node.alone.Stop()
 	item := newTerminal(who.Subject, node)
@@ -403,7 +463,6 @@ func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who call
 	if !s.nodeTerminal.attach(on, node) {
 		node.end(turnedOff)
 	}
-	commands := 0
 	ended := s.runTerminal(ctx, run, item, func(data []byte) error {
 		err := recorder.Output(data)
 		if errors.Is(err, recording.ErrFull) {
@@ -411,139 +470,31 @@ func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who call
 		} else if err != nil {
 			node.end("Nodekeep could not record it any more: " + text.Sentence(err.Error()))
 		}
-		if count := recorder.Commands(); count != commands {
-			commands = count
-			s.Events.Publish(nodekeepv1.Topic_TOPIC_NODE)
-		}
 		return err
 	})
+	if ended != nil { // systemd can need another try if the node is busy.
+		ended = shell.EndAll(after, s.Runner)
+	}
+	if ended != nil {
+		slog.Error("cannot end the shell of the node", "run", run.ID(), "error", ended)
+		ended = fault.Newf("systemd could not end what runs in the shell. It ends at %s at the latest.", on.until.Add(shell.Spare).Local().Format("15:04:05"))
+	}
+	about.Commands, about.Ended = recorder.Commands(), time.Now()
+	remark, err := s.endRecording(after, run.ID(), about, recorder)
 	node.mu.Lock()
 	why := node.why
 	node.mu.Unlock()
-	about.Commands = commands
-	summary, err := s.completeRecording(context.WithoutCancel(ctx), run.ID(), about, time.Now(), recorder.Close())
-	run.SetSummary(strings.TrimSpace(why + " " + summary))
+	what := fmt.Sprintf("%s in %s, on %s.", text.Count(about.Commands, "command", "commands"), text.Duration(about.Ended.Sub(about.Begun)), describeDevice(device))
+	run.SetSummary(strings.TrimSpace(strings.Join([]string{why, what, remark}, " ")))
 	return errors.Join(ended, err)
-}
-
-// completeRecording stores the end of a recording, and returns what the history says about it. Its
-// checksum there shows whether somebody has changed the file since.
-func (s *service) completeRecording(ctx context.Context, id string, about recorded, ended time.Time, problem error) (summary string, err error) {
-	about.Ended = ended
-	sum, err := recording.Checksum(s.recordingFile(id))
-	if err != nil {
-		return "", errors.Join(problem, err)
-	}
-	summary = fmt.Sprintf("%s in %s. The checksum of the recording is %s.", text.Count(about.Commands, "command", "commands"), text.Duration(about.Ended.Sub(about.Begun)), sum)
-	if problem != nil {
-		summary += " Its end is missing: " + text.Sentence(problem.Error())
-	}
-	return summary, s.Store.SaveFact(ctx, factRecorded, id, about)
-}
-
-func (s *service) forgetRecording(ctx context.Context, id string) error {
-	// A file without a fact is removed later. The other way round, it would look as if somebody had
-	// taken it away.
-	if err := s.Store.RemoveFact(ctx, factRecorded, id); err != nil {
-		return err
-	}
-	if err := os.Remove(s.recordingFile(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// EndShells ends the shells that an agent before this one has left, and completes their recordings.
-func (s *service) EndShells(ctx context.Context) error {
-	err := shell.EndAll(ctx, s.Runner)
-	all, err2 := store.Facts[recorded](ctx, s.Store, factRecorded)
-	problems := []error{err, err2}
-	for id, about := range all {
-		if !about.Ended.IsZero() {
-			continue
-		}
-		problems = append(problems, s.completeLost(ctx, id, about))
-	}
-	return errors.Join(problems...)
-}
-
-func (s *service) completeLost(ctx context.Context, id string, about recorded) error {
-	info, err := os.Stat(s.recordingFile(id))
-	if errors.Is(err, fs.ErrNotExist) { // The agent has ended before it could begin.
-		return s.forgetRecording(ctx, id)
-	}
-	if err != nil {
-		return err
-	}
-	about.Commands, err = recording.Count(s.recordingFile(id), shell.Mark)
-	if err != nil {
-		slog.Warn("cannot read a recording", "run", id, "error", err)
-	}
-	summary, err := s.completeRecording(ctx, id, about, info.ModTime(), nil)
-	if err != nil {
-		return err
-	}
-	return s.Store.AppendAudit(ctx, store.AuditRecord{Actor: change.Recoverer, Action: "terminal", Target: "Completed the recording of " + theNodeTerminal, Outcome: store.OutcomeSuccess, Detail: summary, RunID: id})
-}
-
-// ForgetRecordings removes the recordings that are too old. If all of them together are too large,
-// the oldest ones go as well.
-func (s *service) ForgetRecordings(ctx context.Context) error {
-	entries, err := os.ReadDir(s.Recordings)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	all, err := store.Facts[recorded](ctx, s.Store, factRecorded)
-	if err != nil {
-		return err
-	}
-	sizes := map[string]int64{}
-	var problems []error
-	for _, entry := range entries {
-		id := strings.TrimSuffix(entry.Name(), recordingEnd)
-		if _, known := all[id]; !known {
-			problems = append(problems, os.RemoveAll(filepath.Join(s.Recordings, entry.Name())))
-		} else if info, err := entry.Info(); err == nil {
-			sizes[id] = info.Size()
-		}
-	}
-	var total int64
-	for _, id := range newestFirst(all) {
-		total += sizes[id]
-		if !all[id].Ended.IsZero() && (total > maxRecordings || time.Since(all[id].Begun) > recordingLifetime) {
-			problems = append(problems, s.forgetRecording(ctx, id))
-		}
-	}
-	return errors.Join(problems...)
-}
-
-func newestFirst(all map[string]recorded) []string {
-	return slices.SortedFunc(maps.Keys(all), func(a, b string) int { return all[b].Begun.Compare(all[a].Begun) })
-}
-
-func (s *service) recordingToProto(id string, about recorded) *nodekeepv1.Recording {
-	if about.Ended.IsZero() {
-		about.Commands = s.terminals.commands(id)
-	}
-	return &nodekeepv1.Recording{RunId: id, Person: about.Name, StartTime: timestamppb.New(about.Begun), EndTime: optionalTimestamp(about.Ended), Commands: uint32(about.Commands)} //nolint:gosec // It is small.
-}
-
-// commands returns how many commands somebody has entered so far in a shell of the node.
-func (t *terminals) commands(run string) int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if item := t.open[run]; item != nil && item.node != nil {
-		return item.node.recorder.Commands()
-	}
-	return 0
 }
 
 func (s *service) GetNodeTerminal(ctx context.Context, _ *connect.Request[nodekeepv1.GetNodeTerminalRequest]) (*connect.Response[nodekeepv1.GetNodeTerminalResponse], error) {
 	who := callerFrom(ctx)
-	response := &nodekeepv1.GetNodeTerminalResponse{Blocked: s.away(ctx, who), Lifetime: durationpb.New(s.TerminalTime)}
+	response := &nodekeepv1.GetNodeTerminalResponse{Lifetime: durationpb.New(s.TerminalTime)}
+	if _, err := s.place(ctx, who); err != nil {
+		response.Blocked = err.Error()
+	}
 	if on, run := s.nodeTerminal.now(); on != nil {
 		response.EndTime, response.Person, response.Own = timestamppb.New(on.until), on.Name, on.Subject == who.Subject
 		if response.Own && s.terminals.has(run) {
@@ -560,70 +511,21 @@ func (s *service) GetNodeTerminal(ctx context.Context, _ *connect.Request[nodeke
 	return connect.NewResponse(response), nil
 }
 
-func (s *service) StreamRecording(ctx context.Context, req *connect.Request[nodekeepv1.StreamRecordingRequest], stream *connect.ServerStream[nodekeepv1.StreamRecordingResponse]) error {
-	id := req.Msg.GetRunId()
-	about, err := store.Fact[recorded](ctx, s.Store, factRecorded, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return fault.Missing("There is no such recording any more.")
-	}
-	if err != nil {
-		return err
-	}
-	response := &nodekeepv1.StreamRecordingResponse{Recording: s.recordingToProto(id, about)}
-	if response.Problem, err = s.examineRecording(ctx, id, about); err != nil {
-		return err
-	}
-	size := 0
-	err = recording.Read(s.recordingFile(id), func(event recording.Event) error {
-		response.Events = append(response.Events, &nodekeepv1.RecordingEvent{Offset: durationpb.New(event.At), Output: event.Output, Columns: uint32(event.Columns), Rows: uint32(event.Rows)}) //nolint:gosec // A window is small.
-		if size += len(event.Output) + 32; size < maxEvents {
-			return nil
-		}
-		sent := response
-		response, size = &nodekeepv1.StreamRecordingResponse{}, 0
-		return stream.Send(sent)
-	})
-	if err != nil && response.GetProblem() == "" { // The page says already what is wrong.
-		slog.Warn("cannot read a recording", "run", id, "error", err)
-		response.Problem = "Nodekeep cannot read all of it."
-	}
-	return stream.Send(response)
-}
-
-// examineRecording says what is wrong with a recording, or nothing.
-func (s *service) examineRecording(ctx context.Context, id string, about recorded) (string, error) {
-	if about.Ended.IsZero() {
-		return "", nil // It has no checksum yet.
-	}
-	sum, err := recording.Checksum(s.recordingFile(id))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "The file is gone, but Nodekeep has not removed it.", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	same, err := s.Store.HasAudit(ctx, id, sum)
-	if err != nil || same {
-		return "", err
-	}
-	return "Somebody has changed it since: its checksum is not the one in the history.", nil
-}
-
-// newTerminal returns when somebody has turned on the terminal of the node. Each time is a message
-// of its own, because only an administrator at home can cause it.
-func (s *service) newTerminal(ctx context.Context, known *toldSecurity) ([]news, error) {
-	last, err := store.OptionalFact[opened](ctx, s.Store, factOpened, nodeTarget)
+// newTerminal returns who can use the terminal of the node. Each time is a message of its own,
+// because only an administrator at home can cause it.
+func (s *service) newTerminal(ctx context.Context, _ *toldSecurity) ([]news, error) {
+	all, err := store.Facts[opened](ctx, s.Store, factOpened)
 	if err != nil {
 		return nil, err
 	}
-	if known.TerminalAt.IsZero() {
-		return silently(func() { known.TerminalAt = time.Now() }), nil
+	var found []news
+	for _, id := range slices.SortedFunc(maps.Keys(all), func(a, b string) int { return all[a].At.Compare(all[b].At) }) {
+		item := all[id]
+		found = append(found, securityMessage(item.What, item.Device+". They can be root on the node until "+text.When(item.Until)+". Not you? Turn it off, and sign them out.", "/nodes/terminal", func() {
+			if err := s.Store.RemoveFact(ctx, factOpened, id); err != nil {
+				slog.Error("cannot note that a message has arrived", "error", err) // It comes again.
+			}
+		}))
 	}
-	if !last.At.After(known.TerminalAt) {
-		return nil, nil
-	}
-	where := nameOfBrowser(last.Browser) + ", " + originWords[last.Origin]
-	return []news{securityMessage(last.Name+" has turned on "+theNodeTerminal, where+". They are root on the node for "+text.Duration(s.TerminalTime)+". Not you? Turn it off, and sign them out.", "/nodes/terminal", func() {
-		known.TerminalAt = last.At
-	})}, nil
+	return found, nil
 }

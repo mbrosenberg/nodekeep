@@ -125,10 +125,8 @@ type service struct {
 	// goesBack tells that the version from before is about to come back.
 	goesBack atomic.Bool
 	watch    watch
-	// strangers gets something when somebody has signed in from a new device.
-	strangers chan struct{}
-	// opened gets something when somebody has turned on the terminal of the node.
-	opened chan struct{}
+	// urgent gets something when there is news that must not wait for the next look at the node.
+	urgent chan struct{}
 	health health
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
@@ -160,8 +158,8 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
-	// FollowStrangers sends a message as soon as somebody signs in from a new device, or turns on
-	// the terminal of the node.
+	// FollowStrangers sends a message as soon as somebody signs in from a new device, or can use the
+	// terminal of the node.
 	FollowStrangers func(context.Context) error
 	// WatchDisks asks the disks how they are.
 	WatchDisks func(context.Context) error
@@ -177,7 +175,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), strangers: make(chan struct{}, 1), opened: make(chan struct{}, 1)}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), urgent: make(chan struct{}, 1)}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()

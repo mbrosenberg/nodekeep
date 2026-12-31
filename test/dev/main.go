@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -43,12 +44,18 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addDevices(ctx, running.Store), addHome(ctx, running)); err != nil {
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running)); err != nil {
 		return err
 	}
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
 	return nil
+}
+
+// addSudoer lets somebody use sudo without a password, which only the user can take back.
+func addSudoer(root string) error {
+	dir := filepath.Join(root, "etc/sudoers.d")
+	return errors.Join(os.MkdirAll(dir, 0o750), os.WriteFile(filepath.Join(dir, "updates"), []byte("sam ALL=(root) NOPASSWD: /usr/bin/apt-get\n"), 0o600))
 }
 
 // addHome connects a doorbell that has an address, and shows another certificate than before, and a

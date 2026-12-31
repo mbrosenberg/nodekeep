@@ -1,12 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit'
-import { Code, ConnectError } from '@connectrpc/connect'
 import { useEffect, useRef } from 'react'
-import { api, follow, messageOf } from '../api'
+import { api, follow, isFinal, messageOf } from '../api'
 import { useNotice } from './notice-context'
 import { openScreen } from './screen'
-
-/** What another attempt does not change. */
-const final = [Code.NotFound, Code.PermissionDenied, Code.Unauthenticated]
 
 /** The shell of a run. Only the user who has opened it can see and use it. */
 export default function Terminal({ run }: { run: string }) {
@@ -37,7 +33,11 @@ export default function Terminal({ run }: { run: string }) {
       }
       sending = false
     }
+    // A program can ask the screen something, which answers as if somebody had typed that. Once the
+    // program has ended, a second answer would be in the next command.
+    let repeating = false
     screen.onData((input) => {
+      if (repeating) return
       queue += input
       void send()
     })
@@ -53,14 +53,15 @@ export default function Terminal({ run }: { run: string }) {
     void follow(reading.signal, async () => {
       let heard = false
       try {
-        for await (const { output } of api.streamTerminal({ runId: run }, { signal: abort.signal })) {
+        for await (const { output, shown } of api.streamTerminal({ runId: run }, { signal: abort.signal })) {
           if (!heard) screen.reset() // Each connection begins with what was there before.
           heard = true
-          screen.write(output)
+          if (shown) screen.write('', () => (repeating = true))
+          screen.write(output, () => (repeating = false))
         }
         reading.abort()
       } catch (error) {
-        if (final.includes(ConnectError.from(error).code)) {
+        if (isFinal(error)) {
           reading.abort()
           screen.write(`\r\n${messageOf(error)}\r\n`)
         }

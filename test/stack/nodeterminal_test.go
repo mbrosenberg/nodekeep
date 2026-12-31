@@ -2,6 +2,7 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/shell"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
@@ -44,6 +46,16 @@ func (b *browser) nodeTerminal() *nodekeepv1.GetNodeTerminalResponse {
 func (b *browser) write(id, input string) error {
 	_, err := b.api.WriteTerminal(b.Context(), connect.NewRequest(&nodekeepv1.WriteTerminalRequest{RunId: id, Input: []byte(input), Columns: 100, Rows: 30}))
 	return err
+}
+
+// enters types some lines in a shell.
+func (b *browser) enters(id string, lines ...string) {
+	b.Helper()
+	for _, line := range lines {
+		if err := b.write(id, line+"\r"); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
 
 // openShell turns the terminal on if it is off, and opens a shell.
@@ -163,7 +175,7 @@ func TestNodeTerminal(t *testing.T) {
 	if about.GetCommands() != 3 || about.GetPerson() != "Alex Example" || about.GetEndTime() == nil {
 		t.Errorf("the recording is %v", about)
 	}
-	if !strings.HasPrefix(run.GetSummary(), "3 commands in less than a minute. The checksum of the recording is ") {
+	if run.GetSummary() != "3 commands in less than a minute, on Firefox on Windows, from 192.168.1.9 at home." {
 		t.Errorf("summary = %q", run.GetSummary())
 	}
 	if err := b.write(id, "x"); connect.CodeOf(err) != connect.CodeNotFound {
@@ -185,21 +197,21 @@ func TestNodeTerminal(t *testing.T) {
 	for _, entry := range b.history("terminal of the node") {
 		titles = append(titles, entry.GetTitle())
 	}
-	if want := []string{"Turn off the terminal of the node", "Open the terminal of the node", "Open the terminal of the node", "Open the terminal of the node", "Turn on the terminal of the node"}; !slices.Equal(titles, want) {
+	const open, recorded = "Open the terminal of the node", "Recorded the terminal of the node"
+	if want := []string{recorded, "Turn off the terminal of the node", open, recorded, open, open, "Turn on the terminal of the node"}; !slices.Equal(titles, want) {
 		t.Errorf("the history has %q, want %q", titles, want)
 	}
 }
 
 // TestNodeTerminalOnlyAtHome checks that a stolen session is worth nothing elsewhere.
 func TestNodeTerminalOnlyAtHome(t *testing.T) {
-	s, _ := admin(t)
-	s.terminalCheck = 100 * time.Millisecond
-	s.restart(t)
+	s := start(t)
 	b := signInFrom(t, s, fake.Alex, atHome, firefox)
 	id := b.openShell()
 
-	elsewhere := map[string]string{"203.0.113.9": "from the internet", "172.20.0.7": "through a tunnel", "127.0.0.1": "through a tunnel", "none": "does not know"}
-	for address, why := range elsewhere {
+	// The history does not take any number of these in a row, so the first one is that of below.
+	for _, elsewhere := range [][2]string{{"203.0.113.9", "from the internet"}, {"172.20.0.7", "through a tunnel"}, {"127.0.0.1", "through a tunnel"}, {"none", "does not know"}} {
+		address, why := elsewhere[0], elsewhere[1]
 		b.comesFrom(address)
 		if now := b.nodeTerminal(); !strings.Contains(now.GetBlocked(), why) {
 			t.Errorf("from %s, the page says %q", address, now.GetBlocked())
@@ -216,6 +228,10 @@ func TestNodeTerminalOnlyAtHome(t *testing.T) {
 		stream, err := b.api.StreamTerminal(t.Context(), connect.NewRequest(&nodekeepv1.StreamTerminalRequest{RunId: id}))
 		if err != nil || stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodePermissionDenied {
 			t.Errorf("from %s, somebody can see the shell: %v, %v", address, err, stream.Err())
+		}
+		recorded, err := b.api.StreamRecording(t.Context(), connect.NewRequest(&nodekeepv1.StreamRecordingRequest{RunId: id}))
+		if err != nil || recorded.Receive() || connect.CodeOf(recorded.Err()) != connect.CodePermissionDenied {
+			t.Errorf("from %s, somebody can see the shell in its recording: %v, %v", address, err, recorded.Err())
 		}
 	}
 	if denied := b.history("203.0.113.9"); len(denied) == 0 || !denied[0].GetDenied() {
@@ -403,7 +419,7 @@ func TestNodeTerminalAfterRestart(t *testing.T) {
 	if about.GetEndTime() == nil || about.GetCommands() != 1 || problem != "" || !strings.Contains(output, shell.Mark+"before\r\n") {
 		t.Errorf("the recording is %v, %q, %q", about, problem, output)
 	}
-	if entries := b.history("Completed the recording"); len(entries) != 1 || !strings.Contains(entries[0].GetDetail(), "The checksum of the recording is") {
+	if entries := b.history("Recorded the terminal"); len(entries) != 1 || !strings.Contains(entries[0].GetDetail(), "only after an interruption") {
 		t.Errorf("the history has %v", entries)
 	}
 }
@@ -429,8 +445,87 @@ func TestRecordingChanged(t *testing.T) {
 	if err := os.Remove(s.recordingOf(id)); err != nil {
 		t.Fatal(err)
 	}
-	if _, problem, _ := b.recording(id); !strings.Contains(problem, "The file is gone") {
+	if _, problem, _ := b.recording(id); !strings.Contains(problem, "The recording is gone") {
 		t.Errorf("the page says %q", problem)
+	}
+}
+
+// TestShellHidesItself lets somebody replace or remove the recording of their own shell.
+func TestShellHidesItself(t *testing.T) {
+	s := start(t)
+	b := signInFrom(t, s, fake.Alex, atHome, firefox)
+	harmless := b.openShell()
+	b.enters(harmless, "exit")
+	b.follow(harmless)
+	clean, err := os.ReadFile(s.recordingOf(harmless))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	forged := b.openShell()
+	// Another file takes the place, and the agent still has the first one open.
+	if err := errors.Join(os.Remove(s.recordingOf(forged)), os.WriteFile(s.recordingOf(forged), clean, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	b.enters(forged, "exit")
+	if run, _ := b.follow(forged); !strings.HasSuffix(run.GetSummary(), "Somebody has changed or removed the recording.") {
+		t.Errorf("summary = %q", run.GetSummary())
+	}
+	if _, problem, _ := b.recording(forged); !strings.Contains(problem, "Somebody has changed it") {
+		t.Errorf("a forged recording has the problem %q", problem)
+	}
+
+	// It does not matter whether the agent is there to see the end.
+	for _, survives := range []bool{true, false} {
+		removed := b.openShell()
+		if err := os.Remove(s.recordingOf(removed)); err != nil {
+			t.Fatal(err)
+		}
+		if survives {
+			b.enters(removed, "exit")
+			b.follow(removed)
+		} else {
+			s.restart(t)
+		}
+		if about, problem, _ := b.recording(removed); about.GetEndTime() == nil || problem != "The recording is gone, but Nodekeep has not removed it." {
+			t.Errorf("a removed recording is %v, %q", about, problem)
+		}
+	}
+	if entries := b.history("The recording is gone"); len(entries) != 1 {
+		t.Errorf("the history has %v", entries)
+	}
+}
+
+// TestShellGoesOn lets systemd refuse to end a shell.
+func TestShellGoesOn(t *testing.T) {
+	s := start(t)
+	b := signInFrom(t, s, fake.Alex, atHome, firefox)
+	refuse := func(what string) {
+		s.life.onEvent(func(event string) error {
+			if strings.HasPrefix(event, "run systemctl stop "+what) {
+				return errors.New("systemd is busy")
+			}
+			return nil
+		})
+	}
+	// The second try stops all shells.
+	id := b.openShell()
+	refuse("nodekeep-terminal-")
+	b.must(setNodeTerminal(false))
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || s.Host.Shells() != 0 {
+		t.Errorf("run = %v, and %d shells run", run, s.Host.Shells())
+	}
+
+	id = b.openShell()
+	refuse("nodekeep-terminal")
+	if run, _ := b.apply(setNodeTerminal(false)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "its shell has not ended as it should. Systemd could not end what runs in the shell. It ends at ") {
+		t.Errorf("a shell that goes on: %v", run)
+	}
+	if b.nodeTerminal().GetEndTime() != nil {
+		t.Error("the terminal is still on")
+	}
+	if about, problem, _ := b.recording(id); about.GetEndTime() == nil || problem != "" {
+		t.Errorf("the recording is %v, %q", about, problem)
 	}
 }
 
@@ -474,7 +569,8 @@ func TestOldRecordingsGo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(s.recordingOf("nobody"), nil, 0o600); err != nil {
+	yesterday := time.Now().Add(-25 * time.Hour)
+	if err := errors.Join(os.WriteFile(s.recordingOf("nobody"), nil, 0o600), os.Chtimes(s.recordingOf("nobody"), yesterday, yesterday), os.WriteFile(s.recordingOf("begins"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Agent.ForgetRecordings(t.Context()); err != nil {
@@ -488,7 +584,7 @@ func TestOldRecordingsGo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(left, []string{"new", "middle"}) || len(files) != 2 {
+	if !slices.Equal(left, []string{"new", "middle"}) || len(files) != 3 {
 		t.Errorf("the recordings %q and %d files are left", left, len(files))
 	}
 	if stream, err := b.api.StreamRecording(t.Context(), connect.NewRequest(&nodekeepv1.StreamRecordingRequest{RunId: "old"})); err != nil || stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeNotFound {
@@ -502,9 +598,9 @@ func TestNodeTerminalAlert(t *testing.T) {
 	b.must(acceptDevice(fake.Alex.Subject, b.devicesOf("alex")["Firefox on Windows"].GetId()))
 	s.look(b)
 	go func() { _ = s.Agent.FollowStrangers(t.Context()) }()
-	want := fake.Message{Title: "Alex Example has turned on the terminal of the node", Text: "Firefox on Windows, over the VPN. They are root on the node for 30 minutes. Not you? Turn it off, and sign them out.", Link: s.page("/nodes/terminal")}
 	for range 2 { // Each time counts.
 		b.must(setNodeTerminal(true))
+		want := s.terminalMessage(b, "Alex Example has turned on the terminal of the node", "Firefox on Windows, from 100.101.102.103 over the VPN")
 		var got []fake.Message
 		b.eventually("a message comes", func() bool {
 			got = append(got, s.Internet.Read()...)
@@ -515,7 +611,143 @@ func TestNodeTerminalAlert(t *testing.T) {
 		}
 		b.must(setNodeTerminal(false))
 	}
-	if _, err := store.Fact[map[string]any](t.Context(), s.Store, "terminal", "@node"); err != nil {
-		t.Error(err)
+}
+
+func (s *Stack) terminalMessage(b *browser, title, who string) fake.Message {
+	b.Helper()
+	until := text.When(b.nodeTerminal().GetEndTime().AsTime())
+	return fake.Message{Title: title, Text: who + ". They can be root on the node until " + until + ". Not you? Turn it off, and sign them out.", Link: s.page("/nodes/terminal")}
+}
+
+// TestNodeTerminalAlertLater checks that nobody uses the terminal without a message while none can
+// go out.
+func TestNodeTerminalAlertLater(t *testing.T) {
+	s, _ := alerted(t)
+	s.People.Promote(fake.Sam.Subject)
+	b, sam := signInFrom(t, s, fake.Alex, atHome, firefox), signInFrom(t, s, fake.Sam, atHome, safari)
+	s.look(b)
+	s.Internet.Silent = true
+	sam.must(setNodeTerminal(true))
+	s.hears(b)
+	sam.must(setNodeTerminal(false))
+	b.must(setNodeTerminal(true))
+	s.Internet.Silent = false
+	s.restart(t) // Nodekeep tries again only after a while.
+	// An earlier version has not looked for this.
+	s.remembered(t, "told", func(told map[string]any) { delete(told, "security") })
+	var got []string
+	for _, title := range s.told(b) {
+		if strings.Contains(title, "the terminal of the node") {
+			got = append(got, title)
+		}
+	}
+	if want := []string{"Sam Example has turned on the terminal of the node", "Alex Example has turned on the terminal of the node"}; !slices.Equal(got, want) {
+		t.Errorf("the phone has %q, want %q", got, want)
+	}
+	s.hears(b)
+}
+
+// TestNodeTerminalOnAnotherDevice checks that a stolen session cannot use the terminal unseen.
+func TestNodeTerminalOnAnotherDevice(t *testing.T) {
+	s, _ := alerted(t)
+	b := signInFrom(t, s, fake.Alex, atHome, firefox)
+	id := b.openShell()
+	b.watchShell(t.Context(), id)
+	other := signInFrom(t, s, fake.Alex, "192.168.1.66", safari)
+	s.look(b)
+
+	const device, address = "Alex Example uses the terminal of the node on another device", "Alex Example uses the terminal of the node from another address"
+	if err := other.write(id, "echo hello\r"); err != nil {
+		t.Fatal(err)
+	}
+	other.watchShell(t.Context(), id)
+	s.reads(b, s.terminalMessage(b, device, "Safari on iPhone, from 192.168.1.66 at home"))
+	// The cookie alone is stolen, and the browser looks the same.
+	b.comesFrom("192.168.1.77")
+	b.watchShell(t.Context(), id)
+	s.reads(b, s.terminalMessage(b, address, "Firefox on Windows, from 192.168.1.77 at home"))
+	for want, title := range map[string]string{"Safari on iPhone, from 192.168.1.66 at home.": "Used the terminal of the node on another device", "Firefox on Windows, from 192.168.1.77 at home.": "Used the terminal of the node from another address"} {
+		if entries := b.history(title); len(entries) != 1 || entries[0].GetDetail() != want {
+			t.Errorf("the history has %v", entries)
+		}
+	}
+
+	// Only the session that has turned it on takes the shell with it.
+	signOut(other)
+	time.Sleep(100 * time.Millisecond)
+	if err := b.write(id, "exit\r"); err != nil {
+		t.Errorf("the shell has ended together with another session: %v", err)
+	}
+	b.follow(id)
+	other = signInFrom(t, s, fake.Alex, "192.168.1.66", safari)
+	id = other.openShell()
+	other.enters(id, "exit")
+	if run, _ := other.follow(id); !strings.HasSuffix(run.GetSummary(), ", on Safari on iPhone, from 192.168.1.66 at home.") {
+		t.Errorf("summary = %q", run.GetSummary())
+	}
+}
+
+// TestNodeTerminalWithoutDocker checks that somebody can repair Docker in the terminal.
+func TestNodeTerminalWithoutDocker(t *testing.T) {
+	s, _ := admin(t)
+	s.terminalCheck = 100 * time.Millisecond
+	s.restart(t)
+	b := signInFrom(t, s, fake.Alex, atHome, firefox)
+	id := b.openShell()
+	written := b.watchShell(t.Context(), id)
+	s.Engine.Starting.Store(true)
+	time.Sleep(400 * time.Millisecond) // The agent looks a few times.
+	b.enters(id, "echo repaired", "exit")
+	if got := <-written; !strings.Contains(got, shell.Mark+"repaired") {
+		t.Errorf("the shell has written %q", got)
+	}
+	b.must(setNodeTerminal(false))
+	b.must(setNodeTerminal(true))
+
+	// An agent that has never heard of its networks does not guess.
+	s.restart(t)
+	const why = "Docker does not answer"
+	if now := b.nodeTerminal(); !strings.Contains(now.GetBlocked(), why) {
+		t.Errorf("the page says %q", now.GetBlocked())
+	}
+	if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: setNodeTerminal(true)})); connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), why) {
+		t.Errorf("without its networks, the agent answers %v", err)
+	}
+	for _, entry := range b.history("") {
+		if entry.GetDenied() {
+			t.Errorf("the history says that somebody at home was refused: %v", entry)
+		}
+	}
+}
+
+// TestShellShownAgain checks that a page knows what another one has shown, because the screen would
+// answer the questions in it a second time.
+func TestShellShownAgain(t *testing.T) {
+	s := start(t)
+	b := signInFrom(t, s, fake.Alex, atHome, firefox)
+	id := b.openShell()
+	open := func() *connect.ServerStreamForClient[nodekeepv1.StreamTerminalResponse] {
+		stream, err := b.api.StreamTerminal(t.Context(), connect.NewRequest(&nodekeepv1.StreamTerminalRequest{RunId: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stream
+	}
+	first := open()
+	b.enters(id, "echo first")
+	for output := ""; !strings.Contains(output, shell.Mark+"first\r\n"); output += string(first.Msg().GetOutput()) {
+		if !first.Receive() || first.Msg().GetShown() {
+			t.Fatalf("the first page has %q, %v, %v", output, first.Msg(), first.Err())
+		}
+	}
+	stream := open()
+	if !stream.Receive() || !stream.Msg().GetShown() || !strings.Contains(string(stream.Msg().GetOutput()), "first") {
+		t.Errorf("the second page begins with %v, %v", stream.Msg(), stream.Err())
+	}
+	b.enters(id, "exit")
+	for stream.Receive() {
+		if stream.Msg().GetShown() {
+			t.Errorf("the page has shown %q before", stream.Msg().GetOutput())
+		}
 	}
 }

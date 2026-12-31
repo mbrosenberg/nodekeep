@@ -4,14 +4,12 @@ import { lazy, type ReactNode, Suspense } from 'react'
 import type { GetNodeTerminalResponse, Recording } from '../gen/nodekeep/v1/terminal_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { count, roughly, when } from '../ui/format'
-import { Empty, Item, Load, Section, Status, Table } from '../ui/parts'
+import { LazyTerminal } from '../ui/lazy-terminal'
+import { Empty, Item, Load, Loading, Section, Status, Table } from '../ui/parts'
 import { useNow } from '../ui/use-now'
 import { NodeFrame } from './node'
 import { Length } from './recording-length'
 import { type Switch, useNodeTerminal, useTerminalSwitch } from './use-node-terminal'
-
-// Few people ever open one, and it is as large as everything else together.
-const Terminal = lazy(() => import('../ui/terminal'))
 
 export function NodeTerminalPage() {
   const change = useTerminalSwitch()
@@ -23,7 +21,7 @@ export function NodeTerminalPage() {
           <>
             {terminal.endTime ? (
               <On terminal={terminal} end={timestampMs(terminal.endTime)} button={button('Turn off')}>
-                {change.isPending ? <Opening /> : <Item title="No shell is open" action={button('Open terminal')}>It ends with “exit”, or when no page has shown it for half a minute.</Item>}
+                {change.isPending ? <Loading /> : <Item title="No shell is open" action={button('Open terminal')}>It ends with “exit”, or when no page has shown it for half a minute.</Item>}
               </On>
             ) : (
               <Off terminal={terminal} button={button('Turn on')} />
@@ -36,17 +34,11 @@ export function NodeTerminalPage() {
   )
 }
 
-const Opening = () => (
-  <p role="status" className="text-muted">
-    Loading
-  </p>
-)
-
 function Off({ terminal: { blocked, lifetime }, button }: { terminal: GetNodeTerminalResponse; button: ReactNode }) {
   if (blocked) return <Empty>{blocked}</Empty>
   return (
     <Item title="The terminal is off" action={button}>
-      It makes you root on this node for {lifetime && roughly(durationMs(lifetime))}. You can change and delete everything there, also Nodekeep itself, and nothing takes that back. It turns off earlier if you sign out, or if Nodekeep restarts. What it shows is recorded.
+      It makes you root on this node for {lifetime && roughly(durationMs(lifetime))}. You can change and delete everything there, also Nodekeep itself, and nothing takes that back. It turns off earlier if you sign out, or if Nodekeep restarts. Keep the page open: half a minute after you leave it, the shell ends with everything that runs in it. What it shows is recorded.
     </Item>
   )
 }
@@ -61,10 +53,10 @@ function On({ terminal: { person, own, blocked, runId }, end, button, children }
             On{!own && ` for ${person}`}, <Left end={end} />
           </span>
         </Status>
-        <span className="text-muted min-w-0 flex-1 basis-60">Everything is recorded. Only administrators at home or in the VPN.</span>
+        <span className="text-muted min-w-0 flex-1 basis-60">Everything is recorded. Only administrators at home or in the VPN.{runId && ' Half a minute after you leave this page, all that runs here ends.'}</span>
         {button}
       </div>
-      {blocked ? <Empty>{blocked}</Empty> : own && (runId ? <Shell run={runId} /> : children)}
+      {blocked ? <Empty>{blocked}</Empty> : own && (runId ? <LazyTerminal run={runId} /> : children)}
     </section>
   )
 }
@@ -72,14 +64,6 @@ function On({ terminal: { person, own, blocked, runId }, end, button, children }
 /** A component of its own, because it changes each second. */
 function Left({ end }: { end: number }) {
   return `ends in ${roughly(end - useNow())}`
-}
-
-function Shell({ run }: { run: string }) {
-  return (
-    <Suspense fallback={<Opening />}>
-      <Terminal run={run} />
-    </Suspense>
-  )
 }
 
 function Recordings({ recordings }: { recordings: Recording[] }) {
@@ -123,7 +107,7 @@ const Player = lazy(() => import('./recording-player'))
 export function RecordingPage() {
   const { id } = useParams({ from: '/nodes/terminal/$id' })
   return (
-    <Suspense fallback={<Opening />}>
+    <Suspense fallback={<Loading />}>
       <Player run={id} />
     </Suspense>
   )

@@ -23,6 +23,9 @@ message StreamTerminalRequest {
 message StreamTerminalResponse {
   // Can be empty, so that the connection does not stay silent.
   bytes output = 1;
+  // Whether a page has shown it before. The screen of that page has answered what it asks, so
+  // nobody has to answer it again.
+  bool shown = 2;
 }
 
 message WriteTerminalRequest {

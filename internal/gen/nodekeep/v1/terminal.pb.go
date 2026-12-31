@@ -126,7 +126,10 @@ func (x *StreamTerminalRequest) GetRunId() string {
 type StreamTerminalResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Can be empty, so that the connection does not stay silent.
-	Output        []byte `protobuf:"bytes,1,opt,name=output,proto3" json:"output,omitempty"`
+	Output []byte `protobuf:"bytes,1,opt,name=output,proto3" json:"output,omitempty"`
+	// Whether a page has shown it before. The screen of that page has answered what it asks, so
+	// nobody has to answer it again.
+	Shown         bool `protobuf:"varint,2,opt,name=shown,proto3" json:"shown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -166,6 +169,13 @@ func (x *StreamTerminalResponse) GetOutput() []byte {
 		return x.Output
 	}
 	return nil
+}
+
+func (x *StreamTerminalResponse) GetShown() bool {
+	if x != nil {
+		return x.Shown
+	}
+	return false
 }
 
 type WriteTerminalRequest struct {
@@ -721,9 +731,10 @@ const file_nodekeep_v1_terminal_proto_rawDesc = "" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x12\n" +
 	"\x04node\x18\x02 \x01(\bR\x04node\".\n" +
 	"\x15StreamTerminalRequest\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"0\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"F\n" +
 	"\x16StreamTerminalResponse\x12\x16\n" +
-	"\x06output\x18\x01 \x01(\fR\x06output\"v\n" +
+	"\x06output\x18\x01 \x01(\fR\x06output\x12\x14\n" +
+	"\x05shown\x18\x02 \x01(\bR\x05shown\"v\n" +
 	"\x14WriteTerminalRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +
 	"\x05input\x18\x02 \x01(\fB\x03\x80\x01\x01R\x05input\x12\x18\n" +

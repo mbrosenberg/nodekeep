@@ -145,7 +145,7 @@ var fileRules = []Rule{
 				continue
 			}
 			if !n.exists(user.Home) {
-				d.found("%s has no home directory. Run \"mkhomedir_helper %s\" under Nodes, Terminal, or remove the account.", user.Name, user.Name)
+				d.found("%s has no home directory. Run \"mkhomedir_helper %s\", or remove the account.", user.Name, user.Name)
 				continue
 			}
 			own := Owner{user.UID, Any}
@@ -217,7 +217,7 @@ var fileRules = []Rule{
 			d.found("%d more files are like that.", found.moreUnowned)
 		}
 		if len(found.unowned) > 0 {
-			d.found("Give them to somebody with chown under Nodes, Terminal, or remove them there.")
+			d.found("Give them to somebody with chown, or remove them.")
 		}
 		return nil
 	}},
@@ -411,7 +411,7 @@ func (d *Draft) mounted(path string, wanted ...string) error {
 			return err
 		}
 	case len(missing) > 0:
-		d.Blocked = "/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again."
+		d.byHand("/etc/fstab does not say how " + path + " is mounted. Add a line for it there, and check again.")
 		return nil
 	}
 	if len(missing) > 0 {
@@ -502,7 +502,7 @@ var bootRules = []Rule{
 			d.Restart = true
 			return d.own("/etc/default/grub.d/nodekeep-apparmor.cfg", fmt.Sprintf(`GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"`, options))
 		default:
-			d.Blocked = fmt.Sprintf("Nodekeep does not know how this node starts. Add %q to the options of the kernel, and restart the node.", options)
+			d.byHand(fmt.Sprintf("Nodekeep does not know how this node starts. Add %q to the options of the kernel, and restart the node.", options))
 		}
 		return nil
 	}},
@@ -574,7 +574,7 @@ var dockerRules = []Rule{
 		containers, err := n.containers()
 		for _, container := range containers {
 			for _, problem := range container.Problems {
-				d.found("%s: %s. Change its compose.yaml.", container.Name, problem)
+				d.Details = append(d.Details, fmt.Sprintf("%s: %s. Change its compose.yaml.", container.Name, problem))
 			}
 		}
 		return err

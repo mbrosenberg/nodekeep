@@ -160,7 +160,22 @@ func (s *service) session(ctx context.Context, host, token string, used bool) (s
 	if token == "" {
 		return store.Session{}, errSignIn
 	}
-	session, err := s.Store.Session(ctx, hashToken(token))
+	session, err := s.validSession(ctx, host, hashToken(token))
+	if err != nil {
+		return store.Session{}, err
+	}
+	now := time.Now()
+	if _, idle := limits(host); used && session.IdleAt.Sub(now) < idle-idle/touchPart {
+		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
+			slog.Warn("cannot store the use of a session", "error", err)
+		}
+	}
+	return session, nil
+}
+
+// validSession returns the session with an ID, if it is for this host and has not ended.
+func (s *service) validSession(ctx context.Context, host, id string) (store.Session, error) {
+	session, err := s.Store.Session(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return store.Session{}, errSignIn
 	}
@@ -168,14 +183,8 @@ func (s *service) session(ctx context.Context, host, token string, used bool) (s
 		slog.Error("cannot read a session", "error", err)
 		return store.Session{}, connect.NewError(connect.CodeInternal, errors.New("the session cannot be read"))
 	}
-	now := time.Now()
-	if session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
+	if now := time.Now(); session.Host != host || !now.Before(session.ExpiresAt) || !now.Before(session.IdleAt) {
 		return store.Session{}, errSignIn
-	}
-	if _, idle := limits(host); used && session.IdleAt.Sub(now) < idle-idle/touchPart {
-		if err := s.Store.TouchSession(ctx, session.ID, now.Add(idle)); err != nil {
-			slog.Warn("cannot store the use of a session", "error", err)
-		}
 	}
 	return session, nil
 }
@@ -215,10 +224,7 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	}
 	if !device.Known {
 		detail += " Nobody has seen this device before."
-		select {
-		case s.strangers <- struct{}{}:
-		default: // Somebody is about to look already.
-		}
+		s.lookNow()
 	}
 	s.record(ctx, user, title, detail)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)

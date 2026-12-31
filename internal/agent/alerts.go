@@ -38,8 +38,6 @@ type toldSecurity struct {
 	// Tunnels are the addresses for home that a tunnel leads to, and when somebody has come through
 	// it the last time.
 	Tunnels map[string]time.Time `json:"tunnels"`
-	// TerminalAt is until when the user knows who has turned on the terminal of the node.
-	TerminalAt time.Time `json:"terminalAt,omitzero"`
 }
 
 type toldPerson struct {
@@ -63,34 +61,42 @@ func (s *service) securityNews(ctx context.Context, known *told) ([]news, error)
 	if known.Security == nil {
 		known.Security = &toldSecurity{}
 	}
+	return lookFor(ctx, known.Security, s.newRights, s.newSignIns, s.newTerminal, s.newAttackers, s.newTunnels)
+}
+
+func lookFor(ctx context.Context, known *toldSecurity, looks ...func(context.Context, *toldSecurity) ([]news, error)) ([]news, error) {
 	var found []news
 	var problems []error
-	for _, look := range []func(context.Context, *toldSecurity) ([]news, error){s.newRights, s.newSignIns, s.newTerminal, s.newAttackers, s.newTunnels} {
-		more, err := look(ctx, known.Security)
+	for _, look := range looks {
+		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
 	}
 	return found, errors.Join(problems...)
 }
 
-// FollowStrangers sends a message as soon as somebody signs in from a new device, or turns on the
+// lookNow lets FollowStrangers look for news at once.
+func (s *service) lookNow() {
+	select {
+	case s.urgent <- struct{}{}:
+	default: // It is about to look already.
+	}
+}
+
+// FollowStrangers sends a message as soon as somebody signs in from a new device, or can use the
 // terminal of the node. Until the next look at everything, they could otherwise turn the messages
 // off.
 func (s *service) FollowStrangers(ctx context.Context) error {
 	for {
-		var look func(context.Context, *toldSecurity) ([]news, error)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-s.strangers:
-			look = s.newSignIns
-		case <-s.opened:
-			look = s.newTerminal
+		case <-s.urgent:
 		}
 		if err := s.tellNews(ctx, func(ctx context.Context, known *told) ([]news, error) {
 			if known.Security == nil {
 				return nil, nil
 			}
-			return look(ctx, known.Security)
+			return lookFor(ctx, known.Security, s.newSignIns, s.newTerminal)
 		}); err != nil {
 			return err
 		}

@@ -183,10 +183,10 @@ Under Nodes, you change its name, time zone, and address, add keys for SSH, rest
 
 For what no page does, `Turn on` under **Nodes → Terminal** opens a shell of root in the browser. You can change and delete everything there, also Nodekeep itself, and there is no `Undo`.
 
-- It is off until somebody turns it on, and turns itself off after 30 minutes. It also ends with `Turn off`, when you sign out, and when Nodekeep or the node restarts. What you have started there ends with it.
+- It is off until somebody turns it on, and turns itself off after 30 minutes. It also turns off with `Turn off`, when you sign out, and when Nodekeep or the node restarts. The shell ends with it, and also half a minute after you leave the page, together with what you have started there.
 - Only administrators can open it, and only at home or in the VPN. Whoever comes from the internet, through a tunnel, or from a container sees why it does not open.
-- If [messages](#get-messages) are on, one says who has turned it on, and from where.
-- Nodekeep records what you see, for one year. All recordings together take at most 200 MB, so the oldest ones can go earlier. `Show` plays a recording. A password that does not appear while you type it is not in there. What a command prints is, so do not show a secret.
+- If [messages](#get-messages) are on, one says who has turned it on, and from where. Another one comes if the same person then uses it on another device.
+- Nodekeep records what you see, for one year. All recordings together take at most 200 MB, so the oldest ones can go earlier. `Show` opens a recording, to read or to play. A password that does not appear while you type it is not in there. What a command prints is, so do not show a secret.
 
 A program that runs for longer than that belongs into a [playbook](playbooks.md) or into a service of Debian.
 

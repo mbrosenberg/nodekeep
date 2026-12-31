@@ -35,6 +35,8 @@ message HardeningRule {
   // What a fix changes: the name of a file or a setting, and below it the lines that differ,
   // with "-" or "+" in front.
   repeated string lines = 10;
+  // Whether the user has to do something on the node itself.
+  bool terminal = 11;
 }
 
 enum HardeningState {
