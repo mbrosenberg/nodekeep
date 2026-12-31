@@ -54,6 +54,9 @@ func (h *Host) SetSmart(disk, answer string) {
 func (h *Host) Statfs(path string) (host.Filesystem, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if host.Within(path, filepath.Dir(h.Root)) { // What Docker keeps is on the disk of the system.
+		path = "/"
+	}
 	for at := path; ; at = filepath.Dir(at) {
 		if space, ok := h.Space[at]; ok {
 			return space, nil

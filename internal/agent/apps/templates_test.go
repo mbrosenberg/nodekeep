@@ -28,7 +28,7 @@ func TestTemplates(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	all, err := templates.All()
 	if err != nil {
 		t.Fatal(err)

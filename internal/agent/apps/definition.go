@@ -80,6 +80,10 @@ type Definition struct {
 
 	// Paths are all folders of the node that its services and volumes name, before any links.
 	Paths []string
+	// Placement says what of it is somewhere else than in the Compose file. moved are the folders that
+	// the services see because of that, as Compose writes them.
+	Placement Placement
+	moved     map[string][]object
 
 	// refused is why the app must not start, although all of the above is known, and lost why it
 	// cannot start right now.
@@ -108,6 +112,8 @@ type Volume struct {
 	// Placed tells that the file says where its data is, such as in a folder or on a server.
 	// Another volume with the same options has the same data.
 	Placed bool
+	// Folder is where Nodekeep has brought its data. It is empty if Docker keeps it.
+	Folder string
 }
 
 // Folder is a folder or a file of the node that a service sees.

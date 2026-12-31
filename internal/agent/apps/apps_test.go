@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 )
 
@@ -253,7 +254,7 @@ func TestSubnetWaits(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	for name, test := range map[string]struct {
 		network, more string
 		values        map[string]string
@@ -392,7 +393,7 @@ func TestDefine(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	t.Setenv("HOME", t.TempDir())
 	data := filepath.Join(c.Path("links"), "data")
 	if err := errors.Join(os.MkdirAll(data, 0o755), os.Symlink(dir, filepath.Join(data, "link")), os.Symlink(dir, filepath.Join(data, "a:b"))); err != nil {
@@ -527,6 +528,16 @@ func TestDefine(t *testing.T) {
 	}
 }
 
+func newStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "nodekeep.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
 // TestNestedFolders checks what a container can do with a folder of which another one gets a part:
 // put a link in the place of that part.
 func TestNestedFolders(t *testing.T) {
@@ -534,7 +545,7 @@ func TestNestedFolders(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	outside, media := t.TempDir(), t.TempDir()
 	own := c.Path("links")
 	if err := errors.Join(
@@ -571,7 +582,7 @@ func TestNestedFolders(t *testing.T) {
 				t.Errorf("%s: %v, want it refused with %q", name, err, test.refusal)
 			}
 			// The backup of an app that runs already still needs to know its data.
-			if _, definition, err := a.describe(t.Context(), "links", text, nil); err != nil || len(definition.Services) != 2 {
+			if _, definition, err := a.describe(t.Context(), "links", text, nil, nil); err != nil || len(definition.Services) != 2 {
 				t.Errorf("%s: the app consists of %+v, %v", name, definition, err)
 			}
 			continue
@@ -611,7 +622,7 @@ func TestDefineData(t *testing.T) {
 		t.Skip("Docker Compose is not installed")
 	}
 	c := &compose.Compose{Dir: t.TempDir(), RuntimeDir: t.TempDir(), Runner: command.Host{}}
-	a := &Apps{Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
+	a := &Apps{Store: newStore(t), Compose: c, Platform: &platform.Platform{Dir: c.Dir, SocketDir: "/run/nodekeep", Compose: c}, resolved: newResolutions()}
 	_, got, err := a.Define(t.Context(), "links", `services:
   web:
     image: a:1

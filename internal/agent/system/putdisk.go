@@ -217,8 +217,15 @@ func CheckDiskName(name string) error {
 	if !validDiskName.MatchString(name) {
 		return fault.New("The name can have up to 20 lowercase letters, digits, and hyphens in between.")
 	}
+	if name == VolumesFolder {
+		return fault.New("Nodekeep needs this name itself. Choose another one.")
+	}
 	return nil
 }
+
+// VolumesFolder is the folder of a disk with the volumes that Nodekeep has brought there. What
+// begins with a dot in it is on its way, or the old copy of what has gone somewhere else.
+const VolumesFolder = "nodekeep-volumes"
 
 // DiskFolder returns where the disk with a name is.
 func DiskFolder(name string) string { return disksDir + "/" + name }

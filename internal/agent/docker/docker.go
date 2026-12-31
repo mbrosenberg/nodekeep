@@ -167,6 +167,8 @@ type Client struct {
 	hostMemory uint64
 	// socket is the path of the socket of the engine.
 	socket string
+	// Root is in front of the folders of the node. It is empty except in tests.
+	Root string
 
 	mu      sync.Mutex
 	samples map[string]cpuSample // by container ID

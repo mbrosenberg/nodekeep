@@ -39,7 +39,12 @@ type Volume struct {
 	Folder string
 	// Device is the folder or the disk that the volume shows, if its options name one.
 	Device string
+	// Kept is where the engine keeps the files itself if the volume has no options.
+	Kept string
 }
+
+// Bound reports whether the volume shows a folder of the node, which Device names.
+func (v Volume) Bound() bool { return v.Folder != "" && v.Device != "" }
 
 // Images returns the images on this node, the largest first.
 func (c *Client) Images(ctx context.Context) ([]Image, error) {
@@ -127,12 +132,20 @@ type volume struct {
 	Labels, Options          map[string]string
 }
 
-func (v volume) read() Volume {
+// read makes something useful of the answer. root is where the files of the node are.
+func (v volume) read(root string) Volume {
 	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"]}
-	if v.Driver == "local" && len(v.Options) == 0 {
+	if v.Driver != "local" {
+		return result
+	}
+	result.Kept = v.Mountpoint
+	if len(v.Options) == 0 {
 		result.Folder = v.Mountpoint
-	} else if v.Driver == "local" && filepath.IsAbs(v.Options["device"]) {
+	} else if filepath.IsAbs(v.Options["device"]) {
 		result.Device = filepath.Clean(v.Options["device"])
+		if list := strings.Split(v.Options["o"], ","); slices.Contains(list, "bind") || slices.Contains(list, "rbind") {
+			result.Folder = filepath.Join(root, result.Device)
+		}
 	}
 	return result
 }
@@ -145,7 +158,7 @@ func (c *Client) Volumes(ctx context.Context) ([]Volume, error) {
 	}
 	volumes := make([]Volume, 0, len(list.Volumes))
 	for _, item := range list.Volumes {
-		volumes = append(volumes, item.read())
+		volumes = append(volumes, item.read(c.Root))
 	}
 	slices.SortFunc(volumes, func(a, b Volume) int { return strings.Compare(a.Name, b.Name) })
 	return volumes, nil
@@ -215,7 +228,7 @@ func (c *Client) Volume(ctx context.Context, name string) (Volume, error) {
 	}
 	var item volume
 	err := c.getJSON(ctx, "/volumes/"+name, nil, &item)
-	return item.read(), err
+	return item.read(c.Root), err
 }
 
 // usage asks for the use of the disk.
@@ -251,12 +264,22 @@ func (c *Client) RemoveImage(ctx context.Context, id string) error {
 	return nil
 }
 
-// EnsureVolume creates a volume unless it exists.
-func (c *Client) EnsureVolume(ctx context.Context, name string, labels map[string]string) error {
+// EnsureVolume creates a volume unless it exists. Its files are in a folder of the node, or where
+// the engine keeps them if that is empty.
+func (c *Client) EnsureVolume(ctx context.Context, name, folder string, labels map[string]string) error {
 	if !validName.MatchString(name) {
 		return ErrInvalidID
 	}
-	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels})
+	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels, "DriverOpts": FolderOptions(folder)})
+}
+
+// FolderOptions are the options of the driver with which a volume shows a folder of the node. There
+// are none without a folder.
+func FolderOptions(folder string) map[string]string {
+	if folder == "" {
+		return nil
+	}
+	return map[string]string{"type": "none", "o": "bind", "device": folder}
 }
 
 // RemoveVolume deletes a volume with its data. The engine refuses it if a container uses
