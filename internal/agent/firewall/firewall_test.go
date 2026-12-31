@@ -50,6 +50,9 @@ var needed = []Rule{
 	{ID: "ssh", Title: "SSH", Ports: []Range{{22, 22}}, Protocol: "tcp", Source: Home, Limited: true},
 }
 
+// visits lets Traefik alone go to an app in the network of the node.
+var visits = Rule{ID: "visits8123", Title: "Visitors", Ports: []Range{{8123, 8123}}, Protocol: "tcp", Source: Containers, From: []netip.Addr{netip.MustParseAddr("172.18.0.2"), netip.MustParseAddr("172.19.0.2")}}
+
 func TestCheck(t *testing.T) {
 	for name, test := range map[string]struct {
 		rule Rule
@@ -62,10 +65,12 @@ func TestCheck(t *testing.T) {
 		"keep out a port":             {Rule{Block: true, Ports: []Range{{25, 25}}, Source: Everyone}, true},
 		"lock everyone out":           {Rule{Block: true, Ports: []Range{{1, 100}}, Protocol: "tcp", Source: Home}, false},
 		"the same port of UDP":        {Rule{Block: true, Ports: []Range{{443, 443}}, Protocol: "udp", Source: Home}, true},
+		"keep Traefik out too":        {Rule{Block: true, Ports: []Range{{8123, 8123}}, Source: Everyone}, false},
+		"leave a port to Traefik":     {Rule{Block: true, Ports: []Range{{8123, 8123}}, Source: Home}, true},
 		"keep out containers":         {Rule{Block: true, Ports: []Range{{25, 25}}, Source: Containers}, false},
 		"a rule that has ended":       {Rule{Ports: []Range{{25, 25}}, Source: Home, Until: time.Now().Add(-time.Hour)}, false},
 	} {
-		if err := test.rule.Check(needed); (err == nil) != test.ok {
+		if err := test.rule.Check(append(slices.Clone(needed), visits)); (err == nil) != test.ok {
 			t.Errorf("%s: Check() = %v", name, err)
 		}
 	}
@@ -110,13 +115,24 @@ func TestContainers(t *testing.T) {
 	rules := []Rule{
 		{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "ssh", Ports: []Range{{22, 22}}, Source: Home},
 		{ID: "one", Ports: []Range{{5432, 5432}}, Source: "172.18.0.5"}, {ID: "all", Ports: []Range{{8000, 8010}}, Source: Everyone},
-		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home},
+		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home}, visits,
 	}
 	got := chain(t, script(rules, bridges{}, nil, Limits{}, ""), "containers")
-	for text, want := range map[string]bool{"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
+	for text, want := range map[string]bool{
+		"\t\tip saddr { 172.18.0.2, 172.19.0.2 } meta l4proto tcp ct original proto-dst { 8123 } counter name rule_visits8123 goto noticed\n": true,
+		"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
 		if strings.Contains(got, text) != want {
 			t.Errorf("containers: %q is there: %v, want %v\n%s", text, !want, want, got)
 		}
+	}
+	if strings.Contains(chain(t, script(rules, bridges{}, nil, Limits{}, ""), "allowed"), "8123") {
+		t.Error("devices at home get past Traefik")
+	}
+	if got := Admitting(rules, 8123, "tcp"); len(got) > 0 {
+		t.Errorf("Admitting(8123) = %v", got)
+	}
+	if !rules[4].Closes(8005, "tcp") || rules[4].Closes(8006, "tcp") || rules[5].Closes(25, "tcp") || visits.Closes(8123, "tcp") {
+		t.Error("Closes() is wrong")
 	}
 	if block := strings.Index(got, "{ 8005 } drop"); block < 0 || block > strings.Index(got, "rule_all") {
 		t.Errorf("containers reach a port that is blocked:\n%s", got)

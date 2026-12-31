@@ -124,3 +124,16 @@ func TestDeviceCookie(t *testing.T) {
 		t.Errorf("an app gets %d", w.Code)
 	}
 }
+
+func TestOtherCookies(t *testing.T) {
+	h := handler(t, "https://id.home.example.dev")
+	r := httptest.NewRequest(http.MethodGet, "/auth/visit", nil)
+	r.Header["Cookie"] = []string{"__Host-nodekeep_visit=secret; id=a=b;  odd name=\"x, y\" ;__Host-nodekeep_device=secret", "flag; __Host-nodekeep_session=secret; __Host-other=1"}
+	if got, want := h.otherCookies(r), `id=a=b; odd name="x, y"; flag; __Host-other=1`; got != want {
+		t.Errorf("otherCookies() = %q, want %q", got, want)
+	}
+	r.Header["Cookie"] = []string{"__Host-nodekeep_visit=secret"}
+	if got := h.otherCookies(r); got != "" {
+		t.Errorf("otherCookies() = %q without others", got)
+	}
+}

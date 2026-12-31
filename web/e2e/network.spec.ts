@@ -6,7 +6,7 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
   await page.getByRole('link', { name: 'Add address' }).click()
   await page.getByRole('combobox', { name: 'App', exact: true }).selectOption('Recipes')
   await page.getByRole('textbox', { name: 'Address' }).fill('cook.home.example.dev')
-  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await page.getByRole('radio', { name: 'Everyone who has an account' }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add cook.home.example.dev')
 

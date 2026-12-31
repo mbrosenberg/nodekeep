@@ -4,15 +4,16 @@ package nodekeep.v1;
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
-// Route leads from an address to a container of an app.
+// Route leads from an address to a container of an app, or to a device at home.
 message Route {
   // Such as "photos.home.example.dev". A single word is completed with the domain.
   string host = 1;
+  // Empty for a device.
   string app = 2;
-  // Name of the container.
+  // Name of the container. Empty for a device.
   string container = 3;
   int32 port = 4;
-  // Whether the container speaks HTTPS itself.
+  // Whether the container or the device speaks HTTPS itself.
   bool https = 5;
   Access access = 6;
   // Names of the groups for ACCESS_GROUPS.
@@ -22,6 +23,35 @@ message Route {
   // Whether the app asks for the sign-in itself, instead of Nodekeep in front of it. It has
   // an effect only as long as the app has a single sign-on.
   bool app_signs_in = 9;
+  // Absent for an app.
+  HomeDevice device = 10;
+}
+
+// HomeDevice is another machine at home, such as a NAS, a printer, or a camera.
+message HomeDevice {
+  // What the page with the apps calls it. Without one, that is the first word of the host.
+  string title = 1;
+  // Its IPv4 address in the home network.
+  string address = 2;
+  // The certificate with which it speaks HTTPS, in PEM. Nodekeep goes to a device with another one
+  // no more. If it is empty, the agent takes the one that the device shows while it plans the change.
+  string certificate = 3;
+  // Whether an authority that everyone trusts has signed the certificate. Any other one that is
+  // valid for the same name counts as the same then, because it is renewed every few weeks.
+  bool public = 4;
+}
+
+// DeviceCertificate is one with which a device speaks HTTPS.
+message DeviceCertificate {
+  // The certificate in PEM.
+  string certificate = 1;
+  // Its SHA-256, such as "3F:A2:...", as browsers show it.
+  string fingerprint = 2;
+  // As in HomeDevice.
+  bool public = 3;
+  // Whether Traefik compares it at each connection. It cannot if the certificate has no name, or
+  // has ended. Nodekeep then looks at it every minute.
+  bool each_time = 4;
 }
 
 // Access is who can open an address.

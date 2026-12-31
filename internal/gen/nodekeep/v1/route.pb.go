@@ -77,16 +77,17 @@ func (Access) EnumDescriptor() ([]byte, []int) {
 	return file_nodekeep_v1_route_proto_rawDescGZIP(), []int{0}
 }
 
-// Route leads from an address to a container of an app.
+// Route leads from an address to a container of an app, or to a device at home.
 type Route struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Such as "photos.home.example.dev". A single word is completed with the domain.
 	Host string `protobuf:"bytes,1,opt,name=host,proto3" json:"host,omitempty"`
-	App  string `protobuf:"bytes,2,opt,name=app,proto3" json:"app,omitempty"`
-	// Name of the container.
+	// Empty for a device.
+	App string `protobuf:"bytes,2,opt,name=app,proto3" json:"app,omitempty"`
+	// Name of the container. Empty for a device.
 	Container string `protobuf:"bytes,3,opt,name=container,proto3" json:"container,omitempty"`
 	Port      int32  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
-	// Whether the container speaks HTTPS itself.
+	// Whether the container or the device speaks HTTPS itself.
 	Https  bool   `protobuf:"varint,5,opt,name=https,proto3" json:"https,omitempty"`
 	Access Access `protobuf:"varint,6,opt,name=access,proto3,enum=nodekeep.v1.Access" json:"access,omitempty"`
 	// Names of the groups for ACCESS_GROUPS.
@@ -95,7 +96,9 @@ type Route struct {
 	Internet bool `protobuf:"varint,8,opt,name=internet,proto3" json:"internet,omitempty"`
 	// Whether the app asks for the sign-in itself, instead of Nodekeep in front of it. It has
 	// an effect only as long as the app has a single sign-on.
-	AppSignsIn    bool `protobuf:"varint,9,opt,name=app_signs_in,json=appSignsIn,proto3" json:"app_signs_in,omitempty"`
+	AppSignsIn bool `protobuf:"varint,9,opt,name=app_signs_in,json=appSignsIn,proto3" json:"app_signs_in,omitempty"`
+	// Absent for an app.
+	Device        *HomeDevice `protobuf:"bytes,10,opt,name=device,proto3" json:"device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,11 +196,167 @@ func (x *Route) GetAppSignsIn() bool {
 	return false
 }
 
+func (x *Route) GetDevice() *HomeDevice {
+	if x != nil {
+		return x.Device
+	}
+	return nil
+}
+
+// HomeDevice is another machine at home, such as a NAS, a printer, or a camera.
+type HomeDevice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the page with the apps calls it. Without one, that is the first word of the host.
+	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	// Its IPv4 address in the home network.
+	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	// The certificate with which it speaks HTTPS, in PEM. Nodekeep goes to a device with another one
+	// no more. If it is empty, the agent takes the one that the device shows while it plans the change.
+	Certificate string `protobuf:"bytes,3,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// Whether an authority that everyone trusts has signed the certificate. Any other one that is
+	// valid for the same name counts as the same then, because it is renewed every few weeks.
+	Public        bool `protobuf:"varint,4,opt,name=public,proto3" json:"public,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HomeDevice) Reset() {
+	*x = HomeDevice{}
+	mi := &file_nodekeep_v1_route_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HomeDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HomeDevice) ProtoMessage() {}
+
+func (x *HomeDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_route_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HomeDevice.ProtoReflect.Descriptor instead.
+func (*HomeDevice) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_route_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *HomeDevice) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *HomeDevice) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *HomeDevice) GetCertificate() string {
+	if x != nil {
+		return x.Certificate
+	}
+	return ""
+}
+
+func (x *HomeDevice) GetPublic() bool {
+	if x != nil {
+		return x.Public
+	}
+	return false
+}
+
+// DeviceCertificate is one with which a device speaks HTTPS.
+type DeviceCertificate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The certificate in PEM.
+	Certificate string `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	// Its SHA-256, such as "3F:A2:...", as browsers show it.
+	Fingerprint string `protobuf:"bytes,2,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// As in HomeDevice.
+	Public bool `protobuf:"varint,3,opt,name=public,proto3" json:"public,omitempty"`
+	// Whether Traefik compares it at each connection. It cannot if the certificate has no name, or
+	// has ended. Nodekeep then looks at it every minute.
+	EachTime      bool `protobuf:"varint,4,opt,name=each_time,json=eachTime,proto3" json:"each_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeviceCertificate) Reset() {
+	*x = DeviceCertificate{}
+	mi := &file_nodekeep_v1_route_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeviceCertificate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeviceCertificate) ProtoMessage() {}
+
+func (x *DeviceCertificate) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_route_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeviceCertificate.ProtoReflect.Descriptor instead.
+func (*DeviceCertificate) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_route_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *DeviceCertificate) GetCertificate() string {
+	if x != nil {
+		return x.Certificate
+	}
+	return ""
+}
+
+func (x *DeviceCertificate) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *DeviceCertificate) GetPublic() bool {
+	if x != nil {
+		return x.Public
+	}
+	return false
+}
+
+func (x *DeviceCertificate) GetEachTime() bool {
+	if x != nil {
+		return x.EachTime
+	}
+	return false
+}
+
 var File_nodekeep_v1_route_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_route_proto_rawDesc = "" +
 	"\n" +
-	"\x17nodekeep/v1/route.proto\x12\vnodekeep.v1\"\xf8\x01\n" +
+	"\x17nodekeep/v1/route.proto\x12\vnodekeep.v1\"\xa9\x02\n" +
 	"\x05Route\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x10\n" +
 	"\x03app\x18\x02 \x01(\tR\x03app\x12\x1c\n" +
@@ -208,7 +367,20 @@ const file_nodekeep_v1_route_proto_rawDesc = "" +
 	"\x06groups\x18\a \x03(\tR\x06groups\x12\x1a\n" +
 	"\binternet\x18\b \x01(\bR\binternet\x12 \n" +
 	"\fapp_signs_in\x18\t \x01(\bR\n" +
-	"appSignsIn*[\n" +
+	"appSignsIn\x12/\n" +
+	"\x06device\x18\n" +
+	" \x01(\v2\x17.nodekeep.v1.HomeDeviceR\x06device\"v\n" +
+	"\n" +
+	"HomeDevice\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12 \n" +
+	"\vcertificate\x18\x03 \x01(\tR\vcertificate\x12\x16\n" +
+	"\x06public\x18\x04 \x01(\bR\x06public\"\x8c\x01\n" +
+	"\x11DeviceCertificate\x12 \n" +
+	"\vcertificate\x18\x01 \x01(\tR\vcertificate\x12 \n" +
+	"\vfingerprint\x18\x02 \x01(\tR\vfingerprint\x12\x16\n" +
+	"\x06public\x18\x03 \x01(\bR\x06public\x12\x1b\n" +
+	"\teach_time\x18\x04 \x01(\bR\beachTime*[\n" +
 	"\x06Access\x12\x16\n" +
 	"\x12ACCESS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rACCESS_GROUPS\x10\x01\x12\x13\n" +
@@ -228,18 +400,21 @@ func file_nodekeep_v1_route_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_route_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_nodekeep_v1_route_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_nodekeep_v1_route_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_nodekeep_v1_route_proto_goTypes = []any{
-	(Access)(0),   // 0: nodekeep.v1.Access
-	(*Route)(nil), // 1: nodekeep.v1.Route
+	(Access)(0),               // 0: nodekeep.v1.Access
+	(*Route)(nil),             // 1: nodekeep.v1.Route
+	(*HomeDevice)(nil),        // 2: nodekeep.v1.HomeDevice
+	(*DeviceCertificate)(nil), // 3: nodekeep.v1.DeviceCertificate
 }
 var file_nodekeep_v1_route_proto_depIdxs = []int32{
 	0, // 0: nodekeep.v1.Route.access:type_name -> nodekeep.v1.Access
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 1: nodekeep.v1.Route.device:type_name -> nodekeep.v1.HomeDevice
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_route_proto_init() }
@@ -253,7 +428,7 @@ func file_nodekeep_v1_route_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_route_proto_rawDesc), len(file_nodekeep_v1_route_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   1,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

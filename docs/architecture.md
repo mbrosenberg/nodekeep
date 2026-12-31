@@ -119,6 +119,17 @@ An address of an app for home therefore does not open from the node either. The 
 - **The records on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. The same goes for `<domain>`, but only while Nodekeep itself may be opened from the internet. It changes no other record, and does not replace one that you have made.
 - **Another domain.** Passkeys belong to a domain. Nodekeep therefore serves the old one and the new one next to each other, gives a link for a new passkey, and waits until the user has signed in at the new address and pressed `Keep`. If nobody does so in time, the old domain stays.
 
+### Devices and apps outside of the networks of Docker
+
+An address can also lead to a device at home, such as a NAS, or to an app with `network_mode: host`. Both get the same sign-in, limits, and checks as any other app.
+
+- **Which devices.** Only a private IPv4 address in the home network, and no name, because nobody can check beforehand where a name leads. The agent refuses the node itself, the networks of Docker, the devices of the VPN, and link-local addresses, which include those where a cloud keeps its passwords. It looks again each time it writes the routes: if an address belongs to a container of the node by then, it leads nowhere.
+- **What a device gets to know.** Nodekeep tells it nothing about the visitor, and takes its own cookies out of each request. So each one passes the server, also at an address without a sign-in. The device gets the name of the address in the `Host` header, and the address of the visitor in `X-Forwarded-For`. WebSockets work, and so do large uploads, as long as one takes less than an hour.
+- **The certificate of a device** is mostly one that it has made itself. The agent remembers it when the address is saved. Traefik then compares it at each connection. It cannot if the certificate has no name or has ended, so the agent looks at each device once a minute too. In between, something else at home could answer in its place, and the plan says so. If a device shows another certificate, its address leads nowhere until somebody accepts the new one. A certificate from an authority that everybody trusts is renewed all the time, so there any valid one for the same name is right. If the device has not renewed it in time, the address says that. An authority of your own counts as none that everybody trusts, also if this node knows it: Traefik does not. Nothing else goes unchecked because of a device: each one has its own settings in Traefik.
+- **Without HTTPS**, whoever is in the home network can read what goes between the node and the device. From the browser to the node, it is encrypted in any case.
+- **An app in the network of the node** is where the node is, so Traefik goes to the address of the node. The firewall opens the port for Traefik alone, and closes it again with the last address that leads there. The agent refuses ports 80 and 443, which belong to Traefik itself.
+- **Test** in the form asks the device or the app what Traefik would ask, and says what is wrong: nothing answers, it speaks HTTPS, it refuses proxies that it does not know, or it sends visitors to its own address at home.
+
 ## People and visits
 
 Pocket ID keeps the accounts, but nobody is an administrator there. People, groups, and passkeys change through plans of Nodekeep, as everything else. At least one administrator with a passkey always remains.
@@ -151,6 +162,7 @@ Docker publishes the ports of containers past most firewalls. Nodekeep therefore
 Private addresses count as home, and so does the public IPv6 network that the node is in, and the devices of the VPN.
 
 - Three rules come from Nodekeep and follow the settings: the web (for containers too, and for the internet as soon as an address is), DNS at home, and SSH at home, with a limit for each address.
+- For each app in the network of the node that has an address, one more lets Traefik in, and nobody else.
 - Your own rules allow or block ports for devices at home, for everyone, for one address or network, or for containers that open a port of the node. One that blocks something comes before all that allow it. They can end by themselves.
 - Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
@@ -260,6 +272,7 @@ Every minute, the agent looks for what the user does not know yet:
 - somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
 - attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
 - a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too. It is news again after 30 days without a visitor, or if the address was open from the internet in between.
+- a device at home that shows another certificate than before. Its address leads nowhere until somebody accepts the new one.
 
 The last five are for security. Nothing says later that they are over, and the person who has caused them hears of them too. About the sign-ins of one person, there is at most one message in 15 minutes, and also about their passkeys. The next one counts what has happened since. Otherwise, somebody could hide one message among hundreds.
 

@@ -58,6 +58,9 @@ type Rule struct {
 	// Inside extends a rule for devices at home to the containers of this node. Only
 	// Nodekeep has such rules.
 	Inside bool `json:"-"`
+	// From are the only containers that a rule for containers is about, by their address. Only
+	// Nodekeep has such rules.
+	From []netip.Addr `json:"-"`
 }
 
 // ParsePorts reads ports such as "80, 443, 8000-8010".
@@ -163,6 +166,11 @@ func Admitting(rules []Rule, port uint16, protocol string) []Rule {
 	})
 }
 
+// Closes reports whether a rule keeps everyone, also the containers, out of a port.
+func (r Rule) Closes(port uint16, protocol string) bool {
+	return r.Block && r.Source == Everyone && !r.Ended() && r.covers(port, protocol)
+}
+
 // overlaps reports whether two rules are about the same port.
 func (r Rule) overlaps(other Rule) bool {
 	if r.Protocol != "" && other.Protocol != "" && r.Protocol != other.Protocol {
@@ -188,7 +196,8 @@ func (r Rule) Check(own []Rule) error {
 		return fault.New("The rule would have ended already.")
 	}
 	for _, needed := range own {
-		if r.Block && wide && r.overlaps(needed) {
+		// Devices at home do not use the ports that are for Traefik alone.
+		if r.Block && wide && r.overlaps(needed) && (r.Source == Everyone || needed.Source != Containers) {
 			return fault.Newf("Nobody would reach %q any more. Block a single address instead.", needed.Title)
 		}
 	}

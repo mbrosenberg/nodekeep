@@ -1,4 +1,6 @@
 import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
+import type { Address } from '../gen/nodekeep/v1/network_pb'
+import { Access } from '../gen/nodekeep/v1/route_pb'
 import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { type GetVpnResponse, VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
@@ -17,6 +19,8 @@ export interface Place {
   column: 0 | 1 | 2 | 3
   /** Name of the app, if it is one. */
   app?: string
+  /** The address of a device, if it is one. */
+  host?: string
 }
 
 interface Way {
@@ -28,16 +32,16 @@ interface Way {
 export interface ExposureMap {
   places: Place[]
   ways: Way[]
-  /** Apps with an address that have no place on the map. */
+  /** Apps and devices with an address that have no place on the map. */
   more: number
 }
 
-const mostApps = 7
-/** The container behind which all apps with an address are. */
+const most = 7
+/** The container behind which everything with an address is. */
 const front = 'traefik'
 
 /** Says who can reach what, from the open ports and the addresses. */
-export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: ListWorkloadsResponse, targets: ScanTarget[], vpn?: GetVpnResponse): ExposureMap {
+export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: ListWorkloadsResponse, targets: ScanTarget[], vpn?: GetVpnResponse, addresses: Address[] = []): ExposureMap {
   const places: Place[] = []
   const ways: Way[] = []
   // The firewall takes the devices of the VPN for those at home.
@@ -57,9 +61,12 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     .filter(({ routes }) => routes.length > 0)
     .map((app) => ({ app, internet: open && app.routes.some((route) => route.internet), risk: riskOf(app, targets) }))
     .sort((a, b) => Number(b.internet) - Number(a.internet) || b.risk - a.risk || a.app.title.localeCompare(b.app.title))
+  const devices = addresses
+    .flatMap(({ route, title, problem, otherCertificate }) => (route?.device ? [{ title, broken: !!problem || !!otherCertificate, host: route.host, internet: open && route.internet, unasked: route.access === Access.PUBLIC }] : []))
+    .sort((a, b) => Number(b.internet) - Number(a.internet) || a.title.localeCompare(b.title))
   // Without the firewall, the router alone decides who gets to the addresses.
   const web = doors.get(front)
-  if (web) web.internet ||= found.some((app) => app.internet)
+  if (web) web.internet ||= [...found, ...devices].some(({ internet }) => internet)
 
   const order = [...doors].sort(([a, one], [b, other]) => Number(b === front) - Number(a === front) || Number(other.internet) - Number(one.internet) || a.localeCompare(b))
   for (const [owner, { ports, internet }] of order) {
@@ -70,7 +77,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     if (internet) ways.push({ from: 'internet', to: id, internet: true })
   }
 
-  for (const { app, internet, risk } of found.slice(0, mostApps)) {
+  for (const { app, internet, risk } of found.slice(0, most)) {
     const id = `app ${app.name}`
     const tone = app.problem ? 'critical' : (toneOfRisk(risk) ?? 'muted')
     places.push({ id, title: app.title, text: risk > 0 && !app.problem ? `Risk ${risk}` : stateOfAll(app).text, tone, column: 2, app: app.name })
@@ -84,11 +91,18 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     }
   }
 
+  const shown = devices.slice(0, Math.max(0, most - found.length))
+  for (const { title, broken, host, internet, unasked } of shown) {
+    const [text, tone]: [string, Tone] = internet && unasked ? ['No sign-in', 'critical'] : broken ? ['Does not work', 'critical'] : ['Device at home', 'muted']
+    places.push({ id: `device ${host}`, title, text, tone, column: 2, host })
+    ways.push({ from: `door ${front}`, to: `device ${host}`, internet })
+  }
+
   const outside = ways.some((way) => way.internet)
   places.push({ id: 'internet', title: 'Internet', text: outside ? 'Through your router' : 'Reaches nothing', tone: 'muted', column: 0 })
   places.push({ id: 'home', title: 'Home', text: 'Your own network', tone: 'muted', column: 0 })
   if (vpn?.state === VpnState.ON) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), tone: 'muted', column: 0 })
-  return { places, ways, more: found.slice(mostApps).length }
+  return { places, ways, more: found.slice(most).length + devices.length - shown.length }
 }
 
 /** The risk already counts from where somebody can reach the app. */

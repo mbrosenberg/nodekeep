@@ -5,6 +5,7 @@ import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
 import { type ExposureMap, mapOf, type Place } from './exposure-map'
 import { useFirewall } from './use-firewall'
+import { useNetwork } from './use-network'
 import { useVpn } from './use-vpn'
 import { useWorkloads } from './use-workloads'
 import { useSecuritySummary } from './vulnerabilities'
@@ -14,12 +15,13 @@ export function Exposure() {
   const firewall = useFirewall()
   const workloads = useWorkloads()
   const security = useSecuritySummary()
-  // The map is of use without it as well.
+  // The map is of use without these as well.
   const vpn = useVpn(60).data
+  const addresses = useNetwork().data?.addresses
   return (
     <Section title="Exposure" note="Who can reach what, and how far they get">
       <Load from={firewall}>
-        {(firewall) => <Load from={workloads}>{(workloads) => <Load from={security}>{({ targets }) => <Whole map={mapOf(firewall, workloads, targets, vpn)} />}</Load>}</Load>}
+        {(firewall) => <Load from={workloads}>{(workloads) => <Load from={security}>{({ targets }) => <Whole map={mapOf(firewall, workloads, targets, vpn, addresses)} />}</Load>}</Load>}
       </Load>
     </Section>
   )
@@ -32,7 +34,7 @@ function Whole({ map }: { map: ExposureMap }) {
       <List map={map} />
       {map.more > 0 && (
         <Link to="/routing" className="link self-start">
-          {count(map.more, 'more app')}
+          {count(map.more, 'more', 'more')}
         </Link>
       )}
     </>
@@ -117,6 +119,7 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
 function Target({ place, className, children }: { place: Place; className: string; children: React.ReactNode }) {
   const look = `${className} hover:border-muted`
   if (place.app) return <Link to="/apps/$name" params={{ name: place.app }} className={look}>{children}</Link>
+  if (place.host) return <Link to="/routing/address" search={{ host: place.host }} className={look}>{children}</Link>
   if (place.id === 'vpn') return <Link to="/vpn" className={look}>{children}</Link>
   if (place.column === 1) return <Link to="/firewall" className={look}>{children}</Link>
   return <div className={className}>{children}</div>

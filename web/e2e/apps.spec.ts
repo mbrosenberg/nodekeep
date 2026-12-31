@@ -38,7 +38,7 @@ test('adds a known app, and asks for nothing', async ({ page }) => {
   await expect(page.getByText('needs an email address in Nodekeep')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Secrets it asks for' })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('homebox.home.example.dev')
-  await expect(page.getByRole('combobox', { name: 'Who can open it' }).locator('option:checked')).toHaveText('Everyone who has an account')
+  await expect(page.getByRole('radio', { name: 'Everyone who has an account' })).toBeChecked()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Homebox')
 
@@ -99,7 +99,7 @@ test('keeps all that somebody has entered if a new app does not work', async ({ 
   await page.getByRole('checkbox', { name: /^People open it in the browser/ }).setChecked(true)
   await page.getByRole('textbox', { name: 'Address' }).fill('board.home.example.dev')
   await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
-  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await page.getByRole('radio', { name: 'Everyone who has an account' }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Our board', { status: 'failed, went back' })
 
@@ -183,7 +183,7 @@ test('adds an app with a single sign-on', async ({ page }) => {
   await page.getByRole('checkbox', { name: /^People open it in the browser/ }).setChecked(true)
   await page.getByRole('textbox', { name: 'Address' }).fill('shop.home.example.dev')
   await page.getByRole('textbox', { name: 'Port in the container' }).fill('8080')
-  await page.getByRole('combobox', { name: 'Who can open it' }).selectOption('Everyone who has an account')
+  await page.getByRole('radio', { name: 'Everyone who has an account' }).check()
   await expect(page.getByLabel('OIDC_ISSUER')).toBeVisible()
   await page.getByRole('textbox', { name: 'Callbacks' }).fill('/callback')
   await expect(page.getByLabel('OIDC_ISSUER')).toHaveCount(0)

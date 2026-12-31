@@ -30,9 +30,10 @@ type Service struct {
 	Ports []int
 	// Published are the ports of the node that lead to it, such as "8443/tcp".
 	Published []string
+	// NetworkMode is empty for a container with networks of its own. "host" is that of the node.
+	NetworkMode string
 
 	networks    []string
-	joins       bool // whether it can be in a network of its own
 	restart     bool
 	logging     bool
 	dns         bool // whether it asks DNS servers of its own
@@ -41,7 +42,7 @@ type Service struct {
 
 // Joins reports whether the container can be in a network of its own. One that uses the
 // network of the node cannot.
-func (s Service) Joins() bool { return s.joins }
+func (s Service) Joins() bool { return s.NetworkMode == "" }
 
 // Definition is what a Compose file describes, with all variables filled in.
 type Definition struct {
@@ -340,7 +341,7 @@ func define(app string, data []byte, dir string, protected []string, local func(
 				d.refuse(fault.Newf("%s has a profile for seccomp in another file, but an app is one file", name))
 			}
 		}
-		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, dns: len(s.DNS) > 0, joins: s.NetworkMode == "", networks: slices.Sorted(maps.Keys(s.Networks))}
+		service := Service{Name: name, Container: s.ContainerName, Image: s.Image, environment: s.Environment, restart: s.Restart != "" || jobs[name], logging: s.Logging != nil, dns: len(s.DNS) > 0, NetworkMode: s.NetworkMode, networks: slices.Sorted(maps.Keys(s.Networks))}
 		if service.Container == "" {
 			service.Container = containerName(app, name)
 		}
