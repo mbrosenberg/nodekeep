@@ -461,6 +461,12 @@ func TestAskDevice(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// Another device can answer between the look at the certificate and the visit.
+	box := &device{page: func(http.ResponseWriter, *http.Request) { t.Error("a device with another certificate gets the visit") }, shows: func(string) tls.Certificate { return certificate }}
+	known := remembered(signer{}.certificate(t, time.Hour, "nas.lan"), false)
+	if err := platformAtHome(t, box).Ask(t.Context(), nas("https", known)); !errors.Is(err, errOtherCertificate) {
+		t.Errorf("another certificate: %v", err)
+	}
 }
 
 // TestAppOnNode checks that Traefik goes to the port of the node for an app without a network of its

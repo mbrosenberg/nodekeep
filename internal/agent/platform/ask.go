@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -19,8 +20,7 @@ const answerTimeout = 10 * time.Second
 
 // Ask makes the request to what an address leads to that Traefik would make for a visitor. It
 // returns why there is no page: nothing answers, or only with an error, or the page leads to where
-// the visitor cannot go. The route has to come from Situate. Whoever asks a device should have
-// compared its certificate before.
+// the visitor cannot go. The route has to come from Situate.
 func (p *Platform) Ask(ctx context.Context, route Route) error {
 	return p.ask(ctx, route, Network(route.App))
 }
@@ -45,9 +45,14 @@ func (p *Platform) ask(ctx context.Context, route Route, network string) error {
 	if route.Device != nil {
 		host, who = route.Device.Address, "The device"
 	}
-	response, err := visit(ctx, dial, route, host, node)
+	response, err := p.visit(ctx, dial, route, host, node)
 	if own := (*tls.CertificateVerificationError)(nil); errors.As(err, &own) {
 		return nil // Something answers. Most apps with HTTPS have a certificate that they have made themselves.
+	}
+	for _, reason := range []error{errOtherCertificate, errEnded} {
+		if errors.Is(err, reason) {
+			return reason
+		}
 	}
 	if err != nil || response.StatusCode == http.StatusBadRequest {
 		if route.Device != nil && route.Scheme != "https" && p.speaksHTTPS(ctx, route) {
@@ -68,14 +73,18 @@ func (p *Platform) ask(ctx context.Context, route Route, network string) error {
 	return leadsAway(route, response)
 }
 
-// visit asks for the first page of an address. from is the address of the visitor.
-func visit(ctx context.Context, dial rest.Dial, route Route, host, from string) (*http.Response, error) {
+// visit asks for the first page of an address. from is the address of the visitor. A device gets the
+// request only if it shows the certificate that Nodekeep remembers.
+func (p *Platform) visit(ctx context.Context, dial rest.Dial, route Route, host, from string) (*http.Response, error) {
 	client := &http.Client{
 		Transport:     &http.Transport{DialContext: dial, DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	if route.Device != nil {
-		client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true, ServerName: route.Device.Certificate.name()}
+	if route.Device != nil && route.Device.Certificate != nil {
+		certificate := *route.Device.Certificate
+		client.Transport.(*http.Transport).TLSClientConfig = verifyWith(certificate.name(), func(chain []*x509.Certificate) error {
+			return p.recognize(certificate, chain)
+		})
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, route.backend(host), nil)
 	if err != nil {

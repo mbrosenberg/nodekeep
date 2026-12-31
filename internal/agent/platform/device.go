@@ -224,15 +224,27 @@ func (p *Platform) shown(ctx context.Context, route Route, name string) ([]*x509
 		return nil, err
 	}
 	defer conn.Close()
-	// The caller compares the certificate.
-	client := tls.Client(conn, &tls.Config{ServerName: name, InsecureSkipVerify: true})
+	var chain []*x509.Certificate // The caller compares it.
+	client := tls.Client(conn, verifyWith(name, func(shown []*x509.Certificate) error {
+		chain = shown
+		return nil
+	}))
 	if err := client.HandshakeContext(ctx); err != nil {
 		if plain := (tls.RecordHeaderError{}); errors.As(err, &plain) {
 			return nil, fault.Newf("%s does not speak HTTPS on port %d.", route.Device.Address, route.Port)
 		}
 		return nil, fault.Newf("%s answers on port %d, but not with an HTTPS that is safe today.", route.Device.Address, route.Port)
 	}
-	return client.ConnectionState().PeerCertificates, nil
+	return chain, nil
+}
+
+// verifyWith returns how to speak HTTPS with a device whose certificate no authority has to sign.
+// check gets what the device shows, and takes the place of the usual check. A device that cannot
+// prove that the certificate is its own fails in any case.
+func verifyWith(name string, check func(chain []*x509.Certificate) error) *tls.Config {
+	return &tls.Config{ServerName: name, InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+		return check(state.PeerCertificates)
+	}}
 }
 
 // FindCertificate returns the certificate that a device shows now. A device can have several, so
