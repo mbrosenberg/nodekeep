@@ -55,9 +55,12 @@ func run(t *testing.T, input string, args ...string) string {
 	t.Helper()
 	program := exec.CommandContext(t.Context(), "docker", args...)
 	program.Stdin = strings.NewReader(input)
-	output, err := program.CombinedOutput()
+	// Docker writes there what it downloads, which is no part of the answer.
+	var problems strings.Builder
+	program.Stderr = &problems
+	output, err := program.Output()
 	if err != nil {
-		t.Fatalf("docker %s: %v\n%s", args[0], err, output)
+		t.Fatalf("docker %s: %v\n%s", args[0], err, problems.String())
 	}
 	return strings.TrimSpace(string(output))
 }
@@ -103,7 +106,8 @@ func move(t *testing.T, old, image, target, volume string) *Move {
 	dir := t.TempDir()
 	mover := &Mover{Docker: docker.NewClient("/var/run/docker.sock", 1<<30), Dir: filepath.Join(dir, "move"), Compose: &compose.Compose{Dir: dir, RuntimeDir: filepath.Join(dir, "memory"), Runner: command.Host{}}}
 	t.Cleanup(func() {
-		if err := mover.CleanUp(t.Context()); err != nil && t.Context().Err() == nil {
+		// The context of the test has ended already.
+		if err := mover.CleanUp(context.WithoutCancel(t.Context())); err != nil {
 			t.Error(err)
 		}
 	})
