@@ -4,7 +4,6 @@
 package login
 
 import (
-	"cmp"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -81,7 +80,50 @@ func New(cfg Config, agent agentclient.Client) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{cfg: cfg, agent: agent, sealer: sealer, now: time.Now, client: &http.Client{Timeout: requestTimeout}}, nil
+	client, err := oidcClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Handler{cfg: cfg, agent: agent, sealer: sealer, now: time.Now, client: client}, nil
+}
+
+// oidcClient talks to the provider. If Address is set, requests for the public issuer go
+// there, so that this process needs neither DNS nor a certificate. Discovery still names
+// the public issuer, which is what the apps have to reach.
+func oidcClient(cfg Config) (*http.Client, error) {
+	client := &http.Client{Timeout: requestTimeout}
+	if cfg.Address == "" || cfg.Address == cfg.Issuer {
+		return client, nil
+	}
+	issuer, err := url.Parse(cfg.Issuer)
+	if err != nil || issuer.Host == "" {
+		return nil, fmt.Errorf("the issuer %q is not a URL", cfg.Issuer)
+	}
+	address, err := url.Parse(cfg.Address)
+	if err != nil || address.Host == "" || address.Scheme == "" {
+		return nil, fmt.Errorf("the address %q of the identity provider is not a URL", cfg.Address)
+	}
+	client.Transport = issuerTransport{issuerHost: issuer.Host, address: address, next: http.DefaultTransport}
+	return client, nil
+}
+
+// issuerTransport sends a request for the public issuer to the address of the provider.
+type issuerTransport struct {
+	issuerHost string
+	address    *url.URL
+	next       http.RoundTripper
+}
+
+func (t issuerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.EqualFold(req.URL.Host, t.issuerHost) {
+		return t.next.RoundTrip(req)
+	}
+	clone := req.Clone(req.Context())
+	target := *req.URL
+	target.Scheme, target.Host = t.address.Scheme, t.address.Host
+	clone.URL = &target
+	clone.Host = t.address.Host
+	return t.next.RoundTrip(clone)
 }
 
 // Register adds the routes to mux.
@@ -196,9 +238,8 @@ func (h *Handler) discover(ctx context.Context) (*oidc.Provider, error) {
 	if h.provider != nil {
 		return h.provider, nil
 	}
-	// The agent checks the issuer of each token.
-	ctx = oidc.InsecureIssuerURLContext(oidc.ClientContext(ctx, h.client), h.cfg.Issuer)
-	provider, err := oidc.NewProvider(ctx, cmp.Or(h.cfg.Address, h.cfg.Issuer))
+	// The agent checks the issuer of each token. Requests for it go to Address, if that is set.
+	provider, err := oidc.NewProvider(oidc.ClientContext(ctx, h.client), h.cfg.Issuer)
 	if err != nil {
 		return nil, fmt.Errorf("ask the identity provider for its addresses: %w", err)
 	}
