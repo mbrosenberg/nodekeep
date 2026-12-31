@@ -50,7 +50,7 @@ func run(ctx context.Context, address string) error {
 }
 
 // addDevices signs Sam in with two browsers, of which nobody has seen the second one before, and
-// lets a tunnel lead to an address for home.
+// lets a tunnel and a container ask for addresses for home.
 func addDevices(ctx context.Context, state *store.Store) error {
 	now := time.Now()
 	for _, sample := range []struct {
@@ -62,6 +62,7 @@ func addDevices(ctx context.Context, state *store.Store) error {
 		{store.Device{Token: "laptop", Browser: "Firefox on Windows", Address: "203.0.113.24", Origin: "internet"}, 40 * time.Minute},
 	} {
 		at := now.Add(-sample.ago)
+		sample.device.Domain = "home.example.dev"
 		session := store.Session{
 			ID: rand.Text(), Host: "photos.home.example.dev", User: store.User{Subject: fake.Sam.Subject, Name: fake.Sam.Name, Username: fake.Sam.Username, Email: fake.Sam.Email, Groups: fake.Sam.Groups},
 			IdleAt: at.Add(7 * 24 * time.Hour), ExpiresAt: at.Add(30 * 24 * time.Hour),
@@ -70,5 +71,13 @@ func addDevices(ctx context.Context, state *store.Store) error {
 			return err
 		}
 	}
-	return state.SaveFact(ctx, "refused", "photos.home.example.dev", map[string]time.Time{"tunnel": now.Add(-10 * time.Minute), "container": now.Add(-3 * time.Hour)})
+	for host, refused := range map[string]map[string]time.Time{
+		"photos.home.example.dev": {"tunnel": now.Add(-10 * time.Minute), "container": now.Add(-3 * time.Hour)},
+		"id.home.example.dev":     {"container": now.Add(-5 * time.Hour)},
+	} {
+		if err := state.SaveFact(ctx, "refused", host, refused); err != nil {
+			return err
+		}
+	}
+	return nil
 }

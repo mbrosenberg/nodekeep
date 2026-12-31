@@ -104,12 +104,12 @@ func (p *People) Promote(id string) {
 	group.Members = append(group.Members, id)
 }
 
-// AddPasskey does what a person does with the link of Nodekeep.
-func (p *People) AddPasskey(id string) {
+// AddPasskey does what a person does with the link of Nodekeep. They choose the name.
+func (p *People) AddPasskey(id, name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	user := p.user(id)
-	user.Passkeys = append(user.Passkeys, Passkey{p.newID("passkey"), "Laptop", time.Now()})
+	user.Passkeys = append(user.Passkeys, Passkey{p.newID("passkey"), name, time.Now()})
 }
 
 // signIn begins a session, and returns its ID.

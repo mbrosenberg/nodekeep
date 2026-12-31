@@ -42,10 +42,10 @@ func TestKeepVisitors(t *testing.T) {
 		}
 	}
 	keep(0) // There is no VPN.
-	if err := os.MkdirAll(filepath.Join(tailscale.Root, "sys/class/net/tailscale0"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(tailscale.Root, "usr/sbin/tailscaled"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	keep(1)
+	keep(1) // The interface comes later.
 	keep(1)
 	kernel.there = false // Something has flushed all rules.
 	keep(2)

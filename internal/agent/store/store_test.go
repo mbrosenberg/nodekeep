@@ -83,7 +83,7 @@ func TestOlderAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.Exec(`DROP TABLE devices; ALTER TABLE sessions DROP COLUMN device; DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
+	if _, err := store.db.Exec(withoutDevices + `; DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -415,10 +415,10 @@ func TestImport(t *testing.T) {
 	if _, err := store.db.Exec(`DELETE FROM audit_events`); err == nil {
 		t.Error("the history is not protected any more")
 	}
-	// Import names every table of the database, except for facts, sessions, and devices, which begin anew.
-	tables, err := query(ctx, store.db, func(scan func(...any) error) (name string, err error) { return name, scan(&name) },
+	// Import names every table of the database, except for facts, and for users with their sessions and devices, which begin anew.
+	tables, err := query(ctx, store.db, scanID,
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	if want := []string{"audit_events", "devices", "documents", "facts", "run_lines", "runs", "schema_migrations", "sessions", "users"}; err != nil || !slices.Equal(tables, want) {
+	if want := []string{"audit_events", "devices", "documents", "facts", "provider_sessions", "run_lines", "runs", "schema_migrations", "sessions", "strangers", "users"}; err != nil || !slices.Equal(tables, want) {
 		t.Errorf("tables = %q, %v; does Import() bring them all?", tables, err)
 	}
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {

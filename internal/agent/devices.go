@@ -27,6 +27,9 @@ const (
 	fromTunnel   = "tunnel"
 )
 
+// maxProviderSessions is how many sessions in Pocket ID a sign-out ends one by one.
+const maxProviderSessions = 30
+
 var (
 	origins = map[string]nodekeepv1.Origin{
 		fromHome: nodekeepv1.Origin_ORIGIN_HOME, fromVPN: nodekeepv1.Origin_ORIGIN_VPN, fromInternet: nodekeepv1.Origin_ORIGIN_INTERNET, fromTunnel: nodekeepv1.Origin_ORIGIN_TUNNEL,
@@ -39,46 +42,49 @@ var (
 	// vpnNetworks have the addresses that Tailscale gives to devices.
 	vpnNetworks = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
 
-	errNoDevice = fault.Missing("This device is not signed in any more.")
+	errNoDevice = fault.Missing("There is no such device any more.")
 )
 
 // originOf says from where an address reaches the node. home are the networks that count as home
 // for Traefik. tunnel tells that the request itself says that it comes through one.
-func originOf(address string, tunnel bool, home []string) string {
+func originOf(address string, tunnel bool, home []netip.Prefix) string {
 	parsed, err := netip.ParseAddr(address)
 	if err != nil {
 		return ""
 	}
 	parsed = parsed.Unmap()
-	inside := slices.ContainsFunc(home, func(network string) bool {
-		prefix, err := netip.ParsePrefix(network)
-		return err == nil && prefix.Contains(parsed)
-	})
 	switch {
 	case !homenet.Contains(parsed):
 		return fromInternet
-	case tunnel || !inside: // The address is that of the program at the end of the tunnel.
+	case tunnel || !homenet.In(parsed, home): // The address is that of the program at the end of the tunnel.
 		return fromTunnel
-	case slices.ContainsFunc(vpnNetworks, func(network netip.Prefix) bool { return network.Contains(parsed) }):
+	case homenet.In(parsed, vpnNetworks):
 		return fromVPN
 	}
 	return fromHome
 }
 
 // device returns what a sign-in says about its browser.
-func (s *service) device(ctx context.Context, req *nodekeepv1.SignInRequest, provider string) store.Device {
+func (s *service) device(ctx context.Context, req *nodekeepv1.SignInRequest, provider string) (store.Device, error) {
+	settings, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return store.Device{}, err
+	}
 	home, err := s.Platform.Home(ctx)
 	if err != nil {
 		slog.Warn("cannot find out which networks are at home", "error", err)
-		home = homenet.Networks
+		home = homenet.WithoutNode(nil, nil)
 	}
-	device := store.Device{Browser: useragent.Words(req.GetUserAgent()), Origin: originOf(req.GetAddress(), req.GetTunnel(), home), Provider: provider}
+	device := store.Device{Browser: useragent.Words(req.GetUserAgent()), Origin: originOf(req.GetAddress(), req.GetTunnel(), home), Provider: provider, Domain: settings.Domain}
 	if device.Origin != "" {
 		device.Address = req.GetAddress()
 	}
 	// Nobody recognizes a browser without a token.
 	device.Token = hashToken(cmp.Or(req.GetDeviceToken(), change.NewID()))
-	return device
+	if req.GetReplacedToken() != "" {
+		device.Replaced = hashToken(req.GetReplacedToken())
+	}
+	return device, nil
 }
 
 // describe says which device it is, and from where it has signed in.
@@ -90,7 +96,9 @@ func describe(device store.Device) string {
 	return text
 }
 
-func nameOfDevice(device store.Device) string { return cmp.Or(device.Browser, "A browser") }
+func nameOfDevice(device store.Device) string { return nameOfBrowser(device.Browser) }
+
+func nameOfBrowser(browser string) string { return cmp.Or(browser, "A browser") }
 
 // optionalTimestamp returns nothing for a time that nobody knows.
 func optionalTimestamp(at time.Time) *timestamppb.Timestamp {
@@ -121,16 +129,13 @@ func deviceToProto(device store.Device, own string) *nodekeepv1.Device {
 	return item
 }
 
-// findDevice returns a device of somebody that is signed in, or that nobody knows.
+// findDevice returns a device of somebody, whether it is signed in or not.
 func (s *service) findDevice(ctx context.Context, person, id string) (store.Device, error) {
-	devices, err := s.Store.Devices(ctx, time.Now())
-	if err != nil {
-		return store.Device{}, err
+	device, err := s.Store.Device(ctx, person, id)
+	if errors.Is(err, store.ErrNotFound) {
+		err = errNoDevice
 	}
-	if i := slices.IndexFunc(devices, func(device store.Device) bool { return device.ID == id && device.Subject == person }); i >= 0 {
-		return devices[i], nil
-	}
-	return store.Device{}, errNoDevice
+	return device, err
 }
 
 // endSessions ends everything that is still open in some sessions, once they are gone from the
@@ -140,19 +145,32 @@ func (s *service) endSessions(ids []string) {
 	s.terminals.end(ids)
 }
 
-// signOutDevice ends the session in Pocket ID first, for the same reason as signOut.
+// signOutDevice ends the sessions in Pocket ID first, for the same reason as signOut.
 func (s *service) signOutDevice(ctx context.Context, device store.Device) error {
-	var err error
-	if device.Provider != "" {
-		err = s.Platform.People.EndSession(ctx, device.Subject, device.Provider)
-	} else {
-		// Nobody knows which one it is. Other devices stay signed in here, and need the passkey for
-		// the next app.
+	known, err := s.Store.ProviderSessions(ctx, device.ID)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(known, "") || len(known) > maxProviderSessions {
+		// Other devices stay signed in here, and need the passkey for the next app.
 		err = s.Platform.People.EndSessions(ctx, device.Subject)
+	} else {
+		// Each sign-in with a passkey begins another one, and the earlier ones go on.
+		for _, id := range known {
+			err = errors.Join(err, s.Platform.People.EndSession(ctx, device.Subject, id))
+		}
 	}
 	ids, err2 := s.Store.DeleteSessionsOn(ctx, device.ID)
 	s.endSessions(ids)
 	return errors.Join(err, err2)
+}
+
+// sameDevice returns a check that a device is still there.
+func (s *service) sameDevice(device store.Device) func(context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := s.findDevice(ctx, device.Subject, device.ID)
+		return err
+	}
 }
 
 func (s *service) planSignOutSession(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -169,11 +187,7 @@ func (s *service) planSignOutSession(ctx context.Context, _ store.User, c *nodek
 	if !device.Known {
 		summary += " If it signs in again, Nodekeep warns you again."
 	}
-	check := func(ctx context.Context) (err error) {
-		device, err = s.findDevice(ctx, user.ID, device.ID) // It can have signed in anew.
-		return err
-	}
-	plan, err := peoplePlan(ctx, "Sign out a device of "+user.DisplayName, summary, check,
+	plan, err := peoplePlan(ctx, "Sign out a device of "+user.DisplayName, summary, s.sameDevice(device),
 		change.Step{Title: "End its sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.signOutDevice(ctx, device) }})
 	if err != nil {
 		return nil, err
@@ -200,11 +214,7 @@ func (s *service) planAcceptDevice(ctx context.Context, _ store.User, c *nodekee
 	if !known {
 		title, summary = "Mark a device of "+user.DisplayName+" as unknown", nameOfDevice(device)+" is a device that nobody has seen before."
 	}
-	plan, err := peoplePlan(ctx, title, summary,
-		func(ctx context.Context) error {
-			_, err := s.findDevice(ctx, user.ID, device.ID)
-			return err
-		},
+	plan, err := peoplePlan(ctx, title, summary, s.sameDevice(device),
 		change.Step{Title: "Remember the device", Do: func(ctx context.Context, _ *change.Run) error { return s.Store.AcceptDevice(ctx, device.ID, known) }})
 	if err != nil {
 		return nil, err

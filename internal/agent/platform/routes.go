@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -145,8 +146,20 @@ type object = map[string]any
 // files at once, and the proxy of Cloudflare, which many visitors share.
 var unlimited = "(ClientIP(`" + strings.Join(slices.Concat(homenet.Networks, attack.Cloudflare), "`) || ClientIP(`") + "`))"
 
-// serviceOf returns the name that an address has in the configuration of Traefik.
-func serviceOf(host string) string { return "app-" + strings.ReplaceAll(host, ".", "_") }
+// labelOf returns an address as a part of a name in the configuration of Traefik, and serviceOf the
+// name of what answers there.
+func labelOf(host string) string   { return strings.ReplaceAll(host, ".", "_") }
+func serviceOf(host string) string { return "app-" + labelOf(host) }
+
+// router leads what a rule describes to a service. Without a priority, Traefik prefers the longer
+// rule.
+func router(rule, service string, priority int, middlewares ...string) object {
+	r := object{"rule": rule, "entryPoints": []string{"websecure"}, "service": service, "middlewares": append([]string{}, middlewares...)}
+	if priority > 0 {
+		r["priority"] = priority
+	}
+	return r
+}
 
 // tunnelled is the rule for visitors who come through a tunnel of Cloudflare or Tailscale. Its
 // program can run on the node itself or on another device at home, and has an address from there.
@@ -156,7 +169,6 @@ const tunnelled = "(HeaderRegexp(`Cf-Ray`, `.`) || HeaderRegexp(`Tailscale-Funne
 // works, who has signed in, and what their picture is.
 const forApps = "(PathPrefix(`/.well-known/`) || PathPrefix(`/api/oidc/`) || PathRegexp(`^/api/users/[^/]+/profile-picture`))"
 
-// Traefik prefers the longer rule, unless one has a priority.
 const (
 	devicePriority = 10_000
 	tunnelPriority = 20_000
@@ -167,41 +179,31 @@ const (
 //
 // The limit is for visitors from the internet alone. Containers have none, because many
 // visitors of a tunnel seem to come from the same one.
-func dynamicConfig(s Settings, routes []Route, home []string) (string, error) {
+func dynamicConfig(s Settings, routes []Route, home []netip.Prefix) (string, error) {
 	server, _ := Find(Nodekeep)
 	routers, services := object{}, object{}
 	add := func(route Route, middlewares ...string) string {
-		name, rule := serviceOf(route.Host), "Host(`"+route.Host+"`)"
-		host := strings.TrimPrefix(name, "app-")
-		router := func(id, rule string, scope ...string) {
-			routers[id] = object{"rule": rule, "entryPoints": []string{"websecure"}, "service": name, "middlewares": append(append([]string{}, scope...), middlewares...)}
-		}
+		host, name, rule := labelOf(route.Host), serviceOf(route.Host), "Host(`"+route.Host+"`)"
 		if route.Internet {
-			router(name, rule, "limit")
-			router("unlimited-"+host, rule+" && "+unlimited)
+			routers[name] = router(rule, name, 0, append([]string{"limit"}, middlewares...)...)
+			routers["unlimited-"+host] = router(rule+" && "+unlimited, name, 0, middlewares...)
 		} else {
-			router(name, rule, "home")
-			router("tunnel-"+host, rule+" && "+tunnelled, "nobody")
-			routers["tunnel-"+host].(object)["priority"] = tunnelPriority
+			routers[name] = router(rule, name, 0, append([]string{"home"}, middlewares...)...)
+			routers["tunnel-"+host] = router(rule+" && "+tunnelled, name, tunnelPriority, "nobody")
 		}
 		services[name] = object{"loadBalancer": object{"servers": []object{{"url": route.backend(Alias(route.Container))}}}}
 		return name
 	}
-	own := map[string]Route{}
+	people, scope := s.PeopleHost(), "limit"
 	for _, route := range s.Routes(routes) { // They ask for the sign-in themselves.
-		add(route)
-		own[route.Host] = route
-	}
-	people, scope := own[s.PeopleHost()], "limit"
-	if !people.Internet {
-		scope = "home"
-		routers["apps-of-people"] = object{"rule": "Host(`" + people.Host + "`) && " + forApps, "entryPoints": []string{"websecure"}, "service": serviceOf(people.Host), "middlewares": []string{"home-and-containers"}}
+		name := add(route)
+		if route.Host == people && !route.Internet {
+			scope = "home"
+			routers["apps-of-people"] = router("Host(`"+people+"`) && "+forApps, name, 0, "home-and-containers")
+		}
 	}
 	// Everyone signs in at the address of Pocket ID, so Nodekeep recognizes their browser there.
-	routers["device"] = object{
-		"rule": "Host(`" + people.Host + "`) && Path(`" + agentclient.DevicePath + "`)", "priority": devicePriority,
-		"entryPoints": []string{"websecure"}, "service": serviceOf(s.Host()), "middlewares": []string{scope},
-	}
+	routers["device"] = router("Host(`"+people+"`) && Path(`"+agentclient.DevicePath+"`)", serviceOf(s.Host()), devicePriority, scope)
 	for _, route := range routes {
 		access := "sign-in"
 		if route.Open() {
@@ -219,6 +221,10 @@ func dynamicConfig(s Settings, routes []Route, home []string) (string, error) {
 	for _, header := range user {
 		unset[header] = ""
 	}
+	atHome := make([]string, 0, len(home))
+	for _, network := range home {
+		atHome = append(atHome, network.String())
+	}
 	config := object{
 		"http": object{
 			"routers": routers, "services": services,
@@ -231,7 +237,7 @@ func dynamicConfig(s Settings, routes []Route, home []string) (string, error) {
 				}},
 				// The page of an app can have hundreds of pictures, but nobody needs that many every second.
 				"limit":               object{"rateLimit": object{"average": 100, "burst": 500}},
-				"home":                object{"ipAllowList": object{"sourceRange": home}},
+				"home":                object{"ipAllowList": object{"sourceRange": atHome}},
 				"home-and-containers": object{"ipAllowList": object{"sourceRange": homenet.Networks}},
 				"nobody":              object{"ipAllowList": object{"sourceRange": []string{"255.255.255.255/32"}}},
 				"no-user":             object{"headers": object{"customRequestHeaders": unset}},

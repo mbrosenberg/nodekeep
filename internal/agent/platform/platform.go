@@ -147,7 +147,7 @@ type Platform struct {
 	DialIn   func(within string) rest.Dial
 	Internet *http.Client
 	// Home returns the networks from which devices at home reach Traefik.
-	Home func(context.Context) ([]string, error)
+	Home func(context.Context) ([]netip.Prefix, error)
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
 
@@ -440,7 +440,7 @@ func (p *Platform) Refresh(ctx context.Context) error {
 	if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
 		return err
 	}
-	return errors.Join(p.refreshFiles(ctx), p.Connect(ctx))
+	return errors.Join(p.refreshFiles(ctx), p.join(ctx, networks(routes)))
 }
 
 func (p *Platform) refreshFiles(ctx context.Context) error {
@@ -489,7 +489,7 @@ func (p *Platform) HoldHome(ctx context.Context) error {
 }
 
 // home returns the networks that count as home for Traefik.
-func (p *Platform) home(ctx context.Context) ([]string, error) {
+func (p *Platform) home(ctx context.Context) ([]netip.Prefix, error) {
 	all, err := p.Docker.Networks(ctx)
 	if err != nil {
 		return nil, err
@@ -502,7 +502,7 @@ func (p *Platform) home(ctx context.Context) ([]string, error) {
 			bridges = append(bridges, network.Interface)
 		}
 	}
-	return homenet.WithoutContainers(containers, homenet.Local(bridges)), nil
+	return homenet.WithoutNode(containers, homenet.Local(bridges)), nil
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,7 +101,9 @@ func testPlatform(t *testing.T) *Platform {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	return &Platform{gateway: &atomic.Bool{}, routing: &sync.Mutex{}, Home: func(context.Context) ([]string, error) { return []string{"192.168.0.0/16"}, nil }, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+	return &Platform{gateway: &atomic.Bool{}, routing: &sync.Mutex{}, Home: func(context.Context) ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")}, nil
+	}, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
 }
 
 // tools are the versions of Docker and of Compose.
@@ -242,7 +245,7 @@ func TestStacks(t *testing.T) {
 		"app-wiki_home_example_dev":  "Host(`wiki.home.example.dev`) home sign-in",
 		"unlimited-blog_example_com": "Host(`blog.example.com`) && " + unlimited + " no-user", "unlimited-wiki_home_example_dev": " ",
 		// Whoever comes through a tunnel is not at home, wherever its program runs.
-		"tunnel-photos_home_example_dev": "Host(`photos.home.example.dev`) && " + tunnelled + " nobody sign-in", "tunnel-blog_example_com": " ",
+		"tunnel-photos_home_example_dev": "Host(`photos.home.example.dev`) && " + tunnelled + " nobody", "tunnel-blog_example_com": " ",
 		"apps-of-people": "Host(`id.home.example.dev`) && " + forApps + " home-and-containers", "device": "Host(`id.home.example.dev`) && Path(`/.nodekeep/device`) home",
 	} {
 		router := config.HTTP.Routers[name]

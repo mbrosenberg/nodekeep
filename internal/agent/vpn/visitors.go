@@ -2,8 +2,6 @@ package vpn
 
 import (
 	"context"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -31,10 +29,11 @@ table inet ` + table + ` {
 }
 `
 
-// KeepVisitors makes sure that visitors of the VPN reach Traefik with their own address. It does
-// nothing on a node without a VPN.
+// KeepVisitors makes sure that visitors of the VPN reach Traefik with their own address. The rule can
+// be there before the interface is, so that nobody comes without it after a restart of the node. It
+// does nothing on a node without Tailscale.
 func (t Tailscale) KeepVisitors(ctx context.Context) error {
-	if _, err := os.Stat(filepath.Join(t.Root, "/sys/class/net", device)); errors.Is(err, fs.ErrNotExist) {
+	if !t.exists("/usr/sbin", Service) && !t.exists("/sys/class/net", device) { // It can run in a container too.
 		return nil
 	}
 	if _, err := t.Runner.Output(ctx, command.Command{Args: []string{"nft", "list", "chain", "inet", table, "forward"}}); err == nil {
@@ -42,4 +41,9 @@ func (t Tailscale) KeepVisitors(ctx context.Context) error {
 	}
 	_, err := t.Runner.Output(ctx, command.Command{Args: []string{"nft", "--file", "-"}, Stdin: visitors})
 	return err
+}
+
+func (t Tailscale) exists(path ...string) bool {
+	_, err := os.Stat(filepath.Join(append([]string{t.Root}, path...)...))
+	return err == nil
 }

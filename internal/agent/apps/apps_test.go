@@ -280,7 +280,7 @@ func TestLocalLeavesOutDocker(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	a := &Apps{Docker: docker.NewClient(socket, 0)}
-	if got, own := a.local(t.Context())(), netip.MustParsePrefix("127.0.0.0/8"); slices.Contains(got, own) || !slices.Contains(homenet.Local(nil), own) {
+	if got, own := a.local(t.Context())(), netip.MustParsePrefix("127.0.0.1/8"); slices.Contains(got, own) || !slices.Contains(homenet.Local(nil), own) {
 		t.Errorf("the networks of the node are %v", got)
 	}
 }

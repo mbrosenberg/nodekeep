@@ -73,6 +73,7 @@ test('warns about a new device, and signs it out at once', async ({ page, browse
   const devices = page.getByRole('table', { name: 'Signed in now' })
   const row = devices.getByRole('row').filter({ hasText: 'Firefox on macOS' })
   await expect(row).toContainText('New device')
+  await expect(row).toContainText('Last used today')
   await expect(devices.getByRole('row').filter({ hasText: 'This device' })).toHaveCount(1)
 
   await page.getByRole('button', { name: 'That was me Firefox on macOS' }).click()
@@ -95,4 +96,9 @@ test('says that a tunnel leads to an address for home', async ({ page }) => {
   await expect(page.getByRole('row').filter({ hasText: 'photos.home.example.dev' })).toContainText('Refused a tunnel')
   await page.getByRole('link', { name: 'Change photos.home.example.dev' }).click()
   await expect(page.getByText(/^Somebody came through a tunnel/)).toBeVisible()
+  // Nodekeep itself has another page for that.
+  await page.goto('/routing')
+  await page.getByRole('link', { name: 'Change id.home.example.dev' }).click()
+  await expect(page.getByText(/^A container of this node asked for the address of Pocket ID/)).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Open Nodekeep from the internet' })).toBeVisible()
 })

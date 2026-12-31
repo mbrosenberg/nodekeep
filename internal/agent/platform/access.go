@@ -128,15 +128,7 @@ func (p *Platform) Disconnect(ctx context.Context, app string) error {
 // Connect brings Traefik and OpenBao into the networks of those apps that they serve, and
 // takes them out of all others.
 func (p *Platform) Connect(ctx context.Context) error {
-	settings, err := p.Settings(ctx)
-	if err != nil {
-		return err
-	}
 	routes, err := p.Routes(ctx)
-	if err != nil {
-		return err
-	}
-	vaults, err := p.vaultNetworks(ctx)
 	if err != nil {
 		return err
 	}
@@ -146,10 +138,26 @@ func (p *Platform) Connect(ctx context.Context) error {
 	if err := p.HoldHome(ctx); err != nil {
 		return err
 	}
-	if err := p.connect(ctx, Traefik, networks(routes), Network(""), false, settings.hosts()...); err != nil {
+	return p.join(ctx, networks(routes))
+}
+
+// join does what Connect does, once the networks for Traefik are there and it knows them.
+func (p *Platform) join(ctx context.Context, apps []string) error {
+	settings, err := p.Settings(ctx)
+	if err != nil {
 		return err
 	}
-	return p.connect(ctx, OpenBao, vaults, VaultNetwork(""), true)
+	vaults, err := p.vaultNetworks(ctx)
+	if err != nil {
+		return err
+	}
+	if err := p.connect(ctx, Traefik, apps, Network(""), settings.hosts()...); err != nil {
+		return err
+	}
+	if err := p.ensureNetworks(ctx, vaults, true); err != nil {
+		return err
+	}
+	return p.connect(ctx, OpenBao, vaults, VaultNetwork(""))
 }
 
 func (p *Platform) ensureNetworks(ctx context.Context, names []string, internal bool) error {
@@ -163,10 +171,7 @@ func (p *Platform) ensureNetworks(ctx context.Context, names []string, internal 
 
 // connect puts a container into the wanted networks, and takes it out of the others whose
 // name has the suffix.
-func (p *Platform) connect(ctx context.Context, container string, wanted []string, suffix string, internal bool, aliases ...string) error {
-	if err := p.ensureNetworks(ctx, wanted, internal); err != nil {
-		return err
-	}
+func (p *Platform) connect(ctx context.Context, container string, wanted []string, suffix string, aliases ...string) error {
 	current, err := p.Docker.NetworksOf(ctx, container)
 	if errors.Is(err, docker.ErrNotFound) {
 		return nil // It joins them when it starts.

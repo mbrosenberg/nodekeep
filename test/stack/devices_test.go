@@ -1,7 +1,10 @@
 package stack
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -76,6 +80,7 @@ func TestDevices(t *testing.T) {
 	if got := b.lastSignIn(); got != "Safari on iPhone, from 203.0.113.24 on the internet. Nobody has seen this device before." {
 		t.Errorf("history = %q", got)
 	}
+	phone.visit("/auth/login") // Pocket ID begins another session.
 	stranger := b.devicesOf("alex")["Safari on iPhone"]
 	if !stranger.GetUnknown() || stranger.GetOwn() || stranger.GetOrigin() != nodekeepv1.Origin_ORIGIN_INTERNET || time.Since(stranger.GetSinceTime().AsTime()) > time.Minute {
 		t.Errorf("another device = %v", stranger)
@@ -113,7 +118,7 @@ func TestDevices(t *testing.T) {
 	if err := b.signedIn(); err != nil {
 		t.Errorf("the other browser is signed out: %v", err)
 	}
-	if ended := s.People.Ended(); len(ended) != 1 || !strings.HasPrefix(ended[0], "session") {
+	if ended := s.People.Ended(); len(ended) != 2 || !strings.HasPrefix(ended[0], "session") || !strings.HasPrefix(ended[1], "session") || ended[0] == ended[1] {
 		t.Errorf("Pocket ID ended %q", ended)
 	}
 	if got := b.devicesOf("alex"); len(got) != 1 {
@@ -126,8 +131,11 @@ func TestDevices(t *testing.T) {
 	if !stranger.GetUnknown() {
 		t.Fatal("the device is known although nobody has accepted it")
 	}
-	b.must(acceptDevice(fake.Alex.Subject, stranger.GetId()))
+	accepted := b.must(acceptDevice(fake.Alex.Subject, stranger.GetId()))
 	b.must(signOutSession(fake.Alex.Subject, stranger.GetId()))
+	// Even now, "That was me" can be undone.
+	b.undo(accepted)
+	b.must(acceptDevice(fake.Alex.Subject, stranger.GetId()))
 	phone.from.Set("X-Forwarded-For", "100.64.0.7")
 	phone.visit("/auth/login")
 	if again := b.devicesOf("alex")["Safari on iPhone"]; again.GetUnknown() || again.GetOrigin() != nodekeepv1.Origin_ORIGIN_VPN || again.GetId() != stranger.GetId() {
@@ -155,7 +163,7 @@ func TestDeviceAtApps(t *testing.T) {
 	if err := b.signedIn(); connect.CodeOf(err) != connect.CodeUnauthenticated {
 		t.Errorf("signed in: %v", err)
 	}
-	if ended := s.People.Ended(); len(ended) != 1 {
+	if ended := s.People.Ended(); len(ended) != 3 { // One for each of the addresses.
 		t.Errorf("Pocket ID ended %q", ended)
 	}
 }
@@ -194,4 +202,35 @@ func TestSignOutEndsTerminal(t *testing.T) {
 	if run, _ := b.follow(id); run.GetTerminal() || slices.Contains([]nodekeepv1.RunStatus{nodekeepv1.RunStatus_RUN_STATUS_RUNNING, nodekeepv1.RunStatus_RUN_STATUS_UNSPECIFIED}, run.GetStatus()) {
 		t.Errorf("run = %v", run)
 	}
+}
+
+// A browser that was signed in before Nodekeep gave out tokens is no stranger afterwards. Its device
+// has the hash of the session as the token.
+func TestDeviceFromBefore(t *testing.T) {
+	s, b := alerted(t)
+	const token = "from-before"
+	sum := sha256.Sum256([]byte(token))
+	id, now := hex.EncodeToString(sum[:]), time.Now()
+	sam := store.User{Subject: fake.Sam.Subject, Name: fake.Sam.Name, Username: fake.Sam.Username, Email: fake.Sam.Email, Groups: fake.Sam.Groups}
+	if _, err := s.Store.CreateSession(t.Context(), store.Session{ID: id, User: sam, IdleAt: now.Add(time.Hour), ExpiresAt: now.Add(time.Hour)}, store.Device{Token: id, Domain: "home.example.dev"}, now); err != nil {
+		t.Fatal(err)
+	}
+	old := open(t, s, fake.Sam)
+	own, err := url.Parse(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.client.Jar.SetCookies(own, []*http.Cookie{{Name: "nodekeep_session", Value: token, Path: "/"}})
+	if err := old.signedIn(); err != nil {
+		t.Fatalf("the session from before does not work: %v", err)
+	}
+	for range 2 {
+		old.visit("/auth/login")
+		if devices := b.somebody("sam").GetDevices(); len(devices) != 1 || devices[0].GetUnknown() {
+			t.Errorf("devices = %v", devices)
+		}
+	}
+	s.hears(b)
+	signInFrom(t, s, fake.Sam, "192.168.1.9", firefox)
+	s.hears(b, "New sign-in for Sam Example")
 }

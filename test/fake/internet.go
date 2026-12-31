@@ -64,10 +64,17 @@ type Internet struct {
 	mu sync.Mutex
 	// asked is how often somebody wanted to know who has signed an image.
 	asked int
-	// messages are the titles of those that have arrived.
-	messages []string
+	// messages are those that have arrived.
+	messages []Message
 	// signs is how many signs of life have arrived.
 	signs int
+}
+
+// Message is a push message as ntfy gets it.
+type Message struct {
+	Title string
+	Text  string `json:"message"`
+	Link  string `json:"click"`
 }
 
 // photos returns the Compose file in the repository of the app Photos.
@@ -155,12 +162,12 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 func (n *Internet) push(w http.ResponseWriter, r *http.Request) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var message struct{ Title string }
+	var message Message
 	if n.Silent || r.URL.Path != "/" || json.NewDecoder(r.Body).Decode(&message) != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	n.messages = append(n.messages, message.Title)
+	n.messages = append(n.messages, message)
 	respond(w, http.StatusOK, map[string]string{})
 }
 
@@ -196,13 +203,22 @@ func (n *Internet) Asked() int {
 	return asked
 }
 
-// Messages returns the titles of the push messages since the last call.
-func (n *Internet) Messages() []string {
+// Read returns the push messages since the last call.
+func (n *Internet) Read() []Message {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	messages := n.messages
 	n.messages = nil
 	return messages
+}
+
+// Messages returns the titles of the push messages since the last call.
+func (n *Internet) Messages() []string {
+	var titles []string
+	for _, message := range n.Read() {
+		titles = append(titles, message.Title)
+	}
+	return titles
 }
 
 // cloudflare has the zone example.dev.

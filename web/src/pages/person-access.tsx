@@ -60,13 +60,13 @@ export function PersonAccess({ person }: { person: Person }) {
       <Section
         title="Signed in now"
         note={signedIn.length > 0 && count(signedIn.length, 'device')}
-        actions={signedIn.length > 0 && <ChangeButton word="Sign out everywhere" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />}
+        actions={<ChangeButton word="Sign out everywhere" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />}
       >
         <Table
           label="Signed in now"
           rows={signedIn}
           rowKey={({ id }) => id}
-          empty={`${person.name} is not signed in.`}
+          empty="Nodekeep knows of no device. An app with a sign-in of its own may still have one."
           columns={[
             {
               title: 'Device',
@@ -86,7 +86,15 @@ export function PersonAccess({ person }: { person: Person }) {
                 </>
               ),
             },
-            { title: 'Since', cell: ({ sinceTime }) => sinceTime && when(sinceTime) },
+            {
+              title: 'Since',
+              cell: ({ sinceTime, useTime }) => (
+                <>
+                  {sinceTime && when(sinceTime)}
+                  {useTime && <span className="text-muted block font-sans">Last used {when(useTime)}</span>}
+                </>
+              ),
+            },
             { title: '', cell: (device) => <Actions><SignOut person={person} device={device} /></Actions> },
           ]}
         />

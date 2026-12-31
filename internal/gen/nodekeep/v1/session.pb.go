@@ -37,7 +37,9 @@ type SignInRequest struct {
 	// What the browser says about itself.
 	UserAgent string `protobuf:"bytes,6,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
 	// By which Nodekeep recognizes the browser. It stays the same for a long time.
-	DeviceToken   string `protobuf:"bytes,7,opt,name=device_token,json=deviceToken,proto3" json:"device_token,omitempty"`
+	DeviceToken string `protobuf:"bytes,7,opt,name=device_token,json=deviceToken,proto3" json:"device_token,omitempty"`
+	// The session that the browser has had at the same address until now, if it still has the token.
+	ReplacedToken string `protobuf:"bytes,8,opt,name=replaced_token,json=replacedToken,proto3" json:"replaced_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -117,6 +119,13 @@ func (x *SignInRequest) GetUserAgent() string {
 func (x *SignInRequest) GetDeviceToken() string {
 	if x != nil {
 		return x.DeviceToken
+	}
+	return ""
+}
+
+func (x *SignInRequest) GetReplacedToken() string {
+	if x != nil {
+		return x.ReplacedToken
 	}
 	return ""
 }
@@ -788,7 +797,7 @@ var File_nodekeep_v1_session_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/session.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd2\x01\n" +
+	"\x19nodekeep/v1/session.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfe\x01\n" +
 	"\rSignInRequest\x12\x1e\n" +
 	"\bid_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\aidToken\x12\x14\n" +
 	"\x05nonce\x18\x02 \x01(\tR\x05nonce\x12\x12\n" +
@@ -797,7 +806,8 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x06tunnel\x18\x05 \x01(\bR\x06tunnel\x12\x1d\n" +
 	"\n" +
 	"user_agent\x18\x06 \x01(\tR\tuserAgent\x12&\n" +
-	"\fdevice_token\x18\a \x01(\tB\x03\x80\x01\x01R\vdeviceToken\"w\n" +
+	"\fdevice_token\x18\a \x01(\tB\x03\x80\x01\x01R\vdeviceToken\x12*\n" +
+	"\x0ereplaced_token\x18\b \x01(\tB\x03\x80\x01\x01R\rreplacedToken\"w\n" +
 	"\x0eSignInResponse\x12(\n" +
 	"\rsession_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\fsessionToken\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

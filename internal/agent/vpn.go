@@ -473,11 +473,6 @@ func (s *service) planRenewVPN(ctx context.Context, user store.User, _ *nodekeep
 	return plan, nil
 }
 
-// HoldVPN keeps the VPN as it should be: it leads to the node, and Traefik sees who comes from it.
-func (s *service) HoldVPN(ctx context.Context) error {
-	return errors.Join(s.holdVPN(ctx), s.VPN.KeepVisitors(ctx))
-}
-
 // holdVPN leads the devices of the VPN to the address that the node has today. If the VPN is
 // off or changes right now, that waits.
 func (s *service) holdVPN(ctx context.Context) error {

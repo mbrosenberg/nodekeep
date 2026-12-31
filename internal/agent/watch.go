@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -29,7 +30,7 @@ const (
 	// memory and the processor.
 	nearlyFull = 0.90
 	diskEnough = 0.85
-	// maxNamed is how many vulnerabilities a message names.
+	// maxNamed is how many things of the same kind a message names.
 	maxNamed = 10
 )
 
@@ -113,8 +114,10 @@ func broken(title, reason, link string) problem {
 	return problem{lasting{Kind: aboutProblems, Over: title + " works again"}, messages.Message{Title: title + " does not work", Text: reason, Link: link}}
 }
 
-// watch is what the agent remembers between two looks at the node. Only WatchNode uses it.
+// watch is what the agent remembers between two looks at the node. It is locked during a look, so
+// that nobody hears of something twice.
 type watch struct {
+	sync.Mutex
 	// since tells when a problem began, and over when one that the user knows was gone.
 	since, over map[string]time.Time
 	// pause is until when no message is sent.
@@ -124,10 +127,13 @@ type watch struct {
 // WatchNode looks at how the node does, and tells the user what has happened since the last
 // time.
 func (s *service) WatchNode(ctx context.Context) error {
-	return errors.Join(s.checkAnswers(ctx), s.tellNews(ctx))
+	return errors.Join(s.checkAnswers(ctx), s.tellNews(ctx, s.news))
 }
 
-func (s *service) tellNews(ctx context.Context) error {
+// tellNews tells the user what a look has found.
+func (s *service) tellNews(ctx context.Context, look func(context.Context, *told) ([]news, error)) error {
+	s.watch.Lock()
+	defer s.watch.Unlock()
 	settings, err := s.Messages.Settings(ctx)
 	if err != nil || !settings.Anywhere() || time.Now().Before(s.watch.pause) {
 		return err
@@ -143,13 +149,21 @@ func (s *service) tellNews(ctx context.Context) error {
 	if first {
 		known = &told{Problems: map[string]lasting{}, Jobs: map[string]string{}}
 	}
-	found, problem := s.news(ctx, known)
+	found, problem := look(ctx, known)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if len(found) == 0 {
+		return problem
+	}
+	node, err := s.Platform.Settings(ctx)
+	if err != nil {
+		return errors.Join(problem, err)
 	}
 	for _, item := range found {
 		// A job that has failed before somebody wanted messages is no news.
 		if !item.silent && !slices.Contains(settings.Muted, item.kind) && (!first || item.kind != aboutJobs) {
+			item.message.Link = node.URL() + item.message.Link
 			sent, err := s.send(ctx, item.message)
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -167,9 +181,6 @@ func (s *service) tellNews(ctx context.Context) error {
 			return errors.Join(problem, err)
 		}
 	}
-	if first && len(found) == 0 && problem == nil {
-		return s.Store.SaveFact(ctx, factTold, nodeTarget, known)
-	}
 	return problem
 }
 
@@ -184,16 +195,6 @@ func (s *service) news(ctx context.Context, known *told) ([]news, error) {
 	for _, look := range []func(context.Context, *told) ([]news, error){s.failedJobs, s.newVulnerabilities, s.newRelease, s.securityNews} {
 		more, err := look(ctx, known)
 		found, problems = append(found, more...), append(problems, err)
-	}
-	if len(found) == 0 {
-		return nil, errors.Join(problems...)
-	}
-	settings, err := s.Platform.Settings(ctx)
-	if err != nil {
-		return nil, errors.Join(append(problems, err)...)
-	}
-	for i := range found {
-		found[i].message.Link = settings.URL() + found[i].message.Link
 	}
 	return found, errors.Join(problems...)
 }
@@ -425,16 +426,21 @@ func (s *service) newVulnerabilities(ctx context.Context, known *told) ([]news, 
 		slices.SortStableFunc(fresh, func(a, b string) int { return int(worst[b].Severity) - int(worst[a].Severity) })
 		message.Title = text.Count(len(fresh), "new vulnerability with a patch", "new vulnerabilities with a patch")
 		var lines []string
-		for _, id := range fresh[:min(len(fresh), maxNamed)] {
+		for _, id := range fresh {
 			lines = append(lines, strings.TrimSpace(id+" "+worst[id].Title))
 			message.Urgent = message.Urgent || worst[id].Severity == scan.Critical || view.threats[id].Exploited
 		}
-		if more := len(fresh) - maxNamed; more > 0 {
-			lines = append(lines, "and "+text.Count(more, "other", "others"))
-		}
-		message.Text = strings.Join(lines, "\n")
+		message.Text = named(lines)
 	}
 	return []news{{aboutPatches, message, len(fresh) == 0, func() { known.Vulnerabilities, known.Scan = all, at }}}, nil
+}
+
+// named returns the first lines, and how many others there are.
+func named(lines []string) string {
+	if more := len(lines) - maxNamed; more > 0 {
+		lines = append(slices.Clone(lines[:maxNamed]), "and "+text.Count(more, "other", "others"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {

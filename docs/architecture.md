@@ -109,9 +109,9 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 
 One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
 
-Traefik decides who is at home by the address that a request comes from: the private networks and the VPN, but not the networks of Docker on this node. A tunnel can end in a container, and everyone on the internet would otherwise be at home. Traefik also refuses what comes through a tunnel of Cloudflare or through Tailscale Funnel, which both say so in a header, wherever the tunnel ends. Nothing marks other tunnels that end on another device at home, so Nodekeep cannot tell their visitors from that device. The agent hears of new networks from Docker, and tells Traefik.
+Traefik decides who is at home by the address that a request comes from: the private networks and the VPN, but not the networks of Docker on this node, and not the addresses of the node itself. A tunnel can end in a container or in a program next to them, and everyone on the internet would otherwise be at home. Traefik also refuses what comes through a tunnel of Cloudflare or through Tailscale Funnel, which both say so in a header, wherever the tunnel ends. Nothing marks other tunnels that end on another device at home, so Nodekeep cannot tell their visitors from that device. The agent hears of new networks from Docker, and tells Traefik.
 
-An address of an app for home therefore does not open from a container of the node either. The sign-in is the exception: apps with a single sign-on have to ask Pocket ID, so containers reach the few paths that OpenID Connect needs, and nothing else there.
+An address of an app for home therefore does not open from the node either. The sign-in is the exception: apps with a single sign-on have to ask Pocket ID, so containers reach the few paths that OpenID Connect needs, and nothing else there.
 
 - **Names at home.** CoreDNS leads the domain, which is the address of Nodekeep, and all names below it to the node, and further names to other devices. It asks an encrypted resolver for the rest.
 - **The records on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. The same goes for `<domain>`, but only while Nodekeep itself may be opened from the internet. It changes no other record, and does not replace one that you have made.
@@ -134,9 +134,9 @@ A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or un
 
 Nodekeep recognizes a browser by a cookie with a random token, and not by what it says about itself. The cookie is at the address of Pocket ID, where everyone comes past on the way to any app, so a browser is the same device everywhere. It lives for 400 days, and begins anew with each sign-in. The server passes the token to the agent, which stores only a hash of it, and a device belongs to one person: another one who signs in there for the first time has a new device.
 
-- **The first device of a person is known**, and so is everyone who was signed in before Nodekeep recognized devices. Each other one stays unknown until an administrator says that it is fine.
+- **The first device of a person is known**, and so is each browser that was signed in before Nodekeep recognized devices. Each other one stays unknown until an administrator says that it is fine. A move to another domain is a new beginning, because the cookies and the passkeys of the old one do not work there: the first device of each person at the new domain is known.
 - **An unknown device is only a warning.** It can do what the person can. Signing it out also forgets it, so that it is unknown again the next time.
-- **Signing out a device** ends its session at Pocket ID and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. Only the own sign-in of an app can go on.
+- **Signing out a device** ends each session at Pocket ID with which it has signed in, and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. Only the own sign-in of an app can go on. Nodekeep does not know of it, so `Sign out everywhere` is there also if the list is empty.
 - **From where somebody comes** is the address that Traefik has seen. Nodekeep does not believe a header that a visitor has sent.
 - **Nobody knows which passkey somebody has used**, because Pocket ID does not tell it.
 
@@ -246,11 +246,12 @@ Every minute, the agent looks for what the user does not know yet:
 - a new vulnerability with a patch
 - a disk that is nearly full. The web interface warns of it from the same limit on.
 - a new version of Nodekeep
-- somebody who signs in from a device that nobody has seen before, or who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID.
+- somebody who signs in from a device that nobody has seen before. This message does not wait for the next minute, and it comes also if the device is accepted or signed out at once.
+- somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
 - attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
-- a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too.
+- a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too. It is news again after 30 days without a visitor, or if the address was open from the internet in between.
 
-The last three are for security. Nothing says later that they are over, and the person who has caused them hears of them too.
+The last four are for security. Nothing says later that they are over, and the person who has caused them hears of them too. About the sign-ins of one person, there is at most one message in 15 minutes, and also about their passkeys. The next one counts what has happened since. Otherwise, somebody could hide one message among hundreds.
 
 It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 

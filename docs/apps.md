@@ -98,7 +98,7 @@ Nobody else can set them, and an address without a sign-in never has them.
 
 ### At home, or from the internet
 
-An address opens only from your home network and the VPN, unless you turn on **Reachable from the internet** there. The containers of the node are not at home, because a tunnel can end in one. This matters in two cases, and **Routing** shows when it has refused somebody:
+An address opens only from your home network and the VPN of Nodekeep, unless you turn on **Reachable from the internet** there. What runs on the node itself is not at home, in a container or next to them, because it can be a tunnel. This matters in three cases, and **Routing** shows when it has refused somebody:
 
 - **An app calls the address of another app**, such as a dashboard that asks each app for its state. Let it use the name of the container instead of the address. Both apps need a shared network for that. Create one with `docker network create shared`, and add it to both Compose files:
 
@@ -111,10 +111,9 @@ An address opens only from your home network and the VPN, unless you turn on **R
       external: true
   ```
 
-  The other app is then at `http://photos-web:8080`, without a certificate and without the sign-in of Nodekeep. If you do not want to change the app, turn on **Reachable from the internet** for the address that it calls. Without a name on the internet and a port in your router, nobody else gets there.
+  The other app is then at `http://photos-web:8080`, without a certificate and without the sign-in of Nodekeep. If you do not want to change the app, turn on **Reachable from the internet** for the address that it calls. Without a name on the internet and a port in your router, nobody else gets there. The same goes for a program on the node itself, such as Docker if it gets its images from a registry that is one of your apps.
 - **A tunnel leads to the address**, such as one of Cloudflare, Pangolin, or Tailscale Funnel. Turn on **Reachable from the internet** if everyone should get there. The sign-in and the groups still apply. If not, remove the address from the tunnel. A tunnel that leads directly to the container of an app, past Traefik, has neither: nobody asks for a sign-in there, and Nodekeep does not see it.
-
-A container with `network_mode: host` counts as the node itself, and is at home.
+- **A VPN runs in a container**, such as WireGuard. Its devices then have the address of the container, and look like a tunnel. Use the [VPN of Nodekeep](install.md#reach-it-from-anywhere) instead. Otherwise, let the container use `network_mode: host`, and do not let the VPN hide the addresses of its devices behind that of the node.
 
 ## Single sign-on
 

@@ -9,7 +9,7 @@ import { when } from '../ui/format'
 import { Columns, Facts, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { saveFile } from '../ui/save-file'
-import { RoutingFrame } from './routing'
+import { Refusals, RoutingFrame } from './routing'
 
 const methods = [
   { value: 'dns', title: 'Let’s Encrypt, over your DNS provider', text: 'One certificate for all names below the domain. Nothing has to be reachable from the internet.' },
@@ -18,7 +18,16 @@ const methods = [
 ]
 
 export function DomainPage() {
-  return <RoutingFrame>{(network) => network.settings && <DomainForm key={JSON.stringify(network.settings)} network={network} settings={network.settings} />}</RoutingFrame>
+  return (
+    <RoutingFrame>
+      {(network) => (
+        <>
+          {network.addresses.filter(({ route }) => !route?.app).map((address) => <Refusals key={address.route?.host} address={address} />)}
+          {network.settings && <DomainForm key={JSON.stringify(network.settings)} network={network} settings={network.settings} />}
+        </>
+      )}
+    </RoutingFrame>
+  )
 }
 
 function DomainForm({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {

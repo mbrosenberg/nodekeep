@@ -8,7 +8,7 @@ import (
 )
 
 func TestOriginOf(t *testing.T) {
-	home := homenet.WithoutContainers([]netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil)
+	home := homenet.WithoutNode([]netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}, nil)
 	for _, test := range []struct {
 		address string
 		tunnel  bool

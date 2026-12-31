@@ -11,8 +11,14 @@ import (
 // signIn signs a user in with a browser, and returns what the store knows about it.
 func signIn(t *testing.T, store *Store, subject, token, host string, at time.Time) Device {
 	t.Helper()
-	session := Session{ID: fmt.Sprint(subject, token, host, at.UnixNano()), Host: host, User: User{Subject: subject}, IdleAt: at.Add(time.Hour), ExpiresAt: at.Add(12 * time.Hour)}
-	device, err := store.CreateSession(t.Context(), session, Device{Token: token, Browser: "Firefox on Linux", Address: "192.168.1.7", Origin: "home", Provider: "p-" + token}, at)
+	return signInAt(t, store, "example.dev", subject, token, "", host, at)
+}
+
+// signInAt does the same at a domain. replaced is the session that the browser had until then.
+func signInAt(t *testing.T, store *Store, domain, subject, token, replaced, host string, at time.Time) Device {
+	t.Helper()
+	session := Session{ID: fmt.Sprint(subject, token, host, at.UnixNano()), Host: host, User: User{Subject: subject, Name: subject}, IdleAt: at.Add(time.Hour), ExpiresAt: at.Add(12 * time.Hour)}
+	device, err := store.CreateSession(t.Context(), session, Device{Token: token, Replaced: replaced, Domain: domain, Browser: "Firefox on Linux", Address: "192.168.1.7", Origin: "home", Provider: fmt.Sprint("p-", token, at.Minute())}, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +54,7 @@ func TestDevices(t *testing.T) {
 	}
 
 	list := devices(t, store, start.Add(4*time.Minute))
-	if len(list) != 4 || list[1].ID != stranger.ID || list[2].ID != laptop.ID || len(list[2].Sessions) != 2 || list[2].Sessions[0].Host != "" || list[2].Browser != "Firefox on Linux" || list[2].Provider != "p-laptop" {
+	if len(list) != 4 || list[1].ID != stranger.ID || list[2].ID != laptop.ID || len(list[2].Sessions) != 2 || list[2].Sessions[0].Host != "" || list[2].Browser != "Firefox on Linux" {
 		t.Errorf("Devices() = %+v", list)
 	}
 	// Somebody has to see a stranger also after its session has ended.
@@ -97,8 +103,94 @@ func TestSignOutOfDevice(t *testing.T) {
 	if err := store.ForgetDevicesOf(t.Context(), "alex"); err != nil {
 		t.Fatal(err)
 	}
-	if again := signIn(t, store, "alex", "stranger", "", start.Add(3*time.Hour)); !again.Known {
-		t.Error("the first device of somebody new is a stranger")
+	if _, err := store.Device(t.Context(), "alex", laptop.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Device() of somebody who is gone = %v", err)
+	}
+}
+
+// TestProviderSessions checks that a sign-out can find every session with which a device came.
+func TestProviderSessions(t *testing.T) {
+	store, _ := open(t)
+	ids := func(device Device, want ...string) {
+		t.Helper()
+		if got, err := store.ProviderSessions(t.Context(), device.ID); err != nil || !slices.Equal(got, want) {
+			t.Errorf("ProviderSessions() = %q, %v, want %q", got, err, want)
+		}
+	}
+	laptop := signIn(t, store, "alex", "laptop", "", start)
+	first := fmt.Sprint("p-laptop", start.Minute())
+	signIn(t, store, "alex", "laptop", "photos.example.dev", start)
+	ids(laptop, first)
+	signIn(t, store, "alex", "laptop", "", start.Add(time.Minute))
+	ids(laptop, first, fmt.Sprint("p-laptop", start.Minute()+1))
+	if _, err := store.DeleteSessionsOn(t.Context(), laptop.ID); err != nil {
+		t.Fatal(err)
+	}
+	ids(laptop)
+	signIn(t, store, "alex", "laptop", "", start)
+	signIn(t, store, "sam", "phone", "", start.Add(providerLifetime+time.Minute))
+	ids(laptop)
+}
+
+// TestStrangers checks that nothing that happens to a new device takes back that it has come.
+func TestStrangers(t *testing.T) {
+	store, _ := open(t)
+	strangers := func(want ...string) []Stranger {
+		t.Helper()
+		list, err := store.Strangers(t.Context())
+		var got []string
+		for _, stranger := range list {
+			got = append(got, stranger.Name)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("Strangers() = %+v, %v, want %q", list, err, want)
+		}
+		return list
+	}
+	signIn(t, store, "alex", "laptop", "", start)
+	strangers()
+	stranger := signIn(t, store, "alex", "stranger", "", start)
+	signIn(t, store, "alex", "stranger", "photos.example.dev", start)
+	strangers("alex")
+	if err := store.AcceptDevice(t.Context(), stranger.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	signIn(t, store, "sam", "phone", "", start)
+	signIn(t, store, "sam", "stranger", "", start)
+	if _, err := store.DeleteSessionsOf(t.Context(), "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ForgetDevicesOf(t.Context(), "sam"); err != nil {
+		t.Fatal(err)
+	}
+	before := strangers("alex", "sam")
+	signIn(t, store, "alex", "tablet", "", start.Add(unknownLifetime+time.Hour))
+	if after := strangers("alex"); after[0].ID <= before[1].ID {
+		t.Errorf("the ID %d is used again", after[0].ID)
+	}
+	for i := range maxDevicesPerUser + 5 {
+		signIn(t, store, "alex", fmt.Sprint("browser", i), "", start.Add(unknownLifetime+2*time.Hour))
+	}
+	if list, err := store.Strangers(t.Context()); err != nil || len(list) != maxDevicesPerUser {
+		t.Errorf("there are %d strangers, %v", len(list), err)
+	}
+}
+
+// TestFirstDeviceComesOnce checks that nobody takes over an account without a word that nobody has
+// used for long.
+func TestFirstDeviceComesOnce(t *testing.T) {
+	store, _ := open(t)
+	signIn(t, store, "robin", "laptop", "", start)
+	later := start.Add(deviceLifetime + time.Hour)
+	if device := signIn(t, store, "robin", "stranger", "", later); device.Known {
+		t.Error("a stranger is known because all other devices are forgotten")
+	}
+	// Browsers have no cookie at another domain yet. The passkeys of before do not work there.
+	if device := signInAt(t, store, "example.org", "robin", "new", "", "", later); !device.Known {
+		t.Error("the first device at another domain is a stranger")
+	}
+	if device := signInAt(t, store, "example.org", "robin", "stranger 2", "", "", later); device.Known {
+		t.Error("the second device at another domain is known")
 	}
 }
 
@@ -123,19 +215,27 @@ func TestDevicesAreForgotten(t *testing.T) {
 	}
 }
 
-// TestDevicesFromBefore checks that nobody who is signed in at the update is a stranger later.
+// withoutDevices takes the third migration back.
+const withoutDevices = `DROP TABLE strangers; DROP TABLE provider_sessions; DROP TABLE devices; ALTER TABLE sessions DROP COLUMN device; ALTER TABLE users DROP COLUMN device_domain`
+
+// TestDevicesFromBefore checks that nobody who is signed in at the update is a stranger later, and
+// that no stranger passes for one of them.
 func TestDevicesFromBefore(t *testing.T) {
 	store, path := open(t)
 	for _, statement := range []string{
-		`DROP TABLE devices`, `ALTER TABLE sessions DROP COLUMN device`, `DELETE FROM schema_migrations WHERE version = 3`,
+		withoutDevices, `DELETE FROM schema_migrations WHERE version = 3`,
 		`INSERT INTO users VALUES ('alex', 'Alex', 'alex', '', '[]'), ('sam', 'Sam', 'sam', '', '[]')`,
 	} {
 		if _, err := store.db.Exec(statement); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for i, session := range [][2]string{{"alex", ""}, {"alex", ""}, {"alex", "photos.example.dev"}, {"sam", "photos.example.dev"}} {
-		if _, err := store.db.Exec(`INSERT INTO sessions (id, subject, host, idle_at, expires_at) VALUES (?, ?, ?, ?, ?)`, fmt.Sprint("session-", i), session[0], session[1], start.Add(time.Hour).UnixMicro(), start.Add(time.Hour).UnixMicro()); err != nil {
+	const photos = "photos.example.dev"
+	for id, session := range map[string]struct {
+		subject, host string
+		lifetime      time.Duration
+	}{"laptop": {"alex", "", 12 * time.Hour}, "laptop at photos": {"alex", photos, 30 * 24 * time.Hour}, "phone": {"alex", photos, 30 * 24 * time.Hour}, "tablet": {"sam", photos, 30 * 24 * time.Hour}} {
+		if _, err := store.db.Exec(`INSERT INTO sessions (id, subject, host, idle_at, expires_at) VALUES (?, ?, ?, ?, ?)`, id, session.subject, session.host, start.Add(2*time.Hour).UnixMicro(), start.Add(session.lifetime).UnixMicro()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -146,22 +246,43 @@ func TestDevicesFromBefore(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	if list := devices(t, store, start); len(list) != 3 || !list[0].Known || !list[0].First.IsZero() || !list[0].Last.IsZero() {
+	list := devices(t, store, start)
+	if len(list) != 4 {
 		t.Fatalf("Devices() = %+v", list)
 	}
-	for token, want := range map[string]bool{"laptop": true, "phone": true} {
-		if device := signIn(t, store, "alex", token, "", start); device.Known != want || !device.First.IsZero() {
-			t.Errorf("%s = %+v", token, device)
+	for _, device := range list {
+		if ids, err := store.ProviderSessions(t.Context(), device.ID); !device.Known || !device.First.IsZero() || !device.Last.Equal(start) || len(device.Sessions) != 1 || err != nil || !slices.Equal(ids, []string{""}) {
+			t.Errorf("device = %+v, %q, %v", device, ids, err)
 		}
 	}
-	if stranger := signIn(t, store, "alex", "stranger", "", start); stranger.Known {
-		t.Error("there is more place than for the devices from before")
+	// The session has ended in the meantime, but the browser still has its cookie.
+	later := start.Add(3 * time.Hour)
+	signInAt(t, store, "example.dev", "sam", "new", "", "", later)
+	laptop := signInAt(t, store, "example.dev", "alex", "a", "laptop", "", later)
+	if !laptop.Known || !laptop.First.IsZero() {
+		t.Errorf("the laptop = %+v", laptop)
 	}
-	// The place ends with the session.
-	if device := signIn(t, store, "sam", "new", "", start.Add(2*time.Hour)); !device.Known || device.First.IsZero() {
-		t.Errorf("the first device after the sessions from before = %+v", device)
+	if again := signInAt(t, store, "example.dev", "alex", "a", "laptop at photos", photos, later); again.ID != laptop.ID {
+		t.Errorf("the laptop at an app = %+v", again)
 	}
-	if device := signIn(t, store, "sam", "stranger", "", start.Add(2*time.Hour)); device.Known {
-		t.Error("the place outlives the session")
+	for _, replaced := range []string{"", "laptop", "tablet"} {
+		if stranger := signInAt(t, store, "example.dev", "alex", "stranger"+replaced, replaced, "", later); stranger.Known {
+			t.Errorf("a browser with the session %q takes the place of another one", replaced)
+		}
+	}
+	if phone := signInAt(t, store, "example.dev", "alex", "b", "phone", photos, later); !phone.Known || phone.ID == laptop.ID {
+		t.Errorf("the phone = %+v", phone)
+	}
+}
+
+// A browser that takes over what it had before is one line, and not one for each address.
+func TestReplacedSession(t *testing.T) {
+	store, _ := open(t)
+	old := signIn(t, store, "alex", "before", "photos.example.dev", start)
+	id := devices(t, store, start)[0].Sessions[0].ID
+	laptop := signIn(t, store, "alex", "laptop", "", start)
+	signInAt(t, store, "example.dev", "alex", "laptop", id, "", start.Add(time.Minute))
+	if list := devices(t, store, start.Add(time.Minute)); len(list) != 1 || list[0].ID != laptop.ID || len(list[0].Sessions) != 3 {
+		t.Errorf("Devices() = %+v, was %s", list, old.ID)
 	}
 }

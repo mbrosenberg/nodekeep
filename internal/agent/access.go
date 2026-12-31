@@ -196,8 +196,11 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	token, now := rand.Text()+rand.Text(), time.Now()
 	lifetime, idle := limits(host)
 	session := store.Session{ID: hashToken(token), Host: host, User: user, IdleAt: now.Add(idle), ExpiresAt: now.Add(lifetime)}
-	device, err := s.Store.CreateSession(ctx, session, s.device(ctx, req.Msg, provider), now)
+	device, err := s.device(ctx, req.Msg, provider)
 	if err != nil {
+		return nil, err
+	}
+	if device, err = s.Store.CreateSession(ctx, session, device, now); err != nil {
 		return nil, err
 	}
 	title, detail := "Signed in", describe(device)+"."
@@ -206,6 +209,10 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	}
 	if !device.Known {
 		detail += " Nobody has seen this device before."
+		select {
+		case s.strangers <- struct{}{}:
+		default: // Somebody is about to look already.
+		}
 	}
 	s.record(ctx, user, title, detail)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_PEOPLE)

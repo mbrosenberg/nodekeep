@@ -248,17 +248,17 @@ func (h *Handler) callback(w http.ResponseWriter, r *http.Request, host string) 
 		h.fail(w, r, host, err)
 		return
 	}
-	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{
-		IdToken: token, Nonce: a.Nonce, Host: host, Address: addressOf(r), Tunnel: throughTunnel(r), UserAgent: userAgent(r), DeviceToken: device,
-	}))
-	if err != nil {
-		h.fail(w, r, host, err)
-		return
-	}
 	name, target := sessionCookie, a.ReturnTo
 	if host != "" {
 		// Traefik reads a path alone as one of this server, which no browser can reach.
 		name, target = visitCookie, "https://"+host+a.ReturnTo
+	}
+	response, err := h.agent.SignIn(r.Context(), connect.NewRequest(&nodekeepv1.SignInRequest{
+		IdToken: token, Nonce: a.Nonce, Host: host, Address: addressOf(r), Tunnel: throughTunnel(r), UserAgent: userAgent(r), DeviceToken: device, ReplacedToken: h.cookie(r, name),
+	}))
+	if err != nil {
+		h.fail(w, r, host, err)
+		return
 	}
 	h.setCookie(w, name, response.Msg.GetSessionToken(), response.Msg.GetExpireTime().AsTime().Sub(h.now()))
 	http.Redirect(w, r, target, http.StatusSeeOther)

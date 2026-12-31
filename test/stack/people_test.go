@@ -203,7 +203,7 @@ func TestPeople(t *testing.T) {
 	if robin.GetName() != "Robin Exämple" || !slices.Equal(robin.GetGroups(), []string{"family", "good-friends"}) || len(robin.GetPasskeys()) != 0 {
 		t.Fatalf("person = %v", robin)
 	}
-	s.People.AddPasskey(robin.GetId())
+	s.People.AddPasskey(robin.GetId(), "Laptop")
 	other := open(t, s, fake.Person{Subject: robin.GetId()})
 	other.visit("/auth/login")
 	mine, err := other.api.ListMyApps(t.Context(), connect.NewRequest(&nodekeepv1.ListMyAppsRequest{}))
@@ -297,7 +297,7 @@ func TestLastAdministrator(t *testing.T) {
 	}
 
 	// Each of two plans takes one of the last two passkeys.
-	s.People.AddPasskey(alex.GetId())
+	s.People.AddPasskey(alex.GetId(), "Laptop")
 	first := b.plan(removePasskey)
 	second := b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePasskey{RemovePasskey: &nodekeepv1.RemovePasskey{PersonId: alex.GetId(), PasskeyId: b.somebody("alex").GetPasskeys()[1].GetId()}}})
 	id := b.begin(first)

@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"net/http"
-	"net/netip"
 	"slices"
 	"time"
 
@@ -70,11 +69,11 @@ func (s *service) noteRefused(ctx context.Context, request attack.Request) error
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(home, func(network string) bool { return netip.MustParsePrefix(network).Contains(request.Address) }) {
+		if homenet.In(request.Address, home) {
 			return nil // Somebody at home who may not open the app.
 		}
 	}
-	if internet, err := s.onInternet(ctx, request.Host); err != nil || internet {
+	if _, home, err := s.homeAddress(ctx, request.Host); err != nil || !home {
 		return err
 	}
 	*at = request.Time
@@ -85,18 +84,21 @@ func (s *service) noteRefused(ctx context.Context, request attack.Request) error
 	return s.Store.ForgetFacts(ctx, factRefused, request.Time.Add(-refusedTime))
 }
 
-// onInternet reports whether an address is there for everyone on the internet. It is so for one
-// that Nodekeep does not know, because nobody has decided that it is for home.
-func (s *service) onInternet(ctx context.Context, host string) (bool, error) {
+// homeAddress returns where an address leads to, and whether it is for home only. It is not for one
+// that Nodekeep does not know.
+func (s *service) homeAddress(ctx context.Context, host string) (platform.Route, bool, error) {
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
-		return false, err
+		return platform.Route{}, false, err
 	}
 	routes, err := s.Platform.Routes(ctx)
 	if err != nil {
-		return false, err
+		return platform.Route{}, false, err
 	}
-	all := slices.Concat(settings.Routes(routes), routes)
-	i := slices.IndexFunc(all, func(route platform.Route) bool { return route.Host == host })
-	return i < 0 || all[i].Internet, nil
+	for _, route := range slices.Concat(settings.Routes(routes), routes) {
+		if route.Host == host {
+			return route, !route.Internet, nil
+		}
+	}
+	return platform.Route{}, false, nil
 }

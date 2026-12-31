@@ -21,6 +21,8 @@ message SignInRequest {
   string user_agent = 6;
   // By which Nodekeep recognizes the browser. It stays the same for a long time.
   string device_token = 7 [debug_redact = true];
+  // The session that the browser has had at the same address until now, if it still has the token.
+  string replaced_token = 8 [debug_redact = true];
 }
 
 message SignInResponse {

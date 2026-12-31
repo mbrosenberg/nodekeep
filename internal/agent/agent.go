@@ -116,7 +116,9 @@ type service struct {
 	// goesBack tells that the version from before is about to come back.
 	goesBack atomic.Bool
 	watch    watch
-	answers  answers
+	// strangers gets something when somebody has signed in from a new device.
+	strangers chan struct{}
+	answers   answers
 }
 
 // Server answers calls.
@@ -131,8 +133,7 @@ type Server struct {
 	WatchOutgoing func(context.Context) error
 	// WatchVisitors blocks who attacks an app, for as long as Traefik runs.
 	WatchVisitors func(context.Context) error
-	// HoldVPN leads the devices of the VPN to the address that the node has today, and lets Traefik
-	// see which one it is.
+	// HoldVPN leads the devices of the VPN to the address that the node has today.
 	HoldVPN func(context.Context) error
 	// FollowAddress goes back to the address from before if the node does not work with
 	// another one, and tells the platform about an address that the router has given.
@@ -145,6 +146,8 @@ type Server struct {
 	FindRelease func(context.Context) error
 	// WatchNode sends messages about what has happened.
 	WatchNode func(context.Context) error
+	// FollowStrangers sends a message as soon as somebody signs in from a new device.
+	FollowStrangers func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 }
@@ -152,7 +155,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now()}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), strangers: make(chan struct{}, 1)}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -188,7 +191,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.HoldVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

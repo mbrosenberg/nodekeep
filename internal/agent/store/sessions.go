@@ -160,15 +160,23 @@ func (s *Store) DeleteSessionsOn(ctx context.Context, device string) ([]string, 
 	return s.deleteSessions(ctx, "device", "id", device)
 }
 
-// deleteSessions removes the sessions, and the unknown devices, that have a value in a column.
+func scanID(scan func(...any) error) (id string, err error) {
+	err = scan(&id)
+	return id, err
+}
+
+// deleteSessions removes the sessions, and the unknown devices, that have a value in a column. Those
+// at the identity provider have to end before.
 func (s *Store) deleteSessions(ctx context.Context, ofSession, ofDevice, value string) (ids []string, err error) {
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
-		ids, err = query(ctx, tx, func(scan func(...any) error) (id string, err error) { return id, scan(&id) }, `DELETE FROM sessions WHERE `+ofSession+` = ? RETURNING id`, value)
+		ids, err = query(ctx, tx, scanID, `DELETE FROM sessions WHERE `+ofSession+` = ? RETURNING id`, value)
 		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM devices WHERE known = 0 AND `+ofDevice+` = ?`, value)
-		return err
+		return execute(ctx, tx,
+			statement{`DELETE FROM provider_sessions WHERE device IN (SELECT id FROM devices WHERE ` + ofDevice + ` = ?)`, []any{value}},
+			statement{`DELETE FROM devices WHERE known = 0 AND ` + ofDevice + ` = ?`, []any{value}},
+		)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("delete sessions: %w", err)

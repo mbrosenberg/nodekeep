@@ -108,7 +108,7 @@ function AddressActions({ address: { route } }: { address: Address }) {
   return (
     <Actions>
       {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
-      {route.app && <ButtonLink word="Change" aria-label={`Change ${host}`} to="/routing/address" search={{ host }} />}
+      {route.app ? <ButtonLink word="Change" label={`Change ${host}`} to="/routing/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/routing/domain" />}
       {route.app && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
     </Actions>
   )
@@ -136,17 +136,20 @@ export function AddressPage() {
 }
 
 /** Who could not open an address because it is for home only, and what to do about it. */
-function Refusals({ address: { tunnelTime, containerTime } }: { address: Address }) {
+export function Refusals({ address: { route, title, tunnelTime, containerTime } }: { address: Address }) {
+  const isApp = !!route?.app
+  const open = isApp ? 'turn on “Reachable from the internet”' : 'turn on “Open Nodekeep from the internet”'
+  const name = isApp ? 'this address' : `the address of ${title}`
   return (
     <>
       {tunnelTime && (
         <Note tone="high" title={`Somebody came through a tunnel ${when(tunnelTime)}, and was refused`}>
-          A tunnel leads from the internet to this address, which is for home only. Remove the address from the tunnel. If everyone should reach it there, turn on “Reachable from the internet”.
+          A tunnel leads from the internet to {name}, which is for home only. Remove the address from the tunnel. If everyone should reach it there, {open}. A VPN that runs in a container looks like a tunnel too: use the VPN of Nodekeep instead.
         </Note>
       )}
       {containerTime && (
-        <Note tone="high" title={`A container of this node asked for this address ${when(containerTime)}, and was refused`}>
-          Containers are not at home, because a tunnel can end in one. If an app needs this one, let it use the name of the container instead, or turn on “Reachable from the internet”.
+        <Note tone="high" title={`A container of this node asked for ${name} ${when(containerTime)}, and was refused`}>
+          Containers are not at home, because a tunnel can end in one. If an app needs this one, {isApp && 'let it use the name of the container instead, or '}{open}.
         </Note>
       )}
     </>
