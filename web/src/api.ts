@@ -13,6 +13,10 @@ let used = Date.now()
 for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(event, () => (used = Date.now()), { passive: true })
 
 let loaded: string | undefined
+let held = false
+
+/** Says whether the page has to stay as it is, because it does something that would end with it. */
+export const holdPage = (hold: boolean) => (held = hold)
 
 /** Tells whether somebody uses the page. */
 const attend: Interceptor = (next) => (request) => {
@@ -25,7 +29,7 @@ const watch: Interceptor = (next) => async (request) => {
   const response = await next(request)
   const version = response.header.get('Nodekeep-Version') ?? undefined
   loaded ??= version
-  if (version && version !== loaded) window.location.reload()
+  if (version && version !== loaded && !held) window.location.reload()
   return response
 }
 
@@ -35,7 +39,7 @@ export const api = connect(false, attend, watch)
 export const files = connect(true, attend, watch)
 /**
  * For files that somebody adds. That can take hours in which nobody touches the page, and the
- * session must not end meanwhile. An update of Nodekeep must not load the page again either.
+ * session must not end meanwhile.
  */
 export const uploading = connect(true)
 

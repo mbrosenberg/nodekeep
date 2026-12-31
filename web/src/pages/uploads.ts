@@ -1,7 +1,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { useSyncExternalStore } from 'react'
-import { isSignedOut, messageOf, queries, uploading } from '../api'
+import { holdPage, isSignedOut, messageOf, queries, uploading } from '../api'
 import { type At, toPath } from './file-path'
 
 /** A file of the browser, with the folders in front of its name if it comes with them. */
@@ -137,9 +137,11 @@ export class Uploads {
   private async work() {
     if (this.working) return
     this.working = true
+    holdPage(true)
     window.addEventListener('beforeunload', warn)
     for (let next = this.next(); next; next = this.next()) await this.send(next)
     window.removeEventListener('beforeunload', warn)
+    holdPage(false)
     this.working = false
   }
 
