@@ -477,7 +477,7 @@ test('shows an app that waits for its repair after an interruption', async ({ pa
     const response = await route.fetch()
     const answer = await response.json()
     const photos = answer.apps.find((app: { name: string }) => app.name === 'photos')
-    photos.interruption = { runId: 'a', runTitle: 'Restore Photos from today, 08:00', problem: 'The disk “USB disk backup” cannot be used. Is it connected?', nextTime, incomplete: true }
+    photos.interruption = { runTitle: 'Restore Photos from today, 08:00', problem: 'The disk “USB disk backup” cannot be used. Is it connected?', nextTime, incomplete: true }
     photos.containers = []
     await route.fulfill({ response, json: answer })
   })

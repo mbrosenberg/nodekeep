@@ -8,7 +8,7 @@ export const useSecurity = (enabled = true) => useCall(['security'], (signal) =>
 export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
 /** What can be scanned, with numbers of vulnerabilities. */
-export const useScanTargets = () => useCall(['security', 'targets'], (signal) => api.listScanTargets({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+export const useScanTargets = () => useSecuritySummary()
 
 /** What was scanned of some containers. */
 export const useTargetsOf = (containers: string[]) => targetsOf(useScanTargets().data?.targets ?? [], containers)

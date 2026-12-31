@@ -556,18 +556,6 @@ func imagePatches(image *target, newer newerImage) []*patch {
 	return patches
 }
 
-func (s *service) ListScanTargets(ctx context.Context, _ *connect.Request[nodekeepv1.ListScanTargetsRequest]) (*connect.Response[nodekeepv1.ListScanTargetsResponse], error) {
-	view, err := s.security(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response := &nodekeepv1.ListScanTargetsResponse{}
-	for _, target := range view.targets {
-		response.Targets = append(response.Targets, target.proto())
-	}
-	return connect.NewResponse(response), nil
-}
-
 // totals sums up all targets. A vulnerability that is in several places counts once.
 func (v *securityView) totals() *nodekeepv1.SecurityTotals {
 	totals, patched := &nodekeepv1.SecurityTotals{}, map[string]bool{}
