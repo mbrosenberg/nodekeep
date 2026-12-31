@@ -459,37 +459,41 @@ func loginFor(target *backup.Target, login backup.Login, places backupPlaces) (b
 }
 
 func (s *service) planNoTarget(user store.User, before backupPlaces, second bool) (*change.Plan, error) {
+	id := change.NewID()
+	thing := &keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_BACKUP_PLACE, Counted: true, Backups: &keptPlace{Second: before.second}}
+	hidden := keptSecrets{Second: before.secondLogin}
+	var plan *change.Plan
+	title := "Forget the second place"
 	if second {
 		if before.second == nil {
 			return nil, fault.New("There is no second place to remove.")
 		}
-		plan := placePlan("Remove the second place for backups")
-		plan.Differences = differences([3]string{"Copies go to", before.second.Title(), "Nowhere"})
+		thing.Title = before.second.Title()
+		plan = placePlan("Remove the second place for backups")
+		plan.Differences = differences([3]string{"Copies go to", thing.Title, "Nowhere"})
 		plan.Summary = "The backups are only at " + before.first.Title() + " from now on. The copies that exist stay where they are."
-		plan.Steps = []change.Step{{Title: "Forget the second place", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
-			return s.Backups.SetSecond(ctx, user.Actor(), nil, backup.Login{})
-		}, Undo: func(ctx context.Context, _ *change.Run) error {
-			return s.Backups.SetSecond(ctx, user.Actor(), before.second, before.secondLogin)
-		}}}
-		return plan, nil
+	} else {
+		if before.first == nil {
+			return nil, fault.New("There are no backups to stop.")
+		}
+		title, thing.Title = "Forget where the backups go", before.first.Title()
+		thing.Backups.First, hidden.First = before.first, before.firstLogin
+		plan = placePlan("Turn off backups")
+		plan.Differences = differences([3]string{"Backups go to", thing.Title, "Nowhere"})
+		if before.second != nil {
+			plan.Differences = append(plan.Differences, differences([3]string{"Copies go to", before.second.Title(), "Nowhere"})...)
+		}
+		plan.Warnings = []string{"Nobody can bring back what gets lost from now on. The backups that exist stay where they are."}
+		plan.Summary = "Nodekeep makes no backups any more."
 	}
-	if before.first == nil {
-		return nil, fault.New("There are no backups to stop.")
-	}
-	plan := placePlan("Turn off backups")
-	plan.Differences = differences([3]string{"Backups go to", before.first.Title(), "Nowhere"})
-	if before.second != nil {
-		plan.Differences = append(plan.Differences, differences([3]string{"Copies go to", before.second.Title(), "Nowhere"})...)
-	}
-	plan.Warnings = []string{"Nobody can bring back what gets lost from now on. The backups that exist stay where they are."}
-	plan.Summary = "Nodekeep makes no backups any more."
-	plan.Steps = []change.Step{{Title: "Forget where the backups go", Check: s.samePlaces(before), Do: func(ctx context.Context, _ *change.Run) error {
-		return s.Backups.SetTarget(ctx, user.Actor(), nil, backup.Login{})
-	}, Undo: func(ctx context.Context, run *change.Run) error {
-		err := errors.Join(s.Backups.SetTarget(ctx, user.Actor(), before.first, before.firstLogin), s.Backups.SetSecond(ctx, user.Actor(), before.second, before.secondLogin))
-		s.readBackups(ctx, run)
-		return err
-	}}}
+	step := s.keptStep(user, title, id, thing, func(context.Context, *change.Run) (*keptSecrets, error) { return &hidden, nil }, func(ctx context.Context, _ *change.Run) error {
+		if err := s.placeAside(ctx, user, *thing.Backups); err != nil {
+			return err
+		}
+		return s.isKept(ctx, id, thing)
+	})
+	step.Check = s.samePlaces(before)
+	plan.Undo, plan.Locks, plan.Steps = restoreKept(id), append(plan.Locks, keptLock(id)), []change.Step{step}
 	return plan, nil
 }
 

@@ -89,6 +89,8 @@ type uploads struct {
 	busy map[string]bool
 	// recording is locked while files go into the history, so that nobody records one twice.
 	recording sync.Mutex
+	// replacing is locked while one of them sets the file aside that it replaces.
+	replacing sync.Mutex
 	// telling is set while the open pages are about to hear of new files.
 	telling atomic.Bool
 
@@ -439,6 +441,11 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 		if u.Replace {
 			if _, u.Replaces, err = p.Find(path.Join(folder, u.Name)); err != nil {
 				return err
+			}
+			if u.Replaces {
+				if err := s.keepReplaced(ctx, p, folder, u); err != nil {
+					return err
+				}
 			}
 		}
 		if err := p.Settle(folder, draftOf(id), u.Name, u.Replace, u.Changed, func(final string) error {

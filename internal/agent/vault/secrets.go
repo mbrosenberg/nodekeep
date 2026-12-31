@@ -20,6 +20,7 @@ const (
 	mount         = "secret"
 	maxVersions   = 20
 	accessPrefix  = "access-"
+	keptPrefix    = "removed-"
 )
 
 // App returns the path of the secret of an app.
@@ -30,6 +31,9 @@ func Service(name string) string { return ref(ScopePlatform, name) }
 
 // Access returns the path of the credentials with which an app itself asks OpenBao.
 func Access(app string) string { return ref(ScopePlatform, accessPrefix+app) }
+
+// Kept returns the path of what a removed thing needs to come back. id is that of the thing.
+func Kept(id string) string { return ref(ScopePlatform, keptPrefix+id) }
 
 // DataPath returns where OpenBao has the values of a secret.
 func DataPath(path string) string { return mount + "/data/" + path }
@@ -58,8 +62,8 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, name := range data.Keys {
-			// The credentials of apps are not secrets of the user.
-			if path := ref(scope, name); checkPath(path) == nil && !strings.HasPrefix(path, Access("")) {
+			// The credentials of apps are not secrets of the user, and what was removed is not there for them.
+			if path := ref(scope, name); checkPath(path) == nil && !strings.HasPrefix(path, Access("")) && !strings.HasPrefix(path, Kept("")) {
 				paths = append(paths, path)
 			}
 		}

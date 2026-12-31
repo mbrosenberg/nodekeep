@@ -40,7 +40,7 @@ func (s *service) registerPeople() {
 	s.Changes.Handle("remove_group", s.planRemoveGroup)
 }
 
-// directory is everyone in Pocket ID.
+// directory is everyone in Pocket ID, without those whom somebody has removed.
 type directory struct {
 	people []pocketid.User
 	groups []pocketid.Group
@@ -52,6 +52,11 @@ func (s *service) directory(ctx context.Context) (directory, error) {
 		return directory{}, err
 	}
 	groups, err := s.Platform.People.Groups(ctx)
+	if err != nil {
+		return directory{}, err
+	}
+	removed, _, err := s.removedPeople(ctx)
+	people = slices.DeleteFunc(people, func(user pocketid.User) bool { return removed[user.ID] != "" })
 	return directory{people, groups}, err
 }
 
@@ -158,6 +163,15 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 			person.Passkeys = append(person.Passkeys, &nodekeepv1.Passkey{Id: passkey.ID, Name: passkey.Name, CreateTime: timestamppb.New(passkey.CreatedAt)})
 		}
 		response.People = append(response.People, person)
+	}
+	_, things, err := s.removedPeople(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for id, thing := range things {
+		if thing.Person != nil && s.Changes.Running(thing.Run) == nil {
+			response.People = append(response.People, thing.Person.toProto(id, thing))
+		}
 	}
 	for _, group := range all.groups {
 		item := groupToProto(group)
@@ -429,32 +443,6 @@ func (s *service) passkeyLink(ctx context.Context, run *change.Run, id, name str
 	return err
 }
 
-func (s *service) planRemovePerson(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	all, user, err := s.findPerson(ctx, c.GetRemovePerson().GetId())
-	if err != nil {
-		return nil, err
-	}
-	person := all.toProto(user)
-	// Nobody finds the sessions of somebody whom Pocket ID does not know any more, so they
-	// have to end before, whatever happens afterwards.
-	plan, err := peoplePlan(ctx, "Remove "+person.Name, person.Name+" cannot sign in any more.", s.samePerson(person, nil, ""),
-		change.Step{Title: "End their sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.deleteSessions(ctx, user.ID) }},
-		change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
-			if err := s.Platform.People.DeleteUser(ctx, user.ID); err != nil {
-				return err
-			}
-			// They can have signed in again in between.
-			ctx = context.WithoutCancel(ctx)
-			return errors.Join(s.deleteSessions(ctx, user.ID), s.Store.ForgetDevicesOf(ctx, user.ID))
-		}})
-	if err != nil {
-		return nil, err
-	}
-	plan.Final, plan.Differences = true, personDifferences(all, person, nil)
-	plan.Warnings = []string{"This cannot be undone. An app does not know " + person.Name + " any more, even if you add them again."}
-	return plan, nil
-}
-
 func (s *service) planMakePasskeyLink(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	key := c.GetMakePasskeyLink().GetPerson()
 	if key == "" {
@@ -562,47 +550,5 @@ func (s *service) planAddGroup(ctx context.Context, _ store.User, c *nodekeepv1.
 		return nil, err
 	}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveGroup{RemoveGroup: &nodekeepv1.RemoveGroup{Name: name}}}
-	return plan, nil
-}
-
-func (s *service) planRemoveGroup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	name := c.GetRemoveGroup().GetName()
-	if name == platform.AdminGroup {
-		return nil, fault.New("Nodekeep needs this group.")
-	}
-	all, err := s.directory(ctx)
-	if err != nil {
-		return nil, err
-	}
-	group, err := all.group(name)
-	if err != nil {
-		return nil, err
-	}
-	members := 0
-	for _, user := range all.people {
-		if slices.Contains(all.groupsOf(user), name) {
-			members++
-		}
-	}
-	plan, err := peoplePlan(ctx, "Remove the group "+group.Title, "There is no group "+group.Title+" any more.", func(ctx context.Context) error {
-		routes, err := s.Platform.Routes(ctx)
-		if err != nil {
-			return err
-		}
-		for _, route := range routes {
-			if slices.Contains(route.Groups, name) {
-				return fault.Newf("%s can open %s. Change that address first.", group.Title, route.Host)
-			}
-		}
-		return nil
-	}, change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(s.Platform.People.DeleteGroup(ctx, group.ID), s.updateSessions(ctx))
-	}})
-	if err != nil {
-		return nil, err
-	}
-	plan.Locks = append(plan.Locks, networkLock) // An address could begin to use it.
-	plan.Differences = differences([3]string{"Members", text.Count(members, "person", "people"), ""})
-	plan.Final = members > 0
 	return plan, nil
 }

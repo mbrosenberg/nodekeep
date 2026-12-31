@@ -756,6 +756,19 @@ func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodeke
 	plan := diskPlan("Remove the disk "+name, name)
 	plan.Summary = "The node does not use the disk any more. Its files stay on it."
 	plan.Differences = differences([3]string{"Folder", system.DiskFolder(name), ""})
+	things, err := s.kept(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var titles []string
+	for _, thing := range things {
+		if slices.ContainsFunc(thing.moves(), func(move keptMove) bool { return move.Disk == name }) {
+			titles = append(titles, thing.Title)
+		}
+	}
+	if slices.Sort(titles); len(titles) > 0 {
+		plan.Warnings = []string{text.List(titles) + " " + verb(titles, "is", "are") + " removed, and kept on this disk for now. To bring that back, use the disk again within the 7 days."}
+	}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_UseDisk{UseDisk: &nodekeepv1.UseDisk{Name: name, Content: &nodekeepv1.UseDisk_Keep{Keep: disk.UUID}}}}
 	plan.Steps = []change.Step{{Title: "Unmount it", Do: func(ctx context.Context, run *change.Run) error {
 		if err := s.forgetDisk(ctx, user, name, disk); err != nil {

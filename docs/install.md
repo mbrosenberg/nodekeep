@@ -205,7 +205,7 @@ If the node cannot mount a disk although it is connected, its file system is dam
 
 **To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead. If Nodekeep still has [an old copy](#move-data-to-another-disk) of the data of an app, the list offers `Go back` as well.
 
-`Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it. Remove a disk before you disconnect it.
+`Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it, also what Nodekeep keeps there after you have removed it from an app. Remove a disk before you disconnect it.
 
 If a USB disk does not appear at all, look under **Security → Hardening** for `No USB disks`. This rule keeps them out.
 

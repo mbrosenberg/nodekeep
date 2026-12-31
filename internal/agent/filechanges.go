@@ -553,53 +553,6 @@ func (s *service) endMovesIn(ctx context.Context, folder string) error {
 	return nil
 }
 
-func (s *service) planRemoveFiles(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	request := c.GetRemoveFiles()
-	names := request.GetNames()
-	if err := checkNames(names); err != nil {
-		return nil, err
-	}
-	p, folder, err := s.openPlace(ctx, request.GetFrom())
-	if err != nil {
-		return nil, err
-	}
-	defer p.close()
-	if err := s.mayTake(ctx, p, folder, names); err != nil {
-		return nil, err
-	}
-	from := p.path(folder)
-	var paths []string
-	for _, name := range names {
-		paths = append(paths, path.Join(folder, name))
-	}
-	plan := changeFiles("Remove "+titleOfNames(names)+" from "+p.name(folder), text.Capitalize(titleOfNames(names))+" removed.", p.locks(paths...)...)
-	if len(names) == 1 {
-		plan.Summary = names[0] + " is removed."
-	}
-	remove := func(ctx context.Context, p *place, name string) error { return p.Remove(ctx, name) }
-	if request.GetEmpty() {
-		remove = func(_ context.Context, p *place, name string) error { return p.RemoveEmpty(name) }
-	} else {
-		plan.Final = true
-		plan.Warnings = []string{amountOf(ctx, p, paths)}
-	}
-	plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
-		logNames(run, names)
-		return s.withPlace(ctx, from, func(p *place) error {
-			if err := s.mayTake(ctx, p, folder, names); err != nil {
-				return err
-			}
-			for _, name := range paths {
-				if err := remove(ctx, p, name); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-	}}}
-	return plan, nil
-}
-
 // amountOf says how much is deleted. It does not wait long for a number.
 func amountOf(ctx context.Context, p *place, names []string) string {
 	ctx, cancel := context.WithTimeout(ctx, measureTimeout)

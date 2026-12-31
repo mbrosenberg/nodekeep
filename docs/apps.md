@@ -263,7 +263,7 @@ PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves t
 
 If a step fails, or the power, the app runs with the old version and the old data again.
 
-**The old data stays** in its volume, such as `shop_db` next to the new `shop_db_18`. `Undo` goes back to it. What the app has saved since the update is lost then, so Nodekeep asks before. When you are sure that all works, press `Remove` on the page of the app. After that, only a backup goes back.
+**The old data stays** in its volume, such as `shop_db` next to the new `shop_db_18`. `Undo` goes back to it. What the app has saved since the update is not in it, and stays for 7 days in case you need it. When you are sure that all works, press `Remove` on the page of the app. After 7 days, only a backup goes back.
 
 What to know:
 
@@ -321,10 +321,10 @@ Docker makes the folder on the first start. Put your files into it under [Files]
 
 **Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Docker → Volumes**.
 
-- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name.
+- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name. Nodekeep keeps the replaced file for 7 days.
 - **`Download`** saves one file as it is, and a folder or several files as a ZIP file.
 - **`Move`** takes what you have chosen along. Open the folder where it belongs, also on another disk or in another app, and press `Move` there.
-- **`Remove`** is final. Only a backup brings the files back.
+- **`Remove`** takes files and folders away. For 7 days, `Undo` brings them back. Until then, they take as much space as before.
 - **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back if its folder is still there, and the data of the app has not moved to another disk since. `Write text` makes a new one.
 
 A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`. If you move files from the folder of one app to that of another, those of the first app belong to the second one after that. Files of other users keep theirs, and so does everything if some of it belongs to the second app already.
@@ -332,6 +332,12 @@ A new file or folder belongs to the user that has the folder around it. An app t
 Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, press `Stop` on the page first. The folder of the backups never changes here, and a folder that an app uses stays as long as the app uses it. [`Move data`](install.md#move-data-to-another-disk) brings it to another disk. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
 
 The history says who has added, changed, moved, removed, and downloaded what. If several files have moved or are gone, the page of the run names each of them.
+
+## Remove an app
+
+`Remove` on the page **Configuration** of an app takes away its containers and its addresses. Its volumes and secrets stay, and an app with the same name uses them again. With **Remove its data and secrets too**, they go as well.
+
+In both cases, `Undo` on the page of the run brings the app back, with all that has gone. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups.
 
 ## When an app does not start
 

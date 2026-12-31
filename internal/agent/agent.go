@@ -209,6 +209,7 @@ func NewServer(opts Options) *Server {
 	s.registerSignOn()
 	s.registerTerminal()
 	s.registerDocker()
+	s.registerKept()
 	s.registerFiles()
 	s.registerSecurity()
 	s.registerHardening()

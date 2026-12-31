@@ -288,13 +288,7 @@ func (s *service) registerSecrets() {
 			return addValues(values, request.GetValues())
 		})
 	})
-	s.Changes.Handle("remove_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		request := c.GetRemoveSecret()
-		return s.planSecrets(ctx, request.GetPath(), "Remove "+request.GetName(), func(values map[string]string) error {
-			delete(values, request.GetName())
-			return nil
-		})
-	})
+	s.Changes.Handle("remove_secret", s.planRemoveSecret)
 	s.Changes.Handle("restore_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreSecret()
 		title := cmp.Or(request.GetName(), "the secrets")

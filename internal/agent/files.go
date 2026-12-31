@@ -514,7 +514,7 @@ func (p *place) hasFolder(name string) error {
 	return err
 }
 
-func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planChangeFile(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetChangeFile()
 	p, name, err := s.openPlace(ctx, &nodekeepv1.FilePath{Volume: request.GetVolume(), Folder: request.GetFolder(), Path: request.GetPath()})
 	if err != nil {
@@ -587,17 +587,18 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		if !exists {
 			return nil, fault.Missing("There is no such file.")
 		}
+		if size > maxCopy {
+			return s.planRemoveFiles(ctx, user, &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveFiles{RemoveFiles: &nodekeepv1.RemoveFiles{From: p.path(path.Dir(name)), Names: []string{base}}}})
+		}
 		plan.Title, plan.Summary = "Remove "+base+" from "+folder, base+" is removed."
 		write = func(ctx context.Context, p *place) error { return p.Remove(ctx, name) }
 	default:
 		return nil, fault.New("The request does not say what to do with the file.")
 	}
-	keep := exists && size <= maxCopy
-	if exists && !keep {
-		plan.Final = true
-		plan.Warnings = append(plan.Warnings, "The file is too large to keep a copy of it. Only a backup can bring it back.")
+	if size > maxCopy {
+		return nil, fault.Newf("%s has more than %s, which is too much to keep a copy of it. Remove it first, and add the new one then.", base, text.Size(maxCopy))
 	}
-	if keep {
+	if exists {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Keep a copy for 30 days", Do: func(ctx context.Context, run *change.Run) error {
 			return s.withPlace(ctx, target, func(p *place) error { return s.keep(p, name, run) })
 		}})
@@ -620,16 +621,13 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 			begun = true
 			return write(ctx, p)
 		}); err != nil {
-			if keep && !begun { // Nobody needs the copy of a file that is as it was.
+			if exists && !begun { // Nobody needs the copy of a file that is as it was.
 				_ = os.Remove(filepath.Join(s.copies(), run.ID()))
 			}
 			return err
 		}
-		if exists && !keep {
-			return nil
-		}
 		undo := &nodekeepv1.ChangeFile{Volume: target.GetVolume(), Folder: target.GetFolder(), Path: name, To: &nodekeepv1.ChangeFile_Remove{Remove: true}}
-		if keep {
+		if exists {
 			undo.To = &nodekeepv1.ChangeFile_CopyRunId{CopyRunId: run.ID()}
 		}
 		run.SetUndo(&nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeFile{ChangeFile: undo}})
