@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,8 +22,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/sshd"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/choices"
@@ -126,6 +129,48 @@ func (s *service) neededRules(ctx context.Context) ([]firewall.Rule, error) {
 	rules := []firewall.Rule{web, {ID: "dns", Title: "Names at home", Ports: []firewall.Range{{From: 53, To: 53}}, Source: firewall.Home}}
 	if len(ssh) > 0 {
 		rules = append(rules, firewall.Rule{ID: "ssh", Title: "SSH", Ports: ssh, Protocol: "tcp", Source: firewall.Home, Limited: true})
+	}
+	visits, err := s.visitRules(ctx, routes)
+	return append(rules, visits...), err
+}
+
+// visitRules let Traefik, and nobody else, go to the ports of apps that use the network of the node.
+// There are none while Docker does not answer, because no container runs then.
+func (s *service) visitRules(ctx context.Context, routes []platform.Route) ([]firewall.Rule, error) {
+	routes, err := s.Platform.Situate(ctx, routes)
+	if errors.Is(err, docker.ErrUnavailable) {
+		return nil, nil
+	}
+	if err != nil || !slices.ContainsFunc(routes, func(r platform.Route) bool { return r.OnNode }) {
+		return nil, err
+	}
+	traefik, err := s.Docker.Named(ctx, platform.Traefik)
+	if errors.Is(err, docker.ErrNotFound) || errors.Is(err, docker.ErrUnavailable) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var from []netip.Addr
+	for _, network := range traefik.Networks {
+		from = append(from, slices.DeleteFunc(slices.Clone(network.Addresses), netip.Addr.Is6)...)
+	}
+	if len(from) == 0 { // It starts at the moment, and FollowNetworks sees when it has an address.
+		return nil, nil
+	}
+	slices.SortFunc(from, netip.Addr.Compare)
+	from = slices.Compact(from)
+	hosted, err := s.Apps.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rules []firewall.Rule
+	for _, route := range routes {
+		id, port := "visits"+strconv.Itoa(route.Port), uint16(route.Port) //nolint:gosec // A port.
+		if !route.OnNode || slices.ContainsFunc(rules, func(rule firewall.Rule) bool { return rule.ID == id }) {
+			continue
+		}
+		rules = append(rules, firewall.Rule{ID: id, Title: "Visitors of " + targetTitle(route, hosted), Ports: []firewall.Range{{From: port, To: port}}, Protocol: "tcp", Source: firewall.Containers, From: from})
 	}
 	return rules, nil
 }
@@ -290,6 +335,9 @@ var (
 func ruleToProto(rule firewall.Rule) *nodekeepv1.FirewallRule {
 	item := &nodekeepv1.FirewallRule{
 		Id: rule.ID, Title: rule.Title, Block: rule.Block, Ports: firewall.PortsText(rule.Ports), Protocol: protocolNames[rule.Protocol], Source: sourceNames[rule.Source], Limited: rule.Limited,
+	}
+	if len(rule.From) > 0 {
+		item.Source, item.Address = nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, "Traefik"
 	}
 	if item.GetSource() == nodekeepv1.FirewallSource_FIREWALL_SOURCE_UNSPECIFIED {
 		item.Source, item.Address = nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, rule.Source

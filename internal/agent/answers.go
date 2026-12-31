@@ -10,6 +10,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
 // answers remembers how the addresses of apps have answered the last time.
@@ -19,7 +20,7 @@ type answers struct {
 }
 
 type answer struct {
-	app string
+	app string // empty for a device
 	at  time.Time
 	// problem says why there is no page. It is empty if there is one.
 	problem string
@@ -59,8 +60,18 @@ func (a *answers) byApp(app string) string {
 // askAtOnce is how many apps have to make a page at the same time.
 const askAtOnce = 4
 
+// checkDevice looks at a device. One that had a page the last time is not asked for it again, because
+// that would keep its disks awake.
+func (s *service) checkDevice(ctx context.Context, route platform.Route, hadPage bool) error {
+	if err := s.Platform.WatchDevice(ctx, route); err != nil || hadPage {
+		return err
+	}
+	return s.Platform.Ask(ctx, route)
+}
+
 // checkAnswers asks each address of an app that runs, at its container. Traefik would only
-// answer with the sign-in. One that has just answered is left alone for a while.
+// answer with the sign-in. One that has just answered is left alone for a while. It looks at each
+// device, because Traefik cannot compare the certificates of all of them.
 func (s *service) checkAnswers(ctx context.Context) error {
 	routes, err := s.Platform.Routes(ctx)
 	if err != nil {
@@ -73,8 +84,14 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if routes, err = s.Platform.Situate(ctx, routes); err != nil {
+		return err
+	}
+	if err := s.Platform.ForgetCertificates(ctx, routes); err != nil {
+		return err
+	}
 	routes = slices.DeleteFunc(routes, func(route platform.Route) bool {
-		return s.Changes.Locked(workloadLock(route.App)) || !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && c.Works() })
+		return route.Device == nil && (s.Changes.Locked(workloadLock(route.App)) || !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && c.Works() }))
 	})
 	s.answers.mu.Lock()
 	before := s.answers.last
@@ -84,7 +101,7 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	var jobs sync.WaitGroup
 	for i, route := range routes {
 		last, ok := before[route.Host]
-		if ok && last.problem == "" && time.Since(last.at) < s.HoldTime {
+		if ok && last.problem == "" && time.Since(last.at) < s.HoldTime && route.Device == nil {
 			found[i] = last
 			continue
 		}
@@ -92,7 +109,13 @@ func (s *service) checkAnswers(ctx context.Context) error {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			found[i] = answer{app: route.App, at: time.Now()}
-			if err := s.Platform.Ask(ctx, route); err != nil {
+			var err error
+			if route.Device != nil {
+				err = s.checkDevice(ctx, route, ok && last.problem == "")
+			} else {
+				err = s.Platform.Ask(ctx, route)
+			}
+			if err != nil {
 				found[i].problem, found[i].again = sentenceOf(err), last.problem != ""
 			}
 		})
@@ -101,9 +124,18 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	last := map[string]answer{}
+	last, devices, news := map[string]answer{}, false, false
 	for i, route := range routes {
 		last[route.Host] = found[i]
+		devices, news = devices || route.Device != nil, news || found[i].problem != before[route.Host].problem
+	}
+	if devices { // One can have another certificate than a minute ago.
+		if err := s.Platform.HoldHome(ctx); err != nil {
+			return err
+		}
+	}
+	if news {
+		defer s.Events.Publish(nodekeepv1.Topic_TOPIC_NETWORK)
 	}
 	s.answers.mu.Lock()
 	defer s.answers.mu.Unlock()

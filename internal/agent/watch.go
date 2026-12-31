@@ -49,7 +49,7 @@ const (
 
 var messageKinds = []messageKind{
 	{aboutHardware, "Hardware", "A disk is about to fail, or wears out. The node stays above 80 °C for 10 minutes, or has no memory left. Its power supply is too weak. A system service has failed."},
-	{aboutSecurity, "Security", "Somebody signs in from a new device, or becomes an administrator. A passkey is added. An attacker is blocked. A tunnel leads to an address that is meant for home only."},
+	{aboutSecurity, "Security", "Somebody signs in from a new device, or becomes an administrator. A passkey is added. An attacker is blocked. A tunnel leads to an address that is meant for home only. A device at home shows another certificate."},
 	{aboutDisk, "Storage", "Any disk is 90 % full, not only the one with Debian."},
 	{aboutProblems, "Problems", "An app or a container does not work for some minutes, or works again. Nodekeep cannot repair an app after an interruption. Docker does not answer. The backups are too old. A certificate or the sign-in of the VPN ends soon. Somebody has altered the history."},
 	{aboutJobs, "Failed jobs", "A backup, a scan, or a playbook has failed, or could not start."},
@@ -287,7 +287,7 @@ func (s *service) changedProblems(ctx context.Context, known *told) ([]news, err
 // problems returns the problems of now. unknown tells which others there may be as well, and
 // ended which ones are over only because what they are about is not there any more.
 func (s *service) problems(ctx context.Context, known *told) (found map[string]problem, unknown, ended func(key string) bool, err error) {
-	const engine, history, backups, tunnel, certificate, container, versions = "docker", "history", "backups", "vpn/", "certificate", "container/", "versions/"
+	const engine, history, backups, tunnel, certificate, container, versions, device = "docker", "history", "backups", "vpn/", "certificate", "container/", "versions/", "device/"
 	found = map[string]problem{}
 	unsure, working := map[string]bool{}, map[string]bool{}
 	good := s.healthProblems(found, unsure)
@@ -308,6 +308,13 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		for key, message := range problems {
 			message.Link = "/vpn"
 			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
+		}
+	}
+	if problems, err := s.deviceProblems(ctx); err != nil {
+		unsure[device] = true
+	} else {
+		for key, message := range problems {
+			found[device+key] = problem{lasting{Kind: aboutSecurity}, message}
 		}
 	}
 	for key, look := range map[string]func(context.Context, lasting) (*problem, map[string]time.Time, error){backups: s.backupProblem, certificate: s.certificateProblem} {

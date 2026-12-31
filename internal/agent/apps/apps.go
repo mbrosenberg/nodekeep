@@ -345,7 +345,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 		}
 		if server != "" {
 			labels[docker.NamesLabel] = server
-			if service.joins && !service.dns {
+			if service.Joins() && !service.dns {
 				add["dns"] = []string{server}
 			}
 		}
@@ -367,7 +367,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 			given[service.Name] = append(given[service.Name], platform.VaultNetwork(name))
 			add["environment"] = object{"OPENBAO_ADDR": vault.Address, vault.RoleID: "${" + vault.RoleID + "}", vault.SecretID: "${" + vault.SecretID + "}"}
 		}
-		if service.joins && len(joined) > 0 {
+		if service.Joins() && len(joined) > 0 {
 			for network := range joined {
 				networks[network] = object{"external": true}
 			}

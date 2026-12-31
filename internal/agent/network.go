@@ -91,10 +91,20 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	others, err := s.Platform.OtherCertificates(ctx, routes)
+	if err != nil {
+		return nil, err
+	}
 	add := func(route platform.Route, title string) {
 		address := &nodekeepv1.Address{
 			Route: routeToProto(route), Title: title, Problem: s.answers.byHost(route.Host),
-			Running: slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
+			Running: route.Device != nil || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
+		}
+		if route.Device != nil && route.Device.Certificate != nil {
+			address.DeviceCertificate = certificateToProto(*route.Device.Certificate)
+		}
+		if other, ok := others[route.Host]; ok {
+			address.OtherCertificate = certificateToProto(other)
 		}
 		if !route.Internet {
 			address.TunnelTime, address.ContainerTime = optionalTimestamp(refused[route.Host].Tunnel), optionalTimestamp(refused[route.Host].Container)
@@ -107,7 +117,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		add(own, service.Title)
 	}
 	for _, route := range routes {
-		add(route, cmp.Or(hosted[route.App].Title, route.App))
+		add(route, targetTitle(route, hosted))
 	}
 	s.addCertificates(ctx, response.Addresses)
 	for _, record := range platform.OwnNames(settings, routes) {
@@ -367,7 +377,7 @@ func (s *service) planChangeSettings(ctx context.Context, user store.User, c *no
 	}
 	for i, route := range routes {
 		if route.Host != oldRoutes[i].Host {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Address of " + route.App, Before: oldRoutes[i].Host, After: route.Host})
+			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Address of " + targetTitle(route, nil), Before: oldRoutes[i].Host, After: route.Host})
 		}
 	}
 	if plan.Warnings, err = s.networkWarnings(ctx, before, after); err != nil {

@@ -22,8 +22,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 )
 
 // signer makes certificates in the name of an authority. Without one, they sign themselves.
@@ -321,11 +319,18 @@ func TestWatchDevice(t *testing.T) {
 	if moved.Port = 5002; shut(accepted) || shut(moved) {
 		t.Error("an old look at a device holds for another certificate, or another port")
 	}
+	renamed := route
+	if renamed.Host = "box.home.example.dev"; !shut(renamed) {
+		t.Error("another name opens the way to the device")
+	}
 	if err := p.WatchDevice(t.Context(), accepted); err != nil {
 		t.Errorf("after it was accepted: %v", err)
 	}
-	if left, err := store.Facts[shownInstead](t.Context(), p.Store, factOther); err != nil || len(left) > 0 {
-		t.Errorf("left: %v, %v", left, err)
+	if err := p.ForgetCertificates(t.Context(), []Route{route}); err != nil || !shut(route) {
+		t.Errorf("ForgetCertificates() = %v, and forgets too much", err)
+	}
+	if err := p.ForgetCertificates(t.Context(), []Route{accepted}); err != nil || shut(route) {
+		t.Errorf("ForgetCertificates() = %v, and forgets nothing", err)
 	}
 	// An authority renews its certificates, but nobody else can.
 	first, renewed := authority.certificate(t, time.Hour, "nas.example.net"), authority.certificate(t, 2*time.Hour, "nas.example.net")

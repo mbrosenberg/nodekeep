@@ -21,11 +21,11 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// factOther is another certificate that a device shows than the one that Nodekeep remembers, by the
-// host of its address.
+// factOther is another certificate that a device shows than the one that Nodekeep remembers, by
+// the place and the certificate that it remembers.
 const factOther = "device-certificate"
 
-// deviceTimeout is how long a device may take to show its certificate.
+// deviceTimeout is how long a device may take to answer, and to show its certificate.
 const deviceTimeout = 5 * time.Second
 
 // Device is a device at home that an address leads to.
@@ -198,8 +198,10 @@ func nameOf(leaf *x509.Certificate) string {
 // place returns where a device answers.
 func (r Route) place() string { return net.JoinHostPort(r.Device.Address, strconv.Itoa(r.Port)) }
 
-// connect opens a connection to a device.
+// reach opens a connection to a device.
 func (p *Platform) reach(ctx context.Context, route Route) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, deviceTimeout)
+	defer cancel()
 	conn, err := p.DialHome(ctx, "tcp", route.place())
 	if err != nil {
 		return nil, fault.Newf("Nothing answers on port %d of %s. The device may be off, or have another address now.", route.Port, route.Device.Address)
@@ -268,9 +270,9 @@ func (p *Platform) recognizes(certificate DeviceCertificate, chain []*x509.Certi
 	return leaf.Equal(chain[0])
 }
 
-// lookAt connects to a device, and compares its certificate. other is the one that it shows if that
+// LookAt connects to a device, and compares its certificate. other is the one that it shows if that
 // is not the one that Nodekeep remembers.
-func (p *Platform) lookAt(ctx context.Context, route Route) (other *DeviceCertificate, err error) {
+func (p *Platform) LookAt(ctx context.Context, route Route) (other *DeviceCertificate, err error) {
 	if err := p.CheckDevice(ctx, *route.Device); err != nil {
 		return nil, err
 	}
@@ -295,29 +297,27 @@ func (p *Platform) lookAt(ctx context.Context, route Route) (other *DeviceCertif
 
 var errOtherCertificate = fault.New("The device shows another certificate than before. Nodekeep does not lead anybody there until you accept it.")
 
-// shownInstead is another certificate that a device shows. It says nothing any more as soon as the
-// address leads somewhere else, or remembers another certificate.
-type shownInstead struct {
-	Place       string            `json:"place"`
-	Known       string            `json:"known"`
-	Certificate DeviceCertificate `json:"certificate"`
+// known names a device together with the certificate that Nodekeep remembers. What the device shows
+// instead says nothing about any other one.
+func (r Route) known() string {
+	name := r.place()
+	if r.Device.Certificate != nil {
+		name += " " + r.Device.Certificate.Fingerprint()
+	}
+	return name
 }
 
 // WatchDevice looks at a device, and returns why visitors do not reach it. What it finds out about
 // the certificate counts for Traefik from the next HoldHome on.
 func (p *Platform) WatchDevice(ctx context.Context, route Route) error {
-	other, err := p.lookAt(ctx, route)
+	other, err := p.LookAt(ctx, route)
 	switch { // If the device does not answer, nobody knows which certificate it has now.
 	case other != nil:
-		known := ""
-		if route.Device.Certificate != nil {
-			known = route.Device.Certificate.Fingerprint()
-		}
-		if problem := p.Store.SaveFact(ctx, factOther, route.Host, shownInstead{route.place(), known, *other}); problem != nil {
+		if problem := p.Store.SaveFact(ctx, factOther, route.known(), other); problem != nil {
 			return problem
 		}
 	case err == nil:
-		return p.Store.RemoveFact(ctx, factOther, route.Host)
+		return p.Store.RemoveFact(ctx, factOther, route.known())
 	}
 	return err
 }
@@ -325,13 +325,30 @@ func (p *Platform) WatchDevice(ctx context.Context, route Route) error {
 // OtherCertificates returns the certificates that devices show although Nodekeep remembers others,
 // by the host of the address.
 func (p *Platform) OtherCertificates(ctx context.Context, routes []Route) (map[string]DeviceCertificate, error) {
-	found, err := store.Facts[shownInstead](ctx, p.Store, factOther)
+	found, err := store.Facts[DeviceCertificate](ctx, p.Store, factOther)
 	others := map[string]DeviceCertificate{}
 	for _, route := range routes {
-		if other, ok := found[route.Host]; ok && route.Device != nil && route.Scheme == "https" && other.Place == route.place() &&
-			(route.Device.Certificate == nil || route.Device.Certificate.Fingerprint() == other.Known) {
-			others[route.Host] = other.Certificate
+		if route.Device == nil {
+			continue
+		}
+		if other, ok := found[route.known()]; ok {
+			others[route.Host] = other
 		}
 	}
 	return others, err
+}
+
+// ForgetCertificates removes what Nodekeep has found out about devices to which no address leads any
+// more.
+func (p *Platform) ForgetCertificates(ctx context.Context, routes []Route) error {
+	found, err := store.Facts[DeviceCertificate](ctx, p.Store, factOther)
+	for _, route := range routes {
+		if route.Device != nil {
+			delete(found, route.known())
+		}
+	}
+	for name := range found {
+		err = errors.Join(err, p.Store.RemoveFact(ctx, factOther, name))
+	}
+	return err
 }

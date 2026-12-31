@@ -110,12 +110,14 @@ func (r *Route) Check(s Settings) error {
 		return fault.Newf("%q is neither http nor https", r.Scheme)
 	}
 	if r.Device != nil {
-		if err := r.Device.check(); err != nil {
+		device := *r.Device
+		if err := device.check(); err != nil {
 			return err
 		}
 		if r.Scheme != "https" {
-			r.Device.Certificate = nil
+			device.Certificate = nil
 		}
+		r.Device = &device
 	}
 	switch r.Access {
 	case AccessGroups:

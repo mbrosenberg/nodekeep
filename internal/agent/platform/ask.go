@@ -22,11 +22,19 @@ const answerTimeout = 10 * time.Second
 // the visitor cannot go. The route has to come from Situate. Whoever asks a device should have
 // compared its certificate before.
 func (p *Platform) Ask(ctx context.Context, route Route) error {
+	return p.ask(ctx, route, Network(route.App))
+}
+
+// Try is Ask for an address that nobody has saved yet. The container of its app may not be in the
+// network in which Traefik reaches it.
+func (p *Platform) Try(ctx context.Context, route Route) error { return p.ask(ctx, route, "") }
+
+func (p *Platform) ask(ctx context.Context, route Route, network string) error {
 	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
 	defer cancel()
 	dial, host, who, node := p.DialHome, route.Container, "The app", ""
 	if route.Device == nil && !route.OnNode {
-		dial = p.DialIn(Network(route.App))
+		dial = p.DialIn(network)
 	} else {
 		settings, err := p.Settings(ctx)
 		if err != nil {
