@@ -116,8 +116,8 @@ func (a *Apps) Version(ctx context.Context, name string, version int) (App, erro
 	return app, err
 }
 
-// check refuses what a Compose file can do before Compose itself describes it: read other
-// files of the node, and run programs there.
+// check refuses what a Compose file can do before Compose itself describes it: read other files of
+// the node, or of the internet. define looks at everything else.
 func (f *File) check() error {
 	if err := checkKeys(f.root); err != nil {
 		return err
@@ -127,12 +127,9 @@ func (f *File) check() error {
 		Include  any
 		Services map[string]struct {
 			Extends   any
-			EnvFile   any  `yaml:"env_file"`
-			LabelFile any  `yaml:"label_file"`
-			Provider  any  `yaml:"provider"`
-			APISocket bool `yaml:"use_api_socket"`
+			EnvFile   any `yaml:"env_file"`
+			LabelFile any `yaml:"label_file"`
 		}
-		Configs, Secrets map[string]struct{ File any }
 	}
 	if err := f.root.Decode(&file); err != nil {
 		return fault.New(strings.TrimPrefix(err.Error(), "yaml: "))
@@ -150,19 +147,6 @@ func (f *File) check() error {
 		}
 		if service.LabelFile != nil {
 			return fault.Newf("%s reads labels from another file, but an app is one file", name)
-		}
-		if service.Provider != nil {
-			return fault.Newf("%s runs a program of the node, but apps are containers", name)
-		}
-		if service.APISocket {
-			return fault.Newf("%s must not have access to Docker, because it could then control the node", name)
-		}
-	}
-	for kind, items := range map[string]map[string]struct{ File any }{"configs": file.Configs, "secrets": file.Secrets} {
-		for _, item := range items {
-			if item.File != nil {
-				return fault.Newf("%s come from files, but an app is one file; use content or environment", kind)
-			}
 		}
 	}
 	return nil
@@ -237,7 +221,7 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected())
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), nil)
 	return file, definition, err
 }
 
@@ -270,44 +254,47 @@ func Missing(file *File, values map[string]string) []string {
 
 type object = map[string]any
 
-// stack returns the files of an app: that of the user, and what Nodekeep adds to it.
-func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, Definition, error) {
+// stack returns the files of an app: that of the user, and what Nodekeep adds to it. check is for
+// what Compose makes of both.
+func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.Stack, definition Definition, check compose.Check, err error) {
 	values, err := a.Values(ctx, name)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
+	// The plan has shown what the file means with these values. Compose knows more at the start, and
+	// whatever that changes must not go unnoticed.
 	file, definition, err := a.Define(ctx, name, app.Compose, values)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
 	if missing := Missing(file, values); len(missing) > 0 {
-		return compose.Stack{}, Definition{}, fault.Newf("%s has no value", strings.Join(missing, ", "))
+		return stack, definition, nil, fault.Newf("%s has no value", strings.Join(missing, ", "))
 	}
 	routes, err := a.Platform.RoutesOf(ctx, name)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
 	access, err := a.Platform.Access(ctx, name)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
 	signOn, _, err := a.Platform.SignOn(ctx, name)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
 	server, err := a.NamesServer(ctx, name)
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
 	secrets := maps.Clone(values)
 	if len(access.Services) > 0 {
 		credentials, err := a.Vault.Values(ctx, vault.Access(name))
 		if err != nil {
-			return compose.Stack{}, Definition{}, err
+			return stack, definition, nil, err
 		}
 		maps.Copy(values, credentials)
 	}
-	services, networks := object{}, object{}
+	services, networks, given := object{}, object{}, map[string][]string{}
 	for _, service := range definition.Services {
 		add := object{"container_name": service.Container}
 		if !service.restart {
@@ -326,7 +313,7 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		if hashes := used(file, service.Name, secrets); len(hashes) > 0 {
 			label, err := json.Marshal(hashes)
 			if err != nil {
-				return compose.Stack{}, Definition{}, err
+				return stack, definition, nil, err
 			}
 			labels[docker.SecretsLabel] = string(label)
 		}
@@ -345,10 +332,13 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 		// does not know it. Traefik has it in this network.
 		signsIn := signOn != nil && len(routes) > 0 && (asksVault || file.UsesAny(platform.SignOnNames, service.Name))
 		if signsIn || slices.ContainsFunc(routes, func(r platform.Route) bool { return r.Container == service.Container }) {
-			joined[platform.Network(name)] = object{"aliases": []string{platform.Alias(service.Container)}}
+			network, alias := platform.Network(name), platform.Alias(service.Container)
+			joined[network] = object{"aliases": []string{alias}}
+			given[service.Name] = append(given[service.Name], network, alias)
 		}
 		if asksVault {
 			joined[platform.VaultNetwork(name)] = nil
+			given[service.Name] = append(given[service.Name], platform.VaultNetwork(name))
 			add["environment"] = object{"OPENBAO_ADDR": vault.Address, "OPENBAO_ROLE_ID": "${OPENBAO_ROLE_ID}", "OPENBAO_SECRET_ID": "${OPENBAO_SECRET_ID}"}
 		}
 		if service.joins && len(joined) > 0 {
@@ -369,11 +359,33 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (compose.Stack, 
 	}
 	data, err := json.MarshalIndent(extra, "", "  ")
 	if err != nil {
-		return compose.Stack{}, Definition{}, err
+		return stack, definition, nil, err
 	}
-	return compose.Stack{Name: name, Values: values, Files: map[string]string{
+	stack = compose.Stack{Name: name, Values: values, Files: map[string]string{
 		compose.FileName: app.Compose, compose.OverrideName: string(data) + "\n",
-	}}, definition, nil
+	}}
+	return stack, definition, a.checkStart(name, definition, given), nil
+}
+
+// checkStart returns the check of what really starts. given are the names of networks and in them
+// that Nodekeep has added, by service. Everything else has to be like in the definition that the
+// user has seen.
+func (a *Apps) checkStart(name string, seen Definition, given map[string][]string) compose.Check {
+	return func(data []byte) error {
+		definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), given)
+		if err == nil {
+			err = definition.refused
+		}
+		if err != nil {
+			return err
+		}
+		for _, warning := range definition.Warnings {
+			if !slices.Contains(seen.Warnings, warning) {
+				return fault.Newf("the Compose file means something else at the start than in the check: %s", warning)
+			}
+		}
+		return nil
+	}
 }
 
 // NamesServer returns the address of the node if an app may only connect to some names, and
@@ -409,14 +421,14 @@ func Hash(value string) string {
 
 // Pull downloads the images of an app.
 func (a *Apps) Pull(ctx context.Context, name string, app App, log func(string)) error {
-	stack, definition, err := a.stack(ctx, name, app)
+	stack, definition, check, err := a.stack(ctx, name, app)
 	if err != nil {
 		return err
 	}
 	if err := a.ensureImages(ctx, app, definition, log); err != nil {
 		return err
 	}
-	return a.Compose.Pull(ctx, stack, log)
+	return a.Compose.Pull(ctx, stack, check, log)
 }
 
 // ensureImages gets the images that have a pin.
@@ -434,7 +446,7 @@ func (a *Apps) ensureImages(ctx context.Context, app App, definition Definition,
 // Deploy starts an app, or brings it to a new version, and waits until it works. If the
 // caller names services, the others stay as they are.
 func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string), services ...string) error {
-	stack, definition, err := a.stack(ctx, name, app)
+	stack, definition, check, err := a.stack(ctx, name, app)
 	if err != nil {
 		return err
 	}
@@ -450,7 +462,7 @@ func (a *Apps) Deploy(ctx context.Context, name string, app App, log func(string
 			return err
 		}
 	}
-	if err := a.Compose.Up(ctx, stack, log, services...); err != nil {
+	if err := a.Compose.Up(ctx, stack, check, log, services...); err != nil {
 		return err
 	}
 	containers, err := a.Docker.List(ctx)

@@ -402,7 +402,7 @@ func (p *Platform) start(ctx context.Context, name string, log func(string)) err
 			return err
 		}
 	}
-	return p.Compose.Up(ctx, stack, log)
+	return p.Compose.Up(ctx, stack, nil, log)
 }
 
 func (p *Platform) wait(ctx context.Context, name string) error {

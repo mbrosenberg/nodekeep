@@ -160,6 +160,8 @@ type resolved struct {
 		IPC         string            `json:"ipc"`
 		UserNS      string            `json:"userns_mode"`
 		VolumesFrom []string          `json:"volumes_from"`
+		Provider    json.RawMessage   `json:"provider"`
+		APISocket   bool              `json:"use_api_socket"`
 		PostStart   []hook            `json:"post_start"`
 		PreStop     []hook            `json:"pre_stop"`
 		DependsOn   map[string]struct {
@@ -175,6 +177,13 @@ type resolved struct {
 		Driver     string            `json:"driver"`
 		DriverOpts map[string]string `json:"driver_opts"`
 	} `json:"volumes"`
+	Configs map[string]origin `json:"configs"`
+	Secrets map[string]origin `json:"secrets"`
+}
+
+// origin is where a config or a secret comes from.
+type origin struct {
+	File string `json:"file"`
 }
 
 // hook is a program that Compose runs in a container.
@@ -195,8 +204,9 @@ func containerName(app, service string) string {
 
 // define reads what Compose has made of a file. It refuses what would let the app take
 // over Nodekeep, and warns of what gives it power over the node. dir is the directory of
-// the app, and protected are those that no app may see.
-func define(app string, data []byte, dir string, protected []string) (Definition, error) {
+// the app, and protected are those that no app may see. given are networks of Nodekeep, and names
+// in them, that a service has from Nodekeep itself.
+func define(app string, data []byte, dir string, protected []string, given map[string][]string) (Definition, error) {
 	var file resolved
 	// Compose escapes the dollar signs of its answer, so that it can read it again.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -207,12 +217,25 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		return Definition{}, fault.New("the file describes no services")
 	}
 	var d Definition
+	added := slices.Concat(slices.Collect(maps.Values(given))...)
 	for _, key := range slices.Sorted(maps.Keys(file.Networks)) {
-		if name := file.Networks[key].Name; platform.OwnsNetwork(name) {
+		name := file.Networks[key].Name
+		if slices.Contains(added, name) {
+			continue // Only some services may be in it.
+		}
+		if platform.OwnsNetwork(name) {
 			return Definition{}, fault.Newf("the network %s belongs to Nodekeep", name)
-		} else if !strings.HasPrefix(name, app+"_") {
+		}
+		if !strings.HasPrefix(name, app+"_") {
 			d.Shared = append(d.Shared, name)
 			d.Warnings = append(d.Warnings, "It joins the network "+name+", so other containers there can reach it.")
+		}
+	}
+	for _, kind := range []map[string]origin{file.Configs, file.Secrets} {
+		for _, name := range slices.Sorted(maps.Keys(kind)) {
+			if kind[name].File != "" {
+				return Definition{}, fault.Newf("%s comes from a file, but an app is one file; use content or environment", name)
+			}
 		}
 	}
 	shows := map[string][]string{} // folders of the node by the volume in which they are
@@ -251,6 +274,10 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		switch {
 		case !validService.MatchString(name):
 			return Definition{}, fault.Newf("the service name %q may have lowercase letters, digits, and dashes only", name)
+		case s.Provider != nil:
+			return Definition{}, fault.Newf("%s runs a program of the node, but apps are containers", name)
+		case s.APISocket:
+			return Definition{}, fault.Newf("%s must not have access to Docker, because it could then control the node", name)
 		case s.Image == "":
 			return Definition{}, fault.Newf("%s has no image; Nodekeep runs images only, and builds none on the node", name)
 		case replicas > 1:
@@ -260,10 +287,14 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		}
 		// Others find a container under each of these names.
 		names := []string{service.Container, s.Hostname}
-		for _, network := range s.Networks {
-			names = append(names, network.Aliases...)
+		owned := func(name string) bool { return platform.OwnsName(name) && !slices.Contains(given[service.Name], name) }
+		for network, options := range s.Networks {
+			if other := file.Networks[network].Name; slices.Contains(added, other) && !slices.Contains(given[name], other) {
+				return Definition{}, fault.Newf("the network %s belongs to Nodekeep", other)
+			}
+			names = append(names, options.Aliases...)
 		}
-		if i := slices.IndexFunc(names, platform.OwnsName); i >= 0 {
+		if i := slices.IndexFunc(names, owned); i >= 0 {
 			return Definition{}, fault.Newf("the name %s belongs to Nodekeep", names[i])
 		}
 		// Another container may be one of Nodekeep.

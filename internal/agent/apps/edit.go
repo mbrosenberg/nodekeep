@@ -503,20 +503,31 @@ type Reference struct {
 	Default bool
 }
 
-var reference = regexp.MustCompile(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])[^}]*)?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+// reference matches the beginning of a variable, and the braces that show where it ends.
+var reference = regexp.MustCompile(`\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(:?[-?+])?|\$([A-Za-z_][A-Za-z0-9_]*)|[{}]`)
 
+// references returns the variables in a text, also those within the default of another one.
 func references(text string) []Reference {
 	var list []Reference
+	depth := 0 // of the braces of variables
 	for _, match := range reference.FindAllStringSubmatch(text, -1) {
 		if name := match[1] + match[3]; name != "" {
-			// Compose itself knows the name of the app.
-			list = append(list, Reference{name, name == "COMPOSE_PROJECT_NAME" || strings.HasSuffix(match[2], "-") || strings.HasSuffix(match[2], "+")})
+			// Compose itself knows the name of the app. One within another variable is not always
+			// needed, so the app starts without it too.
+			optional := name == "COMPOSE_PROJECT_NAME" || strings.HasSuffix(match[2], "-") || strings.HasSuffix(match[2], "+") || depth > 0
+			list = append(list, Reference{name, optional})
+		}
+		switch {
+		case match[1] != "" || match[0] == "{" && depth > 0:
+			depth++
+		case match[0] == "}" && depth > 0:
+			depth--
 		}
 	}
 	return list
 }
 
-// collect calls yield for each reference within node.
+// collect calls yield for each reference within node. Compose looks for none in a key.
 func collect(node *yaml.Node, yield func(Reference)) {
 	if node == nil {
 		return
@@ -529,8 +540,10 @@ func collect(node *yaml.Node, yield func(Reference)) {
 			yield(item)
 		}
 	}
-	for _, child := range node.Content {
-		collect(child, yield)
+	for i, child := range node.Content {
+		if node.Kind != yaml.MappingNode || i%2 == 1 {
+			collect(child, yield)
+		}
 	}
 }
 

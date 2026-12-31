@@ -168,9 +168,28 @@ func TestVariables(t *testing.T) {
 	}
 }
 
+func TestReferences(t *testing.T) {
+	for text, want := range map[string][]Reference{
+		"${A:-${B}}":                          {{"A", true}, {"B", true}},
+		"${A-x${B:?no}y}${C}":                 {{"A", true}, {"B", true}, {"C", false}},
+		"${A:+${B:-$C}}/$D":                   {{"A", true}, {"B", true}, {"C", true}, {"D", false}},
+		`${A:-{"x": "${B}"}} ${C?}`:           {{"A", true}, {"B", true}, {"C", false}},
+		"{${A}}${B}":                          {{"A", false}, {"B", false}},
+		"$${A:-${B}} ${COMPOSE_PROJECT_NAME}": {{"B", false}, {"COMPOSE_PROJECT_NAME", true}},
+	} {
+		if got := references(text); !slices.Equal(got, want) {
+			t.Errorf("references(%q) = %v, want %v", text, got, want)
+		}
+	}
+	file := parse(t, "services: {web: {image: a, environment: {URL: '${URL:-http://${HOST}}', 'A$KEY': b}}}")
+	if names, _ := file.Uses("web"); !slices.Equal(names, []string{"URL", "HOST"}) || len(Missing(file, nil)) > 0 {
+		t.Errorf("web uses %q, and %q are missing", names, Missing(file, nil))
+	}
+}
+
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

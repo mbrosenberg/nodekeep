@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -117,6 +118,23 @@ func TestSetUpBackups(t *testing.T) {
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{}))
 	if got := b.backups().GetTarget(); got != nil {
 		t.Errorf("target = %v", got)
+	}
+}
+
+// TestBackUpWhatMayNotStart has an app that runs although its file breaks a rule. Its data must be
+// safe all the same.
+func TestBackUpWhatMayNotStart(t *testing.T) {
+	s, b, _ := withBackups(t)
+	app := apps.App{Title: "Recipes", Compose: recipesFile + "    volumes: ['disk:/disk']\nvolumes: {disk: {driver_opts: {type: ext4, device: /dev/sdb1}}}\n"}
+	if err := store.Save(t.Context(), s.Store, "test", platform.KindApp, "recipes", app); err != nil {
+		t.Fatal(err)
+	}
+	b.must(backUp("recipes"))
+	if saved := b.saved("recipes"); len(saved) != 1 {
+		t.Errorf("backups = %v", saved)
+	}
+	if reason := b.refused(editApp("recipes", app.Compose+"# mine\n")); !strings.Contains(reason, "a file system of the type") {
+		t.Errorf("the change is refused with %q", reason)
 	}
 }
 
