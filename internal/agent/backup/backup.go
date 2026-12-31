@@ -455,8 +455,10 @@ type Record struct {
 	Routes []platform.Route `json:"routes,omitempty"`
 	Access platform.Access  `json:"access,omitzero"`
 	// SignOn is missing if the app has no single sign-on.
-	SignOn  *platform.SignOn  `json:"signOn,omitempty"`
-	Secrets map[string]string `json:"secrets,omitempty"`
+	SignOn *platform.SignOn `json:"signOn,omitempty"`
+	// Outgoing is missing if the app may connect to everything.
+	Outgoing *platform.Outgoing `json:"outgoing,omitempty"`
+	Secrets  map[string]string  `json:"secrets,omitempty"`
 	// Dir is the folder of the app itself, with its compose.yaml.
 	Dir     string   `json:"dir,omitempty"`
 	Volumes []Volume `json:"volumes,omitempty"`
@@ -618,6 +620,9 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 		return "", err
 	}
 	if record.SignOn, _, err = b.Platform.SignOn(ctx, name); err != nil {
+		return "", err
+	}
+	if record.Outgoing, _, err = b.Platform.Outgoing(ctx, name); err != nil {
 		return "", err
 	}
 	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+	"github.com/mbrosenberg/nodekeep/internal/agent/names"
+	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
@@ -198,11 +201,22 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, strings.TrimPrefix(private, "http://"))
 	}}
+	known := &names.Names{Config: filepath.Join(dir, "resolv.conf"), Host: "127.0.0.1"}
+	known.Learn(names.Source{Trusted: true}, "maps.example.com", []netip.Addr{netip.MustParseAddr("203.0.113.80")})
+	life.stop = append(life.stop, func() { _ = known.Serve(false) })
+	if first {
+		device, source := s.Engine.Place("photos-web")
+		s.Host.Connect(
+			fake.Connection{Interface: device, Source: source, Address: "203.0.113.80", Protocol: "tcp", Port: 443, Times: 12},
+			fake.Connection{Interface: device, Source: source, Address: "192.168.1.20", Protocol: "tcp", Port: 445, Times: 3},
+		)
+	}
 	srv := agent.NewServer(agent.Options{
 		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
 		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: trial,
 		Firewall: &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
+		Names:    known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},
 		Scanner:  scanner,
 		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,

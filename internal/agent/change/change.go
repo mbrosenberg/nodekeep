@@ -118,6 +118,9 @@ type Plan struct {
 	// Replaces tells that the change makes the repair of an earlier run about the same thing
 	// unnecessary, so that it does not wait for that.
 	Replaces bool
+	// Spares tells that the change leaves alone what waits for its repair, so that it does not
+	// wait for that either.
+	Spares bool
 	// Whole tells that the change decides about all of the thing whose locks it has, such as all
 	// containers of an app. Then no repair has to start that again.
 	Whole bool
@@ -782,7 +785,7 @@ func Merge(plans ...*Plan) *Plan {
 	if len(plans) == 1 {
 		return plans[0]
 	}
-	merged := &Plan{Title: "Several changes", ReadOnly: true, Replaces: true, Whole: true}
+	merged := &Plan{Title: "Several changes", ReadOnly: true, Replaces: true, Spares: true, Whole: true}
 	var downtimes, summaries []string
 	var undos []*nodekeepv1.Change
 	for _, plan := range plans {
@@ -795,7 +798,7 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Final = merged.Final || plan.Final
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
-		merged.Replaces, merged.Whole = merged.Replaces && plan.Replaces, merged.Whole && plan.Whole
+		merged.Replaces, merged.Spares, merged.Whole = merged.Replaces && plan.Replaces, merged.Spares && plan.Spares, merged.Whole && plan.Whole
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
 		merged.Topics = appendNew(merged.Topics, plan.Topics...)

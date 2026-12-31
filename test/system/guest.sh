@@ -245,6 +245,7 @@ rebuild() {
   # shellcheck disable=SC2016 # The other shell replaces it.
   expect "The people are back" bash -c 'nodekeepctl passkey alex-example | grep "https://id.$1/lc/"' _ "$domain"
   expect "The firewall is back" nft list table inet nodekeep
+  limited
   expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
 }
 
@@ -286,6 +287,26 @@ closed() {
   expect "The firewall loads before the agent" systemctl is-enabled nodekeep-firewall.service
   systemctl stop open-port
   docker rm --force open-port >/dev/null
+  limited
+}
+
+# Prints whether a container gets a connection: connects CONTAINER HOST PORT.
+connects() { docker exec "$1" sh -c "nc -z -w 5 $2 $3 && echo yes || echo no"; }
+
+# What must be true for the app that the test in the browser has limited to port 80 of one
+# name. Another container shows that the others are not limited.
+limited() {
+  docker rm --force free-app >/dev/null 2>&1
+  docker run --detach --name free-app busybox:1.37 sleep 600 >/dev/null
+  expect "The limited app reaches the name that it may" within 30 prints yes connects notes deb.debian.org 80
+  expect "Another app reaches another port of it" within 30 prints yes connects free-app deb.debian.org 443
+  expect "The limited app does not reach another port of it" prints no connects notes deb.debian.org 443
+  expect "Another app reaches another name" within 30 prints yes connects free-app registry-1.docker.io 443
+  expect "The limited app does not reach another name" prints no connects notes registry-1.docker.io 443
+  expect "The limited app reaches Traefik" prints yes connects notes "$(node_address)" 443
+  expect "The limited app does not reach SSH of the node" prints no connects notes "$(node_address)" 22
+  expect "The rules for the start of the node have the limit" grep -q 'chain out_notes {' /var/lib/nodekeep/firewall.nft
+  docker rm --force free-app >/dev/null
 }
 
 # Prints the link with which the first administrator adds a passkey.

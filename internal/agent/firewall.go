@@ -191,7 +191,7 @@ func (s *service) HoldFirewall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.Firewall.Hold(ctx, state.effective())
+	return s.changeFirewall(ctx, state.On, func() error { return s.Firewall.Hold(ctx, state.effective()) })
 }
 
 // refreshNetwork brings the settings and the addresses into effect.
@@ -300,6 +300,16 @@ func ruleToProto(rule firewall.Rule) *nodekeepv1.FirewallRule {
 	return item
 }
 
+// protocolOf returns the name of a protocol, or nothing for all of them.
+func protocolOf(protocol nodekeepv1.PortProtocol) string {
+	for name, known := range protocolNames {
+		if known == protocol {
+			return name
+		}
+	}
+	return ""
+}
+
 // readRule returns a rule as the user wants it, if it can be.
 func readRule(wanted *nodekeepv1.FirewallRule, needed []firewall.Rule) (firewall.Rule, error) {
 	rule := firewall.Rule{ID: wanted.GetId(), Title: text.Clean(wanted.GetTitle()), Block: wanted.GetBlock(), Limited: wanted.GetLimited()}
@@ -310,11 +320,7 @@ func readRule(wanted *nodekeepv1.FirewallRule, needed []firewall.Rule) (firewall
 	if rule.Ports, err = firewall.ParsePorts(wanted.GetPorts()); err != nil {
 		return rule, err
 	}
-	for name, protocol := range protocolNames {
-		if protocol == wanted.GetProtocol() {
-			rule.Protocol = name
-		}
-	}
+	rule.Protocol = protocolOf(wanted.GetProtocol())
 	for name, source := range sourceNames {
 		if source == wanted.GetSource() {
 			rule.Source = name
@@ -343,7 +349,11 @@ func (s *service) planSetFirewall(ctx context.Context, user store.User, c *nodek
 	if after.On = c.GetSetFirewall().GetOn(); before.On == after.On {
 		return nil, change.ErrNothing
 	}
-	plan := &change.Plan{Title: "Turn the firewall off", Summary: "The firewall lets everyone in.", Warnings: []string{"Everyone who reaches the node reaches all of its ports."}}
+	limits, err := s.losingLimits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan := &change.Plan{Title: "Turn the firewall off", Summary: "The firewall lets everyone in.", Warnings: append([]string{"Everyone who reaches the node reaches all of its ports."}, limits...)}
 	var others []string
 	if after.On {
 		plan.Title, plan.Summary = "Turn the firewall on", "The firewall lets in what a rule allows, and nothing else."
@@ -464,7 +474,7 @@ func ruleIndex(rules []firewall.Rule, id string) (int, error) {
 func (s *service) planFirewall(ctx context.Context, user store.User, plan *change.Plan, before, after firewallState, trial bool) error {
 	if after.On {
 		// Rules that cannot become a script are refused before anything happens.
-		if _, err := s.Firewall.Script(ctx, after.all()); err != nil {
+		if err := s.Firewall.Check(ctx, after.all()); err != nil {
 			return err
 		}
 	}
@@ -476,7 +486,7 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 		if err := store.Save(ctx, s.Store, user.Actor(), kindFirewall, nodeTarget, state.firewallConfig); err != nil {
 			return err
 		}
-		if err := s.Firewall.Apply(ctx, state.effective()); err != nil {
+		if err := s.changeFirewall(ctx, state.On, func() error { return s.Firewall.Apply(ctx, state.effective()) }); err != nil {
 			return err
 		}
 		return s.unblockTrusted(ctx, state)
@@ -488,10 +498,31 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 	if trial {
 		save.Title = "Keep the rules"
 		trial := &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: s.Trial / shortTrials}
+		var asking []string
+		if !before.On {
+			var err error
+			if asking, err = s.askingApps(ctx); err != nil {
+				return err
+			}
+			for _, app := range asking {
+				plan.Locks = append(plan.Locks, workloadLock(app))
+			}
+			if len(asking) > 0 {
+				plan.Downtime = "The apps that may only connect to some names start again."
+			}
+		}
 		plan.Steps = append(plan.Steps, change.Step{
 			Title: "Load the rules, and wait for you", Disconnects: true,
-			Do:    func(ctx context.Context, _ *change.Run) error { return s.Firewall.Try(ctx, after.all(), !before.On) },
-			Undo:  func(ctx context.Context, _ *change.Run) error { return s.Firewall.Reset(ctx) },
+			Do: func(ctx context.Context, run *change.Run) error {
+				err := s.changeFirewall(ctx, true, func() error { return s.Firewall.Try(ctx, after.all(), !before.On) })
+				if err != nil || len(asking) == 0 {
+					return err
+				}
+				return s.restartAsking(ctx, run, asking)
+			},
+			Undo: func(ctx context.Context, _ *change.Run) error {
+				return errors.Join(s.Firewall.Reset(ctx), s.HoldFirewall(ctx))
+			},
 			Trial: trial,
 		})
 		plan.Warnings = append(plan.Warnings, trial.Warning("Everything goes back by itself"))

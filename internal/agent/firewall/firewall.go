@@ -68,26 +68,62 @@ type Firewall struct {
 	Bridges func(context.Context) ([]string, error)
 	// Networks returns the networks of the node that count as home, next to the private ones.
 	Networks func() []string
+	// Limits returns what apps may connect to.
+	Limits func(context.Context) (Limits, error)
+	// Addresses returns those that a name has had lately, or the names below "*.".
+	Addresses func(name string) []netip.Addr
 
 	mu sync.Mutex
 	// trying is set while the kernel has rules that nobody has agreed to yet.
 	trying bool
+	// trial are these rules, once the kernel has them.
+	trial []Rule
 	// known is set once the kernel is sure to have the rules of the file.
 	known bool
+	// current is the script that the kernel has, and members are those of shared networks.
+	current, members string
+
+	// names is locked for what follows. DNS questions do not wait for a trial.
+	names sync.Mutex
+	// limiting tells that an app has a limit, and allowed are the names in all of them.
+	limiting bool
+	allowed  []string
+	// opened tells when an address was opened, so that not each answer needs nft. A new
+	// generation of rules begins without any.
+	opened     map[opened]time.Time
+	generation int
 }
 
-// Script returns the rules as nftables reads them.
-func (f *Firewall) Script(ctx context.Context, rules []Rule) (string, error) {
-	return f.script(ctx, rules, "")
+// loadable is what nftables has to load.
+type loadable struct {
+	// script is what the node also loads when it starts, and members what the agent alone
+	// knows.
+	script, members string
+	limits          Limits
 }
 
-func (f *Firewall) script(ctx context.Context, rules []Rule, extra string) (string, error) {
+// Check returns why rules cannot be loaded.
+func (f *Firewall) Check(ctx context.Context, rules []Rule) error {
+	_, err := f.script(ctx, rules, "")
+	return err
+}
+
+func (f *Firewall) script(ctx context.Context, rules []Rule, extra string) (loadable, error) {
 	bridges, err := f.bridges(ctx)
+	if err != nil {
+		return loadable{}, err
+	}
 	var own []string
 	if f.Networks != nil {
 		own = f.Networks()
 	}
-	return script(rules, bridges, own, extra), err
+	var limits Limits
+	if f.Limits != nil {
+		if limits, err = f.Limits(ctx); err != nil {
+			return loadable{}, err
+		}
+	}
+	return loadable{script(rules, bridges, own, limits, extra), limits.members(), limits}, nil
 }
 
 var (
@@ -127,7 +163,7 @@ func (f *Firewall) bridges(ctx context.Context) (bridges, error) {
 func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.trying, f.known = true, false
+	f.trying, f.trial, f.known = true, nil, false
 	if begins {
 		first, err := f.script(ctx, rules, cut)
 		if err != nil {
@@ -140,14 +176,19 @@ func (f *Firewall) Try(ctx context.Context, rules []Rule, begins bool) error {
 			return err
 		}
 	}
-	script, err := f.Script(ctx, rules)
+	script, err := f.script(ctx, rules, "")
 	if err != nil {
 		return err
 	}
-	return f.load(ctx, script)
+	if err := f.load(ctx, script); err != nil {
+		return err
+	}
+	f.trial = rules
+	return nil
 }
 
-// Reset goes back to the rules that somebody has agreed to.
+// Reset goes back to the rules that somebody has agreed to. The file does not have all that
+// apps with a limit need, so Hold has to follow.
 func (f *Firewall) Reset(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -157,13 +198,12 @@ func (f *Firewall) Reset(ctx context.Context) error {
 		return err
 	}
 	if saved == "" {
-		saved = remove
+		err = f.unload(ctx)
+	} else {
+		err = f.load(ctx, loadable{script: saved})
 	}
-	if err := f.load(ctx, saved); err != nil {
-		return err
-	}
-	f.known = true
-	return nil
+	f.known = err == nil && !strings.Contains(saved, forget)
+	return err
 }
 
 // Apply loads rules, now and whenever the node starts, and ends a trial. Without rules, there
@@ -175,19 +215,24 @@ func (f *Firewall) Apply(ctx context.Context, rules []Rule) error {
 	if len(rules) == 0 {
 		return f.off(ctx)
 	}
-	script, err := f.Script(ctx, rules)
+	script, err := f.script(ctx, rules, "")
 	if err != nil {
 		return err
 	}
 	return f.apply(ctx, script)
 }
 
-func (f *Firewall) apply(ctx context.Context, script string) error {
+func (f *Firewall) apply(ctx context.Context, rules loadable) error {
 	f.known = false
-	if err := f.load(ctx, script); err != nil {
+	if err := f.load(ctx, rules); err != nil {
 		return err
 	}
-	if err := errors.Join(atomicfile.Write(f.File, script, 0o600), f.enable(ctx)); err != nil {
+	if saved, err := f.saved(); err != nil || saved != rules.script { // Members change more often.
+		if err := atomicfile.Write(f.File, rules.script, 0o600); err != nil {
+			return err
+		}
+	}
+	if err := f.enable(ctx); err != nil {
 		return err
 	}
 	f.known = true
@@ -214,7 +259,7 @@ func (f *Firewall) enable(ctx context.Context) error {
 func (f *Firewall) off(ctx context.Context) error {
 	f.known = false
 	// Before the setup, the node may not even have nftables.
-	if err := f.load(ctx, remove); err != nil && !errors.Is(err, command.ErrNotInstalled) {
+	if err := f.unload(ctx); err != nil && !errors.Is(err, command.ErrNotInstalled) {
 		return err
 	}
 	path := filepath.Join(f.Root, unitPath)
@@ -234,12 +279,20 @@ func (f *Firewall) off(ctx context.Context) error {
 }
 
 // Hold brings the kernel in line with the rules if it is not, such as after the end of a
-// rule, or after another program has removed them. A trial goes on.
+// rule, or after another program has removed them. A trial goes on with its own rules, but
+// hears of new networks and containers. The file stays as it is.
 func (f *Firewall) Hold(ctx context.Context, rules []Rule) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.trying {
-		return nil
+		if f.trial == nil {
+			return nil
+		}
+		script, err := f.script(ctx, f.trial, "")
+		if err != nil || f.current == script.script && f.members == script.members {
+			return err
+		}
+		return f.load(ctx, script)
 	}
 	saved, err := f.saved()
 	if err != nil {
@@ -251,11 +304,11 @@ func (f *Firewall) Hold(ctx context.Context, rules []Rule) error {
 		}
 		return f.off(ctx)
 	}
-	script, err := f.Script(ctx, rules)
+	script, err := f.script(ctx, rules, "")
 	if err != nil {
 		return err
 	}
-	if f.known && saved == script {
+	if f.known && saved == script.script && f.members == script.members {
 		if _, err := f.nft(ctx, "", "list", "chain", "inet", "nodekeep", "input"); err == nil {
 			return nil
 		}
@@ -271,21 +324,84 @@ func (f *Firewall) saved() (string, error) {
 	return string(data), err
 }
 
-// load replaces the rules in the kernel at once, or not at all. What was counted stays.
-func (f *Firewall) load(ctx context.Context, script string) error {
-	if script != remove {
-		counters, err := f.list(ctx, "counters", "table")
-		if err != nil {
-			return err
+// unload removes the rules from the kernel.
+func (f *Firewall) unload(ctx context.Context) error {
+	if _, err := f.nft(ctx, remove, "--file", "-"); err != nil {
+		return err
+	}
+	f.loaded(loadable{})
+	return nil
+}
+
+// load replaces the rules in the kernel at once, or not at all. What was counted stays, and
+// so do the addresses of names.
+func (f *Firewall) load(ctx context.Context, rules loadable) error {
+	objects, err := f.list(ctx, "table", "--terse")
+	if err != nil {
+		return err
+	}
+	// An app can hear of an address for a new name before nftables has the rules. Opening it
+	// fails then, so the app asks again.
+	f.names.Lock()
+	before := f.allowed
+	f.allowed = slices.Concat(before, rules.limits.names())
+	f.names.Unlock()
+	script := rules.script + rules.members + f.reopen(rules, objects) + leftovers(rules.script, objects)
+	if _, err := f.nft(ctx, script, "--file", "-"); err != nil {
+		f.names.Lock()
+		f.allowed = before
+		f.names.Unlock()
+		return err
+	}
+	f.loaded(rules)
+	return nil
+}
+
+func (f *Firewall) loaded(rules loadable) {
+	f.current, f.members = rules.script, rules.members
+	f.names.Lock()
+	defer f.names.Unlock()
+	f.limiting, f.allowed = len(rules.limits.Apps) > 0, rules.limits.names()
+	f.opened, f.generation = map[opened]time.Time{}, f.generation+1
+}
+
+// reopen returns the commands that open the addresses which apps may have got already for a
+// name that is new in the rules.
+func (f *Firewall) reopen(rules loadable, objects []object) string {
+	if f.Addresses == nil {
+		return ""
+	}
+	var places []opened
+	for _, name := range rules.limits.names() {
+		if slices.ContainsFunc(objects, func(o object) bool { return o.Set.Name == setOf(name, false) }) {
+			continue
 		}
-		for _, object := range counters {
-			if name := object.Counter.Name; name != "" && !strings.Contains(script, "counter "+name+" ") {
-				script += "delete counter inet nodekeep " + name + "\n"
+		for _, address := range f.Addresses(name) {
+			places = append(places, opened{setOf(name, address.Is6()), address})
+		}
+	}
+	return openScript(places)
+}
+
+var definition = regexp.MustCompile(`(?m)^\t(counter|set|map|chain) (\w+) \{`)
+
+// leftovers returns the commands that delete what the kernel still has, but the script does
+// not. All rules are gone at that point, but the elements of a map also lead to a chain.
+func leftovers(script string, objects []object) string {
+	var there []string
+	for _, match := range definition.FindAllStringSubmatch(script, -1) {
+		there = append(there, match[1]+" "+match[2])
+	}
+	var commands strings.Builder
+	for _, kind := range []string{"map", "chain", "set", "counter"} {
+		for _, object := range objects {
+			name := map[string]string{"map": object.Map.Name, "chain": object.Chain.Name, "set": object.Set.Name, "counter": object.Counter.Name}[kind]
+			if name != "" && !slices.Contains(there, kind+" "+name) {
+				fmt.Fprintf(&commands, "delete %s inet nodekeep %s\n", kind, name)
 			}
 		}
 	}
-	_, err := f.nft(ctx, script, "--file", "-")
-	return err
+	return commands.String()
 }
 
 func (f *Firewall) nft(ctx context.Context, input string, args ...string) ([]byte, error) {
@@ -307,12 +423,13 @@ type object struct {
 		Name string
 		Elem []json.RawMessage
 	}
+	Map, Chain struct{ Name string }
 }
 
-// list returns what the table of Nodekeep in the kernel has, such as its counters. There is
-// nothing without a firewall.
-func (f *Firewall) list(ctx context.Context, what ...string) ([]object, error) {
-	data, err := f.nft(ctx, "", slices.Concat([]string{"--json", "list"}, what, []string{"inet", "nodekeep"})...)
+// list returns what the table of Nodekeep in the kernel has: "table" for everything, or
+// "sets table" for a part of it. There is nothing without a firewall.
+func (f *Firewall) list(ctx context.Context, what string, options ...string) ([]object, error) {
+	data, err := f.nft(ctx, "", slices.Concat([]string{"--json"}, options, []string{"list"}, strings.Fields(what), []string{"inet", "nodekeep"})...)
 	if err != nil {
 		tables, err2 := f.nft(ctx, "", "list", "tables")
 		if err2 == nil && !strings.Contains(string(tables), "table inet nodekeep\n") {
@@ -481,7 +598,8 @@ func (f *Firewall) Listeners(ctx context.Context) ([]Listener, error) {
 		if name := program.FindStringSubmatch(line); name != nil {
 			listener.Program = name[1]
 		}
-		if (listener.Protocol != "udp" || !slices.Contains(silent, listener.Port)) && listener.Program != "docker-proxy" {
+		// The agent answers only apps with a limit.
+		if (listener.Protocol != "udp" || !slices.Contains(silent, listener.Port)) && !slices.Contains([]string{"docker-proxy", "nodekeep-agent"}, listener.Program) {
 			listeners = append(listeners, listener)
 		}
 	}

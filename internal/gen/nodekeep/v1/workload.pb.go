@@ -490,7 +490,10 @@ type RepairWorkload struct {
 	// made new credentials. Zero means none. All credentials from before end.
 	Access *int32 `protobuf:"varint,16,opt,name=access,proto3,oneof" json:"access,omitempty"`
 	// The names of new secrets that stay, because data that stays may need them.
-	NewSecrets    []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
+	NewSecrets []string `protobuf:"bytes,17,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
+	// The version of what it may connect to outside to go back to, if the run has saved another
+	// one. Zero means everything.
+	Outgoing      *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -642,6 +645,13 @@ func (x *RepairWorkload) GetNewSecrets() []string {
 		return x.NewSecrets
 	}
 	return nil
+}
+
+func (x *RepairWorkload) GetOutgoing() int32 {
+	if x != nil && x.Outgoing != nil {
+		return *x.Outgoing
+	}
+	return 0
 }
 
 type Container struct {
@@ -796,7 +806,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incomplete\"\xae\x04\n" +
+	"incomplete\"\xdc\x04\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -817,14 +827,16 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\arelease\x18\x0f \x01(\x05H\x02R\arelease\x88\x01\x01\x12\x1b\n" +
 	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
 	"\vnew_secrets\x18\x11 \x03(\tR\n" +
-	"newSecretsB\n" +
+	"newSecrets\x12\x1f\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01B\n" +
 	"\n" +
 	"\b_secretsB\n" +
 	"\n" +
 	"\b_sign_onB\n" +
 	"\n" +
 	"\b_releaseB\t\n" +
-	"\a_access\"\x97\x03\n" +
+	"\a_accessB\v\n" +
+	"\t_outgoing\"\x97\x03\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

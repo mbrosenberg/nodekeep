@@ -382,6 +382,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 				return s.Platform.EndAccess(ctx, user.Actor(), r.name)
 			}})
 		}
+		if err := s.planLimit(ctx, user, plan, r.name, title, r.record.Outgoing); err != nil {
+			return nil, err
+		}
 		plan.Steps = append(plan.Steps, start, save, s.refreshStep())
 		if secretsBefore == nil {
 			if secretsBefore, err = s.secretsVersion(ctx, r.name); err != nil {
@@ -541,6 +544,9 @@ func (s *service) planRestoreBeside(ctx context.Context, user store.User, plan *
 		routes = append(routes, route)
 	}
 	s.addAddresses(ctx, user, plan, r.name, routes, signOn)
+	if err := s.planLimit(ctx, user, plan, r.name, r.app.Title, r.record.Outgoing); err != nil {
+		return nil, err
+	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Start it, and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
 	}}, s.saveRestoredStep(user, r), s.refreshStep())

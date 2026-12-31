@@ -98,6 +98,9 @@ message RepairWorkload {
   optional int32 access = 16;
   // The names of new secrets that stay, because data that stays may need them.
   repeated string new_secrets = 17;
+  // The version of what it may connect to outside to go back to, if the run has saved another
+  // one. Zero means everything.
+  optional int32 outgoing = 18;
 }
 
 message Container {

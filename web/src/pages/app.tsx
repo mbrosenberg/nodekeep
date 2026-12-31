@@ -14,6 +14,7 @@ import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
 import { LastBackup } from './last-backup'
 import { Memory } from './memory'
+import { OutgoingConnections } from './outgoing'
 import { Power } from './power'
 import { accessOf, addressOf } from './routes'
 import { PlaceRisk } from './severity'
@@ -66,6 +67,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
               tabs={[
                 { title: 'Overview', link: { to: '/apps/$name', params: { name } } },
                 { title: 'Configuration', link: { to: '/apps/$name/configuration', params: { name } } },
+                { title: 'Connections', link: { to: '/apps/$name/connections', params: { name } } },
                 { title: 'Logs', link: { to: '/apps/$name/logs', params: { name } } },
                 { title: 'Versions', link: { to: '/apps/$name/versions', params: { name } } },
               ]}
@@ -294,6 +296,10 @@ export function AppConfigurationPage() {
       )}
     </AppPage>
   )
+}
+
+export function AppConnectionsPage() {
+  return <AppPage>{({ app }) => <OutgoingConnections app={app} />}</AppPage>
 }
 
 export function AppLogsPage() {

@@ -130,3 +130,62 @@ message SetAttackerBlocking {
 message UnblockAttacker {
   string address = 1;
 }
+
+// Outgoing is what the containers of an app may connect to outside of the app.
+message Outgoing {
+  OutgoingMode mode = 1;
+  // For OUTGOING_MODE_ONLY.
+  repeated Destination destinations = 2;
+}
+
+enum OutgoingMode {
+  OUTGOING_MODE_UNSPECIFIED = 0;
+  OUTGOING_MODE_EVERYTHING = 1;
+  OUTGOING_MODE_ONLY = 2;
+  OUTGOING_MODE_NOTHING = 3;
+}
+
+message Destination {
+  // A name such as "api.example.com" or "*.example.com", an address, or a network.
+  string to = 1;
+  // Such as "443, 8000-8010". Empty for all ports.
+  string ports = 2;
+  PortProtocol protocol = 3;
+}
+
+message GetOutgoingRequest {
+  string app = 1;
+}
+
+message GetOutgoingResponse {
+  Outgoing outgoing = 1;
+  // Without the firewall, nothing is limited, and nobody notices connections.
+  bool firewall_on = 2;
+  // Those of the last 30 days, with the latest first.
+  repeated OutgoingConnection connections = 3;
+  // Names of the containers without a network of their own. No limit holds for them.
+  repeated string free_containers = 4;
+}
+
+// OutgoingConnection is where an app has connected to, or has tried to.
+message OutgoingConnection {
+  // There are several if services share the address, and none if nobody knows any.
+  repeated string names = 1;
+  // The latest one, if there are several.
+  string address = 2;
+  // Zero for a protocol without ports.
+  uint32 port = 3;
+  PortProtocol protocol = 4;
+  uint64 connections = 5;
+  // How often the firewall has refused it.
+  uint64 refused = 6;
+  google.protobuf.Timestamp last_time = 7;
+  // Whether the app may connect to it now.
+  bool allowed = 8;
+}
+
+// SetOutgoing decides what the containers of an app may connect to outside of the app.
+message SetOutgoing {
+  string app = 1;
+  Outgoing outgoing = 2;
+}

@@ -115,6 +115,7 @@ message Change {
     UpdateWorkloads update_workloads = 86;
     RestoreFiles restore_files = 87;
     RepairWorkload repair_workload = 88;
+    SetOutgoing set_outgoing = 90;
   }
 }
 

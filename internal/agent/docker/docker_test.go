@@ -206,6 +206,20 @@ func TestBridges(t *testing.T) {
 	}
 }
 
+func TestFollowNetworks(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/events" || !strings.Contains(r.URL.Query().Get("filters"), `"type":["network","container"]`) {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("{\"Type\": \"network\", \"Action\": \"create\"}\n{\"Type\": \"container\", \"Action\": \"start\"}\n"))
+	})), 0)
+	times := 0
+	if err := client.FollowNetworks(t.Context(), func() { times++ }); !errors.Is(err, ErrUnavailable) || times != 3 {
+		t.Errorf("FollowNetworks() = %v after %d calls", err, times)
+	}
+}
+
 func TestLogsRequest(t *testing.T) {
 	var queries []string
 	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

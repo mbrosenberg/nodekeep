@@ -221,7 +221,7 @@ func (e *Engine) waits(plan *Plan) error {
 			return errMoved
 		}
 	}
-	if plan.Replaces {
+	if plan.Replaces || plan.Spares {
 		return nil
 	}
 	for _, item := range e.owed {

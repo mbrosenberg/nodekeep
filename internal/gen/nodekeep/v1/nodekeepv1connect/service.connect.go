@@ -167,6 +167,9 @@ const (
 	// NodekeepServiceGetFirewallProcedure is the fully-qualified name of the NodekeepService's
 	// GetFirewall RPC.
 	NodekeepServiceGetFirewallProcedure = "/nodekeep.v1.NodekeepService/GetFirewall"
+	// NodekeepServiceGetOutgoingProcedure is the fully-qualified name of the NodekeepService's
+	// GetOutgoing RPC.
+	NodekeepServiceGetOutgoingProcedure = "/nodekeep.v1.NodekeepService/GetOutgoing"
 	// NodekeepServiceGetVpnProcedure is the fully-qualified name of the NodekeepService's GetVpn RPC.
 	NodekeepServiceGetVpnProcedure = "/nodekeep.v1.NodekeepService/GetVpn"
 	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
@@ -308,6 +311,8 @@ type NodekeepServiceClient interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// GetFirewall returns the rules, the open ports, and who was refused.
 	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
+	// GetOutgoing returns what an app may connect to, and where it has connected to.
+	GetOutgoing(context.Context, *connect.Request[v1.GetOutgoingRequest]) (*connect.Response[v1.GetOutgoingResponse], error)
 	// GetVpn describes the network with which devices reach the node from anywhere.
 	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
@@ -656,6 +661,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getOutgoing: connect.NewClient[v1.GetOutgoingRequest, v1.GetOutgoingResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetOutgoingProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetOutgoing")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getVpn: connect.NewClient[v1.GetVpnRequest, v1.GetVpnResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetVpnProcedure,
@@ -803,6 +815,7 @@ type nodekeepServiceClient struct {
 	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
 	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
 	getFirewall         *connect.Client[v1.GetFirewallRequest, v1.GetFirewallResponse]
+	getOutgoing         *connect.Client[v1.GetOutgoingRequest, v1.GetOutgoingResponse]
 	getVpn              *connect.Client[v1.GetVpnRequest, v1.GetVpnResponse]
 	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
 	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
@@ -1040,6 +1053,11 @@ func (c *nodekeepServiceClient) GetFirewall(ctx context.Context, req *connect.Re
 	return c.getFirewall.CallUnary(ctx, req)
 }
 
+// GetOutgoing calls nodekeep.v1.NodekeepService.GetOutgoing.
+func (c *nodekeepServiceClient) GetOutgoing(ctx context.Context, req *connect.Request[v1.GetOutgoingRequest]) (*connect.Response[v1.GetOutgoingResponse], error) {
+	return c.getOutgoing.CallUnary(ctx, req)
+}
+
 // GetVpn calls nodekeep.v1.NodekeepService.GetVpn.
 func (c *nodekeepServiceClient) GetVpn(ctx context.Context, req *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error) {
 	return c.getVpn.CallUnary(ctx, req)
@@ -1205,6 +1223,8 @@ type NodekeepServiceHandler interface {
 	GetNetwork(context.Context, *connect.Request[v1.GetNetworkRequest]) (*connect.Response[v1.GetNetworkResponse], error)
 	// GetFirewall returns the rules, the open ports, and who was refused.
 	GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error)
+	// GetOutgoing returns what an app may connect to, and where it has connected to.
+	GetOutgoing(context.Context, *connect.Request[v1.GetOutgoingRequest]) (*connect.Response[v1.GetOutgoingResponse], error)
 	// GetVpn describes the network with which devices reach the node from anywhere.
 	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
@@ -1549,6 +1569,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetOutgoingHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetOutgoingProcedure,
+		svc.GetOutgoing,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetOutgoing")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceGetVpnHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetVpnProcedure,
 		svc.GetVpn,
@@ -1737,6 +1764,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetNetworkHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetFirewallProcedure:
 			nodekeepServiceGetFirewallHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetOutgoingProcedure:
+			nodekeepServiceGetOutgoingHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVpnProcedure:
 			nodekeepServiceGetVpnHandler.ServeHTTP(w, r)
 		case NodekeepServiceLookUpNameProcedure:
@@ -1950,6 +1979,10 @@ func (UnimplementedNodekeepServiceHandler) GetNetwork(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetFirewall(context.Context, *connect.Request[v1.GetFirewallRequest]) (*connect.Response[v1.GetFirewallResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetFirewall is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetOutgoing(context.Context, *connect.Request[v1.GetOutgoingRequest]) (*connect.Response[v1.GetOutgoingResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetOutgoing is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error) {

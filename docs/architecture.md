@@ -37,10 +37,10 @@ If a run has failed, `OK` leads to the form, with everything that the user has e
 
 The power can fail in the middle of a run, and the agent can end. Before each step that stops an app or changes its data, the run stores what brings the app back to how it was. When the agent starts again, it makes this repair as a run of its own, and the history shows both.
 
-- **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the secrets and the version of before. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again.
+- **What it does** depends on how far the run was. If only containers were stopped, they start again. If the data has changed, it comes back from the backup that the run has made at its beginning, together with the version, the secrets, and the other settings of before. Of a new app that was not complete, nothing is left, and the container whose place it should have taken runs again.
 - **What was finished stays.** In a run for several apps, such as `Update all`, only the one that was not finished goes back. A run that was complete except for its last look around counts as succeeded. If an app has run with the data of a restoration for more than 15 minutes, it stays as it is, because its data is newer than the backup.
 - **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change.
-- **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or credentials to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
+- **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or other settings to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
 - **If a repair can never work**, for example because the backup is lost, `Start` starts the app with the data as it is, and `Restart` keeps other settings as they are. Nodekeep asks before, because it forgets the repair then.
 - **A repair that is interrupted** goes on at the next start. It does not bring back the data a second time after it has started the app.
 
@@ -124,7 +124,7 @@ A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or un
 
 ## Firewall
 
-Docker publishes the ports of containers past most firewalls. Nodekeep therefore has a table of its own in nftables, which sees each connection to the node and to a container before the rules of Docker do. Nothing gets in unless a rule allows it. What the node and its containers start themselves is not restricted, and neither is what the node only passes on, such as between a VPN and the home network.
+Docker publishes the ports of containers past most firewalls. Nodekeep therefore has a table of its own in nftables, which sees each connection to the node and to a container before the rules of Docker do. Nothing gets in unless a rule allows it. What the node starts itself is not restricted, and neither is what the node only passes on, such as between a VPN and the home network.
 
 Private addresses count as home, and so does the public IPv6 network that the node is in, and the devices of the VPN.
 
@@ -133,6 +133,19 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
+
+### What apps connect to
+
+An app may connect to everything unless it has a limit. The same table holds the limits.
+
+- **Who sends is known by the interface** of its network, which no container can choose. In a network that several apps share, the addresses of the containers decide. Docker tells the agent about each new network and container. A network or a container there that the agent does not know yet is closed for as long as any app has a limit. It gets no answer, so that its programs try again until the agent knows it, a moment later.
+- **No container can send in the name of others.** nftables drops what a container sends with an address from outside of the networks of Docker, before the kernel takes it for a connection. This is so for every app while the firewall is on.
+- **The limits are in the file that the node loads at its start**, before Docker starts any container. Until the agent runs, no allowed name has an address, and shared networks are closed.
+- **A limit also ends connections that are open already.** The answers to visitors pass.
+- **nftables counts the connections itself.** The agent reads the numbers once a minute, and keeps up to 200 entries for each app for 30 days. If the containers in a network connect to more than 200 new places in a minute, not all of them are in the list. No packet waits for the agent. It gets a copy of DNS answers only, up to 100 a second, to know which name an address has.
+- **The agent answers the DNS questions of apps with names in their limit.** It asks the DNS servers of the node, opens the addresses for the names that the app may use, and only then answers. The app never hears of an address that is still closed, also if a service has other addresses in each answer. An address closes again two days after the last answer with it, or seven days after its last packet.
+- **Only the DNS servers of the node decide where a name leads.** What a container hears from another server can name an address on the page of its own app, but opens nothing.
+- **An app cannot ask another DNS server.** nftables leads each question that a container with a limit sends to the agent, whichever server it was for. DNS over HTTPS or TLS is a connection like any other.
 
 ### Attackers
 
@@ -268,6 +281,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/sigstore` | The keys of Sigstore, which the agent downloads once a day. It may be deleted. |
 | `/var/lib/nodekeep/firewall.nft` | The rules of the firewall, if it is on |
+| `/var/lib/nodekeep/outgoing.json` | Where apps have connected to in the last 30 days, written once an hour |
 | `/var/cache/nodekeep` | What makes backups faster. It may be deleted. |
 | `/var/lib/nodekeep/scanner` | The scanner and its lists, about 2 GB. It downloads them again about once a day, so a disk or a durable card is better than a cheap one |
 

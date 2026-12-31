@@ -2,7 +2,7 @@
 import { expect, type Page, test } from '@playwright/test'
 import * as node from '../node'
 
-test('the first administrator adds a passkey, signs in, makes a change, opens an app, signs in to it, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
+test('the first administrator adds a passkey, signs in, makes a change, opens an app, signs in to it, renews its access to OpenBao, restores another one, runs a playbook, patches a package, hardens the node, turns the firewall on, limits an app, updates Nodekeep, and restarts the node with it', async ({ page, context }) => {
   const devtools = await context.newCDPSession(page)
   await devtools.send('WebAuthn.enable')
   await devtools.send('WebAuthn.addVirtualAuthenticator', {
@@ -86,6 +86,8 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.goto('https://home.example.test/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await node.keep(page, 'Turn the firewall on', 300_000)
+
+  await limitNotes(page)
 
   // The node is made again from these later.
   await backUp(page)
@@ -268,6 +270,15 @@ async function runPlaybook(page: Page) {
   await page.goto('https://home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Run restart-notes' }).click()
   await ended(page, 'Run the playbook restart-notes')
+}
+
+/** Lets an app connect to one name only. guest.sh tests what it reaches. */
+async function limitNotes(page: Page) {
+  await page.goto('https://home.example.test/apps/notes/connections')
+  await page.getByRole('radio', { name: /^Only these/ }).check()
+  await page.getByRole('textbox', { name: 'Destinations' }).fill('deb.debian.org 80')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Limit what Notes connects to')
 }
 
 /** Updates Nodekeep. The first release does not start, so the old version has to come back. */

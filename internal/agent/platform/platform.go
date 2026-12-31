@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/template"
 	"time"
 
@@ -61,6 +63,7 @@ const (
 	KindApp      = "app"
 	KindAccess   = "access"
 	KindSignOn   = "sign-on"
+	KindOutgoing = "outgoing"
 
 	// Names of secrets of the services.
 	DNSToken           = "DNS_TOKEN"
@@ -149,11 +152,13 @@ type Platform struct {
 	record *sync.Mutex
 	// clients is held while Pocket ID hears who signs people in.
 	clients *sync.Mutex
+	// gateway tells that Docker is new enough for ChoosesGateway. It does not get older.
+	gateway *atomic.Bool
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.record, p.clients = &sync.Mutex{}, &sync.Mutex{}
+	p.record, p.clients, p.gateway = &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
 	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
@@ -233,6 +238,7 @@ type view struct {
 	Socket        string
 	Networks      []string
 	TokenVariable string
+	Gateway       bool // Docker lets Traefik choose its way out.
 	Records       []dnsRecord
 	Resolver      choices.Resolver
 	HomeNetworks  []string
@@ -284,6 +290,9 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 		stack.Values, err = p.pocketIDValues(ctx)
 	case Traefik:
 		v.Networks = networks(routes)
+		if v.Gateway, err = p.ChoosesGateway(ctx); err != nil {
+			return compose.Stack{}, Release{}, err
+		}
 		if stack.Files[routesFile], err = dynamicConfig(settings, routes); err != nil {
 			return compose.Stack{}, Release{}, err
 		}
@@ -336,6 +345,24 @@ func OwnNames(settings Settings, routes []Route) []Record {
 		}
 	}
 	return names
+}
+
+// OwnServer returns the address and the port of CoreDNS if a name is one of the node, or
+// nothing. The DNS servers that the node asks itself may not know it.
+func (p *Platform) OwnServer(ctx context.Context, name string) string {
+	settings, err := p.Settings(ctx)
+	if err != nil {
+		return ""
+	}
+	routes, err := p.Routes(ctx)
+	if err != nil {
+		return ""
+	}
+	own := name == settings.Domain || strings.HasSuffix(name, "."+settings.Domain)
+	if !own && !slices.ContainsFunc(append(OwnNames(settings, routes), settings.Records...), func(r Record) bool { return r.Name == name }) {
+		return ""
+	}
+	return net.JoinHostPort(settings.Address, "53")
 }
 
 func dnsRecords(settings Settings, routes []Route) []dnsRecord {

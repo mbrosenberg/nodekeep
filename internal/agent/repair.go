@@ -92,6 +92,9 @@ const saveTitle = "Save the app"
 func guardNew(steps []change.Step, name string, half func() *nodekeepv1.RepairWorkload, replaced []docker.Container) {
 	saved := false
 	for i := range steps {
+		if steps[i].Guard != nil { // It comes before the app, and is about something else.
+			continue
+		}
 		finish := saved
 		steps[i].Guard = func(context.Context) (*nodekeepv1.Change, error) {
 			repair := &nodekeepv1.RepairWorkload{Finish: true}
@@ -105,6 +108,29 @@ func guardNew(steps []change.Step, name string, half func() *nodekeepv1.RepairWo
 		saved = saved || steps[i].Title == saveTitle
 		steps[i].Settles = i == len(steps)-1
 	}
+}
+
+// factStart is the name of the app that a step with several apps is starting. The steps are:
+const (
+	factStart   = "start"
+	startIssuer = "issuer" // for another address of the sign-in
+	startNames  = "names"  // for another address that they ask for names
+)
+
+// eachStart is for a step that starts several apps one after the other, and that comes again after
+// an interruption. do gets the app whose start was interrupted, or nothing. That one has to start
+// also if none of its containers runs. do calls begin before it starts an app.
+func (s *service) eachStart(ctx context.Context, step string, do func(interrupted string, begin func(app string) error) error) error {
+	interrupted, err := store.OptionalFact[string](ctx, s.Store, factStart, step)
+	if err != nil {
+		return err
+	}
+	if err := do(interrupted, func(app string) error {
+		return errors.Join(s.Store.SaveFact(ctx, factStart, step, app), s.Store.Sync(ctx))
+	}); err != nil {
+		return err
+	}
+	return s.Store.RemoveFact(ctx, factStart, step)
 }
 
 func repairChange(repair *nodekeepv1.RepairWorkload) *nodekeepv1.Change {
@@ -150,6 +176,14 @@ func (s *service) owedAs(is func(change.Owed) bool) *change.Owed {
 	return nil
 }
 
+// waits returns an error if a workload must stay as it is until its repair has worked.
+func (s *service) waits(name string) error {
+	if owed := s.owed(name); owed != nil && owed.Holds {
+		return fault.Newf("it has to be repaired first, because “%s” did not finish", owed.Title)
+	}
+	return nil
+}
+
 // incomplete returns an error if some of the data of an app may be missing.
 func (s *service) incomplete(name string) error {
 	if owed := s.owed(name); owed != nil && owed.Unsafe {
@@ -174,7 +208,7 @@ func (s *service) registerRepairs() {
 			scope.Locks = append(scope.Locks, volumeLock(part))
 		}
 		// Without anything to go back to, the repair only starts it, and others can do that too.
-		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || len(repair.GetDatabases()) > 0
+		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || len(repair.GetDatabases()) > 0
 		return scope
 	})
 }
@@ -303,10 +337,20 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 			return errors.Join(s.Platform.SaveSignOn(ctx, user.Actor(), name, signOn), s.refreshNetwork(ctx))
 		}, Guard: leave(func() { left.Data, left.StartedWith, left.Secrets = nil, "", nil })})
 	}
+	if repair.Outgoing != nil {
+		limit, err := oldVersion[platform.Outgoing](ctx, s, platform.KindOutgoing, name, int(repair.GetOutgoing()))
+		if err != nil {
+			return err
+		}
+		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_FIREWALL)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back what it may connect to", Do: func(ctx context.Context, _ *change.Run) error {
+			return errors.Join(s.Platform.SaveOutgoing(ctx, user.Actor(), name, limit), s.HoldFirewall(ctx))
+		}, Guard: leave(func() { left.Data, left.StartedWith, left.Secrets, left.SignOn = nil, "", nil, nil })})
+	}
 	if repair.GetCreate() || len(repair.GetRunning()) > 0 {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + ", and test it", Guard: leave(func() {
 			// Its data gets newer as soon as it runs.
-			left.Data, left.StartedWith, left.Secrets, left.SignOn = nil, "", nil, nil
+			left.Data, left.StartedWith, left.Secrets, left.SignOn, left.Outgoing = nil, "", nil, nil, nil
 		}), Do: func(ctx context.Context, run *change.Run) error {
 			return s.startOld(ctx, user, run, repair)
 		}})
@@ -601,6 +645,9 @@ func (s *service) planRemoveHalf(user store.User, plan *change.Plan, repair *nod
 			if err := s.removeVolumesOf(ctx, name); err != nil {
 				return err
 			}
+		}
+		if err := s.forgetOutgoing(ctx, user, name); err != nil {
+			return err
 		}
 		if err := s.Platform.EndAccess(ctx, user.Actor(), name); err != nil || repair.Secrets == nil {
 			return err

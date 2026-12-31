@@ -191,6 +191,10 @@ func (r *Run) notify() {
 // Watched tells that a browser shows the run now.
 func (r *Run) Watched() { r.watch.Do(func() { close(r.watched) }) }
 
+// Guard is like that of a step, for one that stops several things one after the other. Without a
+// change, nothing has to be repaired any more.
+func (r *Run) Guard(change *nodekeepv1.Change) error { return r.setRecovery(change) }
+
 // setRecovery stores the change that repairs the node if the agent ends before the run
 // does. Without a change, nothing has to be repaired any more.
 func (r *Run) setRecovery(change *nodekeepv1.Change) error {

@@ -2,6 +2,7 @@ package stack
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -297,4 +299,90 @@ func TestBackupIsInterrupted(t *testing.T) {
 	}
 	s.life.onEvent(nil)
 	b.eventually("the database goes on", func() bool { return !s.Engine.Paused("photos-db") })
+}
+
+// TestLimitIsInterrupted has a limit that an app with new containers needs.
+func TestLimitIsInterrupted(t *testing.T) {
+	limit := setOutgoing("photos", only, &nodekeepv1.Destination{To: "api.example.com"})
+	for name, at := range map[string]moment{"Before the start": before(composeUp, "--project-name photos "), "While the app starts": after(before(composeUp, "--project-name photos "))} {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.interrupted(limit, at)
+			if got := b.outgoing("photos").GetOutgoing(); got.GetMode() != everything || s.dns(t, "photos") != "" {
+				t.Errorf("outgoing = %v, and the app asks %q", got, s.dns(t, "photos"))
+			}
+			b.photosRun()
+			b.must(limit)
+		})
+	}
+}
+
+// TestRestoredLimitIsInterrupted leaves no limit of an app that has not come back, and never
+// stops Traefik for one.
+func TestRestoredLimitIsInterrupted(t *testing.T) {
+	for name, at := range map[string]func() moment{
+		"Before Traefik":       func() moment { return before(composeUp, "--project-name traefik ") },
+		"While Traefik starts": func() moment { return after(before(composeUp, "--project-name traefik ")) },
+		"Before the app":       func() moment { return before(composeUp, "--project-name photos") },
+	} {
+		for _, beside := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, beside %v", name, beside), func(t *testing.T) {
+				s, b, _ := withBackups(t)
+				b.keep(b.begin(b.plan(setFirewall(true))))
+				b.must(setOutgoing("photos", nothing))
+				b.must(backUp("photos"))
+				id, app := b.saved("photos")[0].GetId(), "photos-restored"
+				if !beside {
+					b.must(removeApp("photos", true))
+					app = "photos"
+				}
+				s.Engine.Find("traefik").Gateway = ""
+				b.interrupted(restoreApp(id, beside), at())
+				if traefik := s.Engine.Find("traefik"); traefik == nil || !traefik.Running || traefik.Gateway != "nodekeep" {
+					t.Errorf("Traefik = %+v", traefik)
+				}
+				_, version, err := store.Optional[platform.Outgoing](t.Context(), s.Store, platform.KindOutgoing, app)
+				if err != nil || version > 0 || b.workload(app) != nil || s.Engine.Find(app+"-web") != nil {
+					t.Errorf("there is something left of the app: version %d of its limit, %v", version, err)
+				}
+				b.must(restoreApp(id, beside))
+				if got := b.outgoing(app).GetOutgoing().GetMode(); got != nothing {
+					t.Errorf("mode = %v", got)
+				}
+			})
+		}
+	}
+}
+
+// TestAskingAppsAreInterrupted ends the agent while an app starts again because of something that
+// has changed for several of them.
+func TestAskingAppsAreInterrupted(t *testing.T) {
+	limited := func(t *testing.T) (*Stack, *browser, func()) {
+		s, b := admin(t)
+		b.must(setOutgoing("photos", only, &nodekeepv1.Destination{To: "api.example.com"}))
+		b.must(setOutgoing("recipes", only, &nodekeepv1.Destination{To: "api.example.com"}))
+		return s, b, func() {
+			for _, name := range []string{"photos-web", "photos-db"} {
+				s.Engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/containers/"+s.Engine.Find(name).ID()+"/stop", nil))
+			}
+		}
+	}
+	all := func(s *Stack) bool {
+		return s.Engine.Runs("photos-web") && s.Engine.Runs("photos-db") && s.Engine.Runs("recipes-web")
+	}
+	t.Run("Address of the node", func(t *testing.T) {
+		s, b, stop := limited(t)
+		b.killDuring(b.settings("", func(settings *nodekeepv1.Settings) { settings.Address = "192.168.1.21" }), with(before(composeUp, "--project-name photos "), stop))
+		b.restart(nil)
+		b.eventually("the apps ask the address of before", func() bool {
+			return all(s) && s.dns(t, "photos") == "192.168.1.20" && s.dns(t, "recipes") == "192.168.1.20"
+		})
+	})
+	t.Run("Firewall", func(t *testing.T) {
+		s, b, stop := limited(t)
+		b.interrupted(setFirewall(true), with(before("docker POST", "/containers/"+s.Engine.Find("photos-web").ID(), "/restart"), stop))
+		if !all(s) {
+			t.Error("an app does not run")
+		}
+	})
 }

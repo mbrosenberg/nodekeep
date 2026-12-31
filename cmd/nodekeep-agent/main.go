@@ -32,6 +32,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/identity"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/metrics"
+	"github.com/mbrosenberg/nodekeep/internal/agent/names"
+	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
@@ -71,6 +73,11 @@ const (
 	copiesInterval = 24 * time.Hour
 	// firewallInterval is how often the agent looks whether the firewall is as it should be.
 	firewallInterval = time.Minute
+	// networksInterval is how soon the agent listens to Docker again after it has ended.
+	networksInterval = 5 * time.Second
+	// outgoingInterval is how often the agent reads what apps have connected to. nftables
+	// remembers it for 10 minutes.
+	outgoingInterval = time.Minute
 	// visitorsInterval is how soon the agent reads the log of Traefik again after a restart.
 	visitorsInterval = 10 * time.Second
 	// addressInterval is how often the agent looks whether the node has still its address.
@@ -184,6 +191,13 @@ func run(ctx context.Context, cfg config) error {
 	if cfg.unsignedReleases != "" {
 		updater.Releases, updater.Unsigned = cfg.unsignedReleases, true
 	}
+	connections := &outgoing.Log{File: filepath.Join(stateDir, "outgoing.json")}
+	defer func() {
+		if err := connections.Close(); err != nil {
+			slog.Error("cannot save what apps connect to", "error", err)
+		}
+	}()
+	known := &names.Names{Config: "/etc/resolv.conf"}
 	packages := debian.Packages{Runner: runner}
 	hosted := apps.New(services)
 	backups := &backup.Backups{Store: db, Docker: engine, Platform: services, Apps: hosted, Runner: runner, CacheDir: "/var/cache/nodekeep/restic"}
@@ -194,8 +208,9 @@ func run(ctx context.Context, cfg config) error {
 		Updater: updater,
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
-		VPN:      vpn.Tailscale{Runner: runner, Root: "/"},
-		System:   node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
+		Names:    known, Outgoing: connections,
+		VPN:    vpn.Tailscale{Runner: runner, Root: "/"},
+		System: node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})
 	if missing := changes.Missing(); len(missing) > 0 {
@@ -228,6 +243,9 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
+	go every(ctx, networksInterval, "cannot follow the networks of Docker", srv.FollowNetworks)
+	go every(ctx, outgoingInterval, "cannot find out what apps connect to", srv.WatchOutgoing)
+	go every(ctx, outgoingInterval, "cannot learn the names of addresses", func(ctx context.Context) error { return known.Listen(ctx, firewall.NamesGroup) })
 	go every(ctx, visitorsInterval, "cannot look for attackers", srv.WatchVisitors)
 	go every(ctx, addressInterval, "cannot follow the address of the node", srv.FollowAddress)
 	go every(ctx, addressInterval, "cannot lead the VPN to the address of the node", srv.HoldVPN)

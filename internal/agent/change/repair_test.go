@@ -148,13 +148,18 @@ func TestRepairHoldsOneApp(t *testing.T) {
 	if err := engine.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	replaces, whole := false, false
+	replaces, whole, spares := false, false, false
 	engine.Handle("restart", func(_ context.Context, _ store.User, change *nodekeepv1.Change) (*Plan, error) {
-		return &Plan{Locks: []string{change.GetRestart().GetContainer()}, Replaces: replaces, Whole: whole, Steps: does(func() error { return nil })}, nil
+		return &Plan{Locks: []string{change.GetRestart().GetContainer()}, Replaces: replaces, Whole: whole, Spares: spares, Steps: does(func() error { return nil })}, nil
 	})
 	if _, err := engine.Plan(t.Context(), alex, restart("photos")); err == nil || !strings.Contains(err.Error(), "“Restore photos” did not finish") {
 		t.Errorf("a change of an app that waits for its repair: %v", err)
 	}
+	spares = true
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunSucceeded || len(engine.Owed()) != 3 {
+		t.Errorf("run = %+v, owed = %+v", run, engine.Owed())
+	}
+	spares = false
 	for _, app := range []string{"recipes", "wiki"} {
 		if run := finish(t, engine, apply(t, engine, restart(app)).ID); run.Status != store.RunSucceeded {
 			t.Errorf("run = %+v", run)

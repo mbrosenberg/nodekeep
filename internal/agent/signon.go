@@ -319,13 +319,10 @@ func fileWith(app apps.App, values map[string]string) (*apps.File, error) {
 
 // newIssuerStep starts the apps with a single sign-on again after Pocket ID has got another
 // address. One that does not work must not take the whole move back, or keep the others from
-// starting. Each of them may take as long as a step that goes back.
-//
-// If the agent ends while an app starts, this step comes again. The app then has to start also if
-// none of its containers runs, so the store has its name meanwhile.
+// starting. Each of them may take as long as a step that goes back. If the agent ends during it,
+// it comes again with the repair of the network.
 func (s *service) newIssuerStep(user store.User) change.Step {
-	const kind = "sign_on_start"
-	use := func(ctx context.Context, run *change.Run, app workload, interrupted string) error {
+	use := func(ctx context.Context, run *change.Run, app workload, interrupted string, begin func(string) error) error {
 		ctx, cancel := context.WithTimeout(ctx, change.UndoTimeout)
 		defer cancel()
 		a, err := s.loadSigningApp(ctx, app.name)
@@ -336,13 +333,13 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 			run.Warn("If you have entered the address of the sign-in in the settings of " + a.app.Title + ", change it there to " + a.settings.Issuer() + ".")
 			return nil
 		}
-		if err := s.incomplete(app.name); err != nil {
-			return err
-		}
 		if app.name != interrupted && len(inState(app.containers, true)) == 0 {
 			return nil // It gets the new address when the user starts it.
 		}
-		if err := s.Store.SaveFact(ctx, kind, "", app.name); err != nil {
+		if err := s.waits(app.name); err != nil {
+			return err
+		}
+		if err := begin(app.name); err != nil {
 			return err
 		}
 		return s.startAgain(user, a)(ctx, run)
@@ -356,19 +353,14 @@ func (s *service) newIssuerStep(user store.User) change.Step {
 		if err != nil {
 			return err
 		}
-		interrupted, err := store.OptionalFact[string](ctx, s.Store, kind, "")
-		if err != nil {
-			return err
-		}
-		for _, app := range all {
-			if err := use(ctx, run, app, interrupted); err != nil {
-				run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
+		return s.eachStart(ctx, startIssuer, func(interrupted string, begin func(string) error) error {
+			for _, app := range all {
+				if err := use(ctx, run, app, interrupted, begin); err != nil {
+					run.Warn(app.title + " does not work with the new address of the sign-in. " + text.Sentence(err.Error()))
+				}
 			}
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		return s.Store.RemoveFact(ctx, kind, "")
+			return ctx.Err()
+		})
 	}}
 }
 
