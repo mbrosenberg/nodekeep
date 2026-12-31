@@ -56,18 +56,18 @@ func run(ctx context.Context, address string) error {
 
 // addFiles puts films on the disk of the system, which an app can read.
 func addFiles(running *stack.Stack) error {
-	folder := filepath.Join(running.Host.Root, "srv", "media", "films")
+	folder := filepath.Join(running.Host.Root, "srv", "library", "films")
 	now := time.Now()
 	for _, sample := range []struct {
 		name, content string
 		size          int64
 		ago           time.Duration
 	}{
-		{"Documentaries/the-deep-sea.mkv", "", 3 << 30, 13 * 24 * time.Hour},
+		{"Documentaries/the-deep-sea.mkv", "", 30 << 20, 13 * 24 * time.Hour},
 		{"Holidays 2026/beach.txt", "Sand, sun, and rain.\n", 0, 6 * time.Hour},
-		{"the-long-river.mkv", "", 9 << 30, 4 * 24 * time.Hour},
+		{"the-long-river.mkv", "", 84 << 20, 4 * 24 * time.Hour},
 		{"the-long-river.srt", "1\n00:00:12,000 --> 00:00:15,000\nIt began in the hills.\n", 0, 4 * 24 * time.Hour},
-		{"winter-garden.mkv", "", 5 << 30, 58 * 24 * time.Hour},
+		{"winter-garden.mkv", "", 51 << 20, 58 * 24 * time.Hour},
 	} {
 		name, at := filepath.Join(folder, sample.name), now.Add(-sample.ago)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(sample.content), 0o644)); err != nil {
@@ -82,7 +82,7 @@ func addFiles(running *stack.Stack) error {
 			return err
 		}
 	}
-	running.Engine.Mount("photos-web", "/srv/media/films")
+	running.Engine.Mount("photos-web", "/srv/library/films")
 	return nil
 }
 
