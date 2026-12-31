@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -539,37 +540,54 @@ func TestRestoreMovedData(t *testing.T) {
 	}
 }
 
+// holdCopy lets the first copy wait for a moment. reached is closed once it does.
+func (s *Stack) holdCopy() (reached <-chan struct{}, goOn func()) {
+	waits, hold := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	s.life.onEvent(func(event string) error {
+		if strings.HasPrefix(event, "read ") {
+			once.Do(func() { close(waits); <-hold })
+		}
+		return nil
+	})
+	return waits, func() { close(hold) }
+}
+
 // TestTwoMoves checks that only one run at once moves the data of an app.
 func TestTwoMoves(t *testing.T) {
 	s, b := withData(t)
 	first, second := b.plan(moveData("films", "photos")), b.plan(moveData("films", "photos"))
-	hold := make(chan struct{})
-	reached := make(chan struct{})
-	once := false
-	s.life.onEvent(func(event string) error {
-		if !once && strings.HasPrefix(event, "read ") {
-			once = true
-			close(reached)
-			<-hold
-		}
-		return nil
-	})
+	reached, goOn := s.holdCopy()
 	id := b.begin(first)
 	<-reached
 	_, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: second.GetId()}))
 	if connect.CodeOf(err) != connect.CodeAborted {
 		t.Errorf("the second run: %v", err)
 	}
-	close(hold)
+	goOn()
 	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
 		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
 	}
-	s.life.onEvent(nil)
 	third := b.begin(second)
 	if run, _ := b.follow(third); !strings.Contains(run.GetSummary(), "The data has moved in the meantime.") {
 		t.Errorf("run = %v", run)
 	}
 	b.isMoved()
+}
+
+func TestCancelMove(t *testing.T) {
+	s, b := withData(t)
+	reached, goOn := s.holdCopy()
+	id := b.begin(b.plan(moveData("films", "photos")))
+	<-reached
+	if _, err := b.api.CancelRun(t.Context(), connect.NewRequest(&nodekeepv1.CancelRunRequest{RunId: id})); err != nil {
+		t.Fatal(err)
+	}
+	goOn()
+	if run, _ := b.follow(id); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Errorf("run = %v", run)
+	}
+	b.isAsBefore()
 }
 
 // TestFailingDiskAsksToMove checks that the note of a disk leads to its data only while there is some.
