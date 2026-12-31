@@ -2,6 +2,7 @@ package apps
 
 import (
 	"errors"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -630,7 +631,7 @@ func TestImages(t *testing.T) {
 	}
 }
 
-func TestReplaceImage(t *testing.T) {
+func TestReplaceImages(t *testing.T) {
 	const compose = `# My app
 x-base: &base
   image: "example/web:1.0" # both use it
@@ -646,19 +647,66 @@ services:
   other:
     image: *cache
 `
-	got, found, err := ReplaceImage(compose, "example/web:1.0", "example/web:1.1")
-	if err != nil || !found || got != strings.ReplaceAll(compose, "web:1.0", "web:1.1") {
-		t.Errorf("ReplaceImage() = %t, %v\n%s", found, err, got)
+	got, values, err := ReplaceImages(compose, nil, map[string]string{"example/web:1.0": "example/web:1.1"})
+	if err != nil || values != nil || got != strings.ReplaceAll(compose, "web:1.0", "web:1.1") {
+		t.Errorf("ReplaceImages() = %v, %v\n%s", values, err, got)
 	}
-	got, found, err = ReplaceImage(compose, "valkey:9", "valkey:10")
-	if err != nil || !found {
-		t.Fatalf("ReplaceImage() = %t, %v", found, err)
+	got, _, err = ReplaceImages(compose, nil, map[string]string{"valkey:9": "valkey:10"})
+	if err != nil {
+		t.Fatalf("ReplaceImages() = %v", err)
 	}
 	file, err := Parse(got)
 	if err != nil || slices.Contains(file.Images(), "valkey:9") || !slices.Contains(file.Images(), "valkey:10") {
 		t.Errorf("%v\n%s", err, got)
 	}
-	if _, found, err = ReplaceImage(compose, "example/other:1", "example/other:2"); err != nil || found {
-		t.Errorf("ReplaceImage() of an image that is not there = %t, %v", found, err)
+	if got, _, err = ReplaceImages(compose, nil, map[string]string{"example/other:1": "example/other:2"}); err == nil {
+		t.Errorf("ReplaceImages() of an image that is not there = %s", got)
+	}
+}
+
+// TestReplaceImagesOfVariables checks what an update changes if the version is the value of a
+// variable.
+func TestReplaceImagesOfVariables(t *testing.T) {
+	const web, worker = "example/web:", "example/worker:"
+	update := map[string]string{web + "1.2": web + "1.3"}
+	both := map[string]string{web + "1.2": web + "1.3", worker + "1.2": worker + "1.3"}
+	for name, test := range map[string]struct {
+		services       string
+		stored, images map[string]string
+		want           string            // empty if it is not clear
+		values         map[string]string // nil if they stay
+	}{
+		"a default":                       {"web: {image: '" + web + "${VERSION:-1.2}'} # the web", nil, update, "web: {image: '" + web + "${VERSION:-1.3}'} # the web", nil},
+		"a default without a colon":       {"web: {image: \"" + web + "${VERSION-1.2}\"}", nil, update, "web: {image: \"" + web + "${VERSION-1.3}\"}", nil},
+		"a default with something around": {"web: {image: '" + web + "v${VERSION:-1.2}-alpine'}", nil, map[string]string{web + "v1.2-alpine": web + "v1.3-alpine"}, "web: {image: '" + web + "v${VERSION:-1.3}-alpine'}", nil},
+		"one of two numbers":              {"web: {image: '" + web + "${MAJOR:-1}.${MINOR:-2}'}", nil, update, "web: {image: '" + web + "${MAJOR:-1}.${MINOR:-3}'}", nil},
+		"both numbers":                    {"web: {image: '" + web + "${MAJOR:-1}.${MINOR:-2}'}", nil, map[string]string{web + "1.2": web + "2.0"}, "", nil},
+		"the registry is a variable":      {"web: {image: '${FROM:-example}/web:1.2'}", nil, update, "web: {image: '${FROM:-example}/web:1.3'}", nil},
+		"the whole name is a variable":    {"web: {image: '${IMAGE:-" + web + "1.2}'}", nil, update, "web: {image: '${IMAGE:-" + web + "1.3}'}", nil},
+		"two services with the same default": {"web: {image: '" + web + "${VERSION:-1.2}'}, worker: {image: '" + worker + "${VERSION:-1.2}'}", nil, both,
+			"web: {image: '" + web + "${VERSION:-1.3}'}, worker: {image: '" + worker + "${VERSION:-1.3}'}", nil},
+		"a stored value":                    {"web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.2", "KEY": "a"}, update, "web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.3", "KEY": "a"}},
+		"a stored value without braces":     {"web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.3"}},
+		"a stored value and a default":      {"web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.3"}},
+		"an empty value and a default":      {"web: {image: '" + web + "${VERSION:-1.2}'}", map[string]string{"VERSION": ""}, update, "web: {image: '" + web + "${VERSION:-1.3}'}", nil},
+		"a stored value for two services":   {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, both, "web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.3"}},
+		"the other service would change":    {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, update, "", nil},
+		"the value is somewhere else too":   {"web: {image: '" + web + "${VERSION}', environment: {V: '${VERSION}'}}", map[string]string{"VERSION": "1.2"}, update, "", nil},
+		"the default is somewhere else too": {"web: {image: '" + web + "${VERSION:-1.2}', environment: {V: '${VERSION:-1.2}'}}", nil, update, "", nil},
+		"a variable within another one":     {"web: {image: '" + web + "${VERSION:-${OTHER:-1.2}}'}", nil, update, "", nil},
+		"a variable without a value":        {"web: {image: '" + web + "${VERSION}'}", nil, update, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := maps.Clone(test.stored)
+			got, values, err := ReplaceImages("services: {"+test.services+"\n}\n", test.stored, test.images)
+			want := "services: {" + test.want + "\n}\n"
+			if test.want == "" {
+				if err == nil {
+					t.Errorf("ReplaceImages() = %s", got)
+				}
+			} else if err != nil || got != want || !maps.Equal(values, test.values) || !maps.Equal(before, test.stored) {
+				t.Errorf("ReplaceImages() = %v, %v\n%swant %v\n%s", values, err, got, test.values, want)
+			}
+		})
 	}
 }
