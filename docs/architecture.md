@@ -374,6 +374,18 @@ The node checks a file system before it mounts it. This can take longer than a s
 
 How much space an app takes is what is in its volumes and folders. A folder that several apps see counts for the one that writes to it. The agent measures this at most every 10 minutes, with the lowest priority.
 
+## Files
+
+[`internal/agent/files`](../internal/agent/files) is the only code that works on the files of disks and apps. The agent is root, and an app can change its own files at any moment, also put a link in the place of a folder. So the agent opens a place once, and everything else happens below this open folder. The kernel refuses each step that leads out of it or over a link (`openat2` with `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`), and the last part of a path is no exception. The agent opens a file without its content first, looks at what it is, and reads or writes only usual files: no device, no socket, and no pipe.
+
+**A place** is a disk in use, `/srv` without the disks in it, a volume, or a folder that an app has and that is not a part of the system. Each call looks again whether the place is allowed, and whether its disk is there. Folders of a database that runs, and of the backups, cannot be changed.
+
+**Adding a file** needs many requests, because one has at most 4 MB. `StartUpload` returns how much is there already, from the same file at the same folder, with the same size and time. `WriteUpload` appends one piece, which has to begin where the file ends. `FinishUpload` reads the file from the disk again, and compares its SHA-256 with that of the browser. Browsers cannot hash a large file as a whole, so it is the hash of the hashes of all pieces. Until then, the file has a hidden name in the folder where it belongs, and only its last step gives it its own. The agent removes what is not complete a day after the last piece.
+
+**Downloads** are requests of the browser itself, so that it saves them to its disk and goes on after a break. `PrepareDownload` checks the files, writes an entry into the history, and returns an address. It works for a day, and only for the same person. The answer is always an attachment of an unknown type, so that no file runs as a page of Nodekeep. An archive is made while it is sent.
+
+**Moving** within a file system is one step of the kernel. To another one, the agent copies everything under hidden names, looks whether the old files have changed meanwhile, gives the copies their names, and only then removes the old ones. If it is interrupted before that, the copies go away. Nothing ever takes the place of an existing file, unless the user has chosen `Replace`.
+
 ## Logs and search
 
 The agent searches a log itself, because Docker and the journal have much more of it than a page can show. A text is only compared, and never a pattern or a part of a command. A search ends after 20 seconds or a million lines of each source, and an answer has at most 5000 lines. The page says if there are older ones, or how far back the agent has read. The same call then goes on with new lines that fit.
@@ -388,7 +400,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
-| `/var/lib/nodekeep/copies` | What a changed file of a volume was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, for 30 days |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |
 | `/var/lib/nodekeep/sigstore` | The keys of Sigstore, which the agent downloads once a day. It may be deleted. |

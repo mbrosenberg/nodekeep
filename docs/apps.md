@@ -315,7 +315,23 @@ services:
       - /srv/media/photos:/data
 ```
 
-Docker makes the folder on the first start. It belongs to root, so make it yourself and give it to the user of the app if the app does not run as root. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing. A folder with backups is not for apps, except with `:ro`.
+Docker makes the folder on the first start. Put your files into it under [Files](#files), also before that. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing. A folder with backups is not for apps, except with `:ro`.
+
+## Files
+
+**Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Docker → Volumes**.
+
+- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, choose the same file again within a day, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name.
+- **`Download`** saves one file as it is, and a folder or several files as a ZIP file.
+- **`Move`** takes what you have chosen along. Open the folder where it belongs, also on another disk or in another app, and press `Move` there.
+- **`Remove`** is final. Only a backup brings the files back.
+- **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back. `Write text` makes a new one.
+
+A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`.
+
+Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, stop the container first. The folder of the backups never changes here, and a folder that an app uses can only go away once no `compose.yaml` names it. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
+
+The history says who has added, changed, moved, removed, and downloaded what.
 
 ## When an app does not start
 
@@ -353,7 +369,7 @@ An app must not be able to take over the node. Nodekeep therefore refuses a Comp
 - uses the names, networks, or containers of the platform
 - names the interface of a network, with the option `com.docker.network.bridge.name`. The firewall could take it for another one, so leave the name to Docker.
 - gives a network addresses that are not private, or that the node uses itself, such as those of your home. The node would then send to the app what is for another device. Take some within `172.16.0.0/12`, or leave `subnet` out.
-- reads other files, with `include`, `extends`, `env_file`, a secret from a file, or a profile for seccomp
+- reads other files, with `include`, `extends`, `env_file`, a secret from a file, or a profile for seccomp. If the app itself reads a file, such as its settings, add a folder of [a disk](#use-another-disk) to `volumes`, and put the file there under [Files](#files).
 - starts more than its services: another container before a service with `pre_start`, `jobs`, a program of the node with `provider`, or a model of Docker with `models`
 - has a key that this version of Nodekeep does not know, at the top of the file, in a service, or in one of its hooks. A newer Docker Compose may have one that gets past the checks. Keys that begin with `x-` are fine.
 - builds an image. Let GitHub do that: for a repository without an image, Nodekeep shows the workflow that you need.
