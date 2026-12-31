@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // System is the node.
@@ -24,6 +25,9 @@ type System struct {
 	Runner command.Runner
 	// Root is in front of all paths. It is empty except in tests.
 	Root string
+	// Statfs measures the file system of a path. It is nil except in tests, which have disks of
+	// their own.
+	Statfs func(path string) (host.Filesystem, error)
 	// StartTime is how long the network may take after a start of the node.
 	StartTime time.Duration
 }
@@ -38,8 +42,11 @@ func (s *System) output(ctx context.Context, args ...string) (string, error) {
 }
 
 // line returns the content of a small file, or an empty text.
-func (s *System) line(name string) string {
-	data, _ := os.ReadFile(s.path(name))
+func (s *System) line(name string) string { return content(s.path(name)) }
+
+// content is like line for a file whose path has the root in front already.
+func content(path ...string) string {
+	data, _ := os.ReadFile(filepath.Join(path...))
 	return strings.Trim(strings.TrimSpace(string(data)), "\x00")
 }
 

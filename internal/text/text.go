@@ -4,6 +4,7 @@ package text
 import (
 	"net/mail"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,39 @@ func Count(number int, singular, plural string) string {
 	return strconv.Itoa(number) + " " + plural
 }
 
+// maxListed is how many things List names.
+const maxListed = 5
+
+// List writes some things for people, such as "Photos, Recipes, and Wiki". It names only the
+// first ones of many.
+func List(items []string) string {
+	if more := len(items) - maxListed; more > 1 {
+		items = append(slices.Clone(items[:maxListed]), strconv.Itoa(more)+" more")
+	}
+	switch last := len(items) - 1; {
+	case last < 1:
+		return strings.Join(items, "")
+	case last == 1:
+		return items[0] + " and " + items[1]
+	default:
+		return strings.Join(items[:last], ", ") + ", and " + items[last]
+	}
+}
+
+// Duration writes for how long something was so, such as "14 minutes" or "3 hours".
+func Duration(long time.Duration) string {
+	switch minutes := int(long.Round(time.Minute) / time.Minute); {
+	case minutes < 1:
+		return "less than a minute"
+	case minutes < 120:
+		return Count(minutes, "minute", "minutes")
+	case minutes < 48*60:
+		return Count((minutes+30)/60, "hour", "hours")
+	default:
+		return Count((minutes+12*60)/(24*60), "day", "days")
+	}
+}
+
 // Day writes a date for people, such as "3 May 2026".
 func Day(at time.Time) string { return at.Local().Format("2 January 2006") }
 
@@ -101,6 +135,16 @@ func Capitalize(text string) string {
 		return ""
 	}
 	return string(unicode.ToUpper(first)) + text[size:]
+}
+
+// Uncapitalize makes the first letter a small one, for the middle of a sentence. An abbreviation
+// such as "USB disk" stays as it is.
+func Uncapitalize(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if second, _ := utf8.DecodeRuneInString(text[size:]); unicode.IsUpper(second) {
+		return text
+	}
+	return string(unicode.ToLower(first)) + text[size:]
 }
 
 // ValidEmail reports whether a text is an email address, and nothing else.

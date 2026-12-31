@@ -43,6 +43,9 @@ const (
 	NodekeepServiceGetSessionProcedure = "/nodekeep.v1.NodekeepService/GetSession"
 	// NodekeepServiceGetLoadProcedure is the fully-qualified name of the NodekeepService's GetLoad RPC.
 	NodekeepServiceGetLoadProcedure = "/nodekeep.v1.NodekeepService/GetLoad"
+	// NodekeepServiceGetHealthProcedure is the fully-qualified name of the NodekeepService's GetHealth
+	// RPC.
+	NodekeepServiceGetHealthProcedure = "/nodekeep.v1.NodekeepService/GetHealth"
 	// NodekeepServiceListWorkloadsProcedure is the fully-qualified name of the NodekeepService's
 	// ListWorkloads RPC.
 	NodekeepServiceListWorkloadsProcedure = "/nodekeep.v1.NodekeepService/ListWorkloads"
@@ -60,6 +63,9 @@ const (
 	// NodekeepServiceListAppVersionsProcedure is the fully-qualified name of the NodekeepService's
 	// ListAppVersions RPC.
 	NodekeepServiceListAppVersionsProcedure = "/nodekeep.v1.NodekeepService/ListAppVersions"
+	// NodekeepServiceListImageTagsProcedure is the fully-qualified name of the NodekeepService's
+	// ListImageTags RPC.
+	NodekeepServiceListImageTagsProcedure = "/nodekeep.v1.NodekeepService/ListImageTags"
 	// NodekeepServiceListRepositoriesProcedure is the fully-qualified name of the NodekeepService's
 	// ListRepositories RPC.
 	NodekeepServiceListRepositoriesProcedure = "/nodekeep.v1.NodekeepService/ListRepositories"
@@ -227,6 +233,8 @@ type NodekeepServiceClient interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// GetLoad returns how busy the node is.
 	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
+	// GetHealth returns what is wrong with the node itself.
+	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
@@ -239,6 +247,8 @@ type NodekeepServiceClient interface {
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListImageTags returns the versions of an image of an app that somebody can choose.
+	ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
 	// ListAppTemplates returns the software that Nodekeep knows how to run.
@@ -372,6 +382,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getHealth: connect.NewClient[v1.GetHealthRequest, v1.GetHealthResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetHealthProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetHealth")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listWorkloads: connect.NewClient[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse](
 			httpClient,
 			baseURL+NodekeepServiceListWorkloadsProcedure,
@@ -411,6 +428,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceListAppVersionsProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listImageTags: connect.NewClient[v1.ListImageTagsRequest, v1.ListImageTagsResponse](
+			httpClient,
+			baseURL+NodekeepServiceListImageTagsProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListImageTags")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -774,12 +798,14 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type nodekeepServiceClient struct {
 	getSession          *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
 	getLoad             *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
+	getHealth           *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	listWorkloads       *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
 	getContainer        *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
 	listSamples         *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
 	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
 	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
 	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
+	listImageTags       *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
 	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
 	listAppTemplates    *connect.Client[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse]
 	draftApp            *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
@@ -844,6 +870,11 @@ func (c *nodekeepServiceClient) GetLoad(ctx context.Context, req *connect.Reques
 	return c.getLoad.CallUnary(ctx, req)
 }
 
+// GetHealth calls nodekeep.v1.NodekeepService.GetHealth.
+func (c *nodekeepServiceClient) GetHealth(ctx context.Context, req *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
+	return c.getHealth.CallUnary(ctx, req)
+}
+
 // ListWorkloads calls nodekeep.v1.NodekeepService.ListWorkloads.
 func (c *nodekeepServiceClient) ListWorkloads(ctx context.Context, req *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error) {
 	return c.listWorkloads.CallUnary(ctx, req)
@@ -872,6 +903,11 @@ func (c *nodekeepServiceClient) GetApp(ctx context.Context, req *connect.Request
 // ListAppVersions calls nodekeep.v1.NodekeepService.ListAppVersions.
 func (c *nodekeepServiceClient) ListAppVersions(ctx context.Context, req *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
 	return c.listAppVersions.CallUnary(ctx, req)
+}
+
+// ListImageTags calls nodekeep.v1.NodekeepService.ListImageTags.
+func (c *nodekeepServiceClient) ListImageTags(ctx context.Context, req *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error) {
+	return c.listImageTags.CallUnary(ctx, req)
 }
 
 // ListRepositories calls nodekeep.v1.NodekeepService.ListRepositories.
@@ -1140,6 +1176,8 @@ type NodekeepServiceHandler interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// GetLoad returns how busy the node is.
 	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
+	// GetHealth returns what is wrong with the node itself.
+	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
@@ -1152,6 +1190,8 @@ type NodekeepServiceHandler interface {
 	GetApp(context.Context, *connect.Request[v1.GetAppRequest]) (*connect.Response[v1.GetAppResponse], error)
 	// ListAppVersions returns what an app was before.
 	ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error)
+	// ListImageTags returns the versions of an image of an app that somebody can choose.
+	ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error)
 	// ListRepositories returns the repositories on GitHub that Nodekeep can read.
 	ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error)
 	// ListAppTemplates returns the software that Nodekeep knows how to run.
@@ -1281,6 +1321,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetHealthHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetHealthProcedure,
+		svc.GetHealth,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetHealth")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListWorkloadsHandler := connect.NewUnaryHandler(
 		NodekeepServiceListWorkloadsProcedure,
 		svc.ListWorkloads,
@@ -1320,6 +1367,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceListAppVersionsProcedure,
 		svc.ListAppVersions,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ListAppVersions")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListImageTagsHandler := connect.NewUnaryHandler(
+		NodekeepServiceListImageTagsProcedure,
+		svc.ListImageTags,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListImageTags")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -1682,6 +1736,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetSessionHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetLoadProcedure:
 			nodekeepServiceGetLoadHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetHealthProcedure:
+			nodekeepServiceGetHealthHandler.ServeHTTP(w, r)
 		case NodekeepServiceListWorkloadsProcedure:
 			nodekeepServiceListWorkloadsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetContainerProcedure:
@@ -1694,6 +1750,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetAppHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppVersionsProcedure:
 			nodekeepServiceListAppVersionsHandler.ServeHTTP(w, r)
+		case NodekeepServiceListImageTagsProcedure:
+			nodekeepServiceListImageTagsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListRepositoriesProcedure:
 			nodekeepServiceListRepositoriesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListAppTemplatesProcedure:
@@ -1815,6 +1873,10 @@ func (UnimplementedNodekeepServiceHandler) GetLoad(context.Context, *connect.Req
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetLoad is not implemented"))
 }
 
+func (UnimplementedNodekeepServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetHealth is not implemented"))
+}
+
 func (UnimplementedNodekeepServiceHandler) ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListWorkloads is not implemented"))
 }
@@ -1837,6 +1899,10 @@ func (UnimplementedNodekeepServiceHandler) GetApp(context.Context, *connect.Requ
 
 func (UnimplementedNodekeepServiceHandler) ListAppVersions(context.Context, *connect.Request[v1.ListAppVersionsRequest]) (*connect.Response[v1.ListAppVersionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListAppVersions is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListImageTags(context.Context, *connect.Request[v1.ListImageTagsRequest]) (*connect.Response[v1.ListImageTagsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListImageTags is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListRepositories(context.Context, *connect.Request[v1.ListRepositoriesRequest]) (*connect.Response[v1.ListRepositoriesResponse], error) {

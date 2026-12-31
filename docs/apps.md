@@ -11,7 +11,7 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 
 A container that runs already can become an app too: **Docker → Not managed → Take over**. It keeps its volumes.
 
-`Save` starts the app. If the app does not get healthy, Nodekeep removes it again.
+`Save` starts the app. If the app does not get healthy, Nodekeep removes it again, and the page says why. See [When an app does not start](#when-an-app-does-not-start).
 
 ## An example
 
@@ -96,6 +96,25 @@ Each address under **Routing** says who may open it: some groups, everyone with 
 
 Nobody else can set them, and an address without a sign-in never has them.
 
+### At home, or from the internet
+
+An address opens only from your home network and the VPN of Nodekeep, unless you turn on **Reachable from the internet** there. What runs on the node itself is not at home, in a container or next to them, because it can be a tunnel. This matters in three cases, and **Routing** shows when it has refused somebody:
+
+- **An app calls the address of another app**, such as a dashboard that asks each app for its state. Let it use the name of the container instead of the address. Both apps need a shared network for that. Create one with `docker network create shared`, and add it to both Compose files:
+
+  ```yaml
+  services:
+    web:
+      networks: [default, shared]
+  networks:
+    shared:
+      external: true
+  ```
+
+  The other app is then at `http://photos-web:8080`, without a certificate and without the sign-in of Nodekeep. If you do not want to change the app, turn on **Reachable from the internet** for the address that it calls. Without a name on the internet and a port in your router, nobody else gets there. The same goes for a program on the node itself, such as Docker if it gets its images from a registry that is one of your apps.
+- **A tunnel leads to the address**, such as one of Cloudflare, Pangolin, or Tailscale Funnel. Turn on **Reachable from the internet** if everyone should get there. The sign-in and the groups still apply. If not, remove the address from the tunnel. A tunnel that leads directly to the container of an app, past Traefik, has neither: nobody asks for a sign-in there, and Nodekeep does not see it.
+- **A VPN runs in a container**, such as WireGuard. Its devices then have the address of the container, and look like a tunnel. Use the [VPN of Nodekeep](install.md#reach-it-from-anywhere) instead. Otherwise, let the container use `network_mode: host`, and do not let the VPN hide the addresses of its devices behind that of the node.
+
 ## Single sign-on
 
 Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
@@ -154,7 +173,7 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 - **What you allow can carry data away**, such as a service where everyone can store files. DNS questions can carry a little too, because names always work.
 - **Whoever owns an allowed name decides where it leads**, also to a device at home. Behind a large provider, many names share an address. With one of them, the app reaches the others there too.
-- **The app still reaches the addresses of your other apps**, like any visitor. Those without a sign-in are open to it.
+- **The app still reaches the addresses of other apps that are reachable from the internet**, like any visitor. Those without a sign-in are open to it.
 - **A container without a network of its own has no limit**, such as one with `network_mode: host`, or one that is directly in the home network with the driver `macvlan` or `ipvlan`. The page names it. A privileged container can get past every limit.
 - **What the node does for an app has no limit.** It connects to the servers of volumes with NFS or CIFS, and Docker to that of a log driver such as `syslog`, `gelf`, or `fluentd`.
 - **A network that several apps share is weaker.** They reach each other, and one that is broken into can pretend to be another one there.
@@ -162,10 +181,14 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 ## Update an app
 
-Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. If there is, the app says so, and `Update` installs it. `Check` looks at once. The same goes for the services under Platform.
+Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Platform.
 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
+
+A version of a database with another first number is only a note. The data of PostgreSQL never fits it. For other databases, read its release notes before you change to it.
+
+If the version is a variable with a default or a value, such as `photos:${VERSION:-2.4.1}`, `Update` changes it where it stands: in the Compose file, or in Secrets. If it is not clear which variable that is, or if something else uses it too, Nodekeep changes nothing and says so. Change it yourself then.
 
 `Update all` does it for all apps, or all services, in one run. It leaves out versions with a new first number, versions in doubt, and apps that you have stopped. An app that Nodekeep cannot update stays as it is, and the log says why. If a new version does not work, all of them get their old version back.
 
@@ -174,6 +197,26 @@ Nodekeep links the release notes of a new version if the image says where its co
 Many images carry a signature of [Sigstore](https://www.sigstore.dev), which says from which repository they come. Nodekeep checks it, and Security names who has signed the image that runs. If nobody of them has signed a new version, it may be from somebody who has broken into the registry. Nodekeep then warns you, and neither `Update`, `Update all`, nor a job installs it. `Show` says who has signed what, and you can still install the version there. The first signature that Nodekeep sees for an image counts as the right one, so it cannot notice what was wrong before.
 
 If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
+
+### Which versions Nodekeep can compare
+
+These tags name a version:
+
+| Tag | Example | The next one |
+| --- | --- | --- |
+| Numbers | `2.4.1`, `v3`, `5.21.2.9` | `2.5.0`, `v4`, `5.21.3.1` |
+| Numbers with a variant | `17.4-alpine` | `17.5-alpine` |
+| Numbers with a build | `4.0.10.2544-ls260` | `4.0.11.2620-ls262` |
+| Dates | `2026.1.15`, `20260115`, `RELEASE.2025-09-07T16-13-09Z` | a later day |
+| Something in front | `version-2.4.1`, `release-2.4.1` | `version-2.5.0`, `release-2.5.0` |
+
+Nodekeep only offers a tag of the same form, with the same variant. So `17.4-alpine` never becomes `17.5`, and `17` becomes `18`, not `18.1`. It never offers a test version, such as a `beta`, an `rc`, or a `nightly`. If it is in doubt, it offers nothing.
+
+If it does not know the newest version, it says that too, and leads to what helps:
+
+- **Cannot compare** means that the tag names no version, such as `nightly` or `main`, that the newer versions have another form, or that the image names a digest for which its tag no longer stands. `Change` shows the tags of the registry, with the newest version at the top, and without those for another processor. The one that you choose is an update like any other.
+- **Not checked since** means that the registry gives no answer about the image. If GitHub refuses the token for images, or does not show the image, `Change` leads to the tokens under Settings. A registry that is silent, or that takes no more requests, shows up after a day. Until then, the last answer counts, and you see when that was.
+- **Built on this node** means that no registry has the image. Build it again to update it.
 
 ### A new Compose file in the repository
 
@@ -195,7 +238,32 @@ services:
       - /srv/media/photos:/data
 ```
 
-Docker makes the folder on the first start. It belongs to root, so make it yourself and give it to the user of the app if the app does not run as root. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing.
+Docker makes the folder on the first start. It belongs to root, so make it yourself and give it to the user of the app if the app does not run as root. Keep a database on the disk of the system, which is faster and does not go away. The app waits while the disk is missing. A folder with backups is not for apps, except with `:ro`.
+
+## When an app does not start
+
+If a container does not start, Nodekeep goes back to what worked, and the container is gone. The page of the run still says why:
+
+- **The reason in one sentence**, such as `photos-web did not start: PHOTOS_SECRET_KEY is missing`. Nodekeep finds out if a variable is missing, if the container needed too much memory, if its health check fails, if a port is in use, and if the image is made for another processor. Otherwise, it names the code with which the container ended. The page of an app that could not go back, and the message about a job that has failed, say the same.
+- **The last lines of the container**, up to 200 lines or 64 KB. Those that look like the error are marked. `Download` saves them.
+- **What runs now**, if the app had another version before. Going back does not change the data. If the new version has changed it, restore the backup. Nodekeep makes one at the beginning of such a run if backups are set up.
+
+If a variable is missing, `Add secret` opens the form with its name, and you enter the value. Then press `OK`, and `Try again` on the page of the run. Nodekeep makes the same change once more, and writes the variable into the Compose file if it is not there yet:
+
+```yaml
+environment:
+  PHOTOS_SECRET_KEY: ${PHOTOS_SECRET_KEY}
+```
+
+Many programs only name the first variable that they miss. If the next try asks for another one, do the same again. Nodekeep keeps those of all tries.
+
+If the app already has a secret with this name, only another service gets it, or the Compose file gives it another name. Nodekeep does not pass it on by itself, because an image could ask for a secret that it must not have. Write it into the Compose file if the service should have it.
+
+`Try again` is there for 24 hours, until the change has worked or Nodekeep starts again. After that, make the change anew. A playbook decides itself what it tries again.
+
+The report stays as long as the run is in the history. All reports together have at most 8 MB, and the oldest ones go first. Only administrators can see them.
+
+Nodekeep replaces the secrets of the app and its own with `***` before it stores a line, also in addresses and if they are encoded. It does the same with variables in the Compose file whose name says that they are secret, such as `MAIL_PASSWORD`. It cannot know other values that an app writes into its log. If OpenBao does not answer, Nodekeep does not know what is secret, and stores only the reason.
 
 ## What is not possible
 

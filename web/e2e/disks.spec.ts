@@ -57,10 +57,9 @@ test('erases a disk only after a question, and keeps the form until it has a goo
 })
 
 test('says that a disk is missing', async ({ page }) => {
-  await page.route('**/GetNode', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), missingDisks: ['media'] } })
-  })
+  await page.route('**/GetHealth', (route) =>
+    route.fulfill({ json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_MISSING', title: 'The disk media is missing', text: 'Connect it again.', subjects: ['media'] }] } }),
+  )
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
     const storage = await response.json()
@@ -69,6 +68,29 @@ test('says that a disk is missing', async ({ page }) => {
   })
   await signIn(page)
   await expect(page.getByText('The disk media is missing')).toBeVisible()
-  await page.getByRole('link', { name: 'Show the disks' }).click()
+  await expect(page.getByText('1 disk does not work')).toBeVisible()
+  await page.getByRole('link', { name: 'Show: The disk media is missing' }).click()
   await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
+
+  // Another disk can take its place.
+  await page.getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
+  await expect(page.getByText('To replace a missing disk, use its name: media.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name' }).fill('media')
+  await expect(page.getByText('It takes the place of the missing disk media.')).toBeVisible()
+})
+
+test('fixes a disk that the node cannot mount', async ({ page }) => {
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    const storage = await response.json()
+    storage.disks.push({ title: 'USB disk', model: 'Example Films', sizeBytes: '2199023255552', displayName: 'Media', name: 'media', uses: ['Photos'], health: 'DISK_HEALTH_GOOD', blocked: 'The node cannot mount it. Its file system may be damaged.', repair: '5a1e0f6c-0000-4000-8000-0000000000bb' })
+    await route.fulfill({ response, json: storage })
+  })
+  await signIn(page, '/nodes/storage')
+  const media = page.getByRole('row', { name: /^Media/ })
+  await expect(media).toContainText(/may be damaged.*Photos.*Does not work/)
+  await expect(media).not.toContainText('Good')
+  const request = page.waitForRequest('**/PlanChange')
+  await media.getByRole('button', { name: 'Fix Media' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ change: { useDisk: { name: 'media', keep: '5a1e0f6c-0000-4000-8000-0000000000bb' } } })
 })

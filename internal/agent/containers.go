@@ -45,6 +45,10 @@ func (s *service) GetContainer(ctx context.Context, req *connect.Request[nodekee
 		Restarts: int32(detail.Restarts), RestartPolicy: detail.RestartPolicy, //nolint:gosec // Docker counts up from zero.
 		Problem: problemOf(container, detail), Isolation: isolation(detail.Confinement),
 	}
+	// A run has looked at its last lines too, so it knows more than Docker.
+	if reason, ok := s.crashesOf(ctx, containers[i:i+1])[name]; ok && response.GetProblem() != nil {
+		response.Problem.Title = strings.TrimSuffix(reason, ".")
+	}
 	for _, w := range append(hosted, services...) {
 		if w.name == container.Stack {
 			response.Workload, response.WorkloadTitle, response.Service = w.name, w.title, container.Service
@@ -115,6 +119,13 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 	}
 	const configuration, logs = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_CONFIGURATION, nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_LOGS
 	title := strings.TrimSuffix(problemWith(container), ".")
+	if blockedByDisk(container) { // Whatever Docker says about it comes from that.
+		solution, after := configuration, ""
+		if waitsForDisk(container) {
+			solution, after = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_STORAGE, " Nodekeep then starts "+container.Name+"."
+		}
+		return problem(solution, title, "%s", container.Block.Advice+after)
+	}
 	stopped := container.State == "exited" || container.State == "dead" || container.State == "restarting"
 	switch {
 	case detail.OutOfMemory && stopped || detail.OutOfMemory && detail.Restarts > 0:

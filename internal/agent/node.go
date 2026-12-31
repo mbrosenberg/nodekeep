@@ -120,9 +120,6 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 	} else if !errors.Is(err, system.ErrNoNetwork) {
 		return nil, err
 	}
-	if response.MissingDisks, err = s.missingDisks(ctx); err != nil {
-		return nil, err
-	}
 	users, err := s.System.Users()
 	if err != nil {
 		return nil, err
@@ -711,15 +708,25 @@ func (s *service) planControlService(ctx context.Context, _ store.User, c *nodek
 
 func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.GetStorageRequest]) (*connect.Response[nodekeepv1.GetStorageResponse], error) {
 	var images, own uint64
-	var diskErr, imageErr error
+	var diskErr, imageErr, ownErr error
 	var jobs sync.WaitGroup // Each of them takes a while on a small computer.
 	response := &nodekeepv1.GetStorageResponse{}
-	jobs.Go(func() { response.Disks, _, diskErr = s.disks(ctx, s.System.Disks) })
+	jobs.Go(func() {
+		var h holdings
+		if h, diskErr = s.holdings(ctx); diskErr != nil {
+			return
+		}
+		var rows []diskRow
+		rows, diskErr = s.disks(ctx, h, true)
+		for _, row := range rows {
+			response.Disks = append(response.Disks, row.Disk)
+		}
+	})
 	jobs.Go(func() { images, imageErr = s.Docker.LayersSize(ctx) })
-	jobs.Go(func() { own = system.SizeOf(s.Platform.Dir) })
+	jobs.Go(func() { own, ownErr = s.ownSize(ctx) })
 	use, err := s.usage(ctx)
 	jobs.Wait()
-	if err := errors.Join(err, diskErr, imageErr); err != nil {
+	if err := errors.Join(err, diskErr, imageErr, ownErr); err != nil {
 		return nil, err
 	}
 	for _, rest := range s.rests(use) {

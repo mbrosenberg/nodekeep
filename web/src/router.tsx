@@ -36,6 +36,7 @@ import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { StartPage } from './pages/start'
 import { readSpan } from './pages/usage-span'
+import { VersionPage } from './pages/version'
 import { VpnPage } from './pages/vpn'
 import { VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage, PlatformPage } from './pages/workloads'
@@ -61,6 +62,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/version', component: VersionPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/platform', component: PlatformPage }),

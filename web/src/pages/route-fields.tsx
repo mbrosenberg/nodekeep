@@ -34,7 +34,7 @@ export function RouteFields({ route, onChange, services, example, signOn }: Rout
       </Fields>
       {route.access === Access.GROUPS && <Load from={groups}>{({ groups }) => <GroupChoice groups={groups} chosen={route.groups} onChange={(groups) => change({ groups })} />}</Load>}
       <div className="card">
-        <Toggle title="Reachable from the internet" text="Otherwise only from your home network." checked={route.internet} onChange={(internet) => change({ internet })} />
+        <Toggle title="Reachable from the internet" text="Otherwise only from your home network and the VPN. Other apps and tunnels on this node are not at home." checked={route.internet} onChange={(internet) => change({ internet })} />
         {signOn && route.access !== Access.PUBLIC && (
           <Toggle
             title="Only the app asks for the sign-in"

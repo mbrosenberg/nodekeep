@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +49,8 @@ type Run struct {
 	subject string
 	// change is what the plan is about.
 	change *nodekeepv1.Change
+	// retries is the failed change that this run makes again, or nil.
+	retries *failed
 	// first is the step with which the run begins, or goes on.
 	first int
 	// complete tells that only extra steps are left. Nothing takes the change back any more.
@@ -58,6 +61,10 @@ type Run struct {
 	mu    sync.Mutex
 	state store.Run
 	lines int
+	// stepped is when the step in progress has begun.
+	stepped time.Time
+	// explained tells that the store has why containers did not start.
+	explained bool
 	// waiting are the last ones of these lines, which are not stored yet.
 	waiting []store.Line
 	ended   bool
@@ -422,7 +429,16 @@ func (r *Run) DropResult() {
 func (r *Run) SetUndo(undo *nodekeepv1.Change) { r.plan.Undo = undo }
 
 func (r *Run) setStep(index int, status string) {
-	r.update(func(state *store.Run) { state.Steps[index].Status = status })
+	r.update(func(state *store.Run) {
+		step := &state.Steps[index]
+		switch now := r.engine.now(); status {
+		case store.StepRunning:
+			r.stepped = now
+		case store.StepDone, store.StepFailed:
+			step.Took = now.Sub(r.stepped).Round(time.Millisecond)
+		}
+		step.Status = status
+	})
 }
 
 // update is save for what the run can go on without.
@@ -460,7 +476,16 @@ func (r *Run) perform() {
 		if errors.Is(err, errCanceled) {
 			status = store.RunCanceled
 		}
+		crashes := r.explain(err)
 		left, problem := r.takeBack(failed)
+		if len(crashes) > 0 {
+			r.engine.keepFailed(r, crashes)
+			var reasons []string
+			for _, crash := range crashes {
+				reasons = append(reasons, crash.Reason+".")
+			}
+			summary = strings.Join(reasons, " ")
+		}
 		if problem != nil {
 			// The user has to know that the host is neither in the old nor the new state.
 			summary += " It could not be taken back completely: " + text.Sentence(problem.Error())
@@ -492,6 +517,7 @@ func (r *Run) perform() {
 		}
 	}
 	if status == store.RunSucceeded {
+		r.engine.forgetTries(r.retries)
 		if err := r.engine.repaired(ctx, r); err != nil {
 			slog.Error("cannot mark a run as undone", "run", r.undoes, "error", err)
 		}
@@ -623,10 +649,18 @@ func (r *Run) restart(step Step) error {
 // start with incomplete data: a repair does the rest then. left is that repair, or nil.
 func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 	var problems []error
+	back := -1
 	for i := last; i >= 0; i-- {
 		step := r.plan.Steps[i]
 		if step.Undo == nil {
 			continue
+		}
+		if back < 0 {
+			back = len(r.State().Steps)
+			r.update(func(state *store.Run) {
+				state.Steps = append(state.Steps, store.Step{Title: cmp.Or(r.plan.Back, "Go back"), GoesBack: true})
+			})
+			r.setStep(back, store.StepRunning)
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, UndoTimeout))
 		recovery, err := step.recovery(ctx)
@@ -649,6 +683,12 @@ func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 		} else if i != last || r.State().Steps[i].Status != store.StepFailed {
 			r.setStep(i, store.StepUndone)
 		}
+	}
+	if len(problems) > 0 {
+		r.setStep(back, store.StepFailed)
+	} else if back >= 0 {
+		r.update(func(state *store.Run) { state.Steps[back].Result = r.plan.Restored })
+		r.setStep(back, store.StepDone)
 	}
 	return left, errors.Join(problems...)
 }

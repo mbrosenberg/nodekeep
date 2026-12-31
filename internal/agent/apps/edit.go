@@ -266,46 +266,6 @@ func (f *File) SetImage(service, image string) error {
 	return err
 }
 
-// ReplaceImage gives a Compose file another image wherever it has the old one, and leaves
-// all other characters as they are. It reports whether the file has the old one.
-func ReplaceImage(text, old, image string) (string, bool, error) {
-	file, err := Parse(text)
-	if err != nil {
-		return "", false, err
-	}
-	lines, places, plain := strings.Split(text, "\n"), map[*yaml.Node]bool{}, true
-	for _, name := range file.Services() {
-		node, err := file.service(name)
-		if err != nil {
-			return "", false, err
-		}
-		if node = value(node, "image"); node != nil && node.Alias != nil {
-			node = node.Alias
-		}
-		if node == nil || node.Value != old || places[node] {
-			continue
-		}
-		places[node] = true
-		line := []rune(lines[node.Line-1])
-		before, after := string(line[:node.Column-1]), string(line[node.Column-1:])
-		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
-			before, after = before+after[:1], after[1:]
-		}
-		if rest, ok := strings.CutPrefix(after, old); ok {
-			lines[node.Line-1] = before + image + rest
-		} else {
-			plain = false // Such as a name with an anchor in front of it.
-		}
-	}
-	if !plain {
-		for node := range places {
-			node.SetString(image)
-		}
-		return file.String(), true, nil
-	}
-	return strings.Join(lines, "\n"), len(places) > 0, nil
-}
-
 // SetMemory changes the memory limit of a service. Zero removes it.
 func (f *File) SetMemory(service string, bytes uint64) error {
 	node, err := f.own(service, "deploy", "resources", "limits")
@@ -380,11 +340,26 @@ func (f *File) environment(service string, yield func(name, text string)) {
 
 // Set changes a variable of a service.
 func (f *File) Set(service, name, text string) error {
+	return f.setVariable(service, name, strings.ReplaceAll(text, "$", "$$"))
+}
+
+// Give lets a service get a secret of the app as a variable with the same name. It reports whether
+// the service did not get it before.
+func (f *File) Give(service, secret string) (bool, error) {
+	_, given := f.Uses(service)
+	f.environment(service, func(name, text string) { given = given || name == secret && text != "" })
+	if given {
+		return false, nil
+	}
+	err := f.setVariable(service, secret, "${"+secret+"}")
+	return err == nil, err
+}
+
+func (f *File) setVariable(service, name, text string) error {
 	node, err := f.own(service, "environment")
 	if err != nil {
 		return err
 	}
-	text = strings.ReplaceAll(text, "$", "$$")
 	environment := value(node, "environment")
 	if environment != nil && environment.Kind == yaml.SequenceNode {
 		for _, item := range environment.Content {

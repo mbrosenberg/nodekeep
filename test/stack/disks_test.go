@@ -76,6 +76,34 @@ func (s *Stack) holdDisks(b *browser) {
 	}
 }
 
+// again starts the agent once more, which then has to look at everything itself.
+func (s *Stack) again(b *browser) {
+	b.Helper()
+	s.Agent.Close()
+	s.life.kill()
+	b.restart(nil)
+}
+
+// quiet waits until nothing about the containers of the tests goes on any more.
+func (b *browser) quiet() {
+	b.Helper()
+	b.eventually("the runs are over", func() bool { return !b.stack.changes.Locked("workload/photos", "container/wiki") })
+}
+
+func (s *Stack) unplug(b *browser) {
+	b.Helper()
+	if err := s.Host.Unplug("sdb"); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func (s *Stack) replug(b *browser) {
+	b.Helper()
+	if err := s.Host.Replug("sdb"); err != nil {
+		b.Fatal(err)
+	}
+}
+
 // times returns how often the history has one of these titles.
 func (b *browser) times(titles ...string) int {
 	b.Helper()
@@ -188,7 +216,8 @@ func TestDiskInUse(t *testing.T) {
 	_, b := withFilms(t)
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: onDisk("/nodekeep")}))
 	backup := b.disks()["Backup"]
-	if backup.GetId() != "" || len(backup.GetParts()) > 0 || !slices.Equal(backup.GetUses(), []string{"Backups"}) {
+	if backup.GetId() != "" || len(backup.GetParts()) > 0 || !slices.Equal(backup.GetUses(), []string{"Backups"}) || backup.GetBlocked() != "" ||
+		len(backup.GetMounts()) != 1 || backup.GetMounts()[0].GetPath() != "" || backup.GetMounts()[0].GetTotalBytes() == 0 || backup.GetMounts()[0].GetUsedBytes() == 0 {
 		t.Errorf("disk = %v", backup)
 	}
 	if got := b.refused(keepDisk("backup", portable)); !strings.Contains(got, "The backups go to it.") {
@@ -226,9 +255,7 @@ func TestMissingDisk(t *testing.T) {
 	s.Internet.Messages()
 	s.told(b)
 
-	if err := s.Host.Unplug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.unplug(b)
 	s.holdDisks(b)
 	b.eventually("nothing uses the disk", func() bool { return !s.Engine.Runs("photos-web") && !s.Engine.Runs("wiki") })
 	if !s.Engine.Runs("photos-db") {
@@ -245,7 +272,7 @@ func TestMissingDisk(t *testing.T) {
 	if got := b.refused(start); !strings.Contains(got, "needs the disk films") {
 		t.Errorf("refused = %q", got)
 	}
-	b.eventually("the runs are over", func() bool { return !b.stack.changes.Locked("workload/photos", "container/wiki") })
+	b.quiet()
 	if got := s.told(b); !slices.Equal(got, []string{"The disk films is missing"}) {
 		t.Errorf("the phone has %q", got)
 	}
@@ -256,15 +283,11 @@ func TestMissingDisk(t *testing.T) {
 	}
 
 	// The agent remembers it after a restart, and Docker has tried in vain to start one more.
-	s.Agent.Close()
-	if err := s.Host.Replug("sdb"); err != nil {
-		t.Fatal(err)
-	}
-	s.life.kill()
-	b.restart(nil)
+	s.replug(b)
+	s.again(b)
 	s.holdDisks(b)
 	b.eventually("all runs again", func() bool { return s.Engine.Runs("photos-web") && s.Engine.Runs("wiki") })
-	b.eventually("the runs are over", func() bool { return !b.stack.changes.Locked("workload/photos", "container/wiki") })
+	b.quiet()
 	if got := s.told(b); !slices.Equal(got, []string{"The disk films is back"}) {
 		t.Errorf("the phone has %q", got)
 	}
@@ -287,18 +310,15 @@ func TestDiskMissingAtStart(t *testing.T) {
 	s.Engine.Mount("wiki", "/srv/films")
 	b.must(stop("", "wiki"))
 	s.Engine.Find("photos-web").Running = false
-	if err := s.Host.Unplug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.unplug(b)
 	s.holdDisks(b)
 	s.Engine.TryStart("photos-web")
+	s.again(b)
 	s.holdDisks(b)
 	if got := b.problemOf("photos"); got != "photos-web waits for the disk films, which is missing." {
 		t.Errorf("problem = %q", got)
 	}
-	if err := s.Host.Replug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.replug(b)
 	s.holdDisks(b)
 	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
 	time.Sleep(50 * time.Millisecond)
@@ -313,15 +333,11 @@ func TestDiskBackBeforeDocker(t *testing.T) {
 	b.must(keepDisk("films", films))
 	s.Engine.Mount("photos-web", "/srv/films/holidays")
 	s.Engine.Find("photos-web").Running = false
-	if err := s.Host.Unplug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.unplug(b)
 	s.holdDisks(b)
 	s.Engine.TryStart("photos-web")
 	s.Engine.SetBusy(true)
-	if err := s.Host.Replug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.replug(b)
 	if err := s.Agent.HoldDisks(t.Context()); err == nil {
 		t.Error("nothing says that Docker does not answer")
 	}
@@ -337,16 +353,12 @@ func TestDiskGoesAgain(t *testing.T) {
 	b.must(keepDisk("films", films))
 	s.Engine.Mount("photos-web", "/srv/films/holidays")
 	for range 2 {
-		if err := s.Host.Unplug("sdb"); err != nil {
-			t.Fatal(err)
-		}
+		s.unplug(b)
 		b.eventually("Photos stands still", func() bool {
 			s.holdDisks(b)
 			return !s.Engine.Runs("photos-web")
 		})
-		if err := s.Host.Replug("sdb"); err != nil {
-			t.Fatal(err)
-		}
+		s.replug(b)
 		b.eventually("Photos runs again", func() bool {
 			if s.Engine.Runs("photos-web") {
 				return true
@@ -376,9 +388,7 @@ func TestDamagedDisk(t *testing.T) {
 	}
 	b.must(keepDisk("films", films))
 	damaged.Damaged = true
-	if err := s.Host.Unplug("sdb"); err != nil {
-		t.Fatal(err)
-	}
+	s.unplug(b)
 	if err := s.Host.Plug(damaged); err != nil {
 		t.Fatal(err)
 	}
@@ -437,6 +447,355 @@ func TestTwoDisksAtOnce(t *testing.T) {
 	}
 	if disk := b.disks()["Films"]; disk.GetModel() != "Example Films" {
 		t.Errorf("disk = %v", disk)
+	}
+}
+
+// TestSlowStop has a container that does not stop while its disk is away, and somebody who connects
+// the disk again right then. What runs has the old mount open, and must stop before the new one.
+func TestSlowStop(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.Engine.Settle()
+	s.Engine.Stick("photos-web", true)
+	s.unplug(b)
+	s.holdDisks(b)
+	b.quiet()
+	s.replug(b)
+	s.holdDisks(b)
+	b.quiet()
+	if disk := b.disks()["Films"]; !s.Engine.Runs("photos-web") || disk.GetMissing() || disk.GetRepair() != "" || disk.GetBlocked() != "The node mounts it as soon as nothing uses its folder any more." {
+		t.Errorf("disk = %v", disk)
+	}
+	if got := b.problemOf("photos"); got != "photos-web waits for the disk films, which is not ready yet." {
+		t.Errorf("problem = %q", got)
+	}
+	s.Engine.Stick("photos-web", false)
+	s.again(b)
+	b.eventually("the disk is mounted", func() bool {
+		s.holdDisks(b)
+		return b.disks()["Films"].GetBlocked() == ""
+	})
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+	b.quiet()
+	if times := b.times("Start Photos"); times != 1 {
+		t.Errorf("Photos has started %d times", times)
+	}
+}
+
+// TestPulledDisk has a program that keeps something open on a disk that somebody pulls. The mount
+// then stays, and the disk comes back as another device.
+func TestPulledDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.Host.Change("sdb", func(disk *fake.Disk) { disk.Open = true })
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
+	b.quiet()
+	if disk := b.disks()["Films"]; !disk.GetMissing() {
+		t.Errorf("disk = %v", disk)
+	}
+	s.replug(b)
+	s.holdDisks(b)
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+	if disk := b.disks()["Films"]; disk.GetMissing() || disk.GetBlocked() != "" {
+		t.Errorf("disk = %v", disk)
+	}
+}
+
+// TestStartAfterDisk has containers that do not start right away when their disk is back.
+func TestStartAfterDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.Engine.Mount("wiki", "/srv/films")
+	name, _, _ := strings.Cut(s.Engine.Find("photos-web").Image, "@")
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("nothing uses the disk", func() bool { return !s.Engine.Runs("photos-web") && !s.Engine.Runs("wiki") })
+	b.quiet()
+
+	// Docker refuses one. The other one is not worse off for it, and nobody forgets the first one.
+	s.Engine.Fail(name, fake.Failure{Refused: "port is already allocated"})
+	s.replug(b)
+	s.holdDisks(b)
+	b.eventually("the wiki runs again", func() bool { return s.Engine.Runs("wiki") })
+	b.quiet()
+	s.holdDisks(b)
+	if times := b.times("Start Photos"); times != 1 || s.Engine.Runs("photos-web") {
+		t.Errorf("Photos has started %d times", times)
+	}
+
+	// It starts then, but ends at once. That is no question of the disk any more.
+	s.Engine.Fail(name, fake.Failure{ExitCode: 1})
+	s.again(b)
+	for range 3 {
+		s.holdDisks(b)
+		b.quiet()
+	}
+	if times := b.times("Start Photos"); times != 2 {
+		t.Errorf("Photos has started %d times", times)
+	}
+	s.again(b)
+	s.holdDisks(b)
+	b.quiet()
+	if times := b.times("Start Photos"); times != 2 {
+		t.Errorf("Photos has started %d times", times)
+	}
+	if times := b.times("Stop Photos"); times != 1 {
+		t.Errorf("a failed start has stopped Photos: %d", times)
+	}
+}
+
+// TestTwoPartsInUse has a disk with two partitions, each with its own name.
+func TestTwoPartsInUse(t *testing.T) {
+	const music = "5a1e0f6c-0000-4000-8000-0000000000cc"
+	s, b := withFilms(t)
+	if err := s.Host.Plug(fake.Disk{Name: "sdb2", On: "sdb", Size: 1 << 40, FileSystem: "ext4", Label: "music", UUID: music}); err != nil {
+		t.Fatal(err)
+	}
+	b.must(keepDisk("films", films))
+	b.must(keepDisk("music", music))
+	for range 5 { // Not only by chance.
+		disks := b.disks()
+		for _, name := range []string{"films", "music"} {
+			disk := disks[strings.ToUpper(name[:1])+name[1:]]
+			if disk.GetName() != name || disk.GetMissing() || disk.GetBlocked() != "" || len(disk.GetMounts()) != 1 || disk.GetMounts()[0].GetPath() != "/srv/"+name {
+				t.Fatalf("%s = %v", name, disk)
+			}
+		}
+		if len(disks) != 4 || disks["Music"].GetSizeBytes() >= disks["Films"].GetSizeBytes() {
+			t.Fatalf("disks = %v", disks)
+		}
+	}
+	b.must(removeDisk("music"))
+	if disks := b.disks(); disks["Films"].GetBlocked() != "" || disks["Music"] != nil {
+		t.Errorf("disks = %v", disks)
+	}
+}
+
+// TestRepairDisk has a disk that is connected, but that the node cannot mount.
+func TestRepairDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic}, "secret-token"))
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.Engine.Settle()
+	s.holdDisks(b)
+	s.Internet.Messages()
+	s.told(b)
+	if got := b.refused(keepDisk("films", films)); !strings.Contains(got, "The disk films works.") {
+		t.Errorf("refused = %q", got)
+	}
+	s.Host.Change("sdb", func(disk *fake.Disk) { disk.Damaged, disk.Hopeless = true, true })
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
+	b.quiet()
+	if got := b.refused(keepDisk("films", films)); !strings.Contains(got, "The disk films is not connected.") {
+		t.Errorf("refused = %q", got)
+	}
+	s.replug(b)
+	if err := s.Agent.HoldDisks(t.Context()); err == nil {
+		t.Error("nobody has noticed it")
+	}
+	disk := b.disks()["Films"]
+	if disk.GetMissing() || disk.GetRepair() != films || !strings.Contains(disk.GetBlocked(), "may be damaged") || !slices.Equal(disk.GetUses(), []string{"Photos"}) {
+		t.Errorf("disk = %v", disk)
+	}
+	if got := b.problemOf("photos"); got != "photos-web waits for the disk films, which does not work." {
+		t.Errorf("problem = %q", got)
+	}
+	if got := s.told(b); !slices.Contains(got, "The disk films does not work") {
+		t.Errorf("the phone has %q", got)
+	}
+
+	fix := keepDisk("films", disk.GetRepair())
+	run, _ := b.apply(fix)
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "Nobody can repair") {
+		t.Errorf("run = %v", run)
+	}
+	s.Host.Change("sdb", func(disk *fake.Disk) { disk.Hopeless = false })
+	if plan := b.plan(fix); plan.GetTitle() != "Fix the disk films" || len(plan.GetWarnings()) != 2 {
+		t.Errorf("plan = %v", plan)
+	}
+	b.must(fix)
+	s.holdDisks(b)
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+	b.quiet()
+	if disk := b.disks()["Films"]; disk.GetBlocked() != "" || disk.GetRepair() != "" {
+		t.Errorf("disk = %v", disk)
+	}
+	if got := s.told(b); !slices.Equal(got, []string{"The disk films is back"}) {
+		t.Errorf("the phone has %q", got)
+	}
+}
+
+// TestReplaceDisk has a disk that is gone for good, and another one that gets its name.
+func TestReplaceDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
+	b.quiet()
+
+	// It does not work the first time. The missing disk is then still the one with the name.
+	b.refused(eraseDisk("films", strings.Repeat("0", 64), "ext4"))
+	s.Host.Change("sda", func(disk *fake.Disk) { disk.Damaged = true })
+	if run, _ := b.apply(keepDisk("films", portable)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED {
+		t.Errorf("run = %v", run)
+	}
+	if disk := b.disks()["Films"]; !disk.GetMissing() || disk.GetModel() != "Example Films" {
+		t.Errorf("disk = %v", disk)
+	}
+	s.Host.Change("sda", func(disk *fake.Disk) { disk.Damaged = false })
+
+	change := eraseDisk("films", b.model("Example Portable").GetId(), "ext4")
+	if warnings := strings.Join(b.plan(change).GetWarnings(), "\n"); !strings.Contains(warnings, "It takes the place of the missing disk films, the USB disk Example Films with 2.0 TB.") || !strings.Contains(warnings, "stays stopped: Photos. Restore the backups next.") {
+		t.Errorf("warnings = %s", warnings)
+	}
+	if run := b.must(change); run.GetCanUndo() {
+		t.Errorf("run = %v", run)
+	}
+	for range 2 {
+		s.holdDisks(b)
+		b.quiet()
+	}
+	// It has none of the files yet, so an app that starts would make new ones.
+	if disk := b.disks()["Films"]; disk.GetModel() != "Example Portable" || disk.GetBlocked() != "" || s.Engine.Runs("photos-web") {
+		t.Errorf("disk = %v, Photos runs: %v", disk, s.Engine.Runs("photos-web"))
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+}
+
+// TestLongCheck has a disk whose file system the node checks for hours after a power failure.
+func TestLongCheck(t *testing.T) {
+	s, b := withFilms(t)
+	checking := func(is bool) { s.Host.Change("sdb", func(disk *fake.Disk) { disk.Checking = is }) }
+	checking(true)
+	run, lines := b.apply(keepDisk("films", films))
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(strings.Join(lines, "\n"), "still checks the file system") {
+		t.Errorf("run = %v, log = %q", run, lines)
+	}
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.holdDisks(b)
+	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
+	b.quiet()
+	s.holdDisks(b)
+	if disk := b.disks()["Films"]; disk.GetMissing() || disk.GetRepair() != "" || !strings.Contains(disk.GetBlocked(), "can take hours") {
+		t.Errorf("disk = %v", disk)
+	}
+	checking(false)
+	s.holdDisks(b)
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+}
+
+// TestLinkOnDisk has a disk that somebody has had at another computer, and put a link on it that
+// leads to the files of the node.
+func TestLinkOnDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("Photos stands still", func() bool { return !s.Engine.Runs("photos-web") })
+	b.quiet()
+	link := filepath.Join(s.Host.Root, "srv/films/holidays")
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Fatal(err)
+	}
+	s.replug(b)
+	s.holdDisks(b)
+	b.quiet()
+	if disk := b.disks()["Films"]; disk.GetBlocked() != "" || s.Engine.Runs("photos-web") {
+		t.Errorf("disk = %v, Photos runs: %v", disk, s.Engine.Runs("photos-web"))
+	}
+	if got := b.problemOf("photos"); got != "photos-web must not start, because /srv/films/holidays leads to /etc." {
+		t.Errorf("problem = %q", got)
+	}
+	for _, change := range []*nodekeepv1.Change{
+		{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}},
+		{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "photos", Containers: []string{"photos-web"}}}},
+	} {
+		if got := b.refused(change); !strings.Contains(got, "/srv/films/holidays leads to /etc") {
+			t.Errorf("refused = %q", got)
+		}
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	s.holdDisks(b)
+	b.eventually("Photos runs again", func() bool { return s.Engine.Runs("photos-web") })
+}
+
+// TestBackupsBesideApps keeps the apps away from the backups on a disk in use, whoever comes first.
+func TestBackupsBesideApps(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	to := func(path string) *nodekeepv1.Change {
+		return setTarget(&nodekeepv1.SetBackupTarget{Target: &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: films, Path: path}}}})
+	}
+	links := func(volume string) *nodekeepv1.Change {
+		return addApp(&nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: "services:\n  web:\n    image: ghcr.io/example/links:1.0.0\n    volumes: ['" + volume + "']\n"})
+	}
+	b.must(to("/nodekeep"))
+	withApps := func() bool {
+		b.Helper()
+		response, err := b.api.GetBackups(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetTarget().GetWithApps()
+	}
+	if withApps() {
+		t.Error("no app is on the disk")
+	}
+	for _, volume := range []string{"/srv/films/nodekeep:/data", "/srv/films/nodekeep/photos:/data", "/srv/films:/data", "/srv:/data"} {
+		if got := b.refused(links(volume)); !strings.Contains(got, "because the backups are in /srv/films/nodekeep") {
+			t.Errorf("%s: refused = %q", volume, got)
+		}
+	}
+	b.plan(links("/srv/films/nodekeep:/data:ro"))
+	const together = "The backups are only on the disk films, where the files of the app go too. If the disk breaks, both are gone."
+	if plan := b.plan(links("/srv/films/links:/data")); !slices.Contains(plan.GetWarnings(), together) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	if plan := b.plan(links("/srv/films-of-others:/data")); slices.Contains(plan.GetWarnings(), together) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	s.Engine.Mount("photos-web", "/srv/films/holidays")
+	if !withApps() {
+		t.Error("an app is on the disk")
+	}
+	if plan := b.plan(to("/other")); !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "on the same disk as the apps") }) {
+		t.Errorf("warnings = %q", plan.GetWarnings())
+	}
+	for _, path := range []string{"/holidays", "/holidays/backups", "/"} {
+		if got := b.refused(to(path)); !strings.Contains(got, "Photos can change files in /srv/films/holidays.") {
+			t.Errorf("%s: refused = %q", path, got)
+		}
+	}
+}
+
+// TestEditWithoutDisk changes an app whose disk is missing. What it says stays known, but nothing starts.
+func TestEditWithoutDisk(t *testing.T) {
+	s, b := withFilms(t)
+	b.must(keepDisk("films", films))
+	const file = "services:\n  web:\n    image: ghcr.io/example/links:1.0.0\n    volumes: [/srv/films/links:/data]\n"
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Title: "Links", Compose: file}))
+	s.unplug(b)
+	s.holdDisks(b)
+	b.eventually("Links stands still", func() bool { return !s.Engine.Runs("links-web") })
+	b.eventually("the run is over", func() bool { return !b.stack.changes.Locked("workload/links") })
+	if got := b.app("links").GetComposition(); got.GetError() != "" || len(got.GetServices()) != 1 {
+		t.Errorf("composition = %v", got)
+	}
+	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Links uses this disk") {
+		t.Errorf("refused = %q", got)
 	}
 }
 

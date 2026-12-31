@@ -10,9 +10,10 @@ import { Empty, Load, Page, Section } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { toneTexts } from '../ui/tone'
 import { stateOf } from './container-state'
-import { DiskNote, MissingDisks } from './disk-note'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
+import { hardware } from './health'
+import { HealthNotes } from './health-notes'
 import { Entry } from './history'
 import { MovedNote } from './moved-note'
 import { RestartNote } from './restart-note'
@@ -20,6 +21,7 @@ import { toneOfRisk } from './risk-look'
 import { Usage } from './usage'
 import { newestOf, testedOf, useBackups } from './use-backups'
 import { useFirewall } from './use-firewall'
+import { useHealth } from './use-health'
 import { useNode } from './use-node'
 import { allContainers, useWorkloads } from './use-workloads'
 import { useSecuritySummary } from './vulnerabilities'
@@ -29,10 +31,9 @@ export function OverviewPage() {
   return (
     <Page title="Overview">
       <MovedNote />
+      <HealthNotes />
       <FirstSteps />
       <RestartNote />
-      <MissingDisks />
-      <DiskNote />
       <Strip />
       <Exposure />
       <Usage limit={node?.memoryBytes} />
@@ -52,13 +53,16 @@ function Strip() {
   const security = useSecuritySummary().data
   const firewall = useFirewall().data
   const backups = useBackups().data
+  const health = useHealth().data
+  const state = health && hardware(health.problems)
   return (
-    <div className="card grid grid-cols-2 md:grid-cols-5">
+    <div className="card grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
       <Tile title="Containers" link={{ to: '/apps' }} fact={workloads && containers(workloads)} />
       <Tile title="Risk" link={{ to: '/security' }} fact={security && risk(security)} />
       <Tile title="Patches" link={{ to: '/security/patches' }} fact={security && patches(security)} />
       <Tile title="Firewall" link={{ to: '/firewall' }} fact={firewall && wall(firewall)} />
       <Tile title="Last backup" link={{ to: '/backups' }} fact={backups && lastBackup(backups)} />
+      <Tile title="Hardware" link={state?.link ?? { to: '/nodes' }} fact={state} />
     </div>
   )
 }

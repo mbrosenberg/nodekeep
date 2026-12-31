@@ -14,9 +14,10 @@ func TestParse(t *testing.T) {
 			Address: visitor, Host: "photos.home.example.dev", Method: "GET", Path: "/.env", Status: 404, Time: at, Answered: true,
 		},
 		`{"ClientAddr":"203.0.113.7:51234","DownstreamStatus":429,"OriginStatus":0,"RequestHost":"198.51.100.4","RequestMethod":"GET","RequestPath":"/","request_Cf-Ray":"REDACTED","request_Sec-Fetch-Site":"cross-site"}`: {
-			Address: visitor, Host: "198.51.100.4", Method: "GET", Path: "/", Status: 429, Time: at, Embedded: true, Proxied: true,
+			Address: visitor, Host: "198.51.100.4", Method: "GET", Path: "/", Status: 429, Time: at, Embedded: true, Proxied: true, Browser: true,
 		},
-		`{"ClientAddr":"203.0.113.7:51234","DownstreamStatus":404,"request_Sec-Fetch-Site":"none"}`: {Address: visitor, Status: 404, Time: at},
+		`{"ClientAddr":"203.0.113.7:51234","DownstreamStatus":404,"request_Sec-Fetch-Site":"none"}`:              {Address: visitor, Status: 404, Time: at, Browser: true},
+		`{"ClientAddr":"172.18.0.1:51234","DownstreamStatus":403,"request_Tailscale-Funnel-Request":"REDACTED"}`: {Address: netip.MustParseAddr("172.18.0.1"), Status: 403, Time: at, Tunnelled: true},
 	} {
 		if got, ok := Parse(line, at); !ok || got != want {
 			t.Errorf("Parse(%s) = %+v, %t", line, got, ok)

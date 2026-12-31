@@ -9,8 +9,8 @@ const erase = 'erase'
 /** The form opens below the table, which can be out of sight on a phone. */
 const show = (form: HTMLFormElement | null) => form?.scrollIntoView({ block: 'nearest' })
 
-/** Puts a disk into use, with a new file system or with what is on it. */
-export function UseDisk({ disk }: { disk: Disk }) {
+/** Puts a disk into use, with a new file system or with what is on it. It can take the place of a missing one. */
+export function UseDisk({ disk, missing }: { disk: Disk; missing: string[] }) {
   const kept = disk.parts.filter((part) => part.uuid)
   const others = disk.parts.filter((part) => !part.uuid)
   const options: Option<string>[] = kept.map((part) => ({
@@ -22,6 +22,9 @@ export function UseDisk({ disk }: { disk: Disk }) {
   const { draft, change, savedBy } = useDraft(`disk ${keyOf(disk)}`, { name: '', fileSystem: 'ext4', content: options.length === 1 ? options[0]?.value : undefined })
   const { propose, cancel } = useForm({ to: '/nodes/storage' }, savedBy)
   const { name, fileSystem, content } = draft
+  const hint = missing.includes(name)
+    ? `It takes the place of the missing disk ${name}.`
+    : `Apps and backups find it at /srv/${name || 'media'}.${missing.length > 0 ? ` To replace a missing disk, use its name: ${missing.join(', ')}.` : ''}`
   const title = `Use ${titleOf(disk, disk.model)}`
   return (
     <form
@@ -35,7 +38,7 @@ export function UseDisk({ disk }: { disk: Disk }) {
     >
       <h2 className="text-sm">{title}</h2>
       <div className="grid gap-4 md:grid-cols-2">
-        <TextField title="Name" value={name} required placeholder="media" hint={`Apps and backups find it at /srv/${name || 'media'}.`} onChange={(name) => change({ name: name.toLowerCase() })} />
+        <TextField title="Name" value={name} required placeholder="media" hint={hint} onChange={(name) => change({ name: name.toLowerCase() })} />
         {content !== undefined && content !== erase ? null : (
           <SelectField title="File system" value={fileSystem} onChange={(fileSystem) => change({ fileSystem })} options={['ext4', 'btrfs', 'xfs'].map((name) => [name, name])} />
         )}

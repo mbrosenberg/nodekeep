@@ -30,8 +30,6 @@ type Status struct {
 	CPUPercent float64
 	Memory     Memory
 	Root       Filesystem
-	// Temperature of the processor in degrees Celsius, or nil without a sensor.
-	Temperature *float64
 }
 
 // Memory describes physical memory and swap, in bytes.
@@ -62,9 +60,10 @@ type Collector struct {
 }
 
 // NewCollector returns a collector for the local host.
-func NewCollector() *Collector {
-	return &Collector{files: os.DirFS("/"), statfs: Statfs}
-}
+func NewCollector() *Collector { return At("/") }
+
+// At returns a collector for the host whose files are in a folder.
+func At(root string) *Collector { return &Collector{files: os.DirFS(root), statfs: Statfs} }
 
 // Collect takes a snapshot. CPU usage covers the time since the previous call.
 // The first call, and the first one after a break, blocks briefly to measure one
@@ -78,20 +77,11 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	if status.Memory, err = c.Memory(); err != nil {
 		return Status{}, err
 	}
-	if status.Root, err = c.Disk(); err != nil {
+	if status.Root, err = c.statfs("/"); err != nil {
 		return Status{}, fmt.Errorf("inspect root filesystem: %w", err)
-	}
-	if text, err := c.line("sys/class/thermal/thermal_zone0/temp"); err == nil {
-		if value, err := strconv.ParseFloat(text, 64); err == nil {
-			value /= 1000
-			status.Temperature = &value
-		}
 	}
 	return status, nil
 }
-
-// Disk returns the space of the root filesystem.
-func (c *Collector) Disk() (Filesystem, error) { return c.statfs("/") }
 
 // Kernel returns the version of the kernel that runs, such as "6.12.57+deb13-arm64".
 func (c *Collector) Kernel() (string, error) { return c.line("proc/sys/kernel/osrelease") }
@@ -208,7 +198,28 @@ func (c *Collector) Memory() (Memory, error) {
 	if memory.Total == 0 {
 		return Memory{}, fmt.Errorf("parse /proc/meminfo: MemTotal is missing")
 	}
+	memory.Available = min(memory.Available+c.cacheOfZFS(), memory.Total)
 	return memory, nil
+}
+
+// cacheOfZFS returns how much memory ZFS gives back as soon as a program wants it. The kernel does
+// not count that as available.
+func (c *Collector) cacheOfZFS() uint64 {
+	data, _ := fs.ReadFile(c.files, "proc/spl/kstat/zfs/arcstats") // Few nodes have ZFS.
+	var size, least uint64
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 {
+			continue
+		}
+		switch number, _ := strconv.ParseUint(fields[2], 10, 64); fields[0] {
+		case "size":
+			size = number
+		case "c_min":
+			least = number
+		}
+	}
+	return size - min(size, least)
 }
 
 // osName returns the name of the system for people.
@@ -251,6 +262,40 @@ var SystemDirs = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/ru
 func Within(path, folder string) bool {
 	relative, err := filepath.Rel(folder, path)
 	return err == nil && filepath.IsLocal(relative)
+}
+
+// maxLinks is how many links a path can have before it counts as a circle.
+const maxLinks = 255
+
+// Follow goes the way of a path like the kernel does, link by link, as far as it exists. It calls
+// yield with each folder in which it looks for the next part, and returns where it ends. root is
+// where the files of the node are, which is somewhere else in tests only.
+func Follow(root, path string, yield func(folder string)) string {
+	at, rest := "/", strings.Split(path, "/")
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		yield(at)
+		next := filepath.Join(at, name)
+		link, err := os.Readlink(filepath.Join(root, next))
+		if err != nil || links == maxLinks {
+			at = next
+			continue
+		}
+		links++
+		if filepath.IsAbs(link) {
+			at = "/"
+		}
+		rest = append(strings.Split(link, "/"), rest...)
+	}
+	return at
 }
 
 // Lost reports whether a path belongs on a disk that the node does not have right now. Nodekeep

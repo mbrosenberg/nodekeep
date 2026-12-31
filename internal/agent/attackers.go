@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/attack"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -22,11 +23,22 @@ import (
 // looked, such as after Traefik or Docker has started again.
 const visitorLines = 1000
 
+// factBlocked is who was blocked, by their address.
+const factBlocked = "blocked"
+
+type blocked struct {
+	Kind string `json:"kind"`
+	// Host is the address of the app that was attacked. Empty if there was none.
+	Host string    `json:"host,omitempty"`
+	At   time.Time `json:"at"`
+}
+
 var attackKinds = map[string]nodekeepv1.AttackKind{
 	attack.Guess: nodekeepv1.AttackKind_ATTACK_KIND_GUESS, attack.Probe: nodekeepv1.AttackKind_ATTACK_KIND_PROBE, attack.Flood: nodekeepv1.AttackKind_ATTACK_KIND_FLOOD,
 }
 
-// WatchVisitors follows the log of Traefik until it ends, and blocks who attacks an app.
+// WatchVisitors follows the log of Traefik until it ends, and blocks who attacks an app. It also
+// notes who was refused at an address for home that should be there.
 func (s *service) WatchVisitors(ctx context.Context) error {
 	traefik, err := s.Docker.Named(ctx, platform.Traefik)
 	if errors.Is(err, docker.ErrNotFound) {
@@ -47,6 +59,9 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 		request, ok := attack.Parse(line.Message, line.Time)
 		if !ok {
 			return nil
+		}
+		if err := s.noteRefused(ctx, request); err != nil {
+			slog.Warn("cannot note who was refused", "host", request.Host, "error", err)
 		}
 		if found, ok := finder.Add(request); ok {
 			if err := s.blockAttacker(ctx, found); err != nil {
@@ -73,13 +88,31 @@ func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error 
 	reason := found.Kind
 	if _, err := s.Platform.Route(ctx, found.Host); err == nil {
 		reason += " " + found.Host
+	} else {
+		found.Host = "" // Somebody can ask for any text.
 	}
 	if err := s.Firewall.Block(ctx, found.Address, reason); err != nil {
 		return err
 	}
+	if err := s.noteBlocked(ctx, found); err != nil {
+		slog.Error("cannot note who was blocked", "address", found.Address, "error", err)
+	}
 	slog.Info("blocked an attacker", "address", found.Address, "reason", reason)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_FIREWALL)
 	return nil
+}
+
+// noteBlocked remembers for the message who was blocked, also if the user lets them in again or the
+// node restarts before. Whoever comes back within the time of a block is no news.
+func (s *service) noteBlocked(ctx context.Context, found attack.Attack) error {
+	now := time.Now()
+	if err := s.Store.ForgetFacts(ctx, factBlocked, now.Add(-firewall.BlockTime)); err != nil {
+		return err
+	}
+	if _, err := store.Fact[blocked](ctx, s.Store, factBlocked, found.Address.String()); !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return s.Store.SaveFact(ctx, factBlocked, found.Address.String(), blocked{found.Kind, found.Host, now})
 }
 
 // trusts reports whether a rule of the user lets in an address by name.

@@ -192,6 +192,7 @@ if [[ $mode == vm ]]; then
   phase disk_missing
   plug_disk
   phase disk_used
+  phase disk_open
   pull_disk
   phase disk_missing
   plug_disk

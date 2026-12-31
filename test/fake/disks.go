@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
 
 // Disk is a disk of the node, with one partition at most.
@@ -20,8 +23,15 @@ type Disk struct {
 	// FileSystem is that of its partition. Without one, the disk is empty.
 	FileSystem, Label, UUID string
 	Used                    uint64
-	// Damaged tells that the node cannot mount it.
-	Damaged bool
+	// Damaged tells that the node cannot mount it, and Hopeless that no repair helps.
+	Damaged, Hopeless bool
+	// Checking tells that the node checks its file system right now.
+	Checking bool
+	// Open tells that a program has a file on it open, so that systemd cannot unmount it when
+	// somebody pulls it.
+	Open bool
+	// On is the name of the disk of which this is another partition.
+	On string
 
 	unplugged bool
 	// at is where the partition of the system is, which is always mounted.
@@ -40,6 +50,9 @@ func disks() []*Disk {
 const none = "none"
 
 func (d *Disk) partition() string {
+	if d.On != "" {
+		return d.Name
+	}
 	if d.Bus == "nvme" || d.Bus == "" {
 		return d.Name + "p1"
 	}
@@ -96,7 +109,43 @@ func (h *Host) Unplug(name string) error {
 	}
 	d.unplugged = true
 	dev := filepath.Join(h.Root, "dev")
-	return errors.Join(os.Remove(filepath.Join(dev, d.partition())), os.Remove(filepath.Join(dev, "disk/by-uuid", d.UUID)), h.remount(func(source, _ string) bool { return source == "/dev/"+d.partition() }, ""))
+	err := errors.Join(os.Remove(filepath.Join(dev, d.partition())), os.Remove(filepath.Join(dev, "disk/by-uuid", d.UUID)))
+	if d.Open {
+		return err
+	}
+	return errors.Join(err, h.remount(func(source, _ string) bool { return source == "/dev/"+d.partition() }, ""))
+}
+
+// Change changes a disk, for example how damaged it is.
+func (h *Host) Change(name string, change func(*Disk)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	change(h.disk(name))
+}
+
+// repair does what the programs do that repair a file system.
+func (h *Host) repair(args []string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	i := slices.IndexFunc(h.disks, func(d *Disk) bool { return strings.HasSuffix(args[len(args)-1], "/"+d.UUID) && !d.unplugged })
+	switch {
+	case i < 0:
+		return &command.ExitError{Code: 8, Output: []byte("No such file or directory")}
+	case h.disks[i].Hopeless:
+		return &command.ExitError{Code: 4, Output: []byte("Bad magic number in super-block")}
+	}
+	h.disks[i].Damaged = false
+	return &command.ExitError{Code: 1, Output: []byte("FILE SYSTEM WAS MODIFIED")}
+}
+
+// checks answers whether the node checks the file system of a disk, as the name of the unit
+// says. The caller holds h.mu.
+func (h *Host) checks(unit string) []byte {
+	unit = strings.ReplaceAll(unit, `\x2d`, "-")
+	if slices.ContainsFunc(h.disks, func(d *Disk) bool { return d.Checking && !d.unplugged && strings.Contains(unit, d.UUID) }) {
+		return []byte("activating\n")
+	}
+	return []byte("inactive\n")
 }
 
 // Replug brings a disk back.
@@ -108,6 +157,9 @@ func (h *Host) Replug(name string) error {
 		return fmt.Errorf("there is no disk %s", name)
 	}
 	d.unplugged = false
+	if d.Open { // Linux does not give its name away as long as somebody uses the old one.
+		d.Name += "x"
+	}
 	return h.appear(d)
 }
 
@@ -166,26 +218,34 @@ func (h *Host) listDisks() ([]byte, error) {
 	defer h.mu.Unlock()
 	mounts := h.mounts()
 	list := []map[string]any{{"name": "zram0", "path": "/dev/zram0", "type": "disk", "size": 2147483648, "mountpoints": []string{"[SWAP]"}}}
+	parts := map[string][]map[string]any{} // by the names of their disks
 	for i, d := range h.disks {
-		if d.unplugged {
+		if d.unplugged || d.FileSystem == "" {
+			continue
+		}
+		at := []string{}
+		for folder, source := range mounts {
+			if source == "/dev/"+d.partition() {
+				at = append(at, folder)
+			}
+		}
+		if d.at != "" {
+			at = append(at, d.at)
+		}
+		on := cmp.Or(d.On, d.Name)
+		parts[on] = append(parts[on], map[string]any{
+			"name": d.partition(), "path": "/dev/" + d.partition(), "type": "part", "size": d.Size - 1<<20, "start": 2048 * (len(parts[on]) + 1), "mountpoints": at, "fstype": strings.TrimPrefix(d.FileSystem, none), "label": d.Label, "uuid": d.UUID, "maj:min": "8:" + strconv.Itoa(16*i+1),
+		})
+	}
+	for i, d := range h.disks {
+		if d.unplugged || d.On != "" {
 			continue
 		}
 		item := map[string]any{
 			"name": d.Name, "path": "/dev/" + d.Name, "type": "disk", "size": d.Size, "model": d.Model, "serial": d.Serial, "tran": d.Bus, "rota": d.Rotates, "mountpoints": []any{nil}, "maj:min": "8:" + strconv.Itoa(16*i),
 		}
-		if d.FileSystem != "" {
-			at := []string{}
-			for folder, source := range mounts {
-				if source == "/dev/"+d.partition() {
-					at = append(at, folder)
-				}
-			}
-			if d.at != "" {
-				at = append(at, d.at)
-			}
-			item["children"] = []map[string]any{{
-				"name": d.partition(), "path": "/dev/" + d.partition(), "type": "part", "size": d.Size - 1<<20, "start": 2048, "mountpoints": at, "fstype": strings.TrimPrefix(d.FileSystem, none), "label": d.Label, "uuid": d.UUID, "maj:min": "8:" + strconv.Itoa(16*i+1),
-			}}
+		if len(parts[d.Name]) > 0 {
+			item["children"] = parts[d.Name]
 		}
 		list = append(list, item)
 	}
@@ -252,7 +312,7 @@ func (h *Host) mountUnit(action, name string) error {
 	if err != nil {
 		return errors.New("Dependency failed for " + name + ".")
 	}
-	if h.disk(filepath.Base(target)).Damaged {
+	if d := h.disk(filepath.Base(target)); d.Damaged || d.Checking {
 		return errors.New("Job for " + name + " failed.")
 	}
 	return h.remount(func(string, string) bool { return false }, "/dev/"+filepath.Base(target)+" "+folder+" "+value("Type")+" rw 0 0\n")

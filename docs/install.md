@@ -78,7 +78,7 @@ An app is reachable from the internet once three things are true:
 2. **Your router forwards port 443** (TCP) to the node. Nodekeep cannot do this for you.
 3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router. If you also open Nodekeep itself from the internet, or if the certificate comes over `https`, `home.example.dev` needs one too.
 
-Everything else stays at home, also when somebody knows its name.
+Everything else stays at home, also when somebody knows its name, and also when a tunnel leads to it. If you use a tunnel instead of the port in your router, only the first step is for you. [Apps](apps.md#at-home-or-from-the-internet) says more.
 
 Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
 
@@ -104,7 +104,12 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 ## Get messages
 
-Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
+Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, such as `Updates` for new versions of your apps, and you can turn off each kind. Leave `Hardware` on: a disk often says that it fails some days before it does.
+
+If a message says that somebody has signed in from a new device, open it. The page of the person shows all devices that are signed in:
+
+- **It was you:** press `That was me`. Nodekeep then knows the device. A browser that has deleted its cookies is new too.
+- **It was not you:** press `Sign out`. Whoever it was has a passkey, so remove each one that you do not know from the same page. If you are not sure, remove all of them but the one that you have at hand, and press `Sign out everywhere`.
 
 A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
 
@@ -170,7 +175,7 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, and see what uses its disks. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, make a backup first, and then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ## Add a disk
 
@@ -179,11 +184,15 @@ Connect the disk, and open **Nodes → Storage**. The new disk is in the list. C
 - **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. Nodekeep therefore asks once more, and names the model, the size, the serial number, and what is on it. Compare the serial number with the one on the disk.
 - **Keep what is on it** uses a partition as it is. This works with ext4, btrfs, xfs, and exFAT. exFAT does not know who owns a file, so an app that needs its own user cannot write there. For NTFS, copy the files to another disk first.
 
-ext4 is the right file system for most disks. The disk is then at `/srv/media`, also after each restart of the node. [An app uses a folder of it](apps.md#use-another-disk), and the backups can go to it too.
+ext4 is the right file system for most disks. The disk is then at `/srv/media`, also after each restart of the node. [An app uses a folder of it](apps.md#use-another-disk), and the backups can go to it too. Give them a folder of their own, which no app may change. If an app has files on the same disk, choose a second place for the backups: a broken disk takes both with it.
 
 Nodekeep never offers the disk with the system, one that holds the backups or a volume, one with something mounted, or one that belongs to a RAID, LVM, ZFS, or an encrypted disk. The list says why. This also holds for a disk that was a part of such a group before. If you do not need what is on it, erase the marks of the group on the node with `wipefs`.
 
-If a disk is missing, Nodekeep sends a message, and stops the apps with files on it. They do not start with an empty folder, and nothing is written to the disk of the system instead. Connect the disk again. Nodekeep mounts it, and starts the apps.
+If a disk is missing, Nodekeep sends a message, and stops the apps with files on it. They do not start with an empty folder, and nothing is written to the disk of the system instead. Connect the disk again. Nodekeep mounts it, and starts the apps. After a power failure, the node may check the files on a large disk first, which can take hours. The list says so.
+
+If the node cannot mount a disk although it is connected, its file system is damaged. `Fix` repairs what it can, and mounts the disk. This can lose the damaged files. If the disk has the only copy of something, copy the whole disk first.
+
+**To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead.
 
 `Remove` takes a disk out of use, once no app and no backup needs it. Its files stay on it. Remove a disk before you disconnect it.
 

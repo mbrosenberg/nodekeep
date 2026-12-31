@@ -126,7 +126,7 @@ func TestFailureTakesBack(t *testing.T) {
 			for _, step := range run.Steps {
 				steps = append(steps, step.Status)
 			}
-			if want := []string{store.StepUndone, store.StepUndone, store.StepFailed, store.StepPending}; !slices.Equal(steps, want) {
+			if want := []string{store.StepUndone, store.StepUndone, store.StepFailed, store.StepPending, store.StepDone}; !slices.Equal(steps, want) {
 				t.Errorf("steps = %v, want %v", steps, want)
 			}
 		})
@@ -561,7 +561,10 @@ func TestAnotherVersionGoesOn(t *testing.T) {
 	}
 	next.Close(t.Context())
 	state, err := db.Run(t.Context(), run.ID)
-	want := []store.Step{{Title: "Download", Status: store.StepDone}, {Title: "Restart", Status: store.StepDone}, {Title: "First", Status: store.StepUndone}, {Title: "Second", Status: store.StepFailed}}
+	want := []store.Step{{Title: "Download", Status: store.StepDone}, {Title: "Restart", Status: store.StepDone}, {Title: "First", Status: store.StepUndone}, {Title: "Second", Status: store.StepFailed}, {Title: "Go back", Status: store.StepDone, GoesBack: true}}
+	for i := range state.Steps {
+		state.Steps[i].Took = 0
+	}
 	if err != nil || state.Title != "Update" || state.Status != store.RunFailed || !slices.Equal(state.Steps, want) || !slices.Equal(undone, []string{"First"}) {
 		t.Errorf("run = %+v, %v, undone %v", state, err, undone)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,22 +22,27 @@ import (
 
 // Disk is a disk of the node, an SD card, or several disks that are combined, such as a RAID.
 type Disk struct {
-	// Title is for example "NVMe disk".
-	Title, Model, Serial string
-	Size                 uint64
-	Mounts               []Mount
-	// Healthy is nil if the disk does not say it.
-	Healthy *bool
-	// Worn is how much of its life is used, in percent, and Temperature in degrees Celsius.
-	Worn, Temperature *int
-	// ID stands for this disk with exactly what is on it now. It is empty if nobody may erase it.
+	// ID stays the same if the disk gets another place on the node. Disks that are combined have none.
 	ID string
+	// Title is for example "NVMe disk", and Label what the user has called it, if anything. Serial
+	// is the number that is printed on it.
+	Title, Model, Label, Serial string
+	Size                        uint64
+	Mounts                      []Mount
+	Condition
+	// Answered tells that the disk has said how it is, and Asleep that nobody has asked it,
+	// because that would wake it.
+	Answered, Asleep bool
+
+	// Fingerprint stands for this disk with exactly what is on it now. It is empty if nobody may
+	// erase it.
+	Fingerprint string
 	// Parts are the file systems on a disk that nobody uses.
 	Parts []Part
 	// Problem says why nobody can use the disk here.
 	Problem string
-	// UUIDs are those of all file systems on it.
-	UUIDs []string
+	// Systems are the sizes of all file systems on it, by their UUIDs.
+	Systems map[string]uint64
 }
 
 // System reports whether the node has started from the disk, or needs it to run.
@@ -46,6 +52,18 @@ func (d Disk) System() bool {
 
 func ofSystem(path string) bool {
 	return slices.Contains([]string{"/", "/boot", "/boot/efi", "/boot/firmware", "/usr", "/var"}, path)
+}
+
+// Condition is how a disk says that it is.
+type Condition struct {
+	// Healthy is nil if the disk does not say it. Reason says why it is not.
+	Healthy *bool  `json:"healthy,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	// Worn is how much of its life is used, in percent, and Temperature in degrees Celsius.
+	Worn        *int `json:"worn,omitempty"`
+	Temperature *int `json:"temperature,omitempty"`
+	// Damaged is how many of its sectors cannot be read any more, or were replaced by others.
+	Damaged *uint64 `json:"damaged,omitempty"`
 }
 
 // Mount is a file system of a disk.
@@ -76,6 +94,7 @@ type block struct {
 	FileSystem       string   `json:"fstype"`
 	Label, UUID      string
 	PartUUID         string
+	PartLabel        string
 	PartType         string
 	Start            uint64
 	Number           string `json:"maj:min"`
@@ -144,8 +163,60 @@ func (b block) title() string {
 	return "Disk"
 }
 
+// id returns a name that only this disk has. Some enclosures give all their disks the same
+// serial number.
+func (b block) id() string {
+	return strings.Join(strings.Fields(cmp.Or(b.WWN, b.Serial, b.Name)+" "+b.Model+" "+strconv.FormatUint(b.Size, 10)), "-")
+}
+
+// ids returns the names of all disks. If two have the same, the place where each is counts too.
+func ids(devices []block) []string {
+	list, times := make([]string, len(devices)), map[string]int{}
+	for i, device := range devices {
+		list[i] = device.id()
+		times[list[i]]++
+	}
+	for i, device := range devices {
+		if times[list[i]] > 1 {
+			list[i] += "-" + device.Name
+		}
+	}
+	return list
+}
+
+// disk describes the device itself, with nothing that is on it.
+func (b block) disk(id string) Disk {
+	return Disk{ID: id, Title: b.title(), Model: b.model(), Label: b.label(), Serial: strings.TrimSpace(b.Serial), Size: b.Size, Systems: map[string]uint64{}}
+}
+
+// label returns what the user has called the disk. Only a file system that is in use says so: the
+// parts of a RAID have the name of the node, and a stick that somebody has plugged in can have
+// any name. Those of the disk that the node starts from say nothing.
+func (b block) label() string {
+	if b.holds("/") {
+		return ""
+	}
+	name := ""
+	if slices.ContainsFunc(b.Mounts, func(path string) bool { return strings.HasPrefix(path, "/") }) {
+		name = b.Label
+	}
+	for _, child := range b.Children {
+		name = cmp.Or(name, child.label())
+	}
+	return name
+}
+
+// holds reports whether something on the disk is mounted at a path.
+func (b block) holds(path string) bool {
+	return slices.Contains(b.Mounts, path) || slices.ContainsFunc(b.Children, func(child block) bool { return child.holds(path) })
+}
+
 func (s *System) measure(path string) (Mount, error) {
-	disk, err := host.Statfs(s.path(path))
+	measure := s.Statfs
+	if measure == nil {
+		measure = func(path string) (host.Filesystem, error) { return host.Statfs(s.path(path)) }
+	}
+	disk, err := measure(path)
 	return Mount{Path: path, Total: disk.Total, Used: disk.Total - disk.Available}, err
 }
 
@@ -163,15 +234,10 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 		return nil, err
 	}
 	var mounted []string
-	var collect func(part block)
-	collect = func(part block) {
-		mounted = append(mounted, part.Mounts...)
-		for _, child := range part.Children {
-			collect(child)
-		}
-	}
 	for _, device := range devices {
-		collect(device)
+		for _, part := range device.all() {
+			mounted = append(mounted, part.Mounts...)
+		}
 	}
 	taken := map[string]bool{}
 	for _, folder := range append([]string{"/", "/boot", "/boot/firmware", "/home", "/var"}, used...) {
@@ -180,40 +246,42 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 		taken[folder] = true
 	}
 	var systems []FileSystem
-	var visit func(disk, part block)
-	visit = func(disk, part block) {
-		// Each disk of a RAID has the same file system on it.
-		known := slices.ContainsFunc(systems, func(f FileSystem) bool { return f.UUID == part.UUID })
-		if slices.Contains(keepable, part.FileSystem) && part.UUID != "" && !known && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
-			systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(disk.title() + " " + cmp.Or(part.Label, disk.model())), Size: part.Size})
-		}
-		for _, child := range part.Children {
-			visit(disk, child)
-		}
-	}
 	for _, device := range devices {
-		visit(device, device)
+		for _, part := range device.all() {
+			// Each disk of a RAID has the same file system on it.
+			known := slices.ContainsFunc(systems, func(f FileSystem) bool { return f.UUID == part.UUID })
+			if slices.Contains(keepable, part.FileSystem) && part.UUID != "" && !known && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
+				systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(device.title() + " " + cmp.Or(part.Label, device.model())), Size: part.Size})
+			}
+		}
 	}
 	return systems, nil
 }
 
-// Disks returns those of the node, and how healthy they are. reserved are the UUIDs of file
-// systems, and the paths of devices, that nobody may erase or use, each with the reason.
-func (s *System) Disks(ctx context.Context, reserved map[string]string) ([]Disk, error) {
+// Disks returns those of the node. It asks those that ask chooses by their ID how they are,
+// unless they sleep.
+func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return nil, err
 	}
-	disks := s.look(devices, reserved).disks(ctx)
+	disks, names := make([]Disk, len(devices)), ids(devices)
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
-		jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+		disks[i] = device.disk(names[i])
+		disks[i].Mounts = device.mounts(s.measure, nil)
+		if ask(names[i]) {
+			jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
+		}
 	}
 	jobs.Wait()
 	return disks, nil
 }
 
-// Layout returns the same as Disks, without a word about how healthy they are.
+// Layout returns the disks, and tells for each of them whether somebody could use it. It says
+// nothing about how healthy they are. After the disks come partitions that nobody uses, and what
+// is on several disks at once. reserved are the UUIDs of file systems, and the paths of devices,
+// that nobody may erase or use, each with the reason.
 func (s *System) Layout(ctx context.Context, reserved map[string]string) ([]Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
@@ -223,7 +291,7 @@ func (s *System) Layout(ctx context.Context, reserved map[string]string) ([]Disk
 }
 
 func (s *System) devices(ctx context.Context) ([]block, error) {
-	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,VENDOR,MODEL,SERIAL,WWN,TRAN,ROTA,RO,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTTYPE,START,MAJ:MIN")
+	output, err := s.output(ctx, "lsblk", "--json", "--bytes", "--output", "NAME,PATH,TYPE,SIZE,VENDOR,MODEL,SERIAL,WWN,TRAN,ROTA,RO,MOUNTPOINTS,FSTYPE,LABEL,UUID,PARTUUID,PARTLABEL,PARTTYPE,START,MAJ:MIN")
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +318,10 @@ func (s *System) examine(ctx context.Context, device block, disk *Disk) {
 		var a, b int
 		if _, err := fmt.Sscanf(s.line("/sys/block/"+device.Name+"/device/life_time"), "0x%x 0x%x", &a, &b); err == nil && max(a, b) > 0 {
 			worn, healthy := min((max(a, b)-1)*10, 100), max(a, b) <= 10
-			disk.Title, disk.Worn, disk.Healthy = "eMMC", &worn, &healthy
+			disk.Title, disk.Answered, disk.Worn, disk.Healthy = "eMMC", true, &worn, &healthy
+			if !healthy {
+				disk.Reason = "It has used up its life."
+			}
 		}
 		return
 	}
@@ -259,30 +330,125 @@ func (s *System) examine(ctx context.Context, device block, disk *Disk) {
 	if errors.As(err, &exit) { // It tells of problems with its exit code.
 		output = exit.Output
 	}
-	var report struct {
-		Status      *struct{ Passed bool } `json:"smart_status"`
-		Temperature *struct{ Current int } `json:"temperature"`
-		NVMe        *struct {
-			Used *int `json:"percentage_used"`
-		} `json:"nvme_smart_health_information_log"`
-		Endurance *struct {
-			Used *int `json:"current_percent"`
-		} `json:"endurance_used"`
-	}
+	var report smartReport
 	if json.Unmarshal(output, &report) != nil {
 		return
 	}
-	if report.Status != nil {
-		disk.Healthy = &report.Status.Passed
+	disk.Condition = report.condition()
+	disk.Answered = disk.Condition != Condition{}
+	// It ends with the same code if it cannot open the disk, but that is an error.
+	disk.Asleep = !disk.Answered && command.ExitCode(err) == smartAsleep &&
+		!slices.ContainsFunc(report.Smartctl.Messages, func(message smartMessage) bool { return message.Severity == "error" })
+}
+
+// smartAsleep is how smartctl ends if a disk sleeps.
+const smartAsleep = 2
+
+// smartReport is what smartctl says about a disk.
+type smartReport struct {
+	Smartctl struct{ Messages []smartMessage }
+	Status   *struct{ Passed bool } `json:"smart_status"`
+	// Attributes are those of a disk with SATA.
+	Attributes struct{ Table []smartAttribute } `json:"ata_smart_attributes"`
+	// Grown is how many sectors of a disk with SAS were replaced.
+	Grown       *uint64                `json:"scsi_grown_defect_list"`
+	Temperature *struct{ Current int } `json:"temperature"`
+	NVMe        *struct {
+		Warning int     `json:"critical_warning"`
+		Used    *int    `json:"percentage_used"`
+		Errors  *uint64 `json:"media_errors"`
+	} `json:"nvme_smart_health_information_log"`
+	Endurance *struct {
+		Used *int `json:"current_percent"`
+	} `json:"endurance_used"`
+}
+
+type smartMessage struct{ Severity string }
+
+type smartAttribute struct {
+	ID         int
+	Name       string
+	WhenFailed string `json:"when_failed"`
+	Raw        struct{ String string }
+}
+
+// Attributes of sectors that were replaced, and of those that cannot be read and wait for that.
+const (
+	replacedSectors = 5
+	waitingSectors  = 197
+)
+
+// The bits of the warning of an NVMe disk.
+const (
+	nvmeNoSpare = 1 << iota
+	nvmeTemperature
+	nvmeUnreliable
+	nvmeReadOnly
+)
+
+func (r smartReport) condition() Condition {
+	var result Condition
+	var failed []string
+	for _, attribute := range r.Attributes.Table {
+		if attribute.WhenFailed == "now" {
+			failed = append(failed, strings.ReplaceAll(attribute.Name, "_", " "))
+		}
+		if attribute.ID != replacedSectors && attribute.ID != waitingSectors {
+			continue
+		}
+		// Some disks put more numbers behind the first one.
+		first, _, _ := strings.Cut(attribute.Raw.String, " ")
+		if number, err := strconv.ParseUint(first, 10, 64); err == nil {
+			if result.Damaged != nil {
+				number += *result.Damaged
+			}
+			result.Damaged = &number
+		}
 	}
-	if report.Temperature != nil && report.Temperature.Current > 0 {
-		disk.Temperature = &report.Temperature.Current
+	if r.Grown != nil {
+		result.Damaged = r.Grown
 	}
-	if report.Endurance != nil {
-		disk.Worn = report.Endurance.Used
-	} else if report.NVMe != nil {
-		disk.Worn = report.NVMe.Used
+	if r.Temperature != nil && r.Temperature.Current > 0 {
+		result.Temperature = &r.Temperature.Current
 	}
+	warning := 0
+	if r.NVMe != nil {
+		warning, result.Worn, result.Damaged = r.NVMe.Warning, r.NVMe.Used, r.NVMe.Errors
+	}
+	if r.Endurance != nil {
+		result.Worn = r.Endurance.Used
+	}
+	if r.Status == nil {
+		return result
+	}
+	// A disk that is only too hot now is not about to fail.
+	healthy := r.Status.Passed || warning == nvmeTemperature
+	result.Healthy = &healthy
+	if healthy {
+		return result
+	}
+	var reasons []string
+	if result.Damaged != nil && *result.Damaged > 0 {
+		number := math.MaxInt32
+		if damaged := *result.Damaged; damaged <= math.MaxInt32 {
+			number = int(damaged)
+		}
+		reasons = append(reasons, "It reports "+text.Count(number, "damaged sector", "damaged sectors")+".")
+	}
+	if warning&nvmeNoSpare != 0 {
+		reasons = append(reasons, "It has hardly any spare memory left.")
+	}
+	if warning&nvmeUnreliable != 0 {
+		reasons = append(reasons, "Its memory is not reliable any more.")
+	}
+	if warning&nvmeReadOnly != 0 {
+		reasons = append(reasons, "Nothing can be written to it any more.")
+	}
+	if len(failed) > 0 && len(reasons) == 0 {
+		reasons = append(reasons, "These values are too bad: "+strings.Join(failed, ", ")+".")
+	}
+	result.Reason = cmp.Or(strings.Join(reasons, " "), "It says so itself, but not why.")
+	return result
 }
 
 const (
@@ -294,10 +460,13 @@ const (
 // Downloads returns the size of the packages that apt keeps although they are installed.
 func (s *System) Downloads() uint64 { return SizeOf(s.path(downloadsDir)) }
 
-// SizeOf returns the size of all files in a directory.
-func SizeOf(dir string) uint64 {
+// SizeOf returns the size of all files in a directory, except for those in some folders of it.
+func SizeOf(dir string, except ...string) uint64 {
 	var size uint64
-	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() && slices.Contains(except, path) {
+			return filepath.SkipDir
+		}
 		if err == nil && entry.Type().IsRegular() {
 			if info, err := entry.Info(); err == nil {
 				size += uint64(info.Size())

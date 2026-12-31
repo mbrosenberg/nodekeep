@@ -265,22 +265,26 @@ func (s *service) changeFirewall(ctx context.Context, on bool, do func() error) 
 	return errors.Join(problems...)
 }
 
-// FollowNetworks brings the firewall in line as soon as an app with a limit is in another
-// network. Until then, a new network is closed.
+// FollowNetworks tells Traefik about each new network, whose containers are not at home, and brings
+// the firewall in line as soon as an app with a limit is in another network. Until then, a new
+// network is closed.
 func (s *service) FollowNetworks(ctx context.Context) error {
-	free := func() bool {
-		all, err := s.Platform.AllOutgoing(ctx)
-		return err == nil && len(all) == 0
+	setUp := func() bool {
+		_, err := s.Platform.Settings(ctx)
+		return !errors.Is(err, platform.ErrNoSettings)
 	}
 	err := s.Docker.FollowNetworks(ctx, func() {
-		if free() {
+		if err := s.Platform.HoldHome(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("cannot tell Traefik which networks are at home", "error", err)
+		}
+		if all, err := s.Platform.AllOutgoing(ctx); err == nil && len(all) == 0 {
 			return
 		}
 		if err := s.HoldFirewall(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot limit what apps connect to", "error", err)
 		}
 	})
-	if free() { // Such as before the setup, when the node has no Docker.
+	if !setUp() { // The node may not have Docker yet.
 		return nil
 	}
 	return err

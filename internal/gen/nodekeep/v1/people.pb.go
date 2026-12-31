@@ -22,6 +22,63 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Origin is from where somebody reaches the node.
+type Origin int32
+
+const (
+	Origin_ORIGIN_UNSPECIFIED Origin = 0
+	Origin_ORIGIN_HOME        Origin = 1
+	Origin_ORIGIN_VPN         Origin = 2
+	Origin_ORIGIN_INTERNET    Origin = 3
+	// Through a container or another program that passes on what others send, such as cloudflared.
+	Origin_ORIGIN_TUNNEL Origin = 4
+)
+
+// Enum value maps for Origin.
+var (
+	Origin_name = map[int32]string{
+		0: "ORIGIN_UNSPECIFIED",
+		1: "ORIGIN_HOME",
+		2: "ORIGIN_VPN",
+		3: "ORIGIN_INTERNET",
+		4: "ORIGIN_TUNNEL",
+	}
+	Origin_value = map[string]int32{
+		"ORIGIN_UNSPECIFIED": 0,
+		"ORIGIN_HOME":        1,
+		"ORIGIN_VPN":         2,
+		"ORIGIN_INTERNET":    3,
+		"ORIGIN_TUNNEL":      4,
+	}
+)
+
+func (x Origin) Enum() *Origin {
+	p := new(Origin)
+	*p = x
+	return p
+}
+
+func (x Origin) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Origin) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_people_proto_enumTypes[0].Descriptor()
+}
+
+func (Origin) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_people_proto_enumTypes[0]
+}
+
+func (x Origin) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Origin.Descriptor instead.
+func (Origin) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{0}
+}
+
 type ListPeopleRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -202,8 +259,10 @@ type Person struct {
 	// Names of groups.
 	Groups []string `protobuf:"bytes,5,rep,name=groups,proto3" json:"groups,omitempty"`
 	// Whether this person cannot sign in.
-	Blocked       bool       `protobuf:"varint,6,opt,name=blocked,proto3" json:"blocked,omitempty"`
-	Passkeys      []*Passkey `protobuf:"bytes,7,rep,name=passkeys,proto3" json:"passkeys,omitempty"`
+	Blocked  bool       `protobuf:"varint,6,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	Passkeys []*Passkey `protobuf:"bytes,7,rep,name=passkeys,proto3" json:"passkeys,omitempty"`
+	// Those that are signed in, and those that nobody knows yet. The last sign-in comes first.
+	Devices       []*Device `protobuf:"bytes,8,rep,name=devices,proto3" json:"devices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -287,6 +346,13 @@ func (x *Person) GetPasskeys() []*Passkey {
 	return nil
 }
 
+func (x *Person) GetDevices() []*Device {
+	if x != nil {
+		return x.Devices
+	}
+	return nil
+}
+
 type Passkey struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -347,6 +413,138 @@ func (x *Passkey) GetCreateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+// Device is a browser with which somebody has signed in. Nodekeep recognizes it by a cookie.
+type Device struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Such as "Firefox on Windows". Empty if the browser has not said it.
+	Browser string `protobuf:"bytes,2,opt,name=browser,proto3" json:"browser,omitempty"`
+	// From where it has signed in the last time.
+	Address    string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	Origin     Origin                 `protobuf:"varint,4,opt,name=origin,proto3,enum=nodekeep.v1.Origin" json:"origin,omitempty"`
+	SignInTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=sign_in_time,json=signInTime,proto3" json:"sign_in_time,omitempty"`
+	// Since when Nodekeep recognizes it. Absent if it was signed in before Nodekeep could do that.
+	FirstTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=first_time,json=firstTime,proto3" json:"first_time,omitempty"`
+	// Whether it is signed in now. since_time is when the oldest of its sessions began.
+	SignedIn  bool                   `protobuf:"varint,7,opt,name=signed_in,json=signedIn,proto3" json:"signed_in,omitempty"`
+	SinceTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
+	// When it was last used, to some minutes or, for apps, to some hours.
+	UseTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=use_time,json=useTime,proto3" json:"use_time,omitempty"`
+	// Whether somebody still has to say that it was no stranger.
+	Unknown bool `protobuf:"varint,10,opt,name=unknown,proto3" json:"unknown,omitempty"`
+	// Whether it is the one that asks.
+	Own           bool `protobuf:"varint,11,opt,name=own,proto3" json:"own,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Device) Reset() {
+	*x = Device{}
+	mi := &file_nodekeep_v1_people_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Device) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Device) ProtoMessage() {}
+
+func (x *Device) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_people_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Device.ProtoReflect.Descriptor instead.
+func (*Device) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Device) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *Device) GetBrowser() string {
+	if x != nil {
+		return x.Browser
+	}
+	return ""
+}
+
+func (x *Device) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *Device) GetOrigin() Origin {
+	if x != nil {
+		return x.Origin
+	}
+	return Origin_ORIGIN_UNSPECIFIED
+}
+
+func (x *Device) GetSignInTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SignInTime
+	}
+	return nil
+}
+
+func (x *Device) GetFirstTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstTime
+	}
+	return nil
+}
+
+func (x *Device) GetSignedIn() bool {
+	if x != nil {
+		return x.SignedIn
+	}
+	return false
+}
+
+func (x *Device) GetSinceTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SinceTime
+	}
+	return nil
+}
+
+func (x *Device) GetUseTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UseTime
+	}
+	return nil
+}
+
+func (x *Device) GetUnknown() bool {
+	if x != nil {
+		return x.Unknown
+	}
+	return false
+}
+
+func (x *Device) GetOwn() bool {
+	if x != nil {
+		return x.Own
+	}
+	return false
+}
+
 // Group is a set of people who can open the same apps.
 type Group struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -363,7 +561,7 @@ type Group struct {
 
 func (x *Group) Reset() {
 	*x = Group{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -375,7 +573,7 @@ func (x *Group) String() string {
 func (*Group) ProtoMessage() {}
 
 func (x *Group) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -388,7 +586,7 @@ func (x *Group) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Group.ProtoReflect.Descriptor instead.
 func (*Group) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Group) GetName() string {
@@ -430,7 +628,7 @@ type SavePerson struct {
 
 func (x *SavePerson) Reset() {
 	*x = SavePerson{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +640,7 @@ func (x *SavePerson) String() string {
 func (*SavePerson) ProtoMessage() {}
 
 func (x *SavePerson) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +653,7 @@ func (x *SavePerson) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavePerson.ProtoReflect.Descriptor instead.
 func (*SavePerson) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SavePerson) GetPerson() *Person {
@@ -475,7 +673,7 @@ type RemovePerson struct {
 
 func (x *RemovePerson) Reset() {
 	*x = RemovePerson{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -487,7 +685,7 @@ func (x *RemovePerson) String() string {
 func (*RemovePerson) ProtoMessage() {}
 
 func (x *RemovePerson) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -500,7 +698,7 @@ func (x *RemovePerson) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePerson.ProtoReflect.Descriptor instead.
 func (*RemovePerson) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RemovePerson) GetId() string {
@@ -521,7 +719,7 @@ type MakePasskeyLink struct {
 
 func (x *MakePasskeyLink) Reset() {
 	*x = MakePasskeyLink{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +731,7 @@ func (x *MakePasskeyLink) String() string {
 func (*MakePasskeyLink) ProtoMessage() {}
 
 func (x *MakePasskeyLink) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +744,7 @@ func (x *MakePasskeyLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MakePasskeyLink.ProtoReflect.Descriptor instead.
 func (*MakePasskeyLink) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *MakePasskeyLink) GetPerson() string {
@@ -566,7 +764,7 @@ type RemovePasskey struct {
 
 func (x *RemovePasskey) Reset() {
 	*x = RemovePasskey{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -578,7 +776,7 @@ func (x *RemovePasskey) String() string {
 func (*RemovePasskey) ProtoMessage() {}
 
 func (x *RemovePasskey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -591,7 +789,7 @@ func (x *RemovePasskey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePasskey.ProtoReflect.Descriptor instead.
 func (*RemovePasskey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RemovePasskey) GetPersonId() string {
@@ -618,7 +816,7 @@ type SignOutPerson struct {
 
 func (x *SignOutPerson) Reset() {
 	*x = SignOutPerson{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -630,7 +828,7 @@ func (x *SignOutPerson) String() string {
 func (*SignOutPerson) ProtoMessage() {}
 
 func (x *SignOutPerson) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -643,7 +841,7 @@ func (x *SignOutPerson) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOutPerson.ProtoReflect.Descriptor instead.
 func (*SignOutPerson) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SignOutPerson) GetId() string {
@@ -651,6 +849,122 @@ func (x *SignOutPerson) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+// SignOutSession ends all sessions of somebody on one device, also those for apps. A device that
+// nobody has accepted stays unknown.
+type SignOutSession struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PersonId      string                 `protobuf:"bytes,1,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
+	DeviceId      string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignOutSession) Reset() {
+	*x = SignOutSession{}
+	mi := &file_nodekeep_v1_people_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignOutSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignOutSession) ProtoMessage() {}
+
+func (x *SignOutSession) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_people_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignOutSession.ProtoReflect.Descriptor instead.
+func (*SignOutSession) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SignOutSession) GetPersonId() string {
+	if x != nil {
+		return x.PersonId
+	}
+	return ""
+}
+
+func (x *SignOutSession) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+// AcceptDevice says that a device belongs to the person who has signed in with it.
+type AcceptDevice struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	PersonId string                 `protobuf:"bytes,1,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
+	DeviceId string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	// Takes that back.
+	Unknown       bool `protobuf:"varint,3,opt,name=unknown,proto3" json:"unknown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AcceptDevice) Reset() {
+	*x = AcceptDevice{}
+	mi := &file_nodekeep_v1_people_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AcceptDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AcceptDevice) ProtoMessage() {}
+
+func (x *AcceptDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_people_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AcceptDevice.ProtoReflect.Descriptor instead.
+func (*AcceptDevice) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *AcceptDevice) GetPersonId() string {
+	if x != nil {
+		return x.PersonId
+	}
+	return ""
+}
+
+func (x *AcceptDevice) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *AcceptDevice) GetUnknown() bool {
+	if x != nil {
+		return x.Unknown
+	}
+	return false
 }
 
 type AddGroup struct {
@@ -663,7 +977,7 @@ type AddGroup struct {
 
 func (x *AddGroup) Reset() {
 	*x = AddGroup{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +989,7 @@ func (x *AddGroup) String() string {
 func (*AddGroup) ProtoMessage() {}
 
 func (x *AddGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +1002,7 @@ func (x *AddGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddGroup.ProtoReflect.Descriptor instead.
 func (*AddGroup) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AddGroup) GetTitle() string {
@@ -707,7 +1021,7 @@ type RemoveGroup struct {
 
 func (x *RemoveGroup) Reset() {
 	*x = RemoveGroup{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -719,7 +1033,7 @@ func (x *RemoveGroup) String() string {
 func (*RemoveGroup) ProtoMessage() {}
 
 func (x *RemoveGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -732,7 +1046,7 @@ func (x *RemoveGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveGroup.ProtoReflect.Descriptor instead.
 func (*RemoveGroup) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RemoveGroup) GetName() string {
@@ -750,7 +1064,7 @@ type ListMyAppsRequest struct {
 
 func (x *ListMyAppsRequest) Reset() {
 	*x = ListMyAppsRequest{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -762,7 +1076,7 @@ func (x *ListMyAppsRequest) String() string {
 func (*ListMyAppsRequest) ProtoMessage() {}
 
 func (x *ListMyAppsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -775,7 +1089,7 @@ func (x *ListMyAppsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyAppsRequest.ProtoReflect.Descriptor instead.
 func (*ListMyAppsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{17}
 }
 
 type ListMyAppsResponse struct {
@@ -787,7 +1101,7 @@ type ListMyAppsResponse struct {
 
 func (x *ListMyAppsResponse) Reset() {
 	*x = ListMyAppsResponse{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -799,7 +1113,7 @@ func (x *ListMyAppsResponse) String() string {
 func (*ListMyAppsResponse) ProtoMessage() {}
 
 func (x *ListMyAppsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -812,7 +1126,7 @@ func (x *ListMyAppsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyAppsResponse.ProtoReflect.Descriptor instead.
 func (*ListMyAppsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListMyAppsResponse) GetApps() []*MyApp {
@@ -833,7 +1147,7 @@ type MyApp struct {
 
 func (x *MyApp) Reset() {
 	*x = MyApp{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -845,7 +1159,7 @@ func (x *MyApp) String() string {
 func (*MyApp) ProtoMessage() {}
 
 func (x *MyApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -858,7 +1172,7 @@ func (x *MyApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MyApp.ProtoReflect.Descriptor instead.
 func (*MyApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *MyApp) GetTitle() string {
@@ -886,7 +1200,7 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x06groups\x18\x02 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\x13\n" +
 	"\x11ListGroupsRequest\"@\n" +
 	"\x12ListGroupsResponse\x12*\n" +
-	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\xc2\x01\n" +
+	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\xf1\x01\n" +
 	"\x06Person\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -894,12 +1208,29 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x05email\x18\x04 \x01(\tR\x05email\x12\x16\n" +
 	"\x06groups\x18\x05 \x03(\tR\x06groups\x12\x18\n" +
 	"\ablocked\x18\x06 \x01(\bR\ablocked\x120\n" +
-	"\bpasskeys\x18\a \x03(\v2\x14.nodekeep.v1.PasskeyR\bpasskeys\"j\n" +
+	"\bpasskeys\x18\a \x03(\v2\x14.nodekeep.v1.PasskeyR\bpasskeys\x12-\n" +
+	"\adevices\x18\b \x03(\v2\x13.nodekeep.v1.DeviceR\adevices\"j\n" +
 	"\aPasskey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12;\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"_\n" +
+	"createTime\"\xad\x03\n" +
+	"\x06Device\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\abrowser\x18\x02 \x01(\tR\abrowser\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12+\n" +
+	"\x06origin\x18\x04 \x01(\x0e2\x13.nodekeep.v1.OriginR\x06origin\x12<\n" +
+	"\fsign_in_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"signInTime\x129\n" +
+	"\n" +
+	"first_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tfirstTime\x12\x1b\n" +
+	"\tsigned_in\x18\a \x01(\bR\bsignedIn\x129\n" +
+	"\n" +
+	"since_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\x125\n" +
+	"\buse_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\auseTime\x12\x18\n" +
+	"\aunknown\x18\n" +
+	" \x01(\bR\aunknown\x12\x10\n" +
+	"\x03own\x18\v \x01(\bR\x03own\"_\n" +
 	"\x05Group\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
@@ -917,7 +1248,14 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\n" +
 	"passkey_id\x18\x02 \x01(\tR\tpasskeyId\"\x1f\n" +
 	"\rSignOutPerson\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\" \n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"J\n" +
+	"\x0eSignOutSession\x12\x1b\n" +
+	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x1b\n" +
+	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\"b\n" +
+	"\fAcceptDevice\x12\x1b\n" +
+	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x1b\n" +
+	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x18\n" +
+	"\aunknown\x18\x03 \x01(\bR\aunknown\" \n" +
 	"\bAddGroup\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\"!\n" +
 	"\vRemoveGroup\x12\x12\n" +
@@ -927,7 +1265,14 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x04apps\x18\x01 \x03(\v2\x12.nodekeep.v1.MyAppR\x04apps\"1\n" +
 	"\x05MyApp\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
-	"\x04host\x18\x02 \x01(\tR\x04hostBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x04host\x18\x02 \x01(\tR\x04host*i\n" +
+	"\x06Origin\x12\x16\n" +
+	"\x12ORIGIN_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vORIGIN_HOME\x10\x01\x12\x0e\n" +
+	"\n" +
+	"ORIGIN_VPN\x10\x02\x12\x13\n" +
+	"\x0fORIGIN_INTERNET\x10\x03\x12\x11\n" +
+	"\rORIGIN_TUNNEL\x10\x04BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_people_proto_rawDescOnce sync.Once
@@ -941,40 +1286,51 @@ func file_nodekeep_v1_people_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_people_proto_rawDescData
 }
 
-var file_nodekeep_v1_people_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_nodekeep_v1_people_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_nodekeep_v1_people_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_nodekeep_v1_people_proto_goTypes = []any{
-	(*ListPeopleRequest)(nil),     // 0: nodekeep.v1.ListPeopleRequest
-	(*ListPeopleResponse)(nil),    // 1: nodekeep.v1.ListPeopleResponse
-	(*ListGroupsRequest)(nil),     // 2: nodekeep.v1.ListGroupsRequest
-	(*ListGroupsResponse)(nil),    // 3: nodekeep.v1.ListGroupsResponse
-	(*Person)(nil),                // 4: nodekeep.v1.Person
-	(*Passkey)(nil),               // 5: nodekeep.v1.Passkey
-	(*Group)(nil),                 // 6: nodekeep.v1.Group
-	(*SavePerson)(nil),            // 7: nodekeep.v1.SavePerson
-	(*RemovePerson)(nil),          // 8: nodekeep.v1.RemovePerson
-	(*MakePasskeyLink)(nil),       // 9: nodekeep.v1.MakePasskeyLink
-	(*RemovePasskey)(nil),         // 10: nodekeep.v1.RemovePasskey
-	(*SignOutPerson)(nil),         // 11: nodekeep.v1.SignOutPerson
-	(*AddGroup)(nil),              // 12: nodekeep.v1.AddGroup
-	(*RemoveGroup)(nil),           // 13: nodekeep.v1.RemoveGroup
-	(*ListMyAppsRequest)(nil),     // 14: nodekeep.v1.ListMyAppsRequest
-	(*ListMyAppsResponse)(nil),    // 15: nodekeep.v1.ListMyAppsResponse
-	(*MyApp)(nil),                 // 16: nodekeep.v1.MyApp
-	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
+	(Origin)(0),                   // 0: nodekeep.v1.Origin
+	(*ListPeopleRequest)(nil),     // 1: nodekeep.v1.ListPeopleRequest
+	(*ListPeopleResponse)(nil),    // 2: nodekeep.v1.ListPeopleResponse
+	(*ListGroupsRequest)(nil),     // 3: nodekeep.v1.ListGroupsRequest
+	(*ListGroupsResponse)(nil),    // 4: nodekeep.v1.ListGroupsResponse
+	(*Person)(nil),                // 5: nodekeep.v1.Person
+	(*Passkey)(nil),               // 6: nodekeep.v1.Passkey
+	(*Device)(nil),                // 7: nodekeep.v1.Device
+	(*Group)(nil),                 // 8: nodekeep.v1.Group
+	(*SavePerson)(nil),            // 9: nodekeep.v1.SavePerson
+	(*RemovePerson)(nil),          // 10: nodekeep.v1.RemovePerson
+	(*MakePasskeyLink)(nil),       // 11: nodekeep.v1.MakePasskeyLink
+	(*RemovePasskey)(nil),         // 12: nodekeep.v1.RemovePasskey
+	(*SignOutPerson)(nil),         // 13: nodekeep.v1.SignOutPerson
+	(*SignOutSession)(nil),        // 14: nodekeep.v1.SignOutSession
+	(*AcceptDevice)(nil),          // 15: nodekeep.v1.AcceptDevice
+	(*AddGroup)(nil),              // 16: nodekeep.v1.AddGroup
+	(*RemoveGroup)(nil),           // 17: nodekeep.v1.RemoveGroup
+	(*ListMyAppsRequest)(nil),     // 18: nodekeep.v1.ListMyAppsRequest
+	(*ListMyAppsResponse)(nil),    // 19: nodekeep.v1.ListMyAppsResponse
+	(*MyApp)(nil),                 // 20: nodekeep.v1.MyApp
+	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_people_proto_depIdxs = []int32{
-	4,  // 0: nodekeep.v1.ListPeopleResponse.people:type_name -> nodekeep.v1.Person
-	6,  // 1: nodekeep.v1.ListPeopleResponse.groups:type_name -> nodekeep.v1.Group
-	6,  // 2: nodekeep.v1.ListGroupsResponse.groups:type_name -> nodekeep.v1.Group
-	5,  // 3: nodekeep.v1.Person.passkeys:type_name -> nodekeep.v1.Passkey
-	17, // 4: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
-	4,  // 5: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
-	16, // 6: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
-	7,  // [7:7] is the sub-list for method output_type
-	7,  // [7:7] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	5,  // 0: nodekeep.v1.ListPeopleResponse.people:type_name -> nodekeep.v1.Person
+	8,  // 1: nodekeep.v1.ListPeopleResponse.groups:type_name -> nodekeep.v1.Group
+	8,  // 2: nodekeep.v1.ListGroupsResponse.groups:type_name -> nodekeep.v1.Group
+	6,  // 3: nodekeep.v1.Person.passkeys:type_name -> nodekeep.v1.Passkey
+	7,  // 4: nodekeep.v1.Person.devices:type_name -> nodekeep.v1.Device
+	21, // 5: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
+	0,  // 6: nodekeep.v1.Device.origin:type_name -> nodekeep.v1.Origin
+	21, // 7: nodekeep.v1.Device.sign_in_time:type_name -> google.protobuf.Timestamp
+	21, // 8: nodekeep.v1.Device.first_time:type_name -> google.protobuf.Timestamp
+	21, // 9: nodekeep.v1.Device.since_time:type_name -> google.protobuf.Timestamp
+	21, // 10: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
+	5,  // 11: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
+	20, // 12: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_people_proto_init() }
@@ -987,13 +1343,14 @@ func file_nodekeep_v1_people_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_people_proto_rawDesc), len(file_nodekeep_v1_people_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   17,
+			NumEnums:      1,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_nodekeep_v1_people_proto_goTypes,
 		DependencyIndexes: file_nodekeep_v1_people_proto_depIdxs,
+		EnumInfos:         file_nodekeep_v1_people_proto_enumTypes,
 		MessageInfos:      file_nodekeep_v1_people_proto_msgTypes,
 	}.Build()
 	File_nodekeep_v1_people_proto = out.File

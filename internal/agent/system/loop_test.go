@@ -88,7 +88,7 @@ func TestEraseLoop(t *testing.T) {
 	s := &System{Runner: loops{paths: []string{path}}}
 	look := func() Disk {
 		t.Helper()
-		disks, err := s.Disks(t.Context(), nil)
+		disks, err := s.Layout(t.Context(), nil)
 		if err != nil || len(disks) != 1 {
 			t.Fatalf("disks = %+v, %v", disks, err)
 		}
@@ -107,7 +107,7 @@ func TestEraseLoop(t *testing.T) {
 		}
 	}
 	first := look()
-	if first.ID == "" || len(first.Parts) != 0 {
+	if first.Fingerprint == "" || len(first.Parts) != 0 {
 		t.Fatalf("disk = %+v", first)
 	}
 	for _, kind := range []string{"xfs", "btrfs", "ext4"} {
@@ -115,35 +115,35 @@ func TestEraseLoop(t *testing.T) {
 			continue
 		}
 		before := look()
-		uuid, err := s.Erase(t.Context(), before.ID, nil, kind, "films-and-series", func(string) {})
+		uuid, err := s.Erase(t.Context(), before.Fingerprint, nil, kind, "films-and-series", func(string) {})
 		if err != nil {
 			t.Fatalf("Erase(%s) = %v", kind, err)
 		}
 		after := look()
-		if after.ID == before.ID || len(after.Parts) != 1 {
+		if after.Fingerprint == before.Fingerprint || len(after.Parts) != 1 {
 			t.Fatalf("disk = %+v", after)
 		}
 		if part := after.Parts[0]; part.FileSystem != kind || part.UUID != uuid || part.Used == nil || *part.Used > 200<<20 || !strings.HasPrefix(part.Label, "films-and-se") {
 			t.Errorf("%s: part = %+v", kind, part)
 		}
 		// The page is old now.
-		if _, err := s.Erase(t.Context(), before.ID, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
+		if _, err := s.Erase(t.Context(), before.Fingerprint, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
 			t.Errorf("Erase() = %v", err)
 		}
-		if disk, _, err := s.FindPart(t.Context(), uuid, nil); err != nil || disk.ID != after.ID {
+		if disk, _, err := s.FindPart(t.Context(), uuid, nil); err != nil || disk.Fingerprint != after.Fingerprint {
 			t.Errorf("FindPart() = %+v, %v", disk, err)
 		}
 	}
 	kept := look()
 	folder, unmount := mount(path + "p1")
-	if used := look(); used.ID != "" || len(used.Parts) != 0 || len(used.Mounts) != 1 || used.Mounts[0].Path != folder {
+	if used := look(); used.Fingerprint != "" || len(used.Parts) != 0 || len(used.Mounts) != 1 || used.Mounts[0].Path != folder {
 		t.Errorf("disk = %+v", used)
 	}
 	if err := os.WriteFile(folder+"/photo", []byte("x"), 0o600); err != nil {
 		t.Error(err)
 	}
 	unmount()
-	if _, err := s.Erase(t.Context(), kept.ID, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
+	if _, err := s.Erase(t.Context(), kept.Fingerprint, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
 		t.Errorf("a disk that somebody has written to: Erase() = %v", err)
 	}
 	// A program that has the disk for itself, which lsblk does not show.
@@ -151,7 +151,7 @@ func TestEraseLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Erase(t.Context(), look().ID, nil, "ext4", "x", func(string) {}); !errors.Is(err, errInUse) {
+	if _, err := s.Erase(t.Context(), look().Fingerprint, nil, "ext4", "x", func(string) {}); !errors.Is(err, errInUse) {
 		t.Errorf("Erase() = %v", err)
 	}
 	alone.Close()
@@ -166,23 +166,23 @@ func TestEraseLoop(t *testing.T) {
 func TestEraseInterrupted(t *testing.T) {
 	path := loop(t)
 	s := &System{Runner: loops{paths: []string{path}}}
-	disks, err := s.Disks(t.Context(), nil)
+	disks, err := s.Layout(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	if _, err := s.Erase(ctx, disks[0].ID, nil, "ext4", "x", func(step string) {
+	if _, err := s.Erase(ctx, disks[0].Fingerprint, nil, "ext4", "x", func(step string) {
 		if strings.HasPrefix(step, "Make the file system") {
 			cancel()
 		}
 	}); err == nil {
 		t.Fatal("it goes on")
 	}
-	disks, err = s.Disks(t.Context(), nil)
-	if err != nil || disks[0].ID == "" || len(disks[0].Parts) != 1 || disks[0].Parts[0].UUID != "" {
+	disks, err = s.Layout(t.Context(), nil)
+	if err != nil || disks[0].Fingerprint == "" || len(disks[0].Parts) != 1 || disks[0].Parts[0].UUID != "" {
 		t.Fatalf("disks = %+v, %v", disks, err)
 	}
-	if _, err := s.Erase(t.Context(), disks[0].ID, nil, "ext4", "x", func(string) {}); err != nil {
+	if _, err := s.Erase(t.Context(), disks[0].Fingerprint, nil, "ext4", "x", func(string) {}); err != nil {
 		t.Errorf("Erase() = %v", err)
 	}
 }

@@ -63,6 +63,18 @@ func (h *Host) systemctl(args []string) ([]byte, error) {
 		}
 		return json.Marshal(files)
 	}
+	if args[0] == "list-units" { // Only those that have failed.
+		failed := []map[string]string{}
+		for name := range units {
+			if h.unit(name).active == "failed" {
+				failed = append(failed, map[string]string{"unit": name})
+			}
+		}
+		return json.Marshal(failed)
+	}
+	if args[0] == "show" && strings.HasPrefix(args[len(args)-1], "systemd-fsck@") {
+		return h.checks(args[len(args)-1]), nil
+	}
 	if args[0] == "show" {
 		var blocks []string
 		for _, name := range args[1:] {

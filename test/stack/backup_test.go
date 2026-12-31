@@ -481,6 +481,25 @@ func TestRestoreNode(t *testing.T) {
 	}
 }
 
+// TestRestoreNodeWithoutDisk has files at the place of a disk, which is not a reason to bring back
+// nothing at all.
+func TestRestoreNodeWithoutDisk(t *testing.T) {
+	t.Parallel()
+	s, photo := newNode(t)
+	b := open(t, s, fake.Alex)
+	left := filepath.Join(s.Host.Root, "srv/films/left.txt")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(left), 0o700), os.WriteFile(left, []byte("left"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AsRoot(t.Context(), restoreNode(recoveryKey)); err != nil {
+		t.Fatal(err)
+	}
+	b.visit("/auth/login")
+	if read(photo) != "24 pictures" || read(left) != "left" {
+		t.Errorf("the files have %q and %q", read(photo), read(left))
+	}
+}
+
 // TestRestoreNodeGoesOn has a first attempt that ends too early, in each part of it.
 func TestRestoreNodeGoesOn(t *testing.T) {
 	photos, recipes := "--project-name photos ", "--project-name recipes "

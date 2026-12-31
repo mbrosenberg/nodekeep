@@ -53,14 +53,14 @@ type view struct {
 }
 
 // claim is why a disk is in use, although nobody may have mounted it right now. what is its
-// device, or for example "UUID=...".
-type claim struct{ what, why string }
+// device, or for example "UUID=...". where says which file has the claim.
+type claim struct{ what, why, where string }
 
 func (s *System) look(devices []block, reserved map[string]string) *view {
 	v := &view{System: s, devices: devices, reserved: reserved, claims: s.claims(), shared: map[string]bool{}, starts: map[string][]byte{}}
 	for what, why := range reserved {
 		if strings.HasPrefix(what, "/") {
-			v.claims = append(v.claims, claim{what, why})
+			v.claims = append(v.claims, claim{what: what, why: why})
 		}
 	}
 	v.combine()
@@ -75,22 +75,25 @@ func (s *System) claims() []claim {
 		if len(fields) > 2 && fields[2] == "swap" {
 			why = usedAsMemory
 		}
-		claims = append(claims, claim{fields[0], why})
+		claims = append(claims, claim{fields[0], why, "/etc/fstab"})
 	}
 	for _, fields := range s.table("/etc/crypttab") {
-		claims = append(claims, claim{fields[1], "It is encrypted, as /etc/crypttab says."})
+		claims = append(claims, claim{fields[1], "It is encrypted, as /etc/crypttab says.", "/etc/crypttab"})
 	}
-	units, _ := filepath.Glob(s.path(unitsDir + "/*.mount"))
-	for _, unit := range units {
-		data, _ := os.ReadFile(unit)
-		if found := mountedByUnit.FindSubmatch(data); found != nil {
-			claims = append(claims, claim{string(found[1]), "The node mounts it, as the unit " + filepath.Base(unit) + " says."})
+	for kind, why := range map[string]string{"mount": "The node mounts it", "swap": "The node uses it as memory"} {
+		units, _ := filepath.Glob(s.path(unitsDir + "/*." + kind))
+		for _, unit := range units {
+			data, _ := os.ReadFile(unit)
+			if found := mountedByUnit.FindSubmatch(data); found != nil {
+				where := "the unit " + filepath.Base(unit)
+				claims = append(claims, claim{string(found[1]), why + ", as " + where + " says.", where})
+			}
 		}
 	}
 	return claims
 }
 
-var mountedByUnit = regexp.MustCompile(`(?m)^What=(\S+)`)
+var mountedByUnit = regexp.MustCompile(`(?m)^What=(.*\S)`)
 
 // table returns the fields of the lines of a file, without comments.
 func (s *System) table(path string) [][]string {
@@ -98,6 +101,9 @@ func (s *System) table(path string) [][]string {
 	var lines [][]string
 	for line := range strings.Lines(string(data)) {
 		if fields := strings.Fields(line); len(fields) > 1 && !strings.HasPrefix(fields[0], "#") {
+			for i := range fields {
+				fields[i] = mountEscapes.Replace(fields[i])
+			}
 			lines = append(lines, fields)
 		}
 	}
@@ -122,13 +128,15 @@ func (v *view) combine() {
 			switch {
 			case v.shared[part.Path]:
 			case len(on[part.Path]) > 1:
-				group := Disk{Title: "RAID", Model: part.Name, Size: part.Size, Mounts: part.mounts(v.measure, nil)}
+				group := Disk{Title: "RAID", Model: part.Name, Size: part.Size, Mounts: part.mounts(v.measure, nil), Systems: map[string]uint64{}}
 				if !strings.HasPrefix(part.Type, "raid") {
 					group.Title = "Combined disks"
 				}
 				for _, below := range part.all() {
 					v.shared[below.Path] = true
-					group.UUIDs = append(group.UUIDs, below.UUID)
+					if below.UUID != "" {
+						group.Systems[below.UUID] = below.Size
+					}
 				}
 				v.groups = append(v.groups, group)
 			case part.FileSystem == "btrfs" && v.btrfsDisks(part) > 1:
@@ -140,8 +148,9 @@ func (v *view) combine() {
 		}
 	}
 	for _, uuid := range slices.Sorted(maps.Keys(several)) {
-		group := Disk{Title: "Combined disks", Model: "btrfs", UUIDs: []string{uuid}}
+		group := Disk{Title: "Combined disks", Model: "btrfs", Systems: map[string]uint64{uuid: 0}}
 		for _, part := range several[uuid] {
+			group.Systems[uuid] += part.Size
 			for _, mount := range part.mounts(v.measure, nil) {
 				if !slices.Contains(group.Mounts, mount) {
 					group.Mounts = append(group.Mounts, mount)
@@ -163,8 +172,9 @@ func (v *view) combine() {
 // poolMounts returns where a ZFS pool is mounted. Of its many file systems, one is enough.
 func (v *view) poolMounts(pool string) []Mount {
 	where := ""
-	for _, mount := range v.mountTable() {
-		if name, _, _ := strings.Cut(mount.source, "/"); mount.kind == "zfs" && name == pool && (where == "" || len(mount.path) < len(where)) {
+	table, _ := v.MountTable()
+	for _, mount := range table {
+		if mount.kind == "zfs" && mount.space() == pool && (where == "" || len(mount.path) < len(where)) {
 			where = mount.path
 		}
 	}
@@ -198,23 +208,24 @@ func readStart(path string) []byte {
 // combined.
 func (v *view) disks(ctx context.Context) []Disk {
 	var disks []Disk
-	for _, device := range v.devices {
-		disks = append(disks, v.disk(ctx, device))
+	names := ids(v.devices)
+	for i, device := range v.devices {
+		disk := v.disk(ctx, device)
+		disk.ID = names[i]
+		disks = append(disks, disk)
 	}
 	return slices.Concat(disks, v.partitions(), v.groups)
 }
 
 // disk describes a disk, and tells whether somebody could use it.
 func (v *view) disk(ctx context.Context, device block) Disk {
-	disk := Disk{
-		Title: device.title(), Model: device.model(), Serial: strings.TrimSpace(device.Serial), Size: device.Size,
-		Mounts: device.mounts(v.measure, v.shared),
-	}
+	disk := device.disk("")
+	disk.Mounts = device.mounts(v.measure, v.shared)
 	used := false
 	for _, part := range device.all() {
 		used = used || len(mountsOf(part)) > 0
 		if part.UUID != "" {
-			disk.UUIDs = append(disk.UUIDs, part.UUID)
+			disk.Systems[part.UUID] = part.Size
 		}
 		if disk.Problem == "" {
 			disk.Problem = v.problem(part)
@@ -232,7 +243,7 @@ func (v *view) disk(ctx context.Context, device block) Disk {
 		disk.Problem = cannotRead
 	case disk.Problem == "":
 		if disk.Problem = v.hidden(ctx, device); disk.Problem == "" {
-			disk.ID, disk.Parts = v.id(device), v.parts(device)
+			disk.Fingerprint, disk.Parts = v.fingerprint(device), v.parts(device)
 		}
 	}
 	return disk
@@ -303,12 +314,14 @@ func (v *view) problem(part block) string {
 	return ""
 }
 
-// claimed says why the node needs a block, as its configuration says.
+// claimed says why the node needs a block, as its configuration says. If the configuration names
+// a disk in a way that Nodekeep does not know, that could be any of them.
 func (v *view) claimed(part block) string {
+	unknown := ""
 	for _, claim := range v.claims {
 		kind, value, _ := strings.Cut(claim.what, "=")
 		value = strings.Trim(value, `"`)
-		same := false
+		same, device := false, claim.what
 		switch kind {
 		case "UUID":
 			same = strings.EqualFold(value, part.UUID)
@@ -316,16 +329,27 @@ func (v *view) claimed(part block) string {
 			same = value == part.Label
 		case "PARTUUID":
 			same = strings.EqualFold(value, part.PartUUID)
+		case "PARTLABEL":
+			same = value == part.PartLabel
+		case "ID":
+			device = "/dev/disk/by-id/" + value
+			fallthrough
 		default:
-			target, _ := os.Readlink(v.path(claim.what))
-			same = claim.what == part.Path || filepath.Base(target) == part.Name
+			target, _ := os.Readlink(v.path(device))
+			same = device == part.Path || filepath.Base(target) == part.Name
+			if kind != "ID" && kind != claim.what && diskKey.MatchString(kind) {
+				unknown = "It could be the disk " + claim.what + " in " + claim.where + ", which Nodekeep cannot tell."
+			}
 		}
 		if same {
 			return claim.why
 		}
 	}
-	return ""
+	return unknown
 }
+
+// diskKey is how something begins that names a disk by what it is, such as "UUID=...".
+var diskKey = regexp.MustCompile(`^[A-Z_]+$`)
 
 // parts returns what is on a disk that nobody uses.
 func (v *view) parts(device block) []Part {
@@ -375,16 +399,18 @@ func (v *view) partitions() []Disk {
 				continue
 			}
 			if parts := v.parts(leaf); parts[0].UUID != "" {
-				disks = append(disks, Disk{Title: "Partition of the " + device.title(), Model: device.model(), Serial: strings.TrimSpace(device.Serial), Size: leaf.Size, Parts: parts, UUIDs: []string{leaf.UUID}})
+				disk := device.disk("")
+				disk.Title, disk.Size, disk.Parts, disk.Systems = "Partition of the "+disk.Title, leaf.Size, parts, map[string]uint64{leaf.UUID: leaf.Size}
+				disks = append(disks, disk)
 			}
 		}
 	}
 	return disks
 }
 
-// id returns what stands for a disk with exactly what is on it. Without a serial number, the
+// fingerprint returns what stands for a disk with exactly what is on it. Without a serial number, the
 // place where it is connected counts too.
-func (v *view) id(device block) string {
+func (v *view) fingerprint(device block) string {
 	hash := sha256.New()
 	serial := strings.TrimSpace(device.Serial) + " " + strings.TrimSpace(device.WWN)
 	if serial == " " {

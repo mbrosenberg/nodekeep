@@ -144,7 +144,7 @@ func (c *Compose) Pull(ctx context.Context, stack Stack, check Check, log func(s
 func (c *Compose) run(ctx context.Context, stack Stack, check Check, log func(string), args ...string) error {
 	return c.withFiles(ctx, stack, func(env []string) error {
 		if check == nil {
-			return c.stream(ctx, stack, slices.Concat(env, stack.environment()), log, args...)
+			return started(stack, args, func() error { return c.stream(ctx, stack, slices.Concat(env, stack.environment()), log, args...) })
 		}
 		data, err := c.config(ctx, c.Path(stack.Name), stack, env)
 		if err != nil {
@@ -171,8 +171,29 @@ func (c *Compose) run(ctx context.Context, stack Stack, check Check, log func(st
 		if err := os.WriteFile(file, data, 0o600); err != nil {
 			return errors.Join(err, remove(file))
 		}
-		return errors.Join(c.stream(ctx, stack, env, log, append([]string{"--file", file}, args...)...), remove(file))
+		return errors.Join(started(stack, args, func() error { return c.stream(ctx, stack, env, log, append([]string{"--file", file}, args...)...) }), remove(file))
 	})
+}
+
+// StartError is the error of Compose when it was starting the containers of a stack. It does not
+// say which of them have failed.
+type StartError struct {
+	Stack string
+	// Since is when Compose began.
+	Since time.Time
+	error
+}
+
+func (e StartError) Unwrap() error { return e.error }
+
+// started calls Compose, and marks its error if it was to start a stack.
+func started(stack Stack, args []string, call func() error) error {
+	begin := time.Now()
+	err := call()
+	if err == nil || args[0] != "up" {
+		return err
+	}
+	return StartError{stack.Name, begin, err}
 }
 
 // Down removes the containers and networks of a stack, and its volumes if the caller

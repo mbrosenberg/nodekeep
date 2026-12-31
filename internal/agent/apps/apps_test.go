@@ -2,6 +2,8 @@ package apps
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -108,6 +110,17 @@ func TestSetLeavesOthersAlone(t *testing.T) {
 		if got := file.Settings("db"); !slices.Equal(got, []Setting{{"A", "1"}, {"B", "2"}}) {
 			t.Errorf("%s: db has %v", name, got)
 		}
+		for i := range 2 {
+			if isNew, err := file.Give("web", "TOKEN"); err != nil || isNew != (i == 0) {
+				t.Errorf("%s: Give() = %t, %v", name, isNew, err)
+			}
+			file = parse(t, file.String())
+		}
+		web, _ := file.Uses("web")
+		db, _ := file.Uses("db")
+		if !slices.Equal(web, []string{"TOKEN"}) || len(db) != 0 {
+			t.Errorf("%s: web uses %v, and db uses %v", name, web, db)
+		}
 	}
 }
 
@@ -196,7 +209,7 @@ func TestReferences(t *testing.T) {
 
 func TestDefineReadsValues(t *testing.T) {
 	data := `{"services": {"job": {"image": "a:1"}, "web": {"image": "a:1", "environment": {"P": "a$$b"}, "depends_on": {"job": {"condition": "service_completed_successfully"}}}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +235,7 @@ func TestSubnets(t *testing.T) {
 	} {
 		for _, driver := range []string{"", "bridge", "macvlan"} {
 			data := `{"services": {"web": {"image": "a:1", "networks": {"n": null}}}, "networks": {"n": {"name": "links_n", "driver": "` + driver + `", "ipam": {"config": [{"subnet": "172.29.0.0/24"}, {"subnet": "` + subnet + `"}]}}}}`
-			d, err := define("links", []byte(data), t.TempDir(), nil, func() []netip.Prefix { return home }, nil, nil)
+			d, err := define("links", []byte(data), t.TempDir(), nil, nil, func() []netip.Prefix { return home }, nil, nil)
 			if err != nil || len(d.Services) != 1 {
 				t.Fatalf("%s: the app consists of %+v, %v", subnet, d, err)
 			}
@@ -280,7 +293,7 @@ func TestLocalLeavesOutDocker(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 	a := &Apps{Docker: docker.NewClient(socket, 0)}
-	if got, own := a.local(t.Context())(), netip.MustParsePrefix("127.0.0.0/8"); slices.Contains(got, own) || !slices.Contains(homenet.Local(nil), own) {
+	if got, own := a.local(t.Context())(), netip.MustParsePrefix("127.0.0.1/8"); slices.Contains(got, own) || !slices.Contains(homenet.Local(nil), own) {
 		t.Errorf("the networks of the node are %v", got)
 	}
 }
@@ -289,7 +302,7 @@ func TestLocalLeavesOutDocker(t *testing.T) {
 func TestHomeNetworkWarnsOnce(t *testing.T) {
 	const data = `{"services": {"web": {"image": "a:1", "mem_limit": "1", "networks": {"n": null}}, "db": {"image": "b:1", "mem_limit": "1", "networks": {"n": null}}},
 		"networks": {"n": {"name": "links_n", "driver": "ipvlan"}, "default": {"name": "links_default"}}}`
-	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil)
+	d, err := define("links", []byte(data), t.TempDir(), nil, nil, nil, nil, nil)
 	if want := []string{"The network n uses the driver ipvlan. Its containers are directly in the home network, past the firewall, the limit of the app, and the sign-in."}; err != nil || !slices.Equal(d.Warnings, want) {
 		t.Errorf("warnings %q, %v, want %q", d.Warnings, err, want)
 	}
@@ -630,7 +643,7 @@ func TestImages(t *testing.T) {
 	}
 }
 
-func TestReplaceImage(t *testing.T) {
+func TestReplaceImages(t *testing.T) {
 	const compose = `# My app
 x-base: &base
   image: "example/web:1.0" # both use it
@@ -646,19 +659,122 @@ services:
   other:
     image: *cache
 `
-	got, found, err := ReplaceImage(compose, "example/web:1.0", "example/web:1.1")
-	if err != nil || !found || got != strings.ReplaceAll(compose, "web:1.0", "web:1.1") {
-		t.Errorf("ReplaceImage() = %t, %v\n%s", found, err, got)
+	got, values, err := ReplaceImages(compose, nil, map[string]string{"example/web:1.0": "example/web:1.1"})
+	if err != nil || values != nil || got != strings.ReplaceAll(compose, "web:1.0", "web:1.1") {
+		t.Errorf("ReplaceImages() = %v, %v\n%s", values, err, got)
 	}
-	got, found, err = ReplaceImage(compose, "valkey:9", "valkey:10")
-	if err != nil || !found {
-		t.Fatalf("ReplaceImage() = %t, %v", found, err)
+	got, _, err = ReplaceImages(compose, nil, map[string]string{"valkey:9": "valkey:10"})
+	if err != nil {
+		t.Fatalf("ReplaceImages() = %v", err)
 	}
 	file, err := Parse(got)
 	if err != nil || slices.Contains(file.Images(), "valkey:9") || !slices.Contains(file.Images(), "valkey:10") {
 		t.Errorf("%v\n%s", err, got)
 	}
-	if _, found, err = ReplaceImage(compose, "example/other:1", "example/other:2"); err != nil || found {
-		t.Errorf("ReplaceImage() of an image that is not there = %t, %v", found, err)
+	if got, _, err = ReplaceImages(compose, nil, map[string]string{"example/other:1": "example/other:2"}); err == nil {
+		t.Errorf("ReplaceImages() of an image that is not there = %s", got)
+	}
+}
+
+// TestReplaceImagesOfVariables checks what an update changes if the version is the value of a
+// variable.
+func TestReplaceImagesOfVariables(t *testing.T) {
+	const web, worker = "example/web:", "example/worker:"
+	update := map[string]string{web + "1.2": web + "1.3"}
+	both := map[string]string{web + "1.2": web + "1.3", worker + "1.2": worker + "1.3"}
+	for name, test := range map[string]struct {
+		services       string
+		stored, images map[string]string
+		want           string            // empty if it is not clear
+		values         map[string]string // nil if they stay
+	}{
+		"a default":                       {"web: {image: '" + web + "${VERSION:-1.2}'} # the web", nil, update, "web: {image: '" + web + "${VERSION:-1.3}'} # the web", nil},
+		"a default without a colon":       {"web: {image: \"" + web + "${VERSION-1.2}\"}", nil, update, "web: {image: \"" + web + "${VERSION-1.3}\"}", nil},
+		"a default with something around": {"web: {image: '" + web + "v${VERSION:-1.2}-alpine'}", nil, map[string]string{web + "v1.2-alpine": web + "v1.3-alpine"}, "web: {image: '" + web + "v${VERSION:-1.3}-alpine'}", nil},
+		"one of two numbers":              {"web: {image: '" + web + "${MAJOR:-1}.${MINOR:-2}'}", nil, update, "web: {image: '" + web + "${MAJOR:-1}.${MINOR:-3}'}", nil},
+		"both numbers":                    {"web: {image: '" + web + "${MAJOR:-1}.${MINOR:-2}'}", nil, map[string]string{web + "1.2": web + "2.0"}, "", nil},
+		"the registry is a variable":      {"web: {image: '${FROM:-example}/web:1.2'}", nil, update, "web: {image: '${FROM:-example}/web:1.3'}", nil},
+		"the whole name is a variable":    {"web: {image: '${IMAGE:-" + web + "1.2}'}", nil, update, "web: {image: '${IMAGE:-" + web + "1.3}'}", nil},
+		"two services with the same default": {"web: {image: '" + web + "${VERSION:-1.2}'}, worker: {image: '" + worker + "${VERSION:-1.2}'}", nil, both,
+			"web: {image: '" + web + "${VERSION:-1.3}'}, worker: {image: '" + worker + "${VERSION:-1.3}'}", nil},
+		"a stored value":                    {"web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.2", "KEY": "a"}, update, "web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.3", "KEY": "a"}},
+		"a stored value without braces":     {"web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.3"}},
+		"a stored value and a default":      {"web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.3"}},
+		"an empty value and a default":      {"web: {image: '" + web + "${VERSION:-1.2}'}", map[string]string{"VERSION": ""}, update, "web: {image: '" + web + "${VERSION:-1.3}'}", nil},
+		"a stored value for two services":   {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, both, "web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.3"}},
+		"the other service would change":    {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, update, "", nil},
+		"the value is somewhere else too":   {"web: {image: '" + web + "${VERSION}', environment: {V: '${VERSION}'}}", map[string]string{"VERSION": "1.2"}, update, "", nil},
+		"the default is somewhere else too": {"web: {image: '" + web + "${VERSION:-1.2}', environment: {V: '${VERSION:-1.2}'}}", nil, update, "", nil},
+		"a variable within another one":     {"web: {image: '" + web + "${VERSION:-${OTHER:-1.2}}'}", nil, update, "", nil},
+		"a variable without a value":        {"web: {image: '" + web + "${VERSION}'}", nil, update, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := maps.Clone(test.stored)
+			got, values, err := ReplaceImages("services: {"+test.services+"\n}\n", test.stored, test.images)
+			want := "services: {" + test.want + "\n}\n"
+			if test.want == "" {
+				if err == nil {
+					t.Errorf("ReplaceImages() = %s", got)
+				}
+			} else if err != nil || got != want || !maps.Equal(values, test.values) || !maps.Equal(before, test.stored) {
+				t.Errorf("ReplaceImages() = %v, %v\n%swant %v\n%s", values, err, got, test.values, want)
+			}
+		})
+	}
+}
+
+// A service gets a secret only if the variable has its name.
+func TestGive(t *testing.T) {
+	for text, want := range map[string]bool{
+		"services: {web: {image: a}}":                                    true,
+		"services: {web: {image: a, environment: {OTHER: '${TOKEN}'}}}":  true,
+		"services: {web: {image: a, environment: {TOKEN: ''}}}":          true,
+		"services: {web: {image: a, environment: [TOKEN]}}":              true,
+		"services: {web: {image: a, environment: {TOKEN: '${OTHER}'}}}":  false,
+		"services: {web: {image: a, environment: ['TOKEN=${TOKEN:-}']}}": false,
+		"services: {web: {image: a, env_file: .env}}":                    false,
+	} {
+		file := parse(t, text)
+		if got, err := file.Give("web", "TOKEN"); err != nil || got != want {
+			t.Errorf("%s: Give() = %t, %v", text, got, err)
+		}
+		if names, all := parse(t, file.String()).Uses("web"); want && (all || !slices.Contains(names, "TOKEN")) {
+			t.Errorf("%s: web does not get it in\n%s", text, file)
+		}
+	}
+	if _, err := parse(t, "services: {web: {image: a}}").Give("db", "TOKEN"); err == nil {
+		t.Error("Give() to a service that does not exist has worked")
+	}
+}
+
+func TestIsSecret(t *testing.T) {
+	for name, want := range map[string]bool{"DB_PASSWORD": true, "SMTP_PWD": true, "SESSION_SALT": true, "auth_cookie": true, "TITLE": false, "DB_HOST": false} {
+		if got := IsSecret(name); got != want {
+			t.Errorf("IsSecret(%q) = %t", name, got)
+		}
+	}
+}
+
+// TestFolderWithBackups has an app that could change the backups, on a disk where nobody may, and
+// elsewhere.
+func TestFolderWithBackups(t *testing.T) {
+	closed, open := []BackupFolder{{Path: "/srv/films/backups", Closed: true}}, []BackupFolder{{Path: "/srv/films/backups"}}
+	for _, test := range []struct {
+		folder         string
+		readOnly       bool
+		refuses, warns bool
+	}{
+		{"/srv/films/backups", false, true, true}, {"/srv/films/backups/photos", false, true, true}, {"/srv/films", false, true, true},
+		{"/srv/films/backups", true, false, false}, {"/srv/films/backups2", false, false, false}, {"/srv/other", false, false, false}, {"/", false, false, true},
+	} {
+		data := fmt.Sprintf(`{"services": {"web": {"image": "a:1", "volumes": [{"type": "bind", "source": %q, "target": "/data", "read_only": %t}]}}}`, test.folder, test.readOnly)
+		d, err := define("links", []byte(data), t.TempDir(), nil, closed, nil, nil, nil)
+		if refused := d.refused != nil && strings.Contains(d.refused.Error(), "/srv/films/backups"); err != nil || refused != test.refuses {
+			t.Errorf("%+v: refused with %v, %v", test, d.refused, err)
+		}
+		d, err = define("links", []byte(data), t.TempDir(), nil, open, nil, nil, nil)
+		if warned := slices.ContainsFunc(d.Warnings, func(warning string) bool { return strings.Contains(warning, "the backups") }); err != nil || d.refused != nil || warned != test.warns {
+			t.Errorf("%+v: warnings = %q, refused with %v, %v", test, d.Warnings, d.refused, err)
+		}
 	}
 }

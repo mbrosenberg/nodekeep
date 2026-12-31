@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package nodekeep.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 import "nodekeep/v1/app.proto";
 import "nodekeep/v1/backup.proto";
@@ -116,6 +117,8 @@ message Change {
     RestoreFiles restore_files = 87;
     RepairWorkload repair_workload = 88;
     SetOutgoing set_outgoing = 90;
+    SignOutSession sign_out_session = 91;
+    AcceptDevice accept_device = 92;
     UseDisk use_disk = 93;
     RemoveDisk remove_disk = 94;
   }
@@ -142,7 +145,11 @@ message WorkloadTarget {
 }
 
 message PlanChangeRequest {
+  // Empty if the agent knows the change from a run.
   Change change = 1;
+  // A failed run whose change is wanted again, if can_retry says that this is possible. The app
+  // then also gets the values that it has missed, if they are there now.
+  string retry_run_id = 2;
 }
 
 message PlanChangeResponse {
@@ -220,6 +227,8 @@ message Run {
   string parent_run_id = 13;
   // Whether GetRunResult has something for the user who asks. Only StreamRun sets it.
   bool has_result = 14;
+  // Whether PlanChange can plan the change of this run again. Only StreamRun sets it.
+  bool can_retry = 15;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.
@@ -241,6 +250,12 @@ enum RunStatus {
 message RunStep {
   string title = 1;
   StepStatus status = 2;
+  // How long it took. Absent until it has ended, and if nobody knows.
+  google.protobuf.Duration took = 3;
+  // Whether the step takes back what the others have done, because one of them has failed.
+  bool goes_back = 4;
+  // What is true after the step, such as "Photos runs with 2.4.0 again.", or empty.
+  string result = 5;
 }
 
 enum StepStatus {
@@ -262,6 +277,25 @@ message StreamRunResponse {
   Run run = 1;
   // New lines of its log.
   repeated RunLogLine lines = 2;
+  // All containers that did not start. They come once, as soon as the reasons are known.
+  repeated CrashReport crashes = 3;
+}
+
+// CrashReport is why a container did not start during a run. The agent keeps it from before the
+// run goes back, because the container may be gone then.
+message CrashReport {
+  string container = 1;
+  // The app or the service of the platform that the container belongs to.
+  string workload = 2;
+  // One sentence without a period, such as "photos-web did not start: DB_PASSWORD is missing".
+  string reason = 3;
+  // What to do about it. Empty if there is a missing variable.
+  string hint = 4;
+  // The variable that the container has asked for, if the user can give the app a value for it.
+  string missing_variable = 5;
+  // The last output of the container, and how it has ended. The values of secrets are replaced.
+  // Empty if they could not be replaced.
+  repeated RunLogLine lines = 6;
 }
 
 message RunLogLine {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -40,6 +41,9 @@ type Network struct {
 	// Interface is that of the node through which the containers send everything. It is empty if
 	// they do not use the network of the node, but one of their own.
 	Interface string
+	// Subnets are the addresses that its containers have. They are empty if the containers are
+	// next to the devices of the home network, with addresses from there.
+	Subnets []netip.Prefix
 }
 
 // Networks returns all networks.
@@ -50,6 +54,7 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 		Driver  string
 		Options map[string]string
 		Labels  map[string]string
+		IPAM    struct{ Config []struct{ Subnet string } }
 	}
 	if err := c.getJSON(ctx, "/networks", nil, &list); err != nil {
 		return nil, err
@@ -59,6 +64,13 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 		network := Network{ID: item.ID, Name: item.Name, Project: item.Labels["com.docker.compose.project"]}
 		if item.Driver == "bridge" {
 			network.Interface = cmp.Or(item.Options["com.docker.network.bridge.name"], "br-"+item.ID[:min(len(item.ID), 12)])
+		}
+		if item.Driver != "macvlan" && item.Driver != "ipvlan" {
+			for _, config := range item.IPAM.Config {
+				if subnet, err := netip.ParsePrefix(config.Subnet); err == nil {
+					network.Subnets = append(network.Subnets, subnet.Masked())
+				}
+			}
 		}
 		networks = append(networks, network)
 	}

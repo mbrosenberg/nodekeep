@@ -78,13 +78,19 @@ type Run struct {
 type Step struct {
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Took is how long the step took, or zero if nobody knows.
+	Took time.Duration `json:"took,omitempty"`
+	// GoesBack tells that the step takes back what the others have done.
+	GoesBack bool `json:"goes_back,omitempty"`
+	// Result is what is true after the step, in full sentences, or empty.
+	Result string `json:"result,omitempty"`
 }
 
 // Line is one line in the log of a run.
 type Line struct {
-	Time  time.Time
-	Level string
-	Text  string
+	Time  time.Time `json:"time"`
+	Level string    `json:"level"`
+	Text  string    `json:"text"`
 }
 
 const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job`

@@ -270,7 +270,9 @@ type Workload struct {
 	// Whether there is a newer Compose file in the repository of the app.
 	SourceChanged bool `protobuf:"varint,8,opt,name=source_changed,json=sourceChanged,proto3" json:"source_changed,omitempty"`
 	// Set while Nodekeep has not repaired it yet after an interrupted run.
-	Interruption  *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
+	Interruption *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
+	// Whether the problem is a disk that does not work. The page about the storage helps then.
+	WaitsForDisk  bool `protobuf:"varint,11,opt,name=waits_for_disk,json=waitsForDisk,proto3" json:"waits_for_disk,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -366,6 +368,13 @@ func (x *Workload) GetInterruption() *Interruption {
 		return x.Interruption
 	}
 	return nil
+}
+
+func (x *Workload) GetWaitsForDisk() bool {
+	if x != nil {
+		return x.WaitsForDisk
+	}
+	return false
 }
 
 // Interruption tells that a run about a workload has ended together with the agent, and that
@@ -777,7 +786,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xd5\x02\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xfb\x02\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -790,7 +799,8 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\aproblem\x18\a \x01(\tR\aproblem\x12%\n" +
 	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\x12=\n" +
 	"\finterruption\x18\n" +
-	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\"\xac\x01\n" +
+	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\x12$\n" +
+	"\x0ewaits_for_disk\x18\v \x01(\bR\fwaitsForDisk\"\xac\x01\n" +
 	"\fInterruption\x12\x1b\n" +
 	"\trun_title\x18\x02 \x01(\tR\brunTitle\x12\x18\n" +
 	"\aproblem\x18\x03 \x01(\tR\aproblem\x127\n" +

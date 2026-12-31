@@ -14,6 +14,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 const topic = "https://ntfy.sh/nodekeep-example"
@@ -31,13 +32,19 @@ func (b *browser) messages() *nodekeepv1.GetMessagesResponse {
 	return response.Msg
 }
 
-// told lets the agent look for something to tell, and returns what has arrived.
-func (s *Stack) told(b *browser) []string {
+// look lets the agent look for something to tell, and returns what has arrived.
+func (s *Stack) look(b *browser) []fake.Message {
 	b.Helper()
 	if err := s.Agent.WatchNode(b.Context()); err != nil {
 		b.Fatal(err)
 	}
-	return s.Internet.Messages()
+	return s.Internet.Read()
+}
+
+// told does the same, and returns only the titles.
+func (s *Stack) told(b *browser) []string {
+	b.Helper()
+	return fake.Titles(s.look(b))
 }
 
 func TestMessages(t *testing.T) {
@@ -52,15 +59,15 @@ func TestMessages(t *testing.T) {
 
 	// Nothing is saved that does not work.
 	s.Internet.Silent = true
-	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "token") {
+	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware"}}, "secret-token")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "token") {
 		t.Fatalf("run = %v", run)
 	}
 	if b.messages().GetSettings().GetPushAddress() != "" || b.messages().GetHasPushToken() {
 		t.Error("the settings are there although nobody can be reached")
 	}
 	s.Internet.Silent = false
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
-	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 5 {
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware"}}, "secret-token"))
+	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 8 {
 		t.Errorf("messages = %v", got)
 	}
 	if run, _ := b.apply(send); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
@@ -159,7 +166,7 @@ func TestMessages(t *testing.T) {
 	b.findRelease()
 	s.Engine.Settle()
 	got := s.told(b)
-	if len(got) != 2 || !strings.Contains(got[0], "with a patch") || got[1] != "Nodekeep 1.1.0 is there" {
+	if len(got) != 3 || !strings.Contains(got[0], "with a patch") || got[1] != "Photos has new versions" || got[2] != "Nodekeep 1.1.0 is there" {
 		t.Errorf("the phone has %q", got)
 	}
 	s.tick(b, "hardening")
@@ -286,7 +293,7 @@ func TestFailedJobIsNews(t *testing.T) {
 	s.Host.BrokenBackups = true
 	s.overdue(t, 25*time.Hour, "backup")
 	s.tick(b, "backup")
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "patches", "release", "updates"}}, ""))
 	s.Engine.Settle()
 	s.Internet.Messages()
 	if got := s.told(b); len(got) != 0 {
@@ -305,7 +312,7 @@ func TestFailedJobIsNews(t *testing.T) {
 func TestOldBackups(t *testing.T) {
 	s, b, _ := withBackups(t)
 	b.must(backUp())
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "patches", "release"}}, ""))
 	s.Engine.Settle()
 	s.told(b)
 	database, err := sql.Open("sqlite", filepath.Join(s.dir, "nodekeep.db"))

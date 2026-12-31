@@ -23,92 +23,177 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// disks returns the disks of the node, with what they are for. look reads them. At the end of
-// the list are those that are missing, which are not among found.
-func (s *service) disks(ctx context.Context, look func(context.Context, map[string]string) ([]system.Disk, error)) (list []*nodekeepv1.Disk, found []system.Disk, err error) {
-	reserved, err := s.reservedDisks(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if found, err = look(ctx, reserved); err != nil {
-		return nil, nil, err
-	}
-	used, err := s.usedDisks(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	places, err := s.backupPlaces(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	users, err := s.folderUsers(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	uses := make([][]string, len(found))
-	for _, user := range users {
-		if i := diskAt(found, user.folder); i >= 0 {
-			uses[i] = append(uses[i], user.title)
+// diskRow is a row on the page about the storage: a disk, or a part of it with its own name.
+type diskRow struct {
+	*nodekeepv1.Disk
+	system bool
+}
+
+// disks returns the disks of the node, with what they are for. read asks them how they are. Without
+// it, that stays empty. At the end of the list are those that are missing.
+func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, error) {
+	var asked []system.Disk
+	var known []knownDisk
+	var err error
+	if read {
+		if asked, known, err = s.readDisks(ctx, true); err != nil {
+			return nil, err
 		}
 	}
-	for _, place := range []*backup.Target{places.first, places.second} {
-		if place == nil || place.Folder == nil {
+	found, err := s.System.Layout(ctx, h.reserved())
+	if err != nil {
+		return nil, err
+	}
+	table, err := s.System.MountTable()
+	if err != nil {
+		return nil, err
+	}
+	on := map[string]int{} // the disk of each file system: the last one, because what is combined comes after its disks
+	for i, disk := range found {
+		for uuid := range disk.Systems {
+			on[uuid] = i
+		}
+	}
+	named := make([][]string, len(found)) // the names of the disks in use on each of them
+	var missing []string
+	for _, name := range slices.Sorted(maps.Keys(h.disks)) {
+		if i, ok := on[h.disks[name].UUID]; ok {
+			named[i] = append(named[i], name)
+		} else {
+			missing = append(missing, name)
+		}
+	}
+	free, err := s.freeForBackups(ctx, h)
+	if err != nil {
+		return nil, err
+	}
+	var rows []diskRow
+	for i, disk := range found {
+		var answer knownDisk
+		if at := slices.IndexFunc(known, func(d knownDisk) bool { return d.ID != "" && d.ID == disk.ID }); at >= 0 {
+			answer, disk.Temperature = known[at], asked[at].Temperature
+		}
+		for _, name := range named[i] {
+			folder, used := system.DiskFolder(name), h.disks[name]
+			part := disk
+			part.Mounts, part.Parts, part.Fingerprint, part.Problem = nil, nil, "", ""
+			disk.Mounts = slices.DeleteFunc(slices.Clone(disk.Mounts), func(m system.Mount) bool {
+				own := table.Same(folder, m.Path)
+				if own {
+					part.Mounts = []system.Mount{{Path: folder, Used: m.Used, Total: m.Total}}
+				}
+				return own
+			})
+			item := diskToProto(part, answer)
+			if len(named[i]) > 1 || len(found[i].Mounts) > 1 { // It is only a part of the disk.
+				item.SizeBytes = disk.Systems[used.UUID]
+			}
+			item.Name, item.DisplayName, item.Uses = name, titleOf(name), s.usesOf(h, table, item)
+			if trouble := s.troubleOf(ctx, name, used); trouble != nil {
+				item.Blocked, item.Uses, item.Mounts = trouble.reason, s.usesOfLost(ctx, h, name), nil
+				if trouble.broken {
+					item.Repair = used.UUID
+				}
+			}
+			rows = append(rows, diskRow{Disk: item})
+		}
+		var backups []*nodekeepv1.DiskMount // where backups go to that is not mounted right now
+		for uuid, space := range free {
+			if size, ok := disk.Systems[uuid]; ok && on[uuid] == i {
+				mount := &nodekeepv1.DiskMount{TotalBytes: size}
+				if space != nil {
+					mount.UsedBytes = size - min(size, *space)
+				}
+				backups = append(backups, mount)
+			}
+		}
+		if len(named[i]) > 0 && len(disk.Mounts) == 0 && len(backups) == 0 {
 			continue
 		}
-		i := diskAt(found, place.Folder.Path)
-		if place.Folder.Disk != "" {
-			i = slices.IndexFunc(found, func(d system.Disk) bool { return slices.Contains(d.UUIDs, place.Folder.Disk) })
-		}
-		if i >= 0 {
-			uses[i] = append(uses[i], "Backups")
-		}
-	}
-	for i, disk := range found {
-		item := diskToProto(disk)
-		broken := ""
-		for name, one := range used {
-			if !slices.Contains(disk.UUIDs, one.UUID) {
-				continue
+		item := diskToProto(disk, answer)
+		item.Uses = s.usesOf(h, table, item)
+		if len(backups) > 0 {
+			item.Uses = unique(append(item.Uses, "Backups"))
+			if len(item.GetMounts()) == 0 {
+				item.Mounts = backups
 			}
-			item.Name = name
-			if s.System.DiskState(one.placed(name)) != system.DiskMounted {
-				broken = "It is not mounted. If that stays so, its file system is damaged."
-			} else if len(disk.Mounts) > 1 {
-				// A disk can have others too, but this is the one with a name.
-				slices.SortStableFunc(item.Mounts, func(a, b *nodekeepv1.DiskMount) int {
-					return cmp.Compare(boolean(a.GetPath() != system.DiskFolder(name)), boolean(b.GetPath() != system.DiskFolder(name)))
-				})
-			}
-			delete(used, name)
-			break
 		}
-		slices.Sort(uses[i])
-		item.Uses = slices.Compact(uses[i])
+		if len(item.GetUses()) > 0 {
+			item.Blocked = ""
+		}
 		if disk.System() {
 			// Nearly everything is there, so the names would say nothing.
 			_, release := s.Host.Name()
-			item.Uses = append(strings.Fields(release)[:min(1, len(strings.Fields(release)))], usesOfSystem(len(all), slices.Contains(item.GetUses(), "Backups"))...)
-		} else if len(item.GetUses()) > 0 {
-			item.Blocked = ""
+			item.Uses = append(strings.Fields(release)[:min(1, len(strings.Fields(release)))], usesOfSystem(len(h.apps), slices.Contains(item.GetUses(), "Backups"))...)
 		}
-		item.Blocked = cmp.Or(broken, item.GetBlocked())
 		item.DisplayName = cmp.Or(displayName(item, disk), disk.Title)
-		list = append(list, item)
+		rows = append(rows, diskRow{Disk: item, system: disk.System()})
 	}
-	for _, name := range slices.Sorted(maps.Keys(used)) { // They are not connected.
-		titles, err := s.usersOfDisk(ctx, name)
-		if err != nil {
-			return nil, nil, err
+	for _, name := range missing {
+		disk := h.disks[name]
+		rows = append(rows, diskRow{Disk: &nodekeepv1.Disk{
+			Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, Name: name, DisplayName: titleOf(name), Uses: s.usesOfLost(ctx, h, name), Missing: true, Blocked: "It is not connected.",
+		}})
+	}
+	return rows, nil
+}
+
+// usesOf returns what has its files on a disk that is mounted.
+func (s *service) usesOf(h holdings, table system.MountTable, disk *nodekeepv1.Disk) []string {
+	has := func(folder string) bool {
+		return slices.ContainsFunc(disk.GetMounts(), func(mount *nodekeepv1.DiskMount) bool { return table.Same(folder, mount.GetPath()) })
+	}
+	var uses []string
+	for _, user := range h.users {
+		if has(user.folder) {
+			uses = append(uses, user.title)
 		}
-		list = append(list, &nodekeepv1.Disk{
-			Title: used[name].Title, Model: used[name].Model, SizeBytes: used[name].Size, Name: name, DisplayName: titleOf(name), Uses: titles, Missing: true, Blocked: "It is not connected.",
-		})
 	}
-	return list, found, nil
+	for _, target := range h.places.all() {
+		if folder, _ := backupFolder(*target, h.disks); folder != "" && has(folder) {
+			uses = append(uses, "Backups")
+		}
+	}
+	return unique(uses)
+}
+
+// usesOfLost returns what needs a disk in use that is not mounted.
+func (s *service) usesOfLost(ctx context.Context, h holdings, name string) []string {
+	uses := s.usersOfDisk(ctx, h, name)
+	for _, target := range h.places.all() {
+		if _, disk := backupFolder(*target, h.disks); disk == name {
+			uses = append(uses, "Backups")
+		}
+	}
+	return unique(uses)
+}
+
+// freeForBackups returns the file systems that the node only mounts for a backup, by their UUIDs,
+// with how much space was left on each the last time, or nil if nobody knows.
+func (s *service) freeForBackups(ctx context.Context, h holdings) (map[string]*uint64, error) {
+	free := map[string]*uint64{}
+	apart := func(target *backup.Target) bool {
+		if target == nil || target.Folder == nil || target.Folder.Disk == "" {
+			return false
+		}
+		_, disk := backupFolder(*target, h.disks)
+		return disk == ""
+	}
+	if first := h.places.first; apart(first) {
+		status, err := s.Backups.Status(ctx)
+		if err != nil {
+			return nil, err
+		}
+		free[first.Folder.Disk] = status.Free
+	}
+	if second := h.places.second; apart(second) {
+		status, err := s.Backups.SecondStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		free[second.Folder.Disk] = status.Free
+	}
+	return free, nil
 }
 
 func usesOfSystem(apps int, backups bool) []string {
@@ -139,38 +224,6 @@ func displayName(item *nodekeepv1.Disk, disk system.Disk) string {
 	return ""
 }
 
-func diskToProto(disk system.Disk) *nodekeepv1.Disk {
-	item := &nodekeepv1.Disk{
-		Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, WornPercent: small(disk.Worn), TemperatureCelsius: small(disk.Temperature), Id: disk.ID, Blocked: disk.Problem,
-	}
-	if disk.Healthy != nil {
-		item.Health = nodekeepv1.DiskHealth_DISK_HEALTH_FAILING
-		if *disk.Healthy {
-			item.Health = nodekeepv1.DiskHealth_DISK_HEALTH_GOOD
-		}
-	}
-	for _, mount := range disk.Mounts {
-		item.Mounts = append(item.Mounts, &nodekeepv1.DiskMount{Path: mount.Path, UsedBytes: mount.Used, TotalBytes: mount.Total})
-	}
-	for _, part := range disk.Parts {
-		item.Parts = append(item.Parts, &nodekeepv1.DiskPart{Uuid: part.UUID, FileSystem: part.FileSystem, Label: part.Label, SizeBytes: part.Size, UsedBytes: part.Used})
-	}
-	return item
-}
-
-// diskAt returns the index of the disk with a folder of the node, or -1.
-func diskAt(disks []system.Disk, folder string) int {
-	found, length := -1, 0
-	for i, disk := range disks {
-		for _, mount := range disk.Mounts {
-			if host.Within(folder, mount.Path) && len(mount.Path) > length {
-				found, length = i, len(mount.Path)
-			}
-		}
-	}
-	return found
-}
-
 // appSizes remembers for a while how much space the apps take, because that means to look at
 // all their files.
 type appSizes struct {
@@ -198,18 +251,23 @@ func (s *service) GetAppSizes(ctx context.Context, _ *connect.Request[nodekeepv1
 }
 
 func (s *service) measureApps(ctx context.Context) ([]*nodekeepv1.AppSize, error) {
-	users, err := s.folderUsers(ctx)
+	h, err := s.holdings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	volumes, err := s.Docker.VolumeSizes(ctx)
+	volumes, err := s.sizesOfVolumes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	disks, found, err := s.disks(ctx, s.System.Layout)
+	rows, err := s.disks(ctx, h, false)
 	if err != nil {
 		return nil, err
 	}
+	table, err := s.System.MountTable()
+	if err != nil {
+		return nil, err
+	}
+	users := h.users
 	// Each file counts once: for who writes it, and for the first of them if there are several.
 	slices.SortStableFunc(users, func(a, b folderUser) int {
 		return cmp.Or(cmp.Compare(len(a.folder), len(b.folder)), cmp.Compare(boolean(a.reads), boolean(b.reads)), cmp.Compare(a.title, b.title))
@@ -223,7 +281,9 @@ func (s *service) measureApps(ctx context.Context) ([]*nodekeepv1.AppSize, error
 		}
 	}
 	for _, user := range users {
-		at := diskAt(found, user.folder)
+		at := slices.IndexFunc(rows, func(row diskRow) bool {
+			return slices.ContainsFunc(row.GetMounts(), func(mount *nodekeepv1.DiskMount) bool { return table.Same(user.folder, mount.GetPath()) })
+		})
 		if slices.ContainsFunc(counted, func(folder string) bool { return host.Within(user.folder, folder) }) || at < 0 {
 			continue
 		}
@@ -251,10 +311,10 @@ func (s *service) measureApps(ctx context.Context) ([]*nodekeepv1.AppSize, error
 		} else {
 			item.FilesBytes += size
 		}
-		if found[at].System() {
+		if rows[at].system {
 			item.SystemBytes += size
 		}
-		if name := disks[at].GetDisplayName(); !slices.Contains(item.GetDisks(), name) {
+		if name := rows[at].GetDisplayName(); !slices.Contains(item.GetDisks(), name) {
 			item.Disks = append(item.Disks, name)
 		}
 	}
@@ -280,6 +340,22 @@ func (s *service) sizeOf(ctx context.Context, folder string) (uint64, error) {
 	}
 	size, _, _ := strings.Cut(string(output), "\t")
 	return strconv.ParseUint(size, 10, 64)
+}
+
+// ownSize returns how much space Nodekeep and its services take. The folders of the apps are below
+// the same one, and count for the apps.
+func (s *service) ownSize(ctx context.Context) (uint64, error) {
+	h, err := s.holdings(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var others []string
+	for _, user := range h.users {
+		if !user.reads && host.Within(user.folder, s.Platform.Compose.Dir) {
+			others = append(others, user.folder)
+		}
+	}
+	return system.SizeOf(s.Platform.Dir, others...), nil
 }
 
 // boolean orders what is not so before what is.

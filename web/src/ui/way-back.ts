@@ -15,7 +15,7 @@ declare module '@tanstack/react-router' {
 export type Then = { leave: LinkProps } | { to: LinkProps }
 
 /** An entry of the history of this tab, or a page that is not there. */
-type Way = number | LinkProps
+export type Way = number | LinkProps
 
 /** The addresses in the history of this tab, by their index. Loading the page again forgets them. */
 const visited: (string | undefined)[] = []

@@ -5,6 +5,7 @@ package apps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -69,6 +70,8 @@ type Apps struct {
 	GitHub   *github.Client
 	// Joins is called with the networks of others that an app is about to join. It may be nil.
 	Joins func(ctx context.Context, name string, networks []string) error
+	// Backups returns where on this node the backups are. It may be nil.
+	Backups func(ctx context.Context) ([]BackupFolder, error)
 
 	resolved resolutions
 }
@@ -237,8 +240,19 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), waiting, nil)
+	backups, err := a.backups(ctx)
+	if err != nil {
+		return nil, Definition{}, err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), waiting, nil)
 	return file, definition, err
+}
+
+func (a *Apps) backups(ctx context.Context) ([]BackupFolder, error) {
+	if a.Backups == nil {
+		return nil, nil
+	}
+	return a.Backups(ctx)
 }
 
 // local returns the networks of the node itself, without those of Docker.
@@ -402,9 +416,13 @@ func (a *Apps) stack(ctx context.Context, name string, app App) (stack compose.S
 // checkStart checks what really starts. given are the names of networks and in them that Nodekeep
 // has added, by service. Everything else has to be like in the definition that the user has seen.
 func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string) error {
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), a.local(ctx), nil, given)
+	backups, err := a.backups(ctx)
+	if err != nil {
+		return err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), nil, given)
 	if err == nil {
-		err = definition.refused
+		err = cmp.Or(definition.refused, definition.lost)
 	}
 	if err != nil {
 		return err

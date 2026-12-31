@@ -102,8 +102,9 @@ export function useEvents() {
           heard = true
           refresh(event.topics)
         }
-      } catch {
-        // Try again.
+      } catch (error) {
+        // Somebody can have ended the session. The page then shows the sign-in at once.
+        if (isSignedOut(error)) void queries.invalidateQueries({ queryKey: ['session'] })
       }
       // Nobody tells what happens while there is no connection.
       missed = true

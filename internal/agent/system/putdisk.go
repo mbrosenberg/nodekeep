@@ -19,6 +19,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // ErrOtherDisk is why nobody can erase a disk that is not the one of the plan any more.
@@ -27,13 +28,13 @@ var ErrOtherDisk = fault.New("This disk is not as it was when the page showed it
 // errInUse is why nobody can erase a disk that a program has for itself.
 var errInUse = fault.New("Something on the node uses this disk, so nothing was erased.")
 
-// FindDisk returns the disk that an ID stands for, if somebody may erase it.
-func (s *System) FindDisk(ctx context.Context, id string, reserved map[string]string) (Disk, error) {
-	_, disk, err := s.findDisk(ctx, id, reserved)
+// FindDisk returns the disk that a fingerprint stands for, if somebody may erase it.
+func (s *System) FindDisk(ctx context.Context, fingerprint string, reserved map[string]string) (Disk, error) {
+	_, disk, err := s.findDisk(ctx, fingerprint, reserved)
 	return disk, err
 }
 
-func (s *System) findDisk(ctx context.Context, id string, reserved map[string]string) (block, Disk, error) {
+func (s *System) findDisk(ctx context.Context, fingerprint string, reserved map[string]string) (block, Disk, error) {
 	devices, err := s.devices(ctx)
 	if err != nil {
 		return block{}, Disk{}, err
@@ -42,7 +43,7 @@ func (s *System) findDisk(ctx context.Context, id string, reserved map[string]st
 	var found []block
 	var disk Disk
 	for _, device := range devices {
-		if one := view.disk(ctx, device); id != "" && one.ID == id {
+		if one := view.disk(ctx, device); fingerprint != "" && one.Fingerprint == fingerprint {
 			found, disk = append(found, device), one
 		}
 	}
@@ -72,7 +73,7 @@ func (s *System) FindPart(ctx context.Context, uuid string, reserved map[string]
 		}
 	}
 	for _, disk := range disks { // It says better why not.
-		if slices.Contains(disk.UUIDs, uuid) && disk.Problem != "" {
+		if _, there := disk.Systems[uuid]; there && disk.Problem != "" {
 			return Disk{}, Part{}, fault.New("Nobody can use this disk here. " + disk.Problem)
 		}
 	}
@@ -89,14 +90,14 @@ var FileSystemTools = map[string][]string{
 // eraseTimeout is how long a large and slow disk may take for one program.
 const eraseTimeout = 30 * time.Minute
 
-// Erase makes one new file system on the whole disk that an ID stands for, and returns its
-// UUID. It writes nothing unless the disk is still exactly the one with this ID. The label is
+// Erase makes one new file system on the whole disk that a fingerprint stands for, and returns its
+// UUID. It writes nothing unless the disk is still exactly the one with this fingerprint. The label is
 // cut where the file system has no room for it.
-func (s *System) Erase(ctx context.Context, id string, reserved map[string]string, kind, label string, log func(string)) (uuid string, err error) {
+func (s *System) Erase(ctx context.Context, fingerprint string, reserved map[string]string, kind, label string, log func(string)) (uuid string, err error) {
 	if FileSystemTools[kind] == nil {
 		return "", fault.New("Nodekeep makes the file systems ext4, btrfs, and xfs.")
 	}
-	device, _, err := s.findDisk(ctx, id, reserved)
+	device, _, err := s.findDisk(ctx, fingerprint, reserved)
 	if err != nil {
 		return "", err
 	}
@@ -122,7 +123,7 @@ func (s *System) Erase(ctx context.Context, id string, reserved map[string]strin
 	if err := alone.Close(); err != nil {
 		return "", err
 	}
-	again, _, err := s.findDisk(ctx, id, reserved)
+	again, _, err := s.findDisk(ctx, fingerprint, reserved)
 	if err != nil {
 		return "", err
 	}
@@ -202,6 +203,8 @@ const (
 	missingSource = "nodekeep-missing"
 	// deviceWait is how long the start of the node waits for a disk.
 	deviceWait = "30s"
+	// checkWait is how long it waits for the check of a file system, which goes on after that.
+	checkWait = "2min"
 )
 
 var (
@@ -235,12 +238,14 @@ func (d PlacedDisk) deviceUnit() string { return `dev-disk-by\x2duuid-` + escape
 
 func escapeUnit(name string) string { return strings.ReplaceAll(name, "-", `\x2d`) }
 
+// checkUnit checks the file system before systemd mounts it.
+func (d PlacedDisk) checkUnit() string { return "systemd-fsck@" + d.deviceUnit() + ".service" }
+
 // units returns the files that tell systemd what to do with the disk, by their paths.
 func (d PlacedDisk) units() map[string]string {
 	check := ""
 	if d.FileSystem == "ext4" { // The others look after themselves.
-		unit := "systemd-fsck@" + d.deviceUnit() + ".service"
-		check = "Requires=" + unit + "\nAfter=" + unit + "\n"
+		check = "Requires=" + d.checkUnit() + "\nAfter=" + d.checkUnit() + "\n"
 	}
 	return map[string]string{
 		// With nofail, the node starts without the disk too.
@@ -248,6 +253,7 @@ func (d PlacedDisk) units() map[string]string {
 [Unit]
 Description=The disk ` + d.Name + ` of Nodekeep
 Before=docker.service
+JobTimeoutSec=` + checkWait + `
 ` + check + `
 [Mount]
 What=` + d.device() + `
@@ -281,49 +287,79 @@ JobRunningTimeoutSec=` + deviceWait + `
 	}
 }
 
-type mounted struct{ source, path, kind string }
-
-// mountTable returns what is mounted on the node. The last one at a place is on top.
-func (s *System) mountTable() []mounted {
-	data, _ := os.ReadFile(s.path("/proc/self/mounts"))
-	var list []mounted
-	for line := range strings.Lines(string(data)) {
-		if fields := strings.Fields(line); len(fields) > 2 {
-			list = append(list, mounted{fields[0], fields[1], fields[2]})
-		}
-	}
-	return list
-}
-
 // DiskState tells whether the files of a disk are there.
 type DiskState int
 
 // States of a disk that the node should have mounted.
 const (
 	DiskMissing DiskState = iota
+	// DiskChecking is one whose file system the node still checks.
+	DiskChecking
 	// DiskConnected is one that the node has not mounted.
 	DiskConnected
 	DiskMounted
 )
 
 // DiskState looks for a disk.
-func (s *System) DiskState(d PlacedDisk) DiskState {
-	if source := s.mountedAt(d.Folder()); source != "" && source != missingSource {
+func (s *System) DiskState(ctx context.Context, d PlacedDisk) DiskState {
+	if source := s.mountedAt(d.Folder()); source != "" && source != missingSource && !s.dead(source) {
 		return DiskMounted
 	}
 	if _, err := os.Stat(s.path(d.device())); err != nil {
 		return DiskMissing
 	}
+	if d.FileSystem == "ext4" {
+		if state, err := s.output(ctx, "systemctl", "show", "--property=ActiveState", "--value", d.checkUnit()); err == nil && state == "activating" {
+			return DiskChecking
+		}
+	}
 	return DiskConnected
 }
 
-func (s *System) mountedAt(folder string) (source string) {
-	for _, mount := range s.mountTable() {
+func (s *System) mountedAt(folder string) string {
+	table, _ := s.MountTable()
+	source := ""
+	for _, mount := range table {
 		if mount.path == folder {
 			source = mount.source
 		}
 	}
 	return source
+}
+
+// dead reports whether the device of a mount is gone. Such a mount stays as long as a program
+// has something open there, and the same disk then comes back as another device.
+func (s *System) dead(source string) bool {
+	if !strings.HasPrefix(source, "/dev/") {
+		return false
+	}
+	_, err := os.Stat(s.path(source))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// detach takes a dead mount away from the folder of a disk. Whoever still has something open
+// there keeps it, and gets errors.
+func (s *System) detach(ctx context.Context, d PlacedDisk) error {
+	for source := s.mountedAt(d.Folder()); s.dead(source); {
+		if _, err := s.output(ctx, "umount", "--lazy", d.Folder()); err != nil {
+			return err
+		}
+		now := s.mountedAt(d.Folder())
+		if now == source {
+			return fault.Newf("The node cannot take the old disk away from %s. Restart the node.", d.Folder())
+		}
+		source = now
+	}
+	return nil
+}
+
+// OffDisk returns where a folder on a disk really is if a link leads away from the disk. Whoever
+// has had the disk can have put it there. It is empty if the folder is where it should be.
+func (s *System) OffDisk(d PlacedDisk, folder string) string {
+	if target := host.Follow(s.Root, folder, func(string) {}); !host.Within(target, d.Folder()) {
+		return target
+	}
+	return ""
 }
 
 // CheckDiskFolder makes sure that nothing is in the way of a disk with a name.
@@ -334,38 +370,93 @@ func (s *System) CheckDiskFolder(name string) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil || len(entries) > 0 || s.mountedAt(folder) != "":
-		return fault.Newf("There is something at %s already. Choose another name.", folder)
+		return fault.Newf("There is something at %s already. Move it away, or choose another name.", folder)
 	}
 	return nil
 }
 
+// Errors of Mount.
+var (
+	// ErrChecking is why a disk is not mounted yet. Somebody has to mount it later.
+	ErrChecking = fault.New("The node still checks the file system of the disk, which can take hours.")
+	// ErrDamaged is why it cannot be mounted.
+	ErrDamaged = fault.New("The node cannot mount the disk. Its file system may be damaged. The log of the node says more.")
+)
+
 // Mount mounts a disk now, and at each start of the node. It can be repeated.
 func (s *System) Mount(ctx context.Context, d PlacedDisk) error {
-	if err := s.installDisk(ctx, d); err != nil {
+	if err := errors.Join(s.detach(ctx, d), s.installDisk(ctx, d)); err != nil {
 		return err
 	}
-	switch s.DiskState(d) {
+	switch s.DiskState(ctx, d) {
 	case DiskMounted:
 		return nil
 	case DiskMissing:
 		return fault.New("The disk is not connected.")
+	case DiskChecking:
+		return errors.Join(ErrChecking, s.guard(ctx, d))
 	case DiskConnected:
 	}
-	if s.mountedAt(d.Folder()) == missingSource {
-		// For systemd, whatever is mounted at the folder is the unit.
-		if err := s.systemctl(ctx, "stop", d.mountUnit()); err != nil {
-			return err
-		}
+	// For systemd, whatever is or was mounted at the folder is the unit, also what stands for a
+	// missing disk.
+	if err := s.systemctl(ctx, "stop", d.mountUnit()); err != nil {
+		return err
 	}
-	if err := s.systemctl(ctx, "start", d.mountUnit()); err != nil || s.DiskState(d) != DiskMounted {
-		slog.Error("cannot mount a disk", "disk", d.Name, "error", err)
-		return errors.Join(fault.New("The node cannot mount the disk. Its file system may be damaged. The log of the node says more."), s.guard(context.WithoutCancel(ctx), d))
+	err := s.systemctl(ctx, "start", d.mountUnit())
+	switch state := s.DiskState(ctx, d); {
+	case err == nil && state == DiskMounted:
+		return nil
+	case state == DiskChecking: // The unit does not wait for the end of a long check.
+		return errors.Join(ErrChecking, s.guard(ctx, d))
+	}
+	slog.Error("cannot mount a disk", "disk", d.Name, "error", err)
+	return errors.Join(ErrDamaged, s.guard(context.WithoutCancel(ctx), d))
+}
+
+// repairs are the programs that repair the file systems, with their packages. The kernel does
+// for btrfs what is safe, so that has none.
+var repairs = map[string]struct {
+	pack string
+	args []string
+}{
+	"ext4":  {"e2fsprogs", []string{"e2fsck", "-f", "-y"}},
+	"xfs":   {"xfsprogs", []string{"xfs_repair"}},
+	"exfat": {"exfatprogs", []string{"fsck.exfat", "-y"}},
+}
+
+// RepairTools returns the packages that Repair needs for a file system.
+func RepairTools(fileSystem string) []string {
+	if repair, ok := repairs[fileSystem]; ok {
+		return []string{repair.pack}
+	}
+	return nil
+}
+
+// repairTimeout is how long the check of a large and slow disk may take.
+const repairTimeout = 24 * time.Hour
+
+// Repair checks the file system of a disk that is not mounted, and repairs what it can.
+func (s *System) Repair(ctx context.Context, d PlacedDisk) error {
+	repair, ok := repairs[d.FileSystem]
+	if !ok {
+		return nil
+	}
+	_, err := s.Runner.Output(ctx, command.Command{Args: append(slices.Clone(repair.args), d.device()), Timeout: repairTimeout})
+	if command.ExitCode(err) == 1 && d.FileSystem != "xfs" { // It has repaired something.
+		return nil
+	}
+	if err != nil {
+		slog.Error("cannot repair a disk", "disk", d.Name, "error", err)
+		return fault.New("Nobody can repair the file system of this disk here. Use another disk with the same name, and restore the backups.")
 	}
 	return nil
 }
 
 // Guard keeps everything out of the folder of a disk that is not mounted.
 func (s *System) Guard(ctx context.Context, d PlacedDisk) error {
+	if err := s.detach(ctx, d); err != nil {
+		return err
+	}
 	if s.mountedAt(d.Folder()) != "" {
 		return nil
 	}
@@ -413,6 +504,9 @@ func (s *System) installDisk(ctx context.Context, d PlacedDisk) error {
 
 // Unmount takes a disk out of use, whether it is there or not. It can be repeated.
 func (s *System) Unmount(ctx context.Context, d PlacedDisk) error {
+	if err := s.detach(ctx, d); err != nil {
+		return err
+	}
 	if s.mountedAt(d.Folder()) != "" {
 		if err := s.systemctl(ctx, "stop", d.mountUnit()); err != nil || s.mountedAt(d.Folder()) != "" {
 			slog.Error("cannot unmount a disk", "disk", d.Name, "error", err)

@@ -111,6 +111,10 @@ func TestNobodyErases(t *testing.T) {
 		"a disk in fstab by its label":         {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "# comment\nLABEL=\"photos\" /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
 		"a disk in fstab by its partition":     {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "PARTUUID=0A1B-01 /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
 		"a disk in fstab by its device":        {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "/dev/sda1 /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
+		"a disk in fstab by its name":          {disk: device("sda", nil, partition("sda1", fields{"fstype": "ext4", "partlabel": "photos"})), files: map[string]string{"/etc/fstab": "PARTLABEL=photos /mnt/photos ext4 noauto 0 0\n"}, why: "/mnt/photos"},
+		"a label with a space":                 {disk: device("sda", nil, partition("sda1", fields{"fstype": "ext4", "label": "My photos"})), files: map[string]string{"/etc/fstab": "LABEL=My\\040photos /mnt/My\\040photos ext4 noauto 0 0\n"}, why: "/mnt/My photos"},
+		"a disk in fstab in an unknown way":    {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/fstab": "SERIAL=x /mnt/photos ext4 noauto 0 0\n"}, why: "SERIAL=x in /etc/fstab"},
+		"swap of a unit":                       {disk: device("sda", nil, partition("sda1", fields{"fstype": "swap"})), files: map[string]string{"/etc/systemd/system/dev-sda1.swap": "[Swap]\nWhat=/dev/sda1\n"}, why: "dev-sda1.swap"},
 		"swap that is off":                     {disk: device("sda", nil, partition("sda1", fields{"fstype": "swap", "uuid": photos})), files: map[string]string{"/etc/fstab": "UUID=" + photos + " none swap sw 0 0\n"}, why: "as memory"},
 		"a plain encrypted disk":               {disk: device("sda", nil, partition("sda1", fields{"partuuid": "0a1b-01"})), files: map[string]string{"/etc/crypttab": "safe PARTUUID=0a1b-01 none plain\n"}, why: "/etc/crypttab"},
 		"a disk with a unit of the user":       {disk: device("sda", nil, partition("sda1", ext4)), files: map[string]string{"/etc/systemd/system/mnt-photos.mount": "[Mount]\nWhat=/dev/sda1\nWhere=/mnt/photos\n"}, why: "mnt-photos.mount"},
@@ -118,19 +122,19 @@ func TestNobodyErases(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, runner := withDisks(t, test.files, test.disk)
-			disks, err := s.Disks(t.Context(), test.reserved)
+			disks, err := s.Layout(t.Context(), test.reserved)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, disk := range disks {
-				if disk.ID != "" || len(disk.Parts) > 0 && disk.Title != "Partition of the USB disk" || !strings.Contains(disk.Problem, test.why) || (test.why == "") != (disk.Problem == "") {
+				if disk.Fingerprint != "" || len(disk.Parts) > 0 && disk.Title != "Partition of the USB disk" || !strings.Contains(disk.Problem, test.why) || (test.why == "") != (disk.Problem == "") {
 					t.Errorf("disk = %+v", disk)
 				}
 			}
-			// Somebody could still ask for it with the ID of the same disk without the reason.
+			// Somebody could still ask for it with the fingerprint of the same disk without the reason.
 			view := s.look(nil, nil)
 			devices, _ := s.devices(t.Context())
-			if _, err := s.Erase(t.Context(), view.id(devices[0]), test.reserved, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
+			if _, err := s.Erase(t.Context(), view.fingerprint(devices[0]), test.reserved, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
 				t.Errorf("Erase() = %v", err)
 			}
 			if i := slices.IndexFunc(runner.calls, func(call string) bool { return strings.HasPrefix(call, "sfdisk") || strings.HasPrefix(call, "mkfs") }); i >= 0 {
@@ -150,7 +154,7 @@ func TestCombinedDisks(t *testing.T) {
 	},
 		device("sda", nil, partition("sda1", fields{"fstype": "linux_raid_member", "children": raid()})), device("sdb", nil, partition("sdb1", fields{"fstype": "linux_raid_member", "children": raid()})),
 		device("sdc", nil, pool), device("sdd", fields{"fstype": "btrfs", "uuid": recipes, "mountpoints": []string{"/pictures"}}), device("sde", fields{"fstype": "btrfs", "uuid": recipes}))
-	disks, err := s.Disks(t.Context(), nil)
+	disks, err := s.Layout(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +200,7 @@ func TestPartsOfDisks(t *testing.T) {
 		device("sda", nil, partition("sda1", fields{"fstype": "ext4", "uuid": "aaaa-1"}), partition("sda2", fields{"fstype": "btrfs", "uuid": "aaaa-2"}), partition("sda3", fields{"fstype": "xfs", "uuid": "aaaa-3"}),
 			partition("sda4", fields{"fstype": "exfat", "uuid": "AAAA-4"}), partition("sda5", fields{"fstype": "ntfs", "uuid": "aaaa-5"}), partition("sda6", fields{"fstype": "ext4", "uuid": "aaaa-6"}), partition("sda7", nil)),
 		device("sdb", fields{"fstype": "ext4", "uuid": "aaaa-6"}), device("sdc", nil), device("sdd", nil, partition("sdd1", fields{"mountpoints": []string{"/mnt/films"}}), partition("sdd2", fields{"fstype": "xfs", "uuid": "aaaa-7"}), partition("sdd3", fields{"fstype": "ntfs", "uuid": "aaaa-8"})))
-	disks, err := s.Disks(t.Context(), nil)
+	disks, err := s.Layout(t.Context(), nil)
 	if err != nil || len(disks) != 5 {
 		t.Fatalf("disks = %+v, %v", disks, err)
 	}
@@ -210,10 +214,10 @@ func TestPartsOfDisks(t *testing.T) {
 			t.Errorf("part %d = %+v", i+1, part)
 		}
 	}
-	if disks[0].ID == "" || disks[1].ID == "" || disks[2].ID == "" || len(disks[2].Parts) != 0 || disks[1].Parts[0].UUID != "" {
+	if disks[0].Fingerprint == "" || disks[1].Fingerprint == "" || disks[2].Fingerprint == "" || len(disks[2].Parts) != 0 || disks[1].Parts[0].UUID != "" {
 		t.Errorf("disks = %+v", disks)
 	}
-	if free := disks[4]; free.ID != "" || free.Title != "Partition of the USB disk" || len(free.Parts) != 1 || free.Parts[0].UUID != "aaaa-7" {
+	if free := disks[4]; free.Fingerprint != "" || free.Title != "Partition of the USB disk" || len(free.Parts) != 1 || free.Parts[0].UUID != "aaaa-7" {
 		t.Errorf("partition = %+v", free)
 	}
 	for uuid, ok := range map[string]bool{"aaaa-1": true, "aaaa-7": true, "aaaa-5": false, "aaaa-6": false, "aaaa-8": false, "": false} {
@@ -229,7 +233,7 @@ func TestPartsOfDisks(t *testing.T) {
 // TestSameDisk changes everything by which somebody could take one disk for another.
 func TestSameDisk(t *testing.T) {
 	part := fields{"fstype": "ext4", "uuid": photos, "label": "photos", "partuuid": "0a1b-01"}
-	id := func(files map[string]string, disk fields) string {
+	fingerprint := func(files map[string]string, disk fields) string {
 		s, _ := withDisks(t, files, disk)
 		if disk["serial"] == nil {
 			link := s.path("/dev/disk/by-path/" + files["place"])
@@ -237,42 +241,42 @@ func TestSameDisk(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		disks, err := s.Disks(t.Context(), nil)
-		if err != nil || disks[0].ID == "" {
+		disks, err := s.Layout(t.Context(), nil)
+		if err != nil || disks[0].Fingerprint == "" {
 			t.Fatalf("disks = %+v, %v", disks, err)
 		}
-		return disks[0].ID
+		return disks[0].Fingerprint
 	}
 	with := func(more fields) fields { return device("sda", more, partition("sda1", part)) }
-	first := id(nil, with(nil))
-	if other := id(nil, with(fields{"path": "/dev/sda", "maj:min": "8:16"})); other != first {
-		t.Error("the same disk has another ID after somebody has connected it again")
+	first := fingerprint(nil, with(nil))
+	if other := fingerprint(nil, with(fields{"path": "/dev/sda", "maj:min": "8:16"})); other != first {
+		t.Error("the same disk has another fingerprint after somebody has connected it again")
 	}
 	seen := map[string]string{first: "the disk itself"}
 	for name, other := range map[string]string{
-		"serial":           id(nil, with(fields{"serial": "S-2"})),
-		"WWN":              id(nil, with(fields{"wwn": "0x5000"})),
-		"size":             id(nil, with(fields{"size": 3 << 40})),
-		"model":            id(nil, with(fields{"model": "Other"})),
-		"partition table":  id(map[string]string{"/dev/sda": "another table"}, with(nil)),
-		"content":          id(map[string]string{"/dev/sda1": "other files"}, with(nil)),
-		"UUID":             id(nil, device("sda", nil, partition("sda1", fields{"fstype": "ext4", "uuid": recipes, "label": "photos", "partuuid": "0a1b-01"}))),
-		"one more":         id(nil, device("sda", nil, partition("sda1", part), partition("sda2", nil))),
-		"place":            id(map[string]string{"place": "usb-1"}, with(fields{"serial": nil})),
-		"another place":    id(map[string]string{"place": "usb-2"}, with(fields{"serial": nil})),
-		"start of the one": id(nil, device("sda", nil, partition("sda1", fields{"start": 4096, "fstype": "ext4", "uuid": photos, "label": "photos", "partuuid": "0a1b-01"}))),
+		"serial":           fingerprint(nil, with(fields{"serial": "S-2"})),
+		"WWN":              fingerprint(nil, with(fields{"wwn": "0x5000"})),
+		"size":             fingerprint(nil, with(fields{"size": 3 << 40})),
+		"model":            fingerprint(nil, with(fields{"model": "Other"})),
+		"partition table":  fingerprint(map[string]string{"/dev/sda": "another table"}, with(nil)),
+		"content":          fingerprint(map[string]string{"/dev/sda1": "other files"}, with(nil)),
+		"UUID":             fingerprint(nil, device("sda", nil, partition("sda1", fields{"fstype": "ext4", "uuid": recipes, "label": "photos", "partuuid": "0a1b-01"}))),
+		"one more":         fingerprint(nil, device("sda", nil, partition("sda1", part), partition("sda2", nil))),
+		"place":            fingerprint(map[string]string{"place": "usb-1"}, with(fields{"serial": nil})),
+		"another place":    fingerprint(map[string]string{"place": "usb-2"}, with(fields{"serial": nil})),
+		"start of the one": fingerprint(nil, device("sda", nil, partition("sda1", fields{"start": 4096, "fstype": "ext4", "uuid": photos, "label": "photos", "partuuid": "0a1b-01"}))),
 	} {
 		if same := seen[other]; same != "" {
-			t.Errorf("another %s has the same ID as %s", name, same)
+			t.Errorf("another %s has the same fingerprint as %s", name, same)
 		}
 		seen[other] = name
 	}
 	twins, _ := withDisks(t, map[string]string{"/dev/sda": "x", "/dev/sdb": "x"}, device("sda", fields{"serial": "S"}), device("sdb", fields{"serial": "S"}))
-	disks, err := twins.Disks(t.Context(), nil)
-	if err != nil || disks[0].ID != disks[1].ID {
+	disks, err := twins.Layout(t.Context(), nil)
+	if err != nil || disks[0].Fingerprint != disks[1].Fingerprint {
 		t.Fatalf("disks = %+v, %v", disks, err)
 	}
-	if _, err := twins.Erase(t.Context(), disks[0].ID, nil, "ext4", "x", func(string) {}); err == nil || !strings.Contains(err.Error(), "apart") {
+	if _, err := twins.Erase(t.Context(), disks[0].Fingerprint, nil, "ext4", "x", func(string) {}); err == nil || !strings.Contains(err.Error(), "apart") {
 		t.Errorf("Erase() = %v", err)
 	}
 }
@@ -302,9 +306,9 @@ func TestErase(t *testing.T) {
 		"xfs":   "mkfs.xfs -q -f -L films-and-se -m uuid=UUID /dev/sda1",
 	} {
 		s, runner := withDisks(t, nil, empty)
-		disks, _ := s.Disks(t.Context(), nil)
+		disks, _ := s.Layout(t.Context(), nil)
 		s.Runner = &swapped{answers: runner, looks: -1, then: func() { runner.outputs["lsblk"] = made }}
-		uuid, err := s.Erase(t.Context(), disks[0].ID, nil, kind, "films-and-series", func(string) {})
+		uuid, err := s.Erase(t.Context(), disks[0].Fingerprint, nil, kind, "films-and-series", func(string) {})
 		if err != nil || !validUUID.MatchString(uuid) || len(uuid) != 36 {
 			t.Fatalf("Erase() = %q, %v", uuid, err)
 		}
@@ -319,8 +323,8 @@ func TestErase(t *testing.T) {
 		}
 	}
 	s, _ := withDisks(t, nil, empty)
-	disks, _ := s.Disks(t.Context(), nil)
-	if _, err := s.Erase(t.Context(), disks[0].ID, nil, "ntfs", "x", func(string) {}); err == nil || errors.Is(err, ErrOtherDisk) {
+	disks, _ := s.Layout(t.Context(), nil)
+	if _, err := s.Erase(t.Context(), disks[0].Fingerprint, nil, "ntfs", "x", func(string) {}); err == nil || errors.Is(err, ErrOtherDisk) {
 		t.Errorf("Erase() = %v", err)
 	}
 }
@@ -331,9 +335,9 @@ func TestSwappedDisk(t *testing.T) {
 		"another disk": device("sda", fields{"serial": "S-2"}), "another name": device("sdb", fields{"serial": "S-sda"}), "somebody has mounted it": device("sda", fields{"mountpoints": []string{"/mnt"}}), "nothing": {"name": "sr0", "type": "rom"},
 	} {
 		s, runner := withDisks(t, map[string]string{"/dev/sdb": "/dev/sda"}, device("sda", nil))
-		disks, _ := s.Disks(t.Context(), nil)
+		disks, _ := s.Layout(t.Context(), nil)
 		s.Runner = &swapped{answers: runner, then: func() { runner.outputs["lsblk"] = listed(t, other) }}
-		if _, err := s.Erase(t.Context(), disks[0].ID, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
+		if _, err := s.Erase(t.Context(), disks[0].Fingerprint, nil, "ext4", "x", func(string) {}); !errors.Is(err, ErrOtherDisk) {
 			t.Errorf("%s: Erase() = %v", name, err)
 		}
 		if last := runner.calls[len(runner.calls)-1]; strings.HasPrefix(last, "sfdisk") {
@@ -351,8 +355,8 @@ func TestHiddenMarks(t *testing.T) {
 	} {
 		s, runner := withDisks(t, nil, device("sda", nil, partition("sda1", nil)))
 		runner.outputs["wipefs --json /dev/sda /dev/sda1"] = marks
-		disks, err := s.Disks(t.Context(), nil)
-		if err != nil || (why == "") != (disks[0].ID != "") || !strings.Contains(disks[0].Problem, why) || (why == "") != (disks[0].Problem == "") {
+		disks, err := s.Layout(t.Context(), nil)
+		if err != nil || (why == "") != (disks[0].Fingerprint != "") || !strings.Contains(disks[0].Problem, why) || (why == "") != (disks[0].Problem == "") {
 			t.Errorf("%s: disks = %+v, %v", marks, disks, err)
 		}
 	}
@@ -363,5 +367,17 @@ func TestDiskNames(t *testing.T) {
 		if err := CheckDiskName(name); (err == nil) != ok {
 			t.Errorf("CheckDiskName(%q) = %v", name, err)
 		}
+	}
+}
+
+func TestSizeOf(t *testing.T) {
+	dir := t.TempDir()
+	for name, size := range map[string]int{"one": 10, "app/data/film": 100, "app/compose.yaml": 5, "app/database": 1} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700), os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all, own := SizeOf(dir), SizeOf(dir, filepath.Join(dir, "app/data"), "/somewhere"); all != 116 || own != 16 {
+		t.Errorf("sizes = %d, %d", all, own)
 	}
 }

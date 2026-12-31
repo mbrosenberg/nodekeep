@@ -31,7 +31,7 @@ The page of a run leads back with `OK` to where the user has started it, with th
 
 If a run has failed, `OK` leads to the form, with everything that the user has entered, to try again. The back button of the browser does the same for a form that nobody has saved. The page keeps this in memory only, because forms hold passwords and tokens. It forgets it when a run has saved the form or the session has ended, and a form that is opened anew begins with what is saved. So does a field for which something else has been saved in the meantime, see [`draft.ts`](../web/src/ui/draft.ts).
 
-`ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
+`ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. Before a run takes back what it has done, it asks Docker for at most 10 seconds why containers did not start, and keeps their last lines without the secrets, see [`crash.go`](../internal/agent/crash.go). The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
 ### After an interruption
 
@@ -101,6 +101,8 @@ A patch changes one thing:
 | The same version, built again | The new digest is pinned next to the Compose file. |
 | Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
 
+To find a new version, the agent reads the tags of an image, and compares only those of the same form. A look at the registries is gentle: it asks each question once, sends the name of an answer that it still has, so that a registry with such names only confirms it, and reads only the tags behind the one that runs where the registry sorts them. After a refused sign-in, no answer, or a limit, it leaves the registry alone, for as long as that one says. For each image, the database has when the registry has answered last, since when it does not, and why.
+
 The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed an image by its digest, so it notices a version from somebody else also if the older signatures are gone. If a newer image has one more signature, only those that the older one has too count for the next versions. A repository counts by its number, so another one that takes over its name is somebody else. An image without a signature stays without a check, and so does one that runs already if nobody can say who has signed it. The log says so then. The check does not notice if a registry gives an older image of the same repository the name of a newer version.
 
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
@@ -108,6 +110,10 @@ Each one is a plan with an undo. A container that does not get healthy with the 
 ## Addresses, names, and the domain
 
 One list of addresses is the source for everything that makes them work: the routes of Traefik, the names in CoreDNS, the certificates, and the sign-in in front of each app. An address is for the home network only, unless its app may be reached from the internet. Nodekeep itself has the same choice.
+
+Traefik decides who is at home by the address that a request comes from: the private networks and the VPN, but not the networks of Docker on this node, and not the addresses of the node itself. A tunnel can end in a container or in a program next to them, and everyone on the internet would otherwise be at home. Traefik also refuses what comes through a tunnel of Cloudflare or through Tailscale Funnel, which both say so in a header, wherever the tunnel ends. Nothing marks other tunnels that end on another device at home, so Nodekeep cannot tell their visitors from that device. The agent hears of new networks from Docker, and tells Traefik.
+
+An address of an app for home therefore does not open from the node either. The sign-in is the exception: apps with a single sign-on have to ask Pocket ID, so containers reach the few paths that OpenID Connect needs, and nothing else there.
 
 - **Names at home.** CoreDNS leads the domain, which is the address of Nodekeep, and all names below it to the node, and further names to other devices. It asks an encrypted resolver for the rest.
 - **The records on the internet.** With Cloudflare, Nodekeep can lead `*.<domain>` to the router, and changes the record when the provider gives the router another address. The same goes for `<domain>`, but only while Nodekeep itself may be opened from the internet. It changes no other record, and does not replace one that you have made.
@@ -125,6 +131,18 @@ Traefik asks `nodekeep-server` about each request to an app that needs a sign-in
 - The app learns who the visitor is from the headers `Remote-User`, `Remote-Name`, `Remote-Email`, and `Remote-Groups`. Traefik removes them if anybody else sets them.
 
 A session for an app lasts for 30 days, and one for Nodekeep for 12 hours, or until nobody has used it for 2 hours.
+
+### Devices
+
+Nodekeep recognizes a browser by a cookie with a random token, and not by what it says about itself. The cookie is at the address of Pocket ID, where everyone comes past on the way to any app, so a browser is the same device everywhere. It lives for 400 days, and begins anew with each sign-in. The server passes the token to the agent, which stores only a hash of it, and a device belongs to one person: another one who signs in there for the first time has a new device.
+
+- **The first device of a person is known**, and so is each browser that was signed in before Nodekeep recognized devices. Each other one stays unknown until an administrator says that it is fine. A move to another domain is a new beginning, because the cookies and the passkeys of the old one do not work there: the first device of each person at the new domain is known.
+- **An unknown device is only a warning.** It can do what the person can. Signing it out also forgets it, so that it is unknown again the next time.
+- **Signing out a device** ends each session at Pocket ID with which it has signed in, and all of its sessions here, also at the apps. Pages that are open there end at once, together with terminals that nobody else looks at. Only the own sign-in of an app can go on. Nodekeep does not know of it, so `Sign out everywhere` is there also if the list is empty.
+- **From where somebody comes** is the address that Traefik has seen. Nodekeep does not believe a header that a visitor has sent.
+- **Nobody knows which passkey somebody has used**, because Pocket ID does not tell it.
+
+A browser that deletes its cookies is a new device. Nodekeep forgets a known one after 400 days without a sign-in, and an unknown one after 30 days.
 
 ## Firewall
 
@@ -172,7 +190,7 @@ Tailscale connects the devices of the user with the node, wherever they are. The
 
 - **The names stay the same.** Nodekeep lets the node offer a route to its own address at home, and to nothing else. Routes that the user has added stay. A device asks CoreDNS there for `*.<domain>`, and so opens an app in the same way as at home. If the address of the node changes, the route follows, but the user has to do both settings below again.
 - **Two settings are at Tailscale.** Only the user can allow the route, and tell the devices to ask the node for names. Nodekeep has no access to the account. It sees on the node whether both are done, and shows what is missing.
-- **The firewall counts these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app.
+- **The firewall and Traefik count these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app. Tailscale hides their addresses from containers, so the agent keeps them for the ports of Traefik with a small table in nftables. The history and the list of devices then show which one it was.
 - **Tailscale does nothing else.** It does not change the DNS of the node, because CoreDNS would otherwise ask itself. It does not update itself either: its patches are among those of the node.
 - **Turning it off is on trial**, and so is removing it while it is on, because the user may have come over the VPN. It goes back unless they press `Keep`. Nothing takes back the removal of one that is off, so Nodekeep asks before.
 
@@ -227,12 +245,29 @@ Every minute, the agent looks for what the user does not know yet:
 - an app or a service that has not worked for some minutes. A container keeps restarting, fails its health check, or has ended with an error, or nothing answers at the address of the app. The agent asks for the page at the container itself, because Traefik would answer with the sign-in.
 - a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
-- a new vulnerability with a patch
-- a disk that is nearly full. The web interface warns of it from the same limit on.
-- a disk in use that is missing, and that it is back
+- a new vulnerability with a patch, or one that is attacked before there is a patch
+- a new version of an app, once for each version, and all of a look in one message. The services of the platform are left out, because Nodekeep brings their versions.
+- a registry that has not told the versions of an image for a day, and once more when it does again. A shorter failure of the internet is no message.
+- a file system on a disk that is 90 % full, until less than 85 % are used. Servers on the network do not count, because the agent would wait for one that does not answer.
+- a disk in use that is missing or that the node cannot mount, and that it is back
+- a disk that is about to fail, has new damaged sectors, or has used 90 % of its life
+- heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, and less than 1 GB. What ZFS uses as a cache counts as free, because ZFS gives it back.
+- a program that the kernel has stopped because no memory was left. Several within an hour are one message, also if the node restarts in between.
+- a Raspberry Pi whose power supply gives too little voltage again within an hour. Each time takes only a moment, so the agent reads in the log of the kernel when it was. This is over after a day without it.
+- a service of Debian that has failed, unless it only waits or tidies up. The one that loads the firewall when the node starts counts too.
 - a new version of Nodekeep
+- somebody who signs in from a device that nobody has seen before. This message does not wait for the next minute, and it comes also if the device is accepted or signed out at once.
+- somebody who becomes an administrator, and a new passkey. It does not matter whether that happens in Nodekeep or in Pocket ID. The message does not give the name of the passkey, because its owner chooses it.
+- attackers that were blocked. One message names all of them, and there is at most one in 6 hours.
+- a tunnel that leads to an address for home. Traefik refuses its visitors, but somebody should know that it is there. A browser that comes from a container counts as one too. It is news again after 30 days without a visitor, or if the address was open from the internet in between.
 
-It sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
+The last four are for security. Nothing says later that they are over, and the person who has caused them hears of them too. About the sign-ins of one person, there is at most one message in 15 minutes, and also about their passkeys. The next one counts what has happened since. Otherwise, somebody could hide one message among hundreds.
+
+The agent asks each disk with `smartctl` once a day how it is, and also when somebody opens the page Storage. It does not wake a disk that sleeps. It keeps the last answer in its database, so it knows how many damaged sectors there were before. Some enclosures for USB do not pass the question on. Nothing is known about their disks then, and that is no problem. A disk that is about to fail can refuse an answer, so it stays that way until it says that it is well again. A message calls a disk by the name of its file system, or by its model if that is not mounted, because anybody can choose the name of a stick. If two disks have the same name, such as those of a RAID, it adds the serial number.
+
+The Overview shows what is wrong with the node for as long as it lasts, also if nobody has turned on messages, and after a restart of the agent. Both have the same limits and the same words.
+
+The agent sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 
 If the whole node is down, nobody sends anything. So every 5 minutes, the agent can call an address at a service that tells the user when these calls stop. The request says nothing about the node, and the agent does not follow the service to another address. It needs neither Docker nor OpenBao for this. If the DNS server that the host knows does not answer, which can be CoreDNS on this node, the agent finds the name of a service in its own settings, or asks a DNS server on the internet. This holds for messages too. A call that fails is no entry in the history. The page says since when it has not worked, and that ends with the next call that works. Whoever knows the address of a topic or of this service can use it, so neither is in the history, in the log, or in the file with all settings.
 
@@ -279,7 +314,17 @@ An interrupted erase leaves a disk that nobody uses, and that can be erased agai
 
 A disk in use has three units of systemd: one that mounts it at `/srv/NAME` by its UUID, with `nofail`, `nosuid`, and `nodev`; one that limits how long a start of the node waits for it; and one for the time when it is missing. All of them come before Docker. The agent does not change `/etc/fstab`.
 
-**A missing disk** must not look like an empty one. An app could take its files for deleted, or fill the disk of the system. The empty folder below the mount is immutable, but Docker would still start a container with it. So the third unit mounts something there that answers each access with an error. Docker then refuses to start a container that needs the folder. The agent looks every 10 seconds. It stops containers that ran with the disk, remembers them, and starts them when the disk is back. If a disk cannot be mounted, it tries again after a pause.
+**A missing disk** must not look like an empty one. An app could take its files for deleted, or fill the disk of the system. The empty folder below the mount is immutable, but Docker would still start a container with it. So the third unit mounts something there that answers each access with an error. Docker then refuses to start a container that needs the folder.
+
+The agent looks every 10 seconds. It notes the containers that ran with the disk, and stops them. It mounts the disk again only when none of them runs any more, because whoever still runs keeps the old mount. If a program on the node has something open on a disk that is gone, the agent takes the dead mount away from the folder. Then it starts what it has noted, without a test: whether an app works is not a question of the disk. What Docker refuses to start, it tries again after a pause.
+
+The node checks a file system before it mounts it. This can take longer than a start of the node may wait, so the check goes on by itself, and the agent mounts the disk afterwards. If a disk cannot be mounted, the agent tries it again every 10 minutes. `Fix` runs `e2fsck`, `xfs_repair`, or `fsck.exfat`. For btrfs, it only mounts the disk again, because the kernel repairs there what is safe.
+
+**Another computer** can have changed a disk while it was away. If a folder that a container needs is now a link that leads off the disk, the agent does not start the container, and says where the link leads. It also does not follow links on a disk to the backups. This is no protection at a start of the node, when Docker starts the containers itself.
+
+**Another disk** can take the name of a missing one. The agent then forgets what it has noted, because an app without its files would start from nothing.
+
+**Backups on a disk in use** must not be in a folder that an app can write to. Whoever takes over the app could delete them. The agent refuses such a place, and such an app. For a folder that is on no disk in use, it only warns.
 
 How much space an app takes is what is in its volumes and folders. A folder that several apps see counts for the one that writes to it. The agent measures this at most every 10 minutes, with the lowest priority.
 
@@ -293,7 +338,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 
 | Path | Content |
 | --- | --- |
-| `/var/lib/nodekeep/nodekeep.db` | Settings, sessions, runs, and history. Never a secret. |
+| `/var/lib/nodekeep/nodekeep.db` | Settings, sessions, devices, runs, and history. Never a secret. |
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |

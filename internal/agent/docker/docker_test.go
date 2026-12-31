@@ -206,6 +206,28 @@ func TestBridges(t *testing.T) {
 	}
 }
 
+// TestSubnets checks that only addresses of containers count, and none of the home network, which
+// a container can be a part of.
+func TestSubnets(t *testing.T) {
+	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"Id": "6fb431e7dc15aaaa", "Name": "photos", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.1/16"}, {"Subnet": "fd12::/64"}, {"Subnet": ""}]}},
+			{"Id": "05f7ace6f599bbbb", "Name": "tv", "Driver": "macvlan", "IPAM": {"Config": [{"Subnet": "192.168.1.0/24"}]}}, {"Id": "e7fd7a016b96cccc", "Name": "host", "Driver": "host", "IPAM": {"Config": null}}]`))
+	})), 0)
+	networks, err := client.Networks(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][]string{{"172.18.0.0/16", "fd12::/64"}, nil, nil} {
+		var got []string
+		for _, subnet := range networks[i].Subnets {
+			got = append(got, subnet.String())
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("subnets of %s = %v, want %v", networks[i].Name, got, want)
+		}
+	}
+}
+
 func TestFollowNetworks(t *testing.T) {
 	const many = 200
 	called, sent := make(chan struct{}, 2*many), make(chan struct{})
@@ -386,4 +408,46 @@ func TestWorks(t *testing.T) {
 	if (Container{State: "exited", Health: "none"}).Works() {
 		t.Error("a container that has ended works")
 	}
+}
+
+// TestImageBuiltHere checks that an image has a digest only if a registry can know it.
+func TestImageBuiltHere(t *testing.T) {
+	other := "sha256:" + strings.Repeat("d", 64)
+	for name, test := range map[string]struct {
+		digest, origin string
+		status         int
+		want           []string
+	}{
+		"built here":                  {imageID, `{"Build":[{"Ref":"x"}]}`, http.StatusOK, nil},
+		"built here, and pushed":      {imageID, `{"Build":[{"Ref":"x"}],"Pull":[{"Repository":"ghcr.io/example/photos"}]}`, http.StatusOK, []string{imageID}},
+		"from a registry":             {imageID, `{"Pull":[{"Repository":"ghcr.io/example/photos"}]}`, http.StatusOK, []string{imageID}},
+		"from nobody knows where":     {imageID, `null`, http.StatusOK, []string{imageID}},
+		"an engine that does not say": {imageID, ``, http.StatusBadRequest, []string{imageID}},
+		"another store for images":    {other, `{"Build":[{"Ref":"x"}]}`, http.StatusOK, []string{other}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"Id":%q,"RepoDigests":["ghcr.io/example/photos@%s"]}`, imageID, test.digest)
+			})), hostMB)
+			client.http.Transport = origins{client.http.Transport, test.status, `{"Identity":` + test.origin + `}`}
+			got, err := client.Image(t.Context(), imageID)
+			if err != nil || !slices.Equal(got.Digests, test.want) || len(got.Names) != len(test.want) {
+				t.Errorf("Image() = %+v, %v; want the digests %v", got, err, test.want)
+			}
+		})
+	}
+}
+
+// origins answers for the version of the API that knows where an image comes from.
+type origins struct {
+	http.RoundTripper
+	status int
+	body   string
+}
+
+func (o origins) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasPrefix(r.URL.Path, originVersion+"/") {
+		return o.RoundTripper.RoundTrip(r)
+	}
+	return &http.Response{StatusCode: o.status, Body: io.NopCloser(strings.NewReader(o.body)), Request: r}, nil
 }

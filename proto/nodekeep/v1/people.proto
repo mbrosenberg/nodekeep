@@ -32,12 +32,46 @@ message Person {
   // Whether this person cannot sign in.
   bool blocked = 6;
   repeated Passkey passkeys = 7;
+  // Those that are signed in, and those that nobody knows yet. The last sign-in comes first.
+  repeated Device devices = 8;
 }
 
 message Passkey {
   string id = 1;
   string name = 2;
   google.protobuf.Timestamp create_time = 3;
+}
+
+// Device is a browser with which somebody has signed in. Nodekeep recognizes it by a cookie.
+message Device {
+  string id = 1;
+  // Such as "Firefox on Windows". Empty if the browser has not said it.
+  string browser = 2;
+  // From where it has signed in the last time.
+  string address = 3;
+  Origin origin = 4;
+  google.protobuf.Timestamp sign_in_time = 5;
+  // Since when Nodekeep recognizes it. Absent if it was signed in before Nodekeep could do that.
+  google.protobuf.Timestamp first_time = 6;
+  // Whether it is signed in now. since_time is when the oldest of its sessions began.
+  bool signed_in = 7;
+  google.protobuf.Timestamp since_time = 8;
+  // When it was last used, to some minutes or, for apps, to some hours.
+  google.protobuf.Timestamp use_time = 9;
+  // Whether somebody still has to say that it was no stranger.
+  bool unknown = 10;
+  // Whether it is the one that asks.
+  bool own = 11;
+}
+
+// Origin is from where somebody reaches the node.
+enum Origin {
+  ORIGIN_UNSPECIFIED = 0;
+  ORIGIN_HOME = 1;
+  ORIGIN_VPN = 2;
+  ORIGIN_INTERNET = 3;
+  // Through a container or another program that passes on what others send, such as cloudflared.
+  ORIGIN_TUNNEL = 4;
 }
 
 // Group is a set of people who can open the same apps.
@@ -76,6 +110,21 @@ message RemovePasskey {
 // SignOutPerson ends all sessions of somebody, on every device.
 message SignOutPerson {
   string id = 1;
+}
+
+// SignOutSession ends all sessions of somebody on one device, also those for apps. A device that
+// nobody has accepted stays unknown.
+message SignOutSession {
+  string person_id = 1;
+  string device_id = 2;
+}
+
+// AcceptDevice says that a device belongs to the person who has signed in with it.
+message AcceptDevice {
+  string person_id = 1;
+  string device_id = 2;
+  // Takes that back.
+  bool unknown = 3;
 }
 
 message AddGroup {

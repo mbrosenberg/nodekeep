@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import { beforeEach, expect, test } from 'vitest'
-import { draftOf, forgetEntries, forgetSaved, isSavedBy, keepChanges, markSaved } from './draft'
+import { draftOf, forgetEntries, forgetSaved, isSavedBy, keepChanges, markSaved, moveSaved } from './draft'
 import { rememberPages } from './way-back'
 
 const start = { title: '', ports: '', route: { access: 'everyone', port: '80' } }
@@ -64,6 +64,16 @@ test('forgets the changes that a run has saved, but not newer ones', () => {
   forgetSaved('first')
   expect(draftOf(1, 'rule', start).title).toBe('Scanner')
   markSaved(1, 'rule', 'second')
+  forgetSaved('second')
+  expect(draftOf(1, 'rule', start)).toEqual(start)
+})
+
+test('keeps the changes for the next try of a run', () => {
+  open('/firewall/rule')
+  keepChanges(1, 'rule', start, { title: 'Printer' })
+  markSaved(1, 'rule', 'first')
+  moveSaved('first', 'second')
+  expect([isSavedBy('first'), isSavedBy('second')]).toEqual([false, true])
   forgetSaved('second')
   expect(draftOf(1, 'rule', start)).toEqual(start)
 })

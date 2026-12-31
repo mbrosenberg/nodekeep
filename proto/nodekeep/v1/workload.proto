@@ -42,6 +42,8 @@ message Workload {
   bool source_changed = 8;
   // Set while Nodekeep has not repaired it yet after an interrupted run.
   Interruption interruption = 10;
+  // Whether the problem is a disk that does not work. The page about the storage helps then.
+  bool waits_for_disk = 11;
 }
 
 // Interruption tells that a run about a workload has ended together with the agent, and that

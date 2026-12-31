@@ -29,11 +29,14 @@ export function dayOf(at: Timestamp, now = new Date()): string {
 /** Returns for example "3 Dec". */
 export const shortDay = (at: Timestamp) => shortDate.format(timestampDate(at))
 
-/** Returns for example "today 03:40". */
-export const when = (at: Timestamp) => {
+/** Returns the same for the middle of a sentence. */
+export const dayInText = (at: Timestamp) => {
   const name = dayOf(at)
-  return `${/day|Tom/.test(name) ? name.toLowerCase() : name} ${clock(at)}`
+  return /day|Tom/.test(name) ? name.toLowerCase() : name
 }
+
+/** Returns for example "today 03:40". */
+export const when = (at: Timestamp) => `${dayInText(at)} ${clock(at)}`
 
 export function duration(milliseconds: number): string {
   const total = Math.max(0, Math.round(milliseconds / 1000))

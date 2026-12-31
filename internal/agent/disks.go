@@ -6,11 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
@@ -27,12 +30,18 @@ const (
 	disksLock = "disks"
 	// kindDisk is a usedDisk, by its name.
 	kindDisk = "disk"
-	// factWaiting has the names of the containers that stand still because a disk is missing, by
-	// the name of the disk.
+	// factWaiting is a waiting, by the name of the disk.
 	factWaiting = "waiting"
-	// diskPause is how long Nodekeep waits before it tries again what has not worked.
-	diskPause = 10 * time.Minute
+	// mountPause and controlPause are how long Nodekeep waits before it tries again to mount a disk,
+	// and to start or stop a container.
+	mountPause   = 10 * time.Minute
+	controlPause = time.Minute
+	// lookPause is how often it looks who needs a disk that stays away.
+	lookPause = time.Minute
 )
+
+// diskLock keeps two runs from changing the same disk at once.
+func diskLock(name string) string { return "disk/" + name }
 
 // usedDisk is a disk that Nodekeep has put into use.
 type usedDisk struct {
@@ -48,26 +57,59 @@ func (d usedDisk) placed(name string) system.PlacedDisk {
 	return system.PlacedDisk{Name: name, UUID: d.UUID, FileSystem: d.FileSystem}
 }
 
-// diskWatch is what the agent remembers between two looks at the disks. Only HoldDisks uses it.
+// waiting are the containers that stand still because a disk does not work.
+type waiting struct {
+	Containers []string `json:"containers"`
+	// NotWith is the UUID of a disk with which they must not start, because it has taken the place
+	// of the one with their files.
+	NotWith string `json:"not_with,omitempty"`
+}
+
+// diskWatch is what the agent remembers between two looks at the disks.
 type diskWatch struct {
-	// states are those of the last look, and pauses are until when it leaves something alone.
+	// states are those of the last look. looked is when the agent has looked the last time who
+	// needs a disk, and free tells that nobody has used it then. All of them are by the name of
+	// the disk.
 	states map[string]system.DiskState
-	pauses map[string]time.Time
-	// started are the containers that it has started since their disk is back.
+	looked map[string]time.Time
+	free   map[string]bool
+	// pauses are until when it leaves something alone. started are the containers that it has
+	// started since their disk is back.
+	pauses  map[string]time.Time
 	started map[string]bool
+
+	mu sync.Mutex
+	// broken are the disks that the node could not mount. The pages read it too.
+	broken map[string]bool
 }
 
 // rests reports whether something has been tried a short while ago. If not, it counts as tried
 // now.
-func (w *diskWatch) rests(what string) bool {
+func (w *diskWatch) rests(what string, pause time.Duration) bool {
 	if time.Now().Before(w.pauses[what]) {
 		return true
 	}
-	w.pauses[what] = time.Now().Add(diskPause)
+	w.pauses[what] = time.Now().Add(pause)
 	return false
 }
 
+func (w *diskWatch) setBroken(name string, broken bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.broken == nil {
+		w.broken = map[string]bool{}
+	}
+	w.broken[name] = broken
+}
+
+func (w *diskWatch) isBroken(name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.broken[name]
+}
+
 func (s *service) registerDisks() {
+	s.Apps.Backups = s.backupFolders
 	s.Changes.Handle("use_disk", s.planUseDisk)
 	s.Changes.Handle("remove_disk", s.planRemoveDisk)
 }
@@ -76,56 +118,135 @@ func (s *service) usedDisks(ctx context.Context) (map[string]usedDisk, error) {
 	return store.LoadAll[usedDisk](ctx, s.Store, kindDisk)
 }
 
-// missingDisks returns the names of the disks that the node should have, but does not.
-func (s *service) missingDisks(ctx context.Context) ([]string, error) {
-	used, err := s.usedDisks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(slices.Sorted(maps.Keys(used)), func(name string) bool {
-		return s.System.DiskState(used[name].placed(name)) == system.DiskMounted
-	}), nil
+// diskTrouble is why a disk in use does not work.
+type diskTrouble struct {
+	// state ends a sentence about the disk, such as "is missing".
+	state, reason, advice string
+	// broken tells that the node could not mount it.
+	broken bool
 }
 
-// reservedDisks returns the disks that nobody may use or erase, as the settings say, each with
-// the reason.
-func (s *service) reservedDisks(ctx context.Context) (map[string]string, error) {
-	reserved := map[string]string{}
-	volumes, err := s.Docker.Volumes(ctx)
-	if err != nil {
-		return nil, err
+// troubleOf returns nil if a disk works.
+func (s *service) troubleOf(ctx context.Context, name string, disk usedDisk) *diskTrouble {
+	switch s.System.DiskState(ctx, disk.placed(name)) {
+	case system.DiskMissing:
+		return &diskTrouble{state: "is missing", reason: "It is not connected.", advice: "Connect it again."}
+	case system.DiskChecking:
+		const reason = "The node checks its file system, which can take hours."
+		return &diskTrouble{state: "is not ready yet", reason: reason, advice: reason}
+	case system.DiskConnected:
+		if s.diskWatch.isBroken(name) {
+			const reason = "The node cannot mount it. Its file system may be damaged."
+			return &diskTrouble{state: "does not work", reason: reason, advice: reason + " Fix it on the page Storage.", broken: true}
+		}
+		const reason = "The node mounts it as soon as nothing uses its folder any more."
+		return &diskTrouble{state: "is not ready yet", reason: reason, advice: reason}
+	case system.DiskMounted:
 	}
-	for _, volume := range volumes {
+	return nil
+}
+
+// holdings is who has files where on the node, at one moment.
+type holdings struct {
+	apps    map[string]apps.App
+	volumes []docker.Volume
+	users   []folderUser
+	disks   map[string]usedDisk
+	places  backupPlaces // without what opens them
+}
+
+func (s *service) holdings(ctx context.Context) (h holdings, err error) {
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return h, err
+	}
+	if h.volumes, err = s.Docker.Volumes(ctx); err != nil {
+		return h, err
+	}
+	if h.apps, err = s.Apps.All(ctx); err != nil {
+		return h, err
+	}
+	if h.disks, err = s.usedDisks(ctx); err != nil {
+		return h, err
+	}
+	h.users = folderUsers(containers, h.volumes, h.apps)
+	h.places, err = s.backupTargets(ctx)
+	return h, err
+}
+
+// reserved returns the disks that nobody may use or erase, as the settings say, each with the
+// reason.
+func (h holdings) reserved() map[string]string {
+	reserved := map[string]string{}
+	for _, volume := range h.volumes {
 		if volume.Device != "" {
 			reserved[volume.Device] = "The volume " + volume.Name + " of Docker is on it."
 		}
 	}
-	places, err := s.backupPlaces(ctx)
+	for _, target := range h.places.all() {
+		if target.Folder != nil && target.Folder.Disk != "" {
+			reserved[target.Folder.Disk] = "The backups go to it."
+		}
+	}
+	for name, disk := range h.disks {
+		reserved[disk.UUID] = "It is the disk " + name + " already."
+	}
+	return reserved
+}
+
+// reservedDisks returns them as they are now.
+func (s *service) reservedDisks(ctx context.Context) (map[string]string, error) {
+	h, err := s.holdings(ctx)
+	return h.reserved(), err
+}
+
+// backupFolder returns where on the node a place of the backups is, and the name of the disk in
+// use that it is on. Both can be empty.
+func backupFolder(target backup.Target, used map[string]usedDisk) (folder, disk string) {
+	if target.Folder == nil {
+		return "", ""
+	}
+	for name, one := range used {
+		if one.UUID == target.Folder.Disk {
+			return path.Join(system.DiskFolder(name), target.Folder.Path), name
+		}
+		if target.Folder.Disk == "" && host.Within(target.Folder.Path, system.DiskFolder(name)) {
+			return target.Folder.Path, name
+		}
+	}
+	if target.Folder.Disk != "" { // The node mounts it only for a backup.
+		return "", ""
+	}
+	return target.Folder.Path, ""
+}
+
+// backupFolders returns the folders of the node with the backups. Those on a disk in use are
+// closed for the apps.
+func (s *service) backupFolders(ctx context.Context) ([]apps.BackupFolder, error) {
+	places, err := s.backupTargets(ctx)
 	if err != nil {
 		return nil, err
-	}
-	for _, place := range places.disks() {
-		reserved[place] = "The backups go to it."
 	}
 	used, err := s.usedDisks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for name, disk := range used {
-		reserved[disk.UUID] = "It is the disk " + name + " already."
-	}
-	return reserved, nil
-}
-
-// disks returns the UUIDs of the disks with backups.
-func (p backupPlaces) disks() []string {
-	var disks []string
-	for _, target := range []*backup.Target{p.first, p.second} {
-		if target != nil && target.Folder != nil && target.Folder.Disk != "" {
-			disks = append(disks, target.Folder.Disk)
+	var folders []apps.BackupFolder
+	for _, target := range places.all() {
+		if folder, disk := backupFolder(*target, used); folder != "" {
+			folders = append(folders, apps.BackupFolder{Path: folder, Closed: disk != ""})
 		}
 	}
-	return disks
+	return folders, nil
+}
+
+// withApps reports whether a place of the backups is on the same disk as the data of an app.
+func (h holdings) withApps(target backup.Target) bool {
+	_, disk := backupFolder(target, h.disks)
+	if disk == "" {
+		return target.WithApps()
+	}
+	return slices.ContainsFunc(h.users, func(user folderUser) bool { return user.app != "" && user.isOn(disk) })
 }
 
 // folderUser is somebody who has files in a folder of the node.
@@ -139,20 +260,11 @@ type folderUser struct {
 	reads bool
 }
 
+// isOn reports whether the folder is on a disk that Nodekeep has put into use.
+func (u folderUser) isOn(disk string) bool { return host.Within(u.folder, system.DiskFolder(disk)) }
+
 // folderUsers returns who uses which folders of the node, through a folder or a volume.
-func (s *service) folderUsers(ctx context.Context) ([]folderUser, error) {
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	volumes, err := s.Docker.Volumes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, err
-	}
+func folderUsers(containers []docker.Container, volumes []docker.Volume, all map[string]apps.App) []folderUser {
 	var users []folderUser
 	for _, container := range containers {
 		user := folderUser{title: container.Name, container: container}
@@ -194,7 +306,7 @@ func (s *service) folderUsers(ctx context.Context) ([]folderUser, error) {
 			users = append(users, user)
 		}
 	}
-	return users, nil
+	return users
 }
 
 func stacksOf(containers []docker.Container) []string {
@@ -205,36 +317,85 @@ func stacksOf(containers []docker.Container) []string {
 	return stacks
 }
 
-// usersOfDisk returns the titles of what has files on a disk that Nodekeep has put into use.
-func (s *service) usersOfDisk(ctx context.Context, name string) ([]string, error) {
-	users, err := s.folderUsers(ctx)
+// checkBackupFolder refuses a place for backups that an app can change: whoever takes over the app
+// could delete them, or lead them somewhere else. That is so only on a disk in use, where the user
+// can choose another folder right away. Elsewhere, it returns a warning.
+func (h holdings) checkBackupFolder(target backup.Target) (warning string, err error) {
+	folder, disk := backupFolder(target, h.disks)
+	if folder == "" {
+		return "", nil
+	}
+	for _, user := range h.users {
+		// Whoever has all of the node can change everything, wherever it is.
+		if user.reads || user.folder == "/" || !host.Within(user.folder, folder) && !host.Within(folder, user.folder) {
+			continue
+		}
+		if disk != "" {
+			return "", fault.Newf("%s can change files in %s. Choose a folder for the backups that no app uses.", text.Capitalize(user.title), user.folder)
+		}
+		warning = text.Capitalize(user.title) + " can change files in " + user.folder + ", so also the backups."
+	}
+	return warning, nil
+}
+
+// warnOfBackups warns if an app starts to put its files on the disk that has the only backups.
+func (s *service) warnOfBackups(ctx context.Context, definition apps.Definition) ([]string, error) {
+	h, err := s.holdings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	folder := system.DiskFolder(name)
+	places, known, on := h.places.all(), true, ""
+	for _, target := range places {
+		_, disk := backupFolder(*target, h.disks)
+		if disk == "" || !slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, system.DiskFolder(disk)) }) {
+			return nil, nil
+		}
+		known, on = known && h.withApps(*target), disk
+	}
+	if len(places) == 0 || known { // The page about the backups says it as long as it is so.
+		return nil, nil
+	}
+	return []string{"The backups are only on the disk " + on + ", where the files of the app go too. If the disk breaks, both are gone."}, nil
+}
+
+// titlesOn returns the titles of what has files on a disk.
+func (h holdings) titlesOn(disk string) []string {
 	var titles []string
-	for _, user := range users {
-		if host.Within(user.folder, folder) {
+	for _, user := range h.users {
+		if user.isOn(disk) {
 			titles = append(titles, user.title)
 		}
 	}
-	// An app can have no container right now, and get one with its next start.
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, app := range all {
-		if namesFolder(app.Compose, folder) {
+	slices.Sort(titles)
+	return slices.Compact(titles)
+}
+
+// usersOfDisk returns the titles of all that needs a disk, also of apps that have no container
+// right now, and get one with their next start.
+func (s *service) usersOfDisk(ctx context.Context, h holdings, disk string) []string {
+	titles := h.titlesOn(disk)
+	for _, name := range slices.Sorted(maps.Keys(h.apps)) {
+		if app := h.apps[name]; !slices.Contains(titles, app.Title) && s.needsFolder(ctx, name, app, system.DiskFolder(disk)) {
 			titles = append(titles, app.Title)
 		}
 	}
-	slices.Sort(titles)
-	return slices.Compact(titles), nil
+	return titles
 }
 
-// namesFolder reports whether a Compose file names a folder, or something in it.
+// needsFolder reports whether the Compose file of an app gives it a folder of the node, or
+// something in it.
+func (s *service) needsFolder(ctx context.Context, name string, app apps.App, folder string) bool {
+	definition, err := s.Apps.Definition(ctx, name, app)
+	if err != nil { // For example because OpenBao does not answer.
+		return namesFolder(app.Compose, folder)
+	}
+	return slices.ContainsFunc(definition.Paths, func(path string) bool { return host.Within(path, folder) })
+}
+
+// namesFolder reports whether a Compose file that nobody can read names a folder of the node, or
+// something in it. The folder of a container comes after a colon.
 func namesFolder(compose, folder string) bool {
-	named := regexp.MustCompile(regexp.QuoteMeta(folder) + `($|[^a-z0-9-])`)
+	named := regexp.MustCompile(`(^|[\s"'=,\[])` + regexp.QuoteMeta(folder) + `($|[\s"',:/\]])`)
 	for line := range strings.Lines(compose) {
 		if code, _, _ := strings.Cut(line, "#"); named.MatchString(strings.TrimSpace(code)) {
 			return true
@@ -243,8 +404,8 @@ func namesFolder(compose, folder string) bool {
 	return false
 }
 
-func diskPlan(title string) *change.Plan {
-	return &change.Plan{Title: title, Locks: []string{disksLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_WORKLOADS}}
+func diskPlan(title, name string) *change.Plan {
+	return &change.Plan{Title: title, Subject: name, Locks: []string{disksLock, diskLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_WORKLOADS}}
 }
 
 func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -252,25 +413,33 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 	if err := system.CheckDiskName(name); err != nil {
 		return nil, err
 	}
+	h, err := s.holdings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	old, inUse := h.disks[name]
+	if keep := c.GetUseDisk().GetKeep(); inUse && keep == old.UUID {
+		return s.planRepairDisk(ctx, name, old)
+	}
 	free := func(ctx context.Context) error {
 		used, err := s.usedDisks(ctx)
 		if err != nil {
 			return err
 		}
-		if _, ok := used[name]; ok {
+		now, taken := used[name]
+		if taken && (now != old || s.System.DiskState(ctx, now.placed(name)) != system.DiskMissing) {
 			return fault.Newf("There is a disk with the name %s already. Choose another name.", name)
+		}
+		if taken { // The new disk takes its place.
+			return nil
 		}
 		return s.System.CheckDiskFolder(name)
 	}
 	if err := free(ctx); err != nil {
 		return nil, err
 	}
-	reserved, err := s.reservedDisks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	plan := diskPlan("")
-	plan.Subject = name
+	reserved := h.reserved()
+	plan := diskPlan("", name)
 	plan.Summary = "The disk is at " + system.DiskFolder(name) + ", also after each restart of the node."
 	var used usedDisk
 	there := func(context.Context) error { return nil } // The step that erases a disk looks itself.
@@ -286,17 +455,11 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 			return nil, fault.New("Choose ext4, btrfs, or xfs.")
 		}
 		used = usedDisk{FileSystem: kind, Title: disk.Title, Model: disk.Model, Size: disk.Size}
-		plan.Title, plan.Final = "Erase the "+inSentence(disk.Title)+", and use it as "+name, true
+		plan.Title, plan.Final = "Erase the "+text.Uncapitalize(disk.Title)+", and use it as "+name, true
 		plan.Differences = differences([3]string{"Content", contentOf(disk.Parts), "Empty, " + kind}, [3]string{"Folder", "", system.DiskFolder(name)})
 		plan.Warnings = []string{"This is the " + describeDisk(disk) + ".", "On it now: " + contentOf(disk.Parts) + ". Everything on it is gone then, and nobody can bring it back."}
-		missing, err := s.Packages.Missing(ctx, tools)
-		if err != nil {
+		if err := s.addTools(ctx, plan, tools); err != nil {
 			return nil, err
-		}
-		if len(missing) > 0 {
-			plan.Steps = append(plan.Steps, change.Step{Title: "Install " + strings.Join(missing, " and "), Do: func(ctx context.Context, run *change.Run) error {
-				return s.Packages.Install(ctx, run.Log, missing...)
-			}})
 		}
 		plan.Steps = append(plan.Steps, change.Step{Title: "Erase the disk", Do: func(ctx context.Context, run *change.Run) error {
 			// Somebody may have chosen it for backups since the plan.
@@ -313,13 +476,15 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 			return nil, err
 		}
 		used = usedDisk{UUID: part.UUID, FileSystem: part.FileSystem, Title: disk.Title, Model: disk.Model, Size: part.Size}
-		plan.Title = "Use the " + inSentence(disk.Title) + " as " + name
+		plan.Title = "Use the " + text.Uncapitalize(disk.Title) + " as " + name
 		plan.Differences = differences([3]string{"Folder", "", system.DiskFolder(name)})
 		plan.Lines = []string{"Disk: " + describeDisk(disk), "On it: " + contentOf([]system.Part{part})}
 		if part.FileSystem == "exfat" {
 			plan.Warnings = []string{"The file system exfat knows no owners. Everything on this disk belongs to root, so an app that runs as another user can only read it."}
 		}
-		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveDisk{RemoveDisk: &nodekeepv1.RemoveDisk{Name: name}}}
+		if !inUse {
+			plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveDisk{RemoveDisk: &nodekeepv1.RemoveDisk{Name: name}}}
+		}
 		there = func(ctx context.Context) error {
 			reserved, err := s.reservedDisks(ctx)
 			if err == nil {
@@ -330,17 +495,114 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 	default:
 		return nil, fault.New("Choose whether to erase the disk, or to keep what is on it.")
 	}
-	plan.Steps = append(plan.Steps, change.Step{Title: "Mount it at " + system.DiskFolder(name), Do: func(ctx context.Context, _ *change.Run) error {
-		// With this, a disk is in use, also if the agent ends right now. HoldDisks does the rest then.
-		if err := store.Save(ctx, s.Store, user.Actor(), kindDisk, name, used); err != nil {
-			return err
+	if inUse {
+		plan.Warnings = append(plan.Warnings, h.warnOfReplacement(name)...)
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Mount it at " + system.DiskFolder(name), Do: func(ctx context.Context, run *change.Run) error {
+		err := s.takeDisk(ctx, user, name, used, old)
+		if errors.Is(err, system.ErrChecking) {
+			run.Warn(system.ErrChecking.Error() + " After that, the disk is ready by itself.")
+			return nil
 		}
-		if err := s.System.Mount(ctx, used.placed(name)); err != nil {
-			return errors.Join(err, s.forgetDisk(context.WithoutCancel(ctx), user, name, used))
-		}
-		return nil
+		return err
 	}})
 	plan.Expect(func(ctx context.Context) error { return errors.Join(free(ctx), there(ctx)) })
+	return plan, nil
+}
+
+// addTools adds a step that installs the packages that are not there yet.
+func (s *service) addTools(ctx context.Context, plan *change.Plan, tools []string) error {
+	missing, err := s.Packages.Missing(ctx, tools)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	plan.Steps = append(plan.Steps, change.Step{Title: "Install " + strings.Join(missing, " and "), Do: func(ctx context.Context, run *change.Run) error {
+		return s.Packages.Install(ctx, run.Log, missing...)
+	}})
+	return nil
+}
+
+// warnOfReplacement says what it means that another disk takes the place of a missing one.
+func (h holdings) warnOfReplacement(name string) []string {
+	old := h.disks[name]
+	warnings := []string{"It takes the place of the missing disk " + name + ", the " + strings.TrimSpace(text.Uncapitalize(old.Title)+" "+old.Model) + " with " + text.Size(old.Size) + "."}
+	if titles := h.titlesOn(name); len(titles) > 0 {
+		warnings = append(warnings, "What needs its files stays stopped: "+text.List(titles)+". Restore the backups next. If the new disk has the files already, start it.")
+	}
+	for _, target := range h.places.all() {
+		if target.Folder != nil && target.Folder.Disk == old.UUID {
+			warnings = append(warnings, "Backups went to the missing disk too. Choose another place for them.")
+		}
+	}
+	return warnings
+}
+
+// takeDisk puts a disk into use. If there is an old one with the name, it takes its place.
+func (s *service) takeDisk(ctx context.Context, user store.User, name string, disk, old usedDisk) error {
+	replaces := old != usedDisk{}
+	if replaces {
+		// Whatever has its files on the old disk must not start with this one, also if the agent ends
+		// right now.
+		if err := s.keepStopped(ctx, name, disk.UUID); err != nil {
+			return err
+		}
+	}
+	// With this, a disk is in use, also if the agent ends right now. HoldDisks does the rest then.
+	err := store.Save(ctx, s.Store, user.Actor(), kindDisk, name, disk)
+	if err == nil && replaces {
+		err = s.System.Unmount(ctx, old.placed(name))
+	}
+	if err == nil {
+		err = s.System.Mount(ctx, disk.placed(name))
+	}
+	if err == nil || errors.Is(err, system.ErrChecking) {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	if !replaces {
+		return errors.Join(err, s.forgetDisk(ctx, user, name, disk))
+	}
+	return errors.Join(err, s.System.Unmount(ctx, disk.placed(name)), store.Save(ctx, s.Store, user.Actor(), kindDisk, name, old), s.keepStopped(ctx, name, ""), s.System.Guard(ctx, old.placed(name)))
+}
+
+// keepStopped notes that nothing starts by itself with a disk that takes the place of another one.
+func (s *service) keepStopped(ctx context.Context, name, uuid string) error {
+	fact, err := store.OptionalFact[waiting](ctx, s.Store, factWaiting, name)
+	if err != nil {
+		return err
+	}
+	fact.NotWith = uuid
+	return s.Store.SaveFact(ctx, factWaiting, name, fact)
+}
+
+// planRepairDisk plans to repair a disk in use that the node cannot mount.
+func (s *service) planRepairDisk(ctx context.Context, name string, disk usedDisk) (*change.Plan, error) {
+	broken := func(ctx context.Context) error {
+		switch s.System.DiskState(ctx, disk.placed(name)) {
+		case system.DiskMissing:
+			return fault.Newf("The disk %s is not connected.", name)
+		case system.DiskChecking:
+			return system.ErrChecking
+		case system.DiskMounted:
+			return change.Nothing("The disk " + name + " works.")
+		case system.DiskConnected:
+		}
+		return nil
+	}
+	if err := broken(ctx); err != nil {
+		return nil, err
+	}
+	plan := diskPlan("Fix the disk "+name, name)
+	plan.Locks = []string{diskLock(name)} // The other disks need not wait for hours.
+	plan.Summary = "The disk " + name + " works again."
+	plan.Warnings = []string{"What is damaged can get lost, or end up in the folder lost+found. If this disk has the only copy of something, copy the whole disk first.", "This can take hours on a large disk."}
+	if err := s.addTools(ctx, plan, system.RepairTools(disk.FileSystem)); err != nil {
+		return nil, err
+	}
+	plan.Steps = append(plan.Steps,
+		change.Step{Title: "Repair its file system", Check: broken, Do: func(ctx context.Context, _ *change.Run) error { return s.System.Repair(ctx, disk.placed(name)) }},
+		change.Step{Title: "Mount it at " + system.DiskFolder(name), Do: func(ctx context.Context, _ *change.Run) error { return s.System.Mount(ctx, disk.placed(name)) }},
+	)
 	return plan, nil
 }
 
@@ -354,19 +616,11 @@ func (s *service) forgetDisk(ctx context.Context, user store.User, name string, 
 
 // describeDisk says which disk a plan means, so that nobody takes it for another one.
 func describeDisk(disk system.Disk) string {
-	about := strings.TrimSpace(inSentence(disk.Title)+" "+disk.Model) + ", " + text.Size(disk.Size)
+	about := strings.TrimSpace(text.Uncapitalize(disk.Title)+" "+disk.Model) + ", " + text.Size(disk.Size)
 	if disk.Serial != "" {
 		return about + ", with the serial number " + disk.Serial
 	}
 	return about + ", which has no serial number"
-}
-
-// inSentence makes "Hard disk" small. "USB disk" and "SSD" stay as they are.
-func inSentence(title string) string {
-	if len(title) > 1 && title[1] >= 'a' {
-		return strings.ToLower(title[:1]) + title[1:]
-	}
-	return title
 }
 
 // contentOf describes what is on a disk.
@@ -393,30 +647,23 @@ func contentOf(parts []system.Part) string {
 func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	name := c.GetRemoveDisk().GetName()
 	unused := func(ctx context.Context) (usedDisk, error) {
-		disk, _, err := store.Load[usedDisk](ctx, s.Store, kindDisk, name)
-		if errors.Is(err, store.ErrNotFound) {
-			return disk, fault.Missing("There is no disk named %s.", name)
-		} else if err != nil {
-			return disk, err
-		}
-		titles, err := s.usersOfDisk(ctx, name)
+		h, err := s.holdings(ctx)
 		if err != nil {
-			return disk, err
+			return usedDisk{}, err
 		}
-		if len(titles) == 1 {
+		disk, ok := h.disks[name]
+		if !ok {
+			return disk, fault.Missing("There is no disk named %s.", name)
+		}
+		if titles := s.usersOfDisk(ctx, h, name); len(titles) == 1 {
 			return disk, fault.Newf("%s uses this disk. Take the folder out of its compose.yaml first, or remove it.", titles[0])
 		} else if len(titles) > 1 {
-			return disk, fault.Newf("%s use this disk. Take the folders out of their compose.yaml first, or remove them.", strings.Join(titles, " and "))
+			return disk, fault.Newf("%s use this disk. Take the folders out of their compose.yaml first, or remove them.", text.List(titles))
 		}
-		places, err := s.backupPlaces(ctx)
-		if err != nil {
-			return disk, err
-		}
-		inside := func(target *backup.Target) bool {
-			return target != nil && target.Folder != nil && target.Folder.Disk == "" && host.Within(target.Folder.Path, system.DiskFolder(name))
-		}
-		if slices.Contains(places.disks(), disk.UUID) || inside(places.first) || inside(places.second) {
-			return disk, fault.New("The backups go to this disk. Choose another place for them first.")
+		for _, target := range h.places.all() {
+			if _, on := backupFolder(*target, h.disks); on == name {
+				return disk, fault.New("The backups go to this disk. Choose another place for them first.")
+			}
 		}
 		return disk, nil
 	}
@@ -424,8 +671,7 @@ func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodeke
 	if err != nil {
 		return nil, err
 	}
-	plan := diskPlan("Remove the disk " + name)
-	plan.Subject = name
+	plan := diskPlan("Remove the disk "+name, name)
 	plan.Summary = "The node does not use the disk any more. Its files stay on it."
 	plan.Differences = differences([3]string{"Folder", system.DiskFolder(name), ""})
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_UseDisk{UseDisk: &nodekeepv1.UseDisk{Name: name, Content: &nodekeepv1.UseDisk_Keep{Keep: disk.UUID}}}}
@@ -443,60 +689,6 @@ func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodeke
 	return plan, nil
 }
 
-// HoldDisks mounts the disks in use that are there again, and keeps everything out of the
-// folders of those that are missing.
-func (s *service) HoldDisks(ctx context.Context) error {
-	used, err := s.usedDisks(ctx)
-	if err != nil || len(used) == 0 || s.Changes.Locked(disksLock) {
-		return err
-	}
-	watch := &s.diskWatch
-	if watch.states == nil {
-		watch.states, watch.pauses, watch.started = map[string]system.DiskState{}, map[string]time.Time{}, map[string]bool{}
-	}
-	var problems []error
-	for _, name := range slices.Sorted(maps.Keys(used)) {
-		disk := used[name].placed(name)
-		state, held := s.System.DiskState(disk), true
-		if state != system.DiskMounted {
-			// Those that Docker could not start have to start later too.
-			err := s.holdUsers(ctx, name)
-			problems, held = append(problems, err), err == nil
-		}
-		if before, known := watch.states[name]; known && before != state {
-			// Whatever has not worked before may work now, and what has started may stand still.
-			clear(watch.pauses)
-			clear(watch.started)
-		}
-		switch state {
-		case system.DiskMissing:
-			problems = append(problems, s.System.Guard(ctx, disk))
-		case system.DiskConnected:
-			// Once the disk is mounted, nothing tells any more who has waited for it.
-			if !held || watch.rests("mount "+name) {
-				problems = append(problems, s.System.Guard(ctx, disk))
-				break
-			}
-			if err := s.System.Mount(ctx, disk); err != nil {
-				problems = append(problems, err)
-				break
-			}
-			slog.Info("a disk is back", "disk", name)
-			state = system.DiskMounted
-		case system.DiskMounted:
-		}
-		if state == system.DiskMounted {
-			problems = append(problems, s.releaseUsers(ctx, name))
-		}
-		if watch.states[name] != state {
-			s.Events.Publish(nodekeepv1.Topic_TOPIC_NODE)
-			s.Events.Publish(nodekeepv1.Topic_TOPIC_WORKLOADS)
-		}
-		watch.states[name] = state
-	}
-	return errors.Join(problems...)
-}
-
 // adoptDisks mounts the disks of another node, before an app looks for its files there.
 func (s *service) adoptDisks(ctx context.Context, run *change.Run) error {
 	used, err := s.usedDisks(ctx)
@@ -504,172 +696,16 @@ func (s *service) adoptDisks(ctx context.Context, run *change.Run) error {
 		return err
 	}
 	for _, name := range slices.Sorted(maps.Keys(used)) {
-		if err := s.System.Mount(ctx, used[name].placed(name)); err != nil {
-			run.Warn("The disk " + name + " is not here yet, and what needs it does not start. " + text.Sentence(err.Error()))
-		} else {
-			run.Log(system.DiskFolder(name))
-		}
-		if err := s.System.Guard(ctx, used[name].placed(name)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// holdUsers stops the containers with files on a missing disk, and notes them together with
-// those that Docker could not start without it.
-func (s *service) holdUsers(ctx context.Context, name string) error {
-	users, err := s.folderUsers(ctx)
-	if err != nil {
-		return err
-	}
-	waiting, err := store.OptionalFact[[]string](ctx, s.Store, factWaiting, name)
-	if err != nil {
-		return err
-	}
-	known := len(waiting)
-	running := map[string][]string{} // by app
-	for _, user := range users {
-		container := user.container
-		if container.ID == "" || !host.Within(user.folder, system.DiskFolder(name)) || slices.Contains(waiting, container.Name) && !runs(container) {
+		disk := used[name].placed(name)
+		err := s.System.Mount(ctx, disk)
+		if err == nil {
+			run.Log(disk.Folder())
 			continue
 		}
-		if runs(container) {
-			if !slices.Contains(running[user.app], container.Name) {
-				running[user.app] = append(running[user.app], container.Name)
-			}
-		} else if detail, err := s.Docker.Inspect(ctx, container.ID); err != nil || detail.Error == "" {
-			continue // Somebody has stopped it, or it has done its job.
-		}
-		if !slices.Contains(waiting, container.Name) {
-			waiting = append(waiting, container.Name)
+		run.Warn("The disk " + name + " is not here yet, and what needs it does not start. " + text.Sentence(err.Error()))
+		if err := s.System.Guard(ctx, disk); err != nil && ctx.Err() == nil {
+			slog.Error("cannot keep everything out of the folder of a missing disk", "disk", name, "error", err)
 		}
 	}
-	if len(waiting) > known { // Before they stop, so that no interruption can lose them.
-		if err := s.Store.SaveFact(ctx, factWaiting, name, waiting); err != nil {
-			return err
-		}
-	}
-	return s.controlUsers(ctx, running, false)
-}
-
-// releaseUsers starts what stands still because of a disk that is there again.
-func (s *service) releaseUsers(ctx context.Context, name string) error {
-	waiting, err := store.OptionalFact[[]string](ctx, s.Store, factWaiting, name)
-	if err != nil || len(waiting) == 0 {
-		return err
-	}
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return err
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return err
-	}
-	stopped, done := map[string][]string{}, true // by app
-	for _, container := range containers {
-		if !slices.Contains(waiting, container.Name) {
-			continue
-		}
-		if s.Changes.Locked(containerLocks([]docker.Container{container})...) { // Such as one that still stops.
-			done = false
-			continue
-		}
-		// One that does not run although it was started has another problem, of which Docker knows.
-		if runs(container) || s.diskWatch.started[container.Name] {
-			continue
-		}
-		done = false
-		app := container.Stack
-		if _, ok := all[app]; !ok {
-			app = ""
-		}
-		stopped[app] = append(stopped[app], container.Name)
-	}
-	if done {
-		clear(s.diskWatch.started)
-		return s.Store.RemoveFact(ctx, factWaiting, name)
-	}
-	return s.controlUsers(ctx, stopped, true)
-}
-
-// controlUsers starts or stops containers of apps, and of nobody. What another run is changing
-// right now has its turn later.
-func (s *service) controlUsers(ctx context.Context, containers map[string][]string, start bool) error {
-	var problems []error
-	control := func(target *nodekeepv1.WorkloadTarget, names []string) {
-		wanted, pause := &nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: target}}, "stop "+names[0]
-		if start {
-			wanted, pause = &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: target}}, "start "+names[0]
-		}
-		if s.diskWatch.rests(pause) {
-			return
-		}
-		err := s.Changes.Repair(ctx, wanted)
-		switch {
-		case change.Busy(err):
-			delete(s.diskWatch.pauses, pause)
-			return
-		case err == nil && start:
-			for _, name := range names {
-				s.diskWatch.started[name] = true
-			}
-		}
-		problems = append(problems, err)
-	}
-	for _, app := range slices.Sorted(maps.Keys(containers)) {
-		if app != "" {
-			control(&nodekeepv1.WorkloadTarget{Workload: app, Containers: containers[app]}, containers[app])
-			continue
-		}
-		for _, name := range containers[app] {
-			control(&nodekeepv1.WorkloadTarget{Container: name}, []string{name})
-		}
-	}
-	return errors.Join(problems...)
-}
-
-// markMissing tells the containers that need a missing disk apart, and which of them wait for
-// it.
-func (s *service) markMissing(ctx context.Context, containers []docker.Container) error {
-	names, err := s.missingDisks(ctx)
-	if err != nil || len(names) == 0 {
-		return err
-	}
-	volumes, err := s.Docker.Volumes(ctx)
-	if err != nil {
-		return err
-	}
-	devices := map[string]string{} // by volume
-	for _, volume := range volumes {
-		devices[volume.Name] = volume.Device
-	}
-	for _, name := range names {
-		waiting, err := store.OptionalFact[[]string](ctx, s.Store, factWaiting, name)
-		if err != nil {
-			return err
-		}
-		for i, container := range containers {
-			folders := slices.Concat(container.Folders, container.ReadFolders)
-			for _, volume := range container.Volumes {
-				folders = append(folders, devices[volume])
-			}
-			if slices.ContainsFunc(folders, func(folder string) bool { return folder != "" && host.Within(folder, system.DiskFolder(name)) }) {
-				containers[i].MissingDisk = name
-				containers[i].Failed = container.Failed || slices.Contains(waiting, container.Name)
-			}
-		}
-	}
-	return nil
-}
-
-// needsDisks says why containers cannot start, if they need a disk that is missing.
-func needsDisks(containers []docker.Container) error {
-	for _, container := range containers {
-		if container.MissingDisk != "" {
-			return fault.Newf("%s needs the disk %s, which is missing. Connect the disk first. Nodekeep then starts what waits for it.", container.Name, container.MissingDisk)
-		}
-	}
-	return nil
+	return ctx.Err()
 }

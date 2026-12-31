@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,6 +46,8 @@ type Identity struct {
 	People *People
 	// Change may alter the claims of a token before it is signed.
 	Change func(claims map[string]any)
+	// Nodekeep answers at the paths of nodekeep-server, which Traefik leads there.
+	Nodekeep http.Handler
 
 	key   *rsa.PrivateKey
 	mu    sync.Mutex
@@ -78,6 +81,10 @@ func (i *Identity) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply := func(value any) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(value)
+	}
+	if strings.HasPrefix(r.URL.Path, "/.nodekeep/") {
+		i.Nodekeep.ServeHTTP(w, r)
+		return
 	}
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":
@@ -152,7 +159,7 @@ func (i *Identity) Token(person Person, nonce string) string {
 func (i *Identity) token(client string, person Person, nonce string) string {
 	now := time.Now().Unix()
 	claims := map[string]any{
-		"iss": i.URL, "aud": client, "sub": person.Subject, "iat": now, "exp": now + 300, "auth_time": now, "nonce": nonce, "amr": []string{"phr"},
+		"iss": i.URL, "aud": client, "sub": person.Subject, "iat": now, "exp": now + 300, "auth_time": now, "nonce": nonce, "sid": i.People.signIn(person.Subject), "amr": []string{"phr"},
 		"name": person.Name, "preferred_username": person.Username, "email": person.Email, "groups": person.Groups,
 	}
 	if i.Change != nil {

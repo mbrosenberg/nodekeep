@@ -5,6 +5,7 @@ set -euo pipefail
 
 readonly files=/root/nodekeep domain=home.example.test
 failures=0
+at_home=()
 
 # expect NAME COMMAND...: the command must succeed. The test continues if it does not.
 expect() {
@@ -38,13 +39,39 @@ within() {
   done
 }
 
+# Prints the address that the node has in its network.
+node_address() { ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
+
+# Runs a command as a visitor from an address: visits ADDRESS COMMAND... The visitor lives in
+# a network of its own, next to the node.
+visits() {
+  local address=$1 gateway=${1%.*}.1 status=0
+  shift
+  ip netns add visitor
+  ip link add nodekeep-test type veth peer name eth0 netns visitor
+  ip address add "$gateway/24" dev nodekeep-test
+  ip link set nodekeep-test up
+  ip -n visitor address add "$address/24" dev eth0
+  ip -n visitor link set eth0 up
+  ip -n visitor route add default via "$gateway"
+  ip netns exec visitor "$@" || status=$?
+  ip netns delete visitor
+  while ip link show nodekeep-test >/dev/null 2>&1; do sleep 0.1; done
+  return "$status"
+}
+
 # Prints the status of a page behind Traefik: page HOST PATH [CURL_OPTION...]. The
 # certificate is not valid, because no authority can verify the domain.
 page() {
   local host=$1 path=$2
   shift 2
-  curl --silent --insecure --noproxy '*' --max-time 10 --output /dev/null --write-out '%{http_code}' \
-    --resolve "$host:443:127.0.0.1" "$@" "https://$host$path"
+  "${at_home[@]}" curl --silent --insecure --noproxy '*' --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --resolve "$host:443:$(node_address)" "$@" "https://$host$path"
+}
+# The same for a device at home.
+page_at_home() {
+  local -a at_home=(visits 10.99.0.2)
+  page "$@"
 }
 # Prints the health of a container, or its state if it has no health check.
 health() { docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1"; }
@@ -267,6 +294,11 @@ disk_used() {
   expect "The files are the same" cmp "$first" <(head -n 1 "$file")
 }
 
+# Leaves a program with its folder on the second disk. Nothing can then unmount the disk when it goes.
+disk_open() {
+  systemd-run --quiet --unit=nodekeep-test-open --working-directory=/srv/media sleep infinity
+}
+
 # What must be true while the second disk is gone.
 disk_missing() {
   # shellcheck disable=SC2016 # The other shell does it.
@@ -279,23 +311,10 @@ disk_missing() {
 }
 
 # Prints the address of the node at home.
-node_address() { ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p'; }
-
 # Prints whether a visitor from an address gets a connection to a port of the node: reaches
-# ADDRESS PORT. The visitor lives in a network of its own, next to the node.
+# ADDRESS PORT.
 reaches() {
-  local address=$1 port=$2 gateway=${1%.*}.1 node
-  node=$(node_address)
-  ip netns add visitor
-  ip link add nodekeep-test type veth peer name eth0 netns visitor
-  ip address add "$gateway/24" dev nodekeep-test
-  ip link set nodekeep-test up
-  ip -n visitor address add "$address/24" dev eth0
-  ip -n visitor link set eth0 up
-  ip -n visitor route add default via "$gateway"
-  if ip netns exec visitor timeout 3 bash -c "</dev/tcp/$node/$port" 2>/dev/null; then echo yes; else echo no; fi
-  ip netns delete visitor
-  while ip link show nodekeep-test >/dev/null 2>&1; do sleep 0.1; done
+  if visits "$1" timeout 3 bash -c "</dev/tcp/$(node_address)/$2" 2>/dev/null; then echo yes; else echo no; fi
 }
 
 # What must be true with the firewall, which the test in the browser has turned on. One
@@ -351,8 +370,11 @@ check() {
   done
   expect "coredns runs" prints running health coredns
   expect "Only root and the web interface may open the socket" prints "660 0 65532" stat -c '%a %u %g' /run/nodekeep/agent.sock
-  expect "Pocket ID answers behind Traefik" within 30 prints 204 page "id.$domain" /healthz
-  expect "Nodekeep answers behind Traefik" within 30 prints 200 page "$domain" /healthz
+  expect "Pocket ID answers behind Traefik" within 30 prints 204 page_at_home "id.$domain" /healthz
+  expect "Nodekeep answers behind Traefik" within 30 prints 200 page_at_home "$domain" /healthz
+  # Nothing here is for the internet. A program on the node could be a tunnel from there.
+  expect "A tunnel at home gets no page" prints 403 page_at_home "$domain" /healthz --header "Cf-Ray: 1"
+  expect "A program on the node gets no page" prints 403 page "$domain" /healthz
   expect "HTTP leads to HTTPS" prints "https://$domain/" curl --silent --noproxy '*' --output /dev/null \
     --write-out '%{redirect_url}' --header "Host: $domain" http://127.0.0.1/
   expect "CoreDNS answers for the domain" prints "$address" dig +short +time=2 +tries=1 "@$address" "$domain"
@@ -381,7 +403,7 @@ diagnose() {
   exit 1
 }
 case ${1:-} in
-  prepare | link | check | restarted | patched | hardened | closed | disk_used | disk_missing | rebuild | diagnose) "$1" ;;
+  prepare | link | check | restarted | patched | hardened | closed | disk_used | disk_open | disk_missing | rebuild | diagnose) "$1" ;;
   install) install_nodekeep ;;
   *) exit 2 ;;
 esac

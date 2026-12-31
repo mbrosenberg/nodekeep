@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -145,6 +146,8 @@ type Platform struct {
 	// DialIn is Dial for the address that a container has in one network of Docker.
 	DialIn   func(within string) rest.Dial
 	Internet *http.Client
+	// Home returns the networks from which devices at home reach Traefik.
+	Home func(context.Context) ([]netip.Prefix, error)
 	// LookUp asks a DNS server for the addresses of a name.
 	LookUp func(ctx context.Context, server, name string) ([]string, error)
 
@@ -152,14 +155,17 @@ type Platform struct {
 	record *sync.Mutex
 	// clients is held while Pocket ID hears who signs people in.
 	clients *sync.Mutex
+	// routing is held from the look at the routes until Traefik has them.
+	routing *sync.Mutex
 	// gateway tells that Docker is new enough for ChoosesGateway. It does not get older.
 	gateway *atomic.Bool
 }
 
 // New completes p with clients for OpenBao and Pocket ID.
 func New(p Platform) *Platform {
-	p.record, p.clients, p.gateway = &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}
+	p.record, p.clients, p.routing, p.gateway = &sync.Mutex{}, &sync.Mutex{}, &sync.Mutex{}, &atomic.Bool{}
 	p.Dial, p.Internet, p.LookUp = p.Docker.DialContext, &http.Client{Timeout: 20 * time.Second}, lookUp
+	p.Home = p.home
 	p.DialIn = func(within string) rest.Dial { return p.Docker.DialIn(within) }
 	p.Vault = vault.New(vault.Address, filepath.Join(p.keys(), "agent.json"), p.Dial)
 	p.People = pocketid.New(InternalPocketID, func(ctx context.Context) (string, error) {
@@ -293,7 +299,11 @@ func (p *Platform) stack(ctx context.Context, name string) (compose.Stack, Relea
 		if v.Gateway, err = p.ChoosesGateway(ctx); err != nil {
 			return compose.Stack{}, Release{}, err
 		}
-		if stack.Files[routesFile], err = dynamicConfig(settings, routes); err != nil {
+		home, err := p.Home(ctx)
+		if err != nil {
+			return compose.Stack{}, Release{}, err
+		}
+		if stack.Files[routesFile], err = dynamicConfig(settings, routes, home); err != nil {
 			return compose.Stack{}, Release{}, err
 		}
 		if provider, ok := settings.Certificate.provider(); ok && settings.Certificate.Method == choices.CertificateDNS {
@@ -421,9 +431,21 @@ func (p *Platform) wait(ctx context.Context, name string) error {
 // of Traefik, and the names of CoreDNS. It connects Traefik with the apps that have an
 // address, tells Pocket ID who signs people in, and returns when all is in use.
 func (p *Platform) Refresh(ctx context.Context) error {
-	if err := p.Connect(ctx); err != nil {
+	routes, err := p.Routes(ctx)
+	if err != nil {
 		return err
 	}
+	// Traefik hears of the networks of new apps before it is in them. Until then, it would take
+	// their containers for devices at home.
+	if err := p.ensureNetworks(ctx, networks(routes), false); err != nil {
+		return err
+	}
+	return errors.Join(p.refreshFiles(ctx), p.join(ctx, networks(routes)))
+}
+
+func (p *Platform) refreshFiles(ctx context.Context) error {
+	p.routing.Lock()
+	defer p.routing.Unlock()
 	var config string
 	for _, name := range []string{Traefik, CoreDNS} {
 		stack, err := p.Stack(ctx, name)
@@ -438,6 +460,49 @@ func (p *Platform) Refresh(ctx context.Context) error {
 		}
 	}
 	return errors.Join(p.saveClients(ctx, false), p.waitForRoutes(ctx, config))
+}
+
+// HoldHome tells Traefik which networks Docker has now, because their containers are not at home.
+func (p *Platform) HoldHome(ctx context.Context) error {
+	p.routing.Lock()
+	defer p.routing.Unlock()
+	settings, err := p.Settings(ctx)
+	if errors.Is(err, ErrNoSettings) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	routes, err := p.Routes(ctx)
+	if err != nil {
+		return err
+	}
+	home, err := p.Home(ctx)
+	if err != nil {
+		return err
+	}
+	config, err := dynamicConfig(settings, routes, home)
+	if err != nil {
+		return err
+	}
+	return p.Compose.Write(compose.Stack{Name: Traefik, Files: map[string]string{routesFile: config}})
+}
+
+// home returns the networks that count as home for Traefik.
+func (p *Platform) home(ctx context.Context) ([]netip.Prefix, error) {
+	all, err := p.Docker.Networks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var containers []netip.Prefix
+	var bridges []string
+	for _, network := range all {
+		containers = append(containers, network.Subnets...)
+		if network.Interface != "" {
+			bridges = append(bridges, network.Interface)
+		}
+	}
+	return homenet.WithoutNode(containers, homenet.Local(bridges)), nil
 }
 
 // prepare creates what a service needs before its first start. It changes nothing that

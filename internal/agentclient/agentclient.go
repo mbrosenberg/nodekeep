@@ -42,6 +42,9 @@ const (
 	// where it sends them back to the address of an app.
 	CallbackPath      = "/auth/callback"
 	VisitCallbackPath = "/.nodekeep/callback"
+	// DevicePath is where nodekeep-server recognizes a browser on its way to Pocket ID. It is at
+	// the address of Pocket ID, because everyone signs in there, whatever they want to open.
+	DevicePath = "/.nodekeep/device"
 
 	// Traefik gives these headers of an answer about a visit to the app.
 	UserHeader   = "Remote-User"

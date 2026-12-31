@@ -48,6 +48,7 @@ enum ProblemSolution {
   PROBLEM_SOLUTION_UNSPECIFIED = 0;
   PROBLEM_SOLUTION_CONFIGURATION = 1;
   PROBLEM_SOLUTION_LOGS = 2;
+  PROBLEM_SOLUTION_STORAGE = 3;
 }
 
 // IsolationCheck is one of the limits that keep a container away from the node.

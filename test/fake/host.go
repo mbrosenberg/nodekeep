@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // Host runs programs like the node does, but Docker Compose starts its containers in the
@@ -31,6 +32,8 @@ type Host struct {
 	// Copying is called before backups are copied to another place, and can hold that up. It may
 	// be nil.
 	Copying func(ctx context.Context)
+	// Space is that of file systems, by their path. The others have that of this computer.
+	Space map[string]host.Filesystem
 	// PurgeFails tells that no package can be removed right now.
 	PurgeFails bool
 
@@ -43,6 +46,11 @@ type Host struct {
 	packages map[string]string
 	// units are the states of the services that a test has changed, by name.
 	units map[string]unit
+	// smart is what smartctl says about disks, by their path. A disk without an entry is well,
+	// and one with an empty text sleeps.
+	smart map[string]string
+	// kernel are the lines of the kernel in the log.
+	kernel []kernelLine
 	// shortened tells that the old lines of the log are gone.
 	shortened bool
 	// addresses are those of the node, with the length of the network.
@@ -80,6 +88,11 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		}
 		return h.scan(c.Args)
 	case "umount":
+		if c.Args[1] == "--lazy" {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return nil, h.remount(func(_, folder string) bool { return folder == c.Args[2] }, "")
+		}
 		return nil, unmount(c.Args[1])
 	case "ssh-keyscan":
 		return []byte("# " + c.Args[len(c.Args)-1] + "\n" + c.Args[len(c.Args)-1] + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV4YW1wbGVFeGFtcGxlRXhhbXBsZUV4YW1wbGVFeGFt\n"), nil
@@ -105,8 +118,10 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 		return h.listDisks()
 	case "sfdisk", "mkfs.ext4", "mkfs.btrfs", "mkfs.xfs":
 		return nil, h.format(c.Args)
+	case "e2fsck", "xfs_repair", "fsck.exfat":
+		return nil, h.repair(c.Args)
 	case "smartctl":
-		return []byte(`{"smart_status":{"passed":true},"temperature":{"current":41},"nvme_smart_health_information_log":{"percentage_used":3}}`), nil
+		return h.askDisk(c.Args[len(c.Args)-1])
 	case "ip", "ping", "hostnamectl", "timedatectl":
 		return h.configure(c.Args)
 	}
@@ -141,6 +156,8 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		return command.Host{}.Stream(ctx, c, yield)
 	case isAnsible(c):
 		return play(c, yield)
+	case slices.Contains(c.Args, "_TRANSPORT=kernel"):
+		return h.kernelLog(c.Args, yield)
 	case c.Args[0] == "journalctl":
 		return journal(ctx, c.Args, yield)
 	case c.Args[0] == "apt-get":

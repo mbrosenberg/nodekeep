@@ -430,21 +430,23 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 		s.finishPatches(plan, chosen, " in "+title)
 		return plan, nil
 	}
-	if _, ok := platform.Find(name); ok {
-		return nil, fault.Newf("Nodekeep chooses the version of %s itself. Only the newest one is possible.", title)
+	image, err := choosableImage(name, title, images)
+	if err != nil {
+		return nil, err
 	}
-	if len(images) != 1 {
-		return nil, fault.Newf("%s has several images. Say which service gets the version.", title)
-	}
-	if readImage(images[0]).Tag == version {
+	reference := readImage(image)
+	if reference.Tag == version && reference.Digest == "" {
 		return nil, change.ErrNothing
 	}
-	wanted, err := registry.Parse(readImage(images[0]).With(version))
+	wanted, err := registry.Parse(reference.With(version))
 	if err != nil {
 		return nil, fault.Newf("%q is not a version.", version)
 	}
-	newer := newerImage{Image: readImage(images[0]).With(version)}
+	newer := newerImage{Image: reference.With(version)}
 	if newer.Digest, err = s.Apps.Registry.Digest(ctx, wanted); err != nil {
+		return nil, err
+	}
+	if _, err := s.Apps.Registry.Config(ctx, wanted); err != nil { // It can be for another processor.
 		return nil, err
 	}
 	targets, err := s.scanTargets(ctx)
@@ -453,7 +455,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	}
 	var warnings []string
 	for _, target := range targets {
-		if target.image != images[0] || !target.belongsTo(name) {
+		if target.image != image || !target.belongsTo(name) {
 			continue
 		}
 		doubt, err := s.doubt(ctx, target, newer, false)
@@ -464,7 +466,7 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
 		}
 	}
-	plan, err := s.planImages(ctx, user, name, []imageChange{{from: images[0], to: newer.Image, pin: platform.Pin{Digest: newer.Digest}}})
+	plan, err := s.planImages(ctx, user, name, []imageChange{{from: image, to: newer.Image, pin: platform.Pin{Digest: newer.Digest}}})
 	if err != nil {
 		return nil, err
 	}

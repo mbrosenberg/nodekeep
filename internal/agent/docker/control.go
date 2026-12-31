@@ -22,13 +22,17 @@ const startTimeout = 3 * time.Minute
 // Restart stops a container, killing it if it does not stop in time, and starts it
 // again. How long it may take to stop is part of its configuration, and a database may
 // need minutes.
-func (c *Client) Restart(ctx context.Context, id string) error { return c.act(ctx, id, "restart", nil) }
+func (c *Client) Restart(ctx context.Context, id string) error {
+	return notStarted(id, c.act(ctx, id, "restart", nil))
+}
 
 // Stop stops a container like Restart. Stopping one that does not run is no error.
 func (c *Client) Stop(ctx context.Context, id string) error { return c.act(ctx, id, "stop", nil) }
 
 // Start starts a container. Starting one that runs is no error.
-func (c *Client) Start(ctx context.Context, id string) error { return c.act(ctx, id, "start", nil) }
+func (c *Client) Start(ctx context.Context, id string) error {
+	return notStarted(id, c.act(ctx, id, "start", nil))
+}
 
 // Unpause lets a paused container go on.
 func (c *Client) Unpause(ctx context.Context, id string) error {
@@ -77,6 +81,22 @@ func (c *Client) Named(ctx context.Context, name string) (Container, error) {
 	return containers[i], nil
 }
 
+// StartError is the error of a container that did not start, or that does not work after its start.
+type StartError struct {
+	// ID is that of the container.
+	ID string
+	error
+}
+
+func (e StartError) Unwrap() error { return e.error }
+
+func notStarted(id string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return StartError{id, err}
+}
+
 // unhealthy is the error of a container that runs, or has run, but does not work.
 type unhealthy string
 
@@ -111,6 +131,10 @@ func (c *Client) WaitHealthy(ctx context.Context, id string) error {
 	if !validID.MatchString(id) {
 		return ErrInvalidID
 	}
+	return notStarted(id, c.waitHealthy(ctx, id))
+}
+
+func (c *Client) waitHealthy(ctx context.Context, id string) error {
 	// A container without a health check has to run for a moment, because one with a
 	// wrong configuration ends at once.
 	var since time.Time

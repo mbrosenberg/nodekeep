@@ -87,11 +87,19 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 			response.PublicRecord.CheckTime = timestamppb.New(record.Checked)
 		}
 	}
+	refused, err := s.refusedAt(ctx)
+	if err != nil {
+		return nil, err
+	}
 	add := func(route platform.Route, title string) {
-		response.Addresses = append(response.Addresses, &nodekeepv1.Address{
+		address := &nodekeepv1.Address{
 			Route: routeToProto(route), Title: title, Problem: s.answers.byHost(route.Host),
 			Running: slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
-		})
+		}
+		if !route.Internet {
+			address.TunnelTime, address.ContainerTime = optionalTimestamp(refused[route.Host].Tunnel), optionalTimestamp(refused[route.Host].Container)
+		}
+		response.Addresses = append(response.Addresses, address)
 	}
 	for _, own := range settings.Routes(routes) {
 		service, _ := platform.Find(own.App)
@@ -195,7 +203,7 @@ func (s *service) certificateProblem(ctx context.Context, known lasting) (*probl
 	if reason := s.Platform.CertificateProblem(ctx); reason != "" {
 		lines = append(lines, "Traefik says: "+reason)
 	}
-	return &problem{lasting{aboutProblems, "The certificates are renewed", old}, messages.Message{
+	return &problem{lasting{Kind: aboutProblems, Over: "The certificates are renewed", Of: old}, messages.Message{
 		Title: "A certificate has not been renewed", Text: strings.Join(lines, "\n"), Link: "/routing/domain",
 	}}, ends, nil
 }

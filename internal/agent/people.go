@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -34,6 +35,8 @@ func (s *service) registerPeople() {
 	s.Changes.Handle("make_passkey_link", s.planMakePasskeyLink)
 	s.Changes.Handle("remove_passkey", s.planRemovePasskey)
 	s.Changes.Handle("sign_out_person", s.planSignOutPerson)
+	s.Changes.Handle("sign_out_session", s.planSignOutSession)
+	s.Changes.Handle("accept_device", s.planAcceptDevice)
 	s.Changes.Handle("add_group", s.planAddGroup)
 	s.Changes.Handle("remove_group", s.planRemoveGroup)
 }
@@ -135,9 +138,19 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	devices, err := s.Store.Devices(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	own := callerFrom(ctx).device
 	response := &nodekeepv1.ListPeopleResponse{}
 	for _, user := range all.people {
 		person := all.toProto(user)
+		for _, device := range devices {
+			if device.Subject == user.ID {
+				person.Devices = append(person.Devices, deviceToProto(device, own))
+			}
+		}
 		passkeys, err := s.Platform.People.Passkeys(ctx, user.ID)
 		if err != nil {
 			return nil, err
@@ -268,7 +281,14 @@ func (s *service) savePerson(ctx context.Context, person *nodekeepv1.Person) err
 // signOut ends the sessions in Pocket ID first. Otherwise, a browser could use one of them
 // to sign in again at once.
 func (s *service) signOut(ctx context.Context, id string) error {
-	return errors.Join(s.Platform.People.EndSessions(ctx, id), s.Store.DeleteSessionsOf(ctx, id))
+	return errors.Join(s.Platform.People.EndSessions(ctx, id), s.deleteSessions(ctx, id))
+}
+
+// deleteSessions ends all sessions of somebody here, with everything that is open in them.
+func (s *service) deleteSessions(ctx context.Context, id string) error {
+	ids, err := s.Store.DeleteSessionsOf(ctx, id)
+	s.endSessions(ids)
+	return err
 }
 
 func personDifferences(all directory, before, after *nodekeepv1.Person) []*nodekeepv1.Difference {
@@ -419,13 +439,14 @@ func (s *service) planRemovePerson(ctx context.Context, _ store.User, c *nodekee
 	// Nobody finds the sessions of somebody whom Pocket ID does not know any more, so they
 	// have to end before, whatever happens afterwards.
 	plan, err := peoplePlan(ctx, "Remove "+person.Name, person.Name+" cannot sign in any more.", s.samePerson(person, nil, ""),
-		change.Step{Title: "End their sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.Store.DeleteSessionsOf(ctx, user.ID) }},
+		change.Step{Title: "End their sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.deleteSessions(ctx, user.ID) }},
 		change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
 			if err := s.Platform.People.DeleteUser(ctx, user.ID); err != nil {
 				return err
 			}
 			// They can have signed in again in between.
-			return s.Store.DeleteSessionsOf(context.WithoutCancel(ctx), user.ID)
+			ctx = context.WithoutCancel(ctx)
+			return errors.Join(s.deleteSessions(ctx, user.ID), s.Store.ForgetDevicesOf(ctx, user.ID))
 		}})
 	if err != nil {
 		return nil, err

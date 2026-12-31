@@ -110,9 +110,8 @@ type Container struct {
 	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
 	// does not try it again. Only AddFailures sets it.
 	Failed bool
-	// MissingDisk is the name of a disk that it needs, but that the node does not have right
-	// now. Only the agent sets it.
-	MissingDisk string
+	// Block is why it cannot work right now because of a disk, or nil. Only the agent sets it.
+	Block       *Block
 	Stack       string // Compose project
 	Service     string // Compose service
 	MemoryBytes *uint64
@@ -122,6 +121,16 @@ type Container struct {
 	Secrets map[string]string
 	// Names is the address that it asks for names, or empty if Docker decides.
 	Names string
+}
+
+// Block is why a container cannot work because of a disk. One of the first two is not empty.
+type Block struct {
+	// Disk is what it waits for, such as "the disk films, which is missing".
+	Disk string
+	// Link says that a folder leads away from its disk, such as "/srv/films/a leads to /etc".
+	Link string
+	// Advice is what helps.
+	Advice string
 }
 
 // Attachment is the place of a container in a network. It has no addresses while the container
@@ -196,9 +205,15 @@ func NewClient(socket string, hostMemory uint64) *Client {
 // the engine.
 const apiVersion = "/v1.44"
 
+// originVersion is the first one in which an image says where it comes from.
+const originVersion = "/v1.54"
+
 // send returns the response of the engine, whatever its status is.
 func send(ctx context.Context, client *http.Client, method, path string, query url.Values, body any) (*http.Response, error) {
-	target := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: query.Encode()}
+	if !strings.HasPrefix(path, originVersion+"/") {
+		path = apiVersion + path
+	}
+	target := url.URL{Scheme: "http", Host: "docker", Path: path, RawQuery: query.Encode()}
 	var content io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)

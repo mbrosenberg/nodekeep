@@ -179,7 +179,12 @@ type Address struct {
 	// Whether its container runs.
 	Running bool `protobuf:"varint,4,opt,name=running,proto3" json:"running,omitempty"`
 	// Why the container does not answer although it runs. Empty if it does.
-	Problem       string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	Problem string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	// When a visitor was last refused who came through a tunnel, although the address is for home
+	// only. Absent if that was more than a day ago.
+	TunnelTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=tunnel_time,json=tunnelTime,proto3" json:"tunnel_time,omitempty"`
+	// The same for an app or another container of this node.
+	ContainerTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=container_time,json=containerTime,proto3" json:"container_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -247,6 +252,20 @@ func (x *Address) GetProblem() string {
 		return x.Problem
 	}
 	return ""
+}
+
+func (x *Address) GetTunnelTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.TunnelTime
+	}
+	return nil
+}
+
+func (x *Address) GetContainerTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ContainerTime
+	}
+	return nil
 }
 
 // ServedCertificate is the one that a browser gets.
@@ -941,13 +960,16 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\rdns_providers\x18\x05 \x03(\v2\x13.nodekeep.v1.OptionR\fdnsProviders\x121\n" +
 	"\tresolvers\x18\x06 \x03(\v2\x13.nodekeep.v1.OptionR\tresolvers\x12\x1c\n" +
 	"\tauthority\x18\a \x01(\tR\tauthority\x12>\n" +
-	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xbf\x01\n" +
+	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\"\xbf\x02\n" +
 	"\aAddress\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12@\n" +
 	"\vcertificate\x18\x03 \x01(\v2\x1e.nodekeep.v1.ServedCertificateR\vcertificate\x12\x18\n" +
 	"\arunning\x18\x04 \x01(\bR\arunning\x12\x18\n" +
-	"\aproblem\x18\x05 \x01(\tR\aproblem\"|\n" +
+	"\aproblem\x18\x05 \x01(\tR\aproblem\x12;\n" +
+	"\vtunnel_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"tunnelTime\x12A\n" +
+	"\x0econtainer_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\rcontainerTime\"|\n" +
 	"\x11ServedCertificate\x12\x16\n" +
 	"\x06issuer\x18\x01 \x01(\tR\x06issuer\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x18\n" +
@@ -1034,19 +1056,21 @@ var file_nodekeep_v1_network_proto_depIdxs = []int32{
 	6,  // 5: nodekeep.v1.GetNetworkResponse.public_record:type_name -> nodekeep.v1.PublicRecord
 	16, // 6: nodekeep.v1.Address.route:type_name -> nodekeep.v1.Route
 	3,  // 7: nodekeep.v1.Address.certificate:type_name -> nodekeep.v1.ServedCertificate
-	17, // 8: nodekeep.v1.ServedCertificate.end_time:type_name -> google.protobuf.Timestamp
-	17, // 9: nodekeep.v1.PublicRecord.check_time:type_name -> google.protobuf.Timestamp
-	9,  // 10: nodekeep.v1.LookUpNameResponse.home:type_name -> nodekeep.v1.Answer
-	9,  // 11: nodekeep.v1.LookUpNameResponse.internet:type_name -> nodekeep.v1.Answer
-	18, // 12: nodekeep.v1.Answer.time:type_name -> google.protobuf.Duration
-	16, // 13: nodekeep.v1.SetRoute.route:type_name -> nodekeep.v1.Route
-	4,  // 14: nodekeep.v1.SetName.name:type_name -> nodekeep.v1.Name
-	15, // 15: nodekeep.v1.ChangeSettings.settings:type_name -> nodekeep.v1.Settings
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	17, // 8: nodekeep.v1.Address.tunnel_time:type_name -> google.protobuf.Timestamp
+	17, // 9: nodekeep.v1.Address.container_time:type_name -> google.protobuf.Timestamp
+	17, // 10: nodekeep.v1.ServedCertificate.end_time:type_name -> google.protobuf.Timestamp
+	17, // 11: nodekeep.v1.PublicRecord.check_time:type_name -> google.protobuf.Timestamp
+	9,  // 12: nodekeep.v1.LookUpNameResponse.home:type_name -> nodekeep.v1.Answer
+	9,  // 13: nodekeep.v1.LookUpNameResponse.internet:type_name -> nodekeep.v1.Answer
+	18, // 14: nodekeep.v1.Answer.time:type_name -> google.protobuf.Duration
+	16, // 15: nodekeep.v1.SetRoute.route:type_name -> nodekeep.v1.Route
+	4,  // 16: nodekeep.v1.SetName.name:type_name -> nodekeep.v1.Name
+	15, // 17: nodekeep.v1.ChangeSettings.settings:type_name -> nodekeep.v1.Settings
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_network_proto_init() }

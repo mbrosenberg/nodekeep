@@ -412,6 +412,10 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	if err := edit(&after); err != nil {
 		return nil, err
 	}
+	given, err := s.giveMissing(ctx, name, &after)
+	if err != nil {
+		return nil, err
+	}
 	samePins := maps.EqualFunc(before.Images, after.Images, platform.Pin.Equal)
 	save := change.Step{Title: "Save the new version", Do: func(ctx context.Context, _ *change.Run) error {
 		return s.Apps.Save(ctx, user.Actor(), name, after)
@@ -460,23 +464,32 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 		return nil, fault.New(strings.Join(problems, " "))
 	}
+	together, err := s.warnOfBackups(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Warnings: append(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings...),
+		Title: verb + " " + before.Title, Warnings: slices.Concat(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings, together),
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
-		Summary: before.Title + " works.",
+		Summary: before.Title + " works.", Differences: given,
 	}
 	for _, route := range routes {
 		if !slices.ContainsFunc(definition.Services, func(service apps.Service) bool { return service.Container == route.Container }) {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s leads to %s, which would not exist any more.", route.Host, route.Container))
 		}
 	}
-	if old, err := apps.Parse(before.Compose); err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
+	old, err := apps.Parse(before.Compose)
+	if err == nil {
+		setBack(plan, before.Title, old.Images(), file.Images())
+	}
+	if err != nil || !samePins || !slices.Equal(old.Images(), file.Images()) {
 		// Another version can change the data so that the one of today does not read it any more.
 		if err := s.backupFirst(ctx, name, before.Title, plan); err != nil {
 			return nil, err
 		}
+		warnOfData(plan, len(plan.Steps) > 0)
 		plan.Steps = append(plan.Steps, change.Step{Title: "Download the images", Do: func(ctx context.Context, run *change.Run) error {
 			return s.Apps.Pull(ctx, name, after, run.Log)
 		}})
@@ -488,6 +501,58 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	plan.Steps, plan.Whole = append(plan.Steps, start, save), true
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
+}
+
+// setBack says how a run goes back to the images of before if it fails, and what works then.
+func setBack(plan *change.Plan, title string, before, after []string) {
+	plan.Restored = title + " runs as before."
+	// With several other images, no version is the one of the app.
+	gone := slices.DeleteFunc(slices.Clone(before), func(image string) bool { return slices.Contains(after, image) })
+	if len(gone) == 1 {
+		version := readImage(gone[0]).Version()
+		plan.Back, plan.Restored = "Go back to "+version, title+" runs with "+version+" again."
+	}
+}
+
+// warnOfData adds to what works after going back that the data does not go back. saved tells that the
+// run makes a backup first.
+func warnOfData(plan *change.Plan, saved bool) {
+	if saved {
+		plan.Restored += " If the new version has changed its data, restore the backup from before."
+	} else {
+		plan.Restored += " The new version may have changed its data."
+	}
+}
+
+// giveMissing lets the services of an app get the variables that they have missed when the same
+// change was tried before, if the app has a secret with that name now.
+func (s *service) giveMissing(ctx context.Context, name string, app *apps.App) ([]*nodekeepv1.Difference, error) {
+	var given []*nodekeepv1.Difference
+	for _, missed := range change.Retried(ctx) {
+		if missed.Workload != name {
+			continue
+		}
+		values, err := s.Apps.Values(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := values[missed.Variable]; !ok {
+			continue
+		}
+		file, err := apps.Parse(app.Compose)
+		if err != nil {
+			return nil, err
+		}
+		isNew, err := file.Give(missed.Service, missed.Variable)
+		if err != nil {
+			return nil, err
+		}
+		if isNew {
+			app.Compose = file.String()
+			given = append(given, &nodekeepv1.Difference{Label: missed.Variable, After: "The secret of the app, for " + missed.Container})
+		}
+	}
+	return given, nil
 }
 
 // replaceAppSecrets replaces all secrets of an app.
@@ -601,6 +666,10 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 		route = &found
 		app.Compose = apps.WithHost(app.Compose, route.Host)
 	}
+	given, err := s.giveMissing(ctx, name, &app)
+	if err != nil {
+		return nil, err
+	}
 	random := map[string]string{}
 	for _, item := range wanted {
 		if item.GetValue() == "" {
@@ -646,12 +715,16 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, fault.Newf("There is a container named %s already. Remove it first, or choose another name.", service.Container)
 		}
 	}
+	together, err := s.warnOfBackups(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 
 	plan := &change.Plan{
-		Title: "Add " + app.Title, Warnings: definition.Warnings, Locks: []string{workloadLock(name)},
+		Title: "Add " + app.Title, Warnings: slices.Concat(definition.Warnings, together), Locks: []string{workloadLock(name)},
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
-		Summary: app.Title + " works.",
+		Summary: app.Title + " works.", Differences: given,
 	}
 	differ := func(label, value string) {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, After: value})

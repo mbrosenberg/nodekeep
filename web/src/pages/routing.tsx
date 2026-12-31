@@ -5,7 +5,7 @@ import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, SelectField } from '../ui/form'
-import { dayOf } from '../ui/format'
+import { dayOf, when } from '../ui/format'
 import { Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
@@ -82,11 +82,13 @@ export function AddressesPage() {
               },
               {
                 title: 'Who can open it',
-                cell: ({ route }) =>
+                cell: ({ route, tunnelTime, containerTime }) =>
                   route && (
                     <>
                       {accessOf(route, groups.data?.groups)}
                       <span className="text-muted block">{route.internet ? 'Internet' : 'Home only'}</span>
+                      {tunnelTime && <span className="text-high block font-sans">Refused a tunnel {when(tunnelTime)}</span>}
+                      {containerTime && <span className="text-high block font-sans">Refused a container {when(containerTime)}</span>}
                     </>
                   ),
               },
@@ -106,7 +108,7 @@ function AddressActions({ address: { route } }: { address: Address }) {
   return (
     <Actions>
       {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
-      {route.app && <ButtonLink word="Change" aria-label={`Change ${host}`} to="/routing/address" search={{ host }} />}
+      {route.app ? <ButtonLink word="Change" label={`Change ${host}`} to="/routing/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/routing/domain" />}
       {route.app && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
     </Actions>
   )
@@ -116,14 +118,41 @@ function AddressActions({ address: { route } }: { address: Address }) {
 export function AddressPage() {
   const { host, app } = useSearch({ from: '/routing/address' })
   const network = useNetwork()
-  const route = network.data?.addresses.find(({ route }) => route?.host === host)?.route
+  const address = network.data?.addresses.find(({ route }) => route?.host === host)
+  const route = address?.route
   const title = host ? `Change ${host}` : 'Add address'
   return (
     <Page title={title} path={[{ title: 'Routing', link: { to: '/routing' } }]}>
       <Load from={network}>
-        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : <AddressForm key={JSON.stringify([host, app, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />)}
+        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : (
+          <>
+            {address && <Refusals address={address} />}
+            <AddressForm key={JSON.stringify([host, app, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />
+          </>
+        ))}
       </Load>
     </Page>
+  )
+}
+
+/** Who could not open an address because it is for home only, and what to do about it. */
+export function Refusals({ address: { route, title, tunnelTime, containerTime } }: { address: Address }) {
+  const isApp = !!route?.app
+  const open = isApp ? 'turn on “Reachable from the internet”' : 'turn on “Open Nodekeep from the internet”'
+  const name = isApp ? 'this address' : `the address of ${title}`
+  return (
+    <>
+      {tunnelTime && (
+        <Note tone="high" title={`Somebody came through a tunnel ${when(tunnelTime)}, and was refused`}>
+          A tunnel leads from the internet to {name}, which is for home only. Remove the address from the tunnel. If everyone should reach it there, {open}. A VPN that runs in a container looks like a tunnel too: use the VPN of Nodekeep instead.
+        </Note>
+      )}
+      {containerTime && (
+        <Note tone="high" title={`A container of this node asked for ${name} ${when(containerTime)}, and was refused`}>
+          Containers are not at home, because a tunnel can end in one. If an app needs this one, {isApp && 'let it use the name of the container instead, or '}{open}.
+        </Note>
+      )}
+    </>
   )
 }
 
