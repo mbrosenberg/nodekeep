@@ -24,7 +24,7 @@ func TestProgressOf(t *testing.T) {
 }
 
 func TestReserveOf(t *testing.T) {
-	for total, want := range map[uint64]uint64{8 << 30: 1 << 30, 100 << 30: 5 << 30, 4 << 40: 10 << 30} {
+	for total, want := range map[uint64]uint64{20 << 30: 1 << 30, 100 << 30: 2 << 30, 4 << 40: 2 << 30} {
 		if got := reserveOf(total); got != want {
 			t.Errorf("reserveOf(%d) = %d, want %d", total, got, want)
 		}

@@ -27,7 +27,8 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// systemFolder is where the folders of apps are on the disk with the system.
+// systemFolder is where the disks in use are, each in a folder of its own. What is directly in it is
+// on the disk with the system.
 const systemFolder = "/srv"
 
 // appPart is a volume or a folder of an app that can go to another disk.

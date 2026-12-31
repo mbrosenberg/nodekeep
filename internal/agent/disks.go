@@ -154,6 +154,8 @@ type holdings struct {
 	users   []folderUser
 	disks   map[string]usedDisk
 	places  backupPlaces // without what opens them
+	// placements say where Nodekeep has brought the data of apps.
+	placements map[string]apps.Placement
 }
 
 func (s *service) holdings(ctx context.Context) (h holdings, err error) {
@@ -168,6 +170,9 @@ func (s *service) holdings(ctx context.Context) (h holdings, err error) {
 		return h, err
 	}
 	if h.disks, err = s.usedDisks(ctx); err != nil {
+		return h, err
+	}
+	if h.placements, err = s.Apps.Placements(ctx); err != nil {
 		return h, err
 	}
 	h.users = folderUsers(containers, h.volumes, h.apps)

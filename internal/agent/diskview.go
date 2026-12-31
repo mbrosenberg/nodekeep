@@ -70,9 +70,6 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 		return nil, err
 	}
 	data := copies{holdings: h}
-	if data.placements, err = s.Apps.Placements(ctx); err != nil {
-		return nil, err
-	}
 	if data.old, err = s.oldData(ctx); err != nil {
 		return nil, err
 	}

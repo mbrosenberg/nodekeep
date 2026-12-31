@@ -352,7 +352,7 @@ func TestChangeFiles(t *testing.T) {
 		"already":                      moveFiles(top, top, "series", "notes.txt"),
 		"It is there already":          moveFiles(top, top, "", "notes.txt"),
 		"Photos uses the folder":       removeFiles(top, "holidays"),
-		"Give it another folder":       moveFiles(top, inFolder("/srv/films", "series"), "", "holidays"),
+		"change its Compose file":      moveFiles(top, inFolder("/srv/films", "series"), "", "holidays"),
 		"not there any more":           removeFiles(top, "gone"),
 		"not the name of a file":       removeFiles(top, "../films"),
 		"Choose a file":                removeFiles(top),

@@ -14,7 +14,6 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
@@ -238,15 +237,11 @@ func (s *service) deleteMoved(ctx context.Context, actor, app string, run *chang
 // copies is what tells whether apps can do without their old copies.
 type copies struct {
 	holdings
-	placements map[string]apps.Placement
-	old        oldCopies
+	old oldCopies
 }
 
 func (s *service) movedData(ctx context.Context) (m copies, err error) {
 	if m.holdings, err = s.holdings(ctx); err != nil {
-		return m, err
-	}
-	if m.placements, err = s.Apps.Placements(ctx); err != nil {
 		return m, err
 	}
 	m.old, err = s.oldData(ctx)

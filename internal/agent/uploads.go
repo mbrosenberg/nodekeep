@@ -35,9 +35,6 @@ const (
 	uploadLifetime = 24 * time.Hour
 	// groupPause is after how long without a new file a group counts as complete.
 	groupPause = 10 * time.Minute
-	// maxReserve is how much space of a disk stays free, or 5 % of a small one. A full disk stops the
-	// apps, and on the disk of the system also Nodekeep.
-	maxReserve = 2 << 30
 	// knownFor is how long the agent remembers who has files where while files arrive. Each file needs
 	// at least two requests, and a large one thousands.
 	knownFor = 3 * time.Second
@@ -157,7 +154,7 @@ func (s *service) hasSpace(p *place, folder string, more uint64) error {
 	if err != nil {
 		return err
 	}
-	if free < more+min(total/20, maxReserve) {
+	if free < more+reserveOf(total) {
 		return fault.Of(connect.CodeResourceExhausted, fmt.Sprintf("The disk has only %s free, and a part of it has to stay free.", text.Size(free)))
 	}
 	return nil
@@ -558,7 +555,7 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 		}
 		return p, false, err
 	}
-	if at.Folder != filesFolder {
+	if at.Folder != systemFolder {
 		if err := s.isAway(ctx, at.Folder); err != nil {
 			return p, false, err
 		}
@@ -574,7 +571,7 @@ func (s *service) openLeft(ctx context.Context, at location) (p files.Place, gon
 // there either.
 func (s *service) isAway(ctx context.Context, folder string) error {
 	used, err := s.usedDisks(ctx)
-	if err != nil || !host.Within(folder, filesFolder) {
+	if err != nil || !host.Within(folder, systemFolder) {
 		return err
 	}
 	name := diskAt(used, folder)

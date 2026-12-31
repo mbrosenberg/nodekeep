@@ -38,8 +38,6 @@ const (
 	copyLifetime = 30 * 24 * time.Hour
 	// maxCopy bounds a file of which a copy is kept.
 	maxCopy = 100 << 20
-	// filesFolder is where the files of the disks are. What is directly in it is on the system disk.
-	filesFolder = "/srv"
 	// maxListed bounds how much of a folder one answer has.
 	maxListed = 10_000
 )
@@ -159,10 +157,10 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 		if p.title, err = s.titleOfFolder(h, p.folder); err != nil {
 			return nil, "", err
 		}
-		if host.Within(p.folder, filesFolder) {
+		if host.Within(p.folder, systemFolder) {
 			p.hidden = []string{host.VolumesFolder}
 		}
-		if p.folder == filesFolder {
+		if p.folder == systemFolder {
 			p.hidden = slices.AppendSeq(p.hidden, maps.Keys(h.disks))
 		}
 		if err := p.apart(name); err != nil {
@@ -204,7 +202,7 @@ func (s *service) rootOf(folder string) string {
 // titleOfFolder returns what the user calls a folder of the node. It refuses all but the disks in use,
 // /srv, and the folders of the apps.
 func (s *service) titleOfFolder(h holdings, folder string) (string, error) {
-	if folder == filesFolder {
+	if folder == systemFolder {
 		return "System", nil
 	}
 	for disk := range h.disks {
@@ -214,7 +212,7 @@ func (s *service) titleOfFolder(h holdings, folder string) (string, error) {
 	}
 	for _, user := range h.users {
 		// A folder on a disk in use is a part of this disk, and has no second address.
-		if user.app != "" && !h.hasOwnFolder(user.volume) && user.folder == folder && !host.Within(folder, filesFolder) && !s.notForFiles(folder) {
+		if user.app != "" && !h.hasOwnFolder(user.volume) && user.folder == folder && !host.Within(folder, systemFolder) && !s.notForFiles(folder) {
 			return s.titleInApp(user), nil
 		}
 	}
@@ -297,9 +295,21 @@ func (p *place) locked(name string, whole bool) error {
 		}
 	}
 	if whole && len(inside) > 0 {
-		return fault.Newf("%s uses the folder %s. Give it another folder in its Compose file first.", text.Capitalize(inside[0].title), inside[0].folder)
+		return p.usedBy(inside[0])
 	}
 	return nil
+}
+
+// usedBy says that a folder has to stay because somebody uses it, and what helps.
+func (p *place) usedBy(user folderUser) error {
+	advice := "Give it another folder in its Compose file first."
+	if user.app != "" && user.volume == "" && host.Within(user.folder, systemFolder) {
+		advice = "Use Move data under Nodes, Storage, to bring it to another disk."
+		if !p.placements[user.app].On(user.folder) { // Otherwise, the Compose file does not name this folder.
+			advice += " For another folder on the same one, change its Compose file first."
+		}
+	}
+	return fault.Newf("%s uses the folder %s. %s", text.Capitalize(user.title), user.folder, advice)
 }
 
 // mayPut returns why nobody can put something at a path, or nil. Data of an app that is on its way to
@@ -325,12 +335,12 @@ func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekee
 		response.Disks = append(response.Disks, item)
 	}
 	slices.SortFunc(response.Disks, func(a, b *nodekeepv1.FilePlace) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
-	if _, err := os.Stat(filepath.Join(s.rootOf(filesFolder), filesFolder)); err == nil {
-		own, err := s.System.Measure(filesFolder)
+	if _, err := os.Stat(filepath.Join(s.rootOf(systemFolder), systemFolder)); err == nil {
+		own, err := s.System.Measure(systemFolder)
 		if err != nil {
 			return nil, err
 		}
-		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: filesFolder}, Title: "System", SizeBytes: own.Total})
+		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: systemFolder}, Title: "System", SizeBytes: own.Total})
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.apps)) {
 		app := &nodekeepv1.FileApp{Name: name, Title: h.apps[name].Title}
@@ -359,7 +369,7 @@ func (s *service) placeOf(h holdings, user folderUser) *nodekeepv1.FilePlace {
 		return &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Volume: user.volume}, Title: user.volume}
 	}
 	for _, disk := range slices.Concat(slices.Sorted(maps.Keys(h.disks)), []string{""}) {
-		top, title := filesFolder, "System"
+		top, title := systemFolder, "System"
 		if disk != "" {
 			top, title = system.DiskFolder(disk), titleOf(disk)
 		}

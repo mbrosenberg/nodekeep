@@ -254,9 +254,9 @@ func (m *mover) stepsToOld() []change.Step {
 	}}
 }
 
-// reserveOf is how much of a file system stays free. Without any space, neither the apps nor the
-// node work.
-func reserveOf(total uint64) uint64 { return min(max(total/20, 1<<30), 10<<30) }
+// reserveOf is how much of a file system stays free when files come to it. A full disk stops the apps,
+// and on the disk of the system also Nodekeep.
+func reserveOf(total uint64) uint64 { return min(total/20, 2<<30) }
 
 // mirrorOf returns the copy of an item.
 func (m *mover) mirrorOf(item movingItem) mirror.Mirror {

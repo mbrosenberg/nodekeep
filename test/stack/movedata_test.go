@@ -163,6 +163,11 @@ func TestMoveData(t *testing.T) {
 	if got := b.refused(moveData("films", "photos")); !strings.Contains(got, "already") {
 		t.Errorf("refused = %q", got)
 	}
+	b.must(stop("photos", "photos-db"))
+	if got := b.refused(removeFiles(inFolder("/srv/films", ""), "albums")); !strings.HasSuffix(got, "Photos uses the folder /srv/films/albums. Use Move data under Nodes, Storage, to bring it to another disk.") {
+		t.Errorf("refused = %q", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
 	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Move the data to another disk first") {
 		t.Errorf("refused = %q", got)
 	}
@@ -306,7 +311,7 @@ func (s *Stack) failInNewPlace() {
 
 func TestMoveDataFails(t *testing.T) {
 	s, b := withData(t)
-	s.Host.SetSpace("/srv/films", 100<<30, 4<<30)
+	s.Host.SetSpace("/srv/films", 100<<30, 1<<30)
 	b.fails(moveData("films", "photos"), "There is not enough space on the disk films")
 	b.isAsBefore()
 	s.Host.SetSpace("/srv/films", 100<<30, 50<<30)
