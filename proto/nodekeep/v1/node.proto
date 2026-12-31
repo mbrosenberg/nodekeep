@@ -123,6 +123,8 @@ enum HealthProblemKind {
   HEALTH_PROBLEM_KIND_HEAT = 5;
   HEALTH_PROBLEM_KIND_POWER = 6;
   HEALTH_PROBLEM_KIND_SERVICES = 7;
+  // It is in use, but it is not connected, or the node cannot mount it.
+  HEALTH_PROBLEM_KIND_DISK_MISSING = 8;
 }
 
 message GetStorageRequest {}
@@ -135,6 +137,7 @@ message GetStorageResponse {
   repeated StorageUse removable = 3;
 }
 
+// Disk is a disk, or several that are combined, such as those of a RAID.
 message Disk {
   // Such as "NVMe disk" or "SD card".
   string title = 1;
@@ -153,9 +156,40 @@ message Disk {
   google.protobuf.Timestamp health_time = 10;
   // The number that is printed on it. Empty if nobody knows it.
   string serial_number = 11;
+  // What the user calls it, such as "System", "Media", or "New disk".
+  string display_name = 12;
+  // Its name if Nodekeep has put it into use, such as "media" for /srv/media.
+  string name = 13;
+  // What it is for, such as "Debian", "9 apps", "Photos", or "Backups".
+  repeated string uses = 14;
+  // Stands for this disk with exactly what is on it now, for EraseDisk. Empty if nobody may
+  // erase it.
+  string id = 15;
+  // What is on a disk that nobody uses.
+  repeated DiskPart parts = 16;
+  // Why nobody can use it here. If it has a name, why it does not work.
+  string blocked = 17;
+  // It has a name, but it is not connected.
+  bool missing = 18;
+  // For UseDisk with the same name, which then checks the file system and mounts it. Empty if that
+  // is not what the disk needs.
+  string repair = 19;
+}
+
+// DiskPart is a file system on a disk that nobody uses.
+message DiskPart {
+  // For UseDisk. Empty if Nodekeep cannot use it as it is.
+  string uuid = 1;
+  // Such as "ext4". Empty if there is none, or nobody knows it.
+  string file_system = 2;
+  string label = 3;
+  uint64 size_bytes = 4;
+  // Absent if nobody knows it.
+  optional uint64 used_bytes = 5;
 }
 
 message DiskMount {
+  // Empty if it is not mounted right now.
   string path = 1;
   uint64 used_bytes = 2;
   uint64 total_bytes = 3;
@@ -174,6 +208,26 @@ enum DiskHealth {
 message StorageUse {
   string title = 1;
   uint64 size_bytes = 2;
+}
+
+message GetAppSizesRequest {}
+
+message GetAppSizesResponse {
+  // The largest first.
+  repeated AppSize sizes = 1;
+}
+
+// AppSize is how much space the data of an app takes.
+message AppSize {
+  // Empty for containers and volumes that belong to no app.
+  string app = 1;
+  string title = 2;
+  uint64 files_bytes = 3;
+  uint64 database_bytes = 4;
+  // The names of the disks with its data, as the user calls them.
+  repeated string disks = 5;
+  // How much of it is on the disk with the system.
+  uint64 system_bytes = 6;
 }
 
 // RestartNode restarts the computer. The run goes on afterwards.
@@ -222,4 +276,30 @@ enum ServiceAction {
 message CleanUp {
   // Leaves everything but the images as it is.
   bool only_images = 1;
+}
+
+// UseDisk puts a disk into use at /srv/<name>, also after each restart of the node.
+message UseDisk {
+  // Lowercase letters, digits, and hyphens. If a missing disk has the name, this one takes its
+  // place.
+  string name = 1;
+  oneof content {
+    // Makes the disk empty first.
+    EraseDisk erase = 2;
+    // Leaves what is on the file system with this UUID. If the disk has this name already, the
+    // node checks its file system, and mounts it again.
+    string keep = 3;
+  }
+}
+
+message EraseDisk {
+  // From Disk.id.
+  string id = 1;
+  // "ext4", "btrfs", or "xfs".
+  string file_system = 2;
+}
+
+// RemoveDisk takes a disk out of use. Its files stay on it.
+message RemoveDisk {
+  string name = 1;
 }

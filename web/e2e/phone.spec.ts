@@ -64,6 +64,14 @@ test('wraps the lines of a log on a phone', async ({ page }) => {
   expect(await log.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(0)
 })
 
+test('the form for a disk opens where a thumb can reach it', async ({ page }) => {
+  await signIn(page, '/nodes/storage')
+  await page.getByRole('link', { name: 'Use disk Example Films' }).click()
+  const form = page.getByRole('form', { name: /^Use USB disk/ })
+  await expect(form.getByRole('button', { name: 'Use disk' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+})
+
 test('no page is wider than a phone', async ({ page }) => {
   await scan(page)
   for (const path of [

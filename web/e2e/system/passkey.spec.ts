@@ -54,6 +54,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await renewAccess(page)
   await restoreApp(page)
   await runPlaybook(page)
+  if (process.env.NODEKEEP_TEST_DISK) await takeDisk(page, process.env.NODEKEEP_TEST_DISK)
 
   // The scanner downloads its lists first.
   await page.goto('https://home.example.test/security')
@@ -271,6 +272,47 @@ async function runPlaybook(page: Page) {
   await page.goto('https://home.example.test/automation/playbooks')
   await page.getByRole('button', { name: 'Run restart-notes' }).click()
   await ended(page, 'Run the playbook restart-notes')
+}
+
+const films = `services:
+  films:
+    image: busybox:1.37
+    init: true
+    mem_limit: 32m
+    command: sh -c 'date +%s.%N >> /data/lines; exec sleep infinity'
+    volumes: [/srv/media/films:/data]
+`
+
+/** Erases the second disk, takes it out of use, uses it again as it is, and gives it to an app. guest.sh pulls it later. */
+async function takeDisk(page: Page, serial: string) {
+  const storage = 'https://home.example.test/nodes/storage'
+  const take = async (what: RegExp) => {
+    await page.goto(storage)
+    await page.getByRole('link', { name: /^Use disk .*2\.0 GB$/ }).click()
+    await page.getByRole('textbox', { name: 'Name' }).fill('media')
+    await page.getByRole('radio', { name: what }).check()
+    await page.getByRole('button', { name: 'Use disk' }).click()
+  }
+  await take(/^Erase it/)
+  await expect(page.getByRole('dialog')).toContainText(serial)
+  await node.agree(page, /^Erase the .* and use it as media/)
+  await ended(page, /^Erase the .* and use it as media$/)
+  await page.goto(storage)
+  await page.getByRole('button', { name: 'Remove Media' }).click()
+  await ended(page, 'Remove the disk media')
+  await take(/^Keep what is on it.*“media”.*ext4/)
+  await ended(page, /^Use the .* as media$/)
+
+  await page.goto('https://home.example.test/add-app')
+  await page.getByRole('radio', { name: /compose/i }).check()
+  await page.getByRole('textbox', { name: 'compose.yaml' }).fill(films)
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Films')
+  await page.getByRole('checkbox', { name: /^People open it in the browser/ }).uncheck()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add Films')
+  await page.goto(storage)
+  await expect(page.getByRole('row', { name: /^Media/ })).toContainText('Films')
 }
 
 /** Lets an app connect to one name only. guest.sh tests what it reaches. */

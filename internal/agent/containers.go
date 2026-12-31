@@ -119,6 +119,13 @@ func problemOf(container docker.Container, detail docker.Detail) *nodekeepv1.Pro
 	}
 	const configuration, logs = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_CONFIGURATION, nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_LOGS
 	title := strings.TrimSuffix(problemWith(container), ".")
+	if blockedByDisk(container) { // Whatever Docker says about it comes from that.
+		solution, after := configuration, ""
+		if waitsForDisk(container) {
+			solution, after = nodekeepv1.ProblemSolution_PROBLEM_SOLUTION_STORAGE, " Nodekeep then starts "+container.Name+"."
+		}
+		return problem(solution, title, "%s", container.Block.Advice+after)
+	}
 	stopped := container.State == "exited" || container.State == "dead" || container.State == "restarting"
 	switch {
 	case detail.OutOfMemory && stopped || detail.OutOfMemory && detail.Restarts > 0:

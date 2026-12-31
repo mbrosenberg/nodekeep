@@ -38,6 +38,8 @@ type Host struct {
 	PurgeFails bool
 
 	mu sync.Mutex
+	// disks are those that somebody has ever connected.
+	disks []*Disk
 	// inputs are what programs in containers have got, by the name of the container.
 	inputs map[string][]string
 	// packages are the versions of those that a newer one exists for, by name.
@@ -47,8 +49,6 @@ type Host struct {
 	// smart is what smartctl says about disks, by their path. A disk without an entry is well,
 	// and one with an empty text sleeps.
 	smart map[string]string
-	// media tells that there is a disk for films.
-	media bool
 	// kernel are the lines of the kernel in the log.
 	kernel []kernelLine
 	// shortened tells that the old lines of the log are gone.
@@ -83,8 +83,16 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	}
 	switch c.Args[0] {
 	case "nice":
+		if slices.Contains(c.Args, "du") {
+			return []byte("340000000000\t" + c.Args[len(c.Args)-1] + "\n"), nil
+		}
 		return h.scan(c.Args)
 	case "umount":
+		if c.Args[1] == "--lazy" {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return nil, h.remount(func(_, folder string) bool { return folder == c.Args[2] }, "")
+		}
 		return nil, unmount(c.Args[1])
 	case "ssh-keyscan":
 		return []byte("# " + c.Args[len(c.Args)-1] + "\n" + c.Args[len(c.Args)-1] + " ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEV4YW1wbGVFeGFtcGxlRXhhbXBsZUV4YW1wbGVFeGFt\n"), nil
@@ -107,7 +115,11 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	case "journalctl":
 		return h.logSize(c.Args), nil
 	case "lsblk":
-		return h.listDisks(), nil
+		return h.listDisks()
+	case "sfdisk", "mkfs.ext4", "mkfs.btrfs", "mkfs.xfs":
+		return nil, h.format(c.Args)
+	case "e2fsck", "xfs_repair", "fsck.exfat":
+		return nil, h.repair(c.Args)
 	case "smartctl":
 		return h.askDisk(c.Args[len(c.Args)-1])
 	case "ip", "ping", "hostnamectl", "timedatectl":
@@ -213,7 +225,10 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 	var file struct {
 		Services map[string]json.RawMessage
 		Networks map[string]struct{ Name, Driver string }
-		Volumes  map[string]struct{ Name string }
+		Volumes  map[string]struct {
+			Name    string
+			Options map[string]string `json:"driver_opts"`
+		}
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, nil, err
@@ -243,7 +258,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		}
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
-			HostNetwork: service.NetworkMode == "host", Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, config: string(config),
+			HostNetwork: service.NetworkMode == "host", Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, devices: map[string]string{}, config: string(config),
 		}
 		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
 			container.config += string(file.Services[other]) // Compose creates both again.
@@ -260,8 +275,12 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			container.Ports[port.Published] = strconv.Itoa(port.Target) + "/tcp"
 		}
 		for _, volume := range service.Volumes {
+			if volume.Type == "bind" {
+				container.folders = append(container.folders, volume.Source)
+			}
 			if volume.Type == "volume" {
 				container.Volumes = append(container.Volumes, file.Volumes[volume.Source].Name)
+				container.devices[file.Volumes[volume.Source].Name] = file.Volumes[volume.Source].Options["device"]
 			}
 		}
 		slices.Sort(container.Networks)

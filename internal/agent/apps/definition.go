@@ -55,8 +55,19 @@ type Definition struct {
 	// Shared are networks that other containers use too.
 	Shared []string
 
-	// refused is why the app must not start, although all of the above is known.
-	refused error
+	// Paths are all folders of the node that its services and volumes name, before any links.
+	Paths []string
+
+	// refused is why the app must not start, although all of the above is known, and lost why it
+	// cannot start right now.
+	refused, lost error
+}
+
+// BackupFolder is a folder of the node with backups.
+type BackupFolder struct {
+	Path string
+	// Closed tells that no app may change it. Otherwise, the user only hears about it.
+	Closed bool
 }
 
 func (d *Definition) refuse(reason error) {
@@ -266,8 +277,9 @@ func containerName(app, service string) string {
 // over Nodekeep, and warns of what gives it power over the node. dir is the directory of
 // the app, and protected are those that no app may see. local returns the networks of the node.
 // waiting are the networks of the file with a variable in their addresses that has no value. given are
-// networks of Nodekeep, and names in them, that a service has from Nodekeep itself.
-func define(app string, data []byte, dir string, protected []string, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
+// networks of Nodekeep, and names in them, that a service has from Nodekeep itself. backups are where
+// the backups are.
+func define(app string, data []byte, dir string, protected []string, backups []BackupFolder, local func() []netip.Prefix, waiting []string, given map[string][]string) (Definition, error) {
 	var file resolved
 	// Compose escapes the dollar signs of its answer, so that it can read it again.
 	data = bytes.ReplaceAll(data, []byte("$$"), []byte("$"))
@@ -442,7 +454,11 @@ func define(app string, data []byte, dir string, protected []string, local func(
 			for _, folder := range folders {
 				// A container can put links into its own folder, and Docker follows them.
 				target := resolve(folder)
+				d.Paths = append(d.Paths, folder)
 				mounts = append(mounts, mount{service.Container, folder, target, volume.ReadOnly})
+				if host.Lost(target) && d.lost == nil {
+					d.lost = fault.Newf("%s needs the folder %s, and its disk does not work right now. Look at the page Storage.", service.Container, folder)
+				}
 				if own := resolve(dir); host.Within(target, own) {
 					// Nodekeep writes there as root, and then lets Compose read it.
 					if !volume.ReadOnly && (target == own || slices.Contains(written, target[len(own)+1:])) {
@@ -452,6 +468,16 @@ func define(app string, data []byte, dir string, protected []string, local func(
 				}
 				if slices.ContainsFunc(protected, func(path string) bool { return overlaps(folder, path) || overlaps(target, resolve(path)) }) {
 					return Definition{}, fault.Newf("%s must not see %s, because it could then control the node", name, folder)
+				}
+				for _, backup := range backups {
+					if volume.ReadOnly || !overlaps(folder, backup.Path) && !overlaps(target, resolve(backup.Path)) {
+						continue // They are encrypted.
+					}
+					if backup.Closed && folder != "/" {
+						d.refuse(fault.Newf("%s must not change %s, because the backups are in %s; use another folder, or move the backups", name, folder, backup.Path))
+					} else {
+						warn("can change the backups in %s", backup.Path)
+					}
 				}
 				system := sensitive(folder) || sensitive(target)
 				switch {
@@ -594,46 +620,13 @@ func mounted(driver string, options map[string]string) ([]string, error) {
 	return folders, nil
 }
 
-// maxLinks is how many links a path can have before it counts as a circle.
-const maxLinks = 255
-
-// follow goes the way of a path like the kernel does, link by link, as far as it exists. It calls
-// yield with each folder in which it looks for the next part, and returns where it ends.
-func follow(path string, yield func(folder string)) string {
-	at, rest := "/", strings.Split(path, "/")
-	for links := 0; len(rest) > 0; {
-		name := rest[0]
-		rest = rest[1:]
-		switch name {
-		case "", ".":
-			continue
-		case "..":
-			at = filepath.Dir(at)
-			continue
-		}
-		yield(at)
-		next := filepath.Join(at, name)
-		link, err := os.Readlink(next)
-		if err != nil || links == maxLinks {
-			at = next
-			continue
-		}
-		links++
-		if filepath.IsAbs(link) {
-			at = "/"
-		}
-		rest = append(strings.Split(link, "/"), rest...)
-	}
-	return at
-}
-
 // resolve returns where a path is without any links.
-func resolve(path string) string { return follow(path, func(string) {}) }
+func resolve(path string) string { return host.Follow("", path, func(string) {}) }
 
 // crosses reports whether whoever can change a folder decides where a path leads.
 func crosses(path, folder string) bool {
 	found := false
-	follow(path, func(at string) { found = found || host.Within(at, folder) })
+	host.Follow("", path, func(at string) { found = found || host.Within(at, folder) })
 	return found
 }
 

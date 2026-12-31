@@ -159,7 +159,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/add-key', component: AddKeyPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage, validateSearch: readLogFilter }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/storage', component: StoragePage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),

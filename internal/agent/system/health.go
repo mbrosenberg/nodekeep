@@ -117,30 +117,23 @@ func (s *System) kernelLog(ctx context.Context, pattern string, yield func(at ti
 // Neither is the one that the node starts from, which only Debian fills, nor what is only
 // mounted for a moment, such as the disk for the backups.
 func (s *System) Mounts() ([]Mount, error) {
-	data, err := os.ReadFile(s.path("/proc/self/mounts"))
+	table, err := s.MountTable()
 	if err != nil {
 		return nil, err
 	}
 	var order []string
 	fullest := map[string]Mount{}
-	for line := range strings.Lines(string(data)) {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
+	for _, entry := range table {
+		path, pool := entry.path, entry.kind == "zfs"
+		if !pool && !strings.HasPrefix(entry.source, "/dev/") || strings.HasPrefix(entry.source, "/dev/loop") || host.Within(path, "/boot") || host.Within(path, "/run") ||
+			slices.Contains(entry.options, "ro") || slices.Contains([]string{"devtmpfs", "erofs", "iso9660", "squashfs", "udf"}, entry.kind) {
 			continue
-		}
-		source, path, kind, options := fields[0], mountEscapes.Replace(fields[1]), fields[2], strings.Split(fields[3], ",")
-		pool := kind == "zfs"
-		if !pool && !strings.HasPrefix(source, "/dev/") || strings.HasPrefix(source, "/dev/loop") || host.Within(path, "/boot") || host.Within(path, "/run") ||
-			slices.Contains(options, "ro") || slices.Contains([]string{"devtmpfs", "erofs", "iso9660", "squashfs", "udf"}, kind) {
-			continue
-		}
-		if pool { // Its file systems share the space.
-			source, _, _ = strings.Cut(source, "/")
 		}
 		mount, err := s.measure(path)
 		if err != nil || mount.Total == 0 {
 			continue
 		}
+		source := entry.space()
 		before, known := fullest[source]
 		if !known {
 			order = append(order, source)
@@ -154,6 +147,56 @@ func (s *System) Mounts() ([]Mount, error) {
 		mounts[i] = fullest[source]
 	}
 	return mounts, nil
+}
+
+type mounted struct {
+	source, path, kind string
+	options            []string
+}
+
+// space names what a file system shares its space with. That is the whole pool for ZFS.
+func (m mounted) space() string {
+	if m.kind == "zfs" {
+		pool, _, _ := strings.Cut(m.source, "/")
+		return pool
+	}
+	return m.source
+}
+
+// MountTable is what is mounted on the node at one moment. The last one at a place is on top.
+type MountTable []mounted
+
+// MountTable reads what is mounted right now.
+func (s *System) MountTable() (MountTable, error) {
+	data, err := os.ReadFile(s.path("/proc/self/mounts"))
+	if err != nil {
+		return nil, err
+	}
+	var table MountTable
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) > 3 {
+			table = append(table, mounted{fields[0], mountEscapes.Replace(fields[1]), fields[2], strings.Split(fields[3], ",")})
+		}
+	}
+	return table, nil
+}
+
+// Same reports whether a folder is on the file system that is mounted at a path. A folder on a
+// server is on none of the node.
+func (t MountTable) Same(folder, path string) bool {
+	on, at := t.above(folder), t.above(path)
+	return on != nil && at != nil && on.space() == at.space()
+}
+
+// above returns the mount that a folder is on.
+func (t MountTable) above(folder string) *mounted {
+	var found *mounted
+	for i, mount := range t {
+		if host.Within(folder, mount.path) && (found == nil || len(mount.path) >= len(found.path)) {
+			found = &t[i]
+		}
+	}
+	return found
 }
 
 // mountEscapes writes the special characters of a path as they are.

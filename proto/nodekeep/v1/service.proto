@@ -138,6 +138,10 @@ service NodekeepService {
   rpc GetStorage(GetStorageRequest) returns (GetStorageResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetAppSizes returns how much space the data of each app takes. It takes a while.
+  rpc GetAppSizes(GetAppSizesRequest) returns (GetAppSizesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetBackups returns where the backups go, and which there are.
   rpc GetBackups(GetBackupsRequest) returns (GetBackupsResponse) {

@@ -1,0 +1,20 @@
+package docker
+
+import "testing"
+
+func TestVolumeRead(t *testing.T) {
+	for name, test := range map[string]struct {
+		volume volume
+		want   Volume
+	}{
+		"in a folder of Docker": {volume{Driver: "local", Mountpoint: "/var/lib/docker/volumes/a/_data"}, Volume{Folder: "/var/lib/docker/volumes/a/_data"}},
+		"a folder of the node":  {volume{Driver: "local", Options: map[string]string{"type": "none", "o": "bind", "device": "/srv/media/films/"}}, Volume{Device: "/srv/media/films"}},
+		"a disk of the node":    {volume{Driver: "local", Options: map[string]string{"type": "ext4", "device": "/dev/sdb1"}}, Volume{Device: "/dev/sdb1"}},
+		"on another computer":   {volume{Driver: "local", Options: map[string]string{"type": "nfs", "device": ":/films"}}, Volume{}},
+		"of another program":    {volume{Driver: "rclone", Options: map[string]string{"device": "/dev/sdb1"}}, Volume{}},
+	} {
+		if got := test.volume.read(); got != test.want {
+			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		}
+	}
+}

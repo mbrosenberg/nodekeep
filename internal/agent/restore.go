@@ -626,7 +626,7 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 		return nil, err
 	}
 	plan := &change.Plan{
-		Title: "Restore this node from " + target.Title(), Exclusive: true,
+		Title: "Restore this node from " + target.Title(), Exclusive: true, Locks: []string{disksLock},
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_BACKUPS},
 		Summary: "This node has taken the place of the other one. Everybody signs in as before. If its address is another one now, tell your router.",
 	}
@@ -644,6 +644,7 @@ func (s *service) planRestoreNode(ctx context.Context, user store.User, c *nodek
 			return err
 		}},
 		{Title: "Use the address of this node", Do: func(ctx context.Context, run *change.Run) error { return s.adoptAddress(ctx, user, run) }},
+		{Title: "Mount the disks", Do: s.adoptDisks},
 	}
 	plan.Steps = append(plan.Steps, s.platformSteps(func(ctx context.Context) error {
 		// The backups of today could be somewhere else than those of then.

@@ -290,6 +290,9 @@ func (b *Backups) open(ctx context.Context, target *Target, login Login) (_ repo
 			if mounted, close, err = b.mount(ctx, target.Folder); err != nil {
 				return r, close, err
 			}
+			if err := checkWay(mounted, folder); err != nil {
+				return r, close, err
+			}
 			folder = filepath.Join(mounted, folder)
 		} else if target.Folder.Apart {
 			if apart, err := b.apart(folder); err != nil || !apart {
@@ -329,6 +332,19 @@ func (b *Backups) open(ctx context.Context, target *Target, login Login) (_ repo
 	}
 	r.address = "rest:" + address.String()
 	return r, close, nil
+}
+
+// checkWay makes sure that no link leads away from the disk with the backups. Whoever has had the
+// disk can have put it there.
+func checkWay(disk, folder string) error {
+	at := disk
+	for name := range strings.SplitSeq(path.Clean("/"+folder), "/") {
+		at = filepath.Join(at, name)
+		if info, err := os.Lstat(at); at != disk && err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return fault.Newf("%s on the disk is a link, and no folder. Remove it, or choose another folder for the backups.", strings.TrimPrefix(at, disk))
+		}
+	}
+	return nil
 }
 
 const workPrefix = "backup-"

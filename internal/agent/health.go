@@ -18,7 +18,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
-	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
@@ -63,6 +62,8 @@ const (
 const (
 	keyFull     = "disk"
 	keyMounted  = "disk/"
+	keyMissing  = "missing/"
+	keyBroken   = "broken/"
 	keyFailing  = "failing/"
 	keyGrowing  = "growing/"
 	keyWorn     = "worn/"
@@ -148,7 +149,7 @@ func (s *service) checkHealth(ctx context.Context) error {
 	}
 	look := newLook(&s.health, time.Now())
 	failures := errors.Join(
-		s.lookAtDisks(ctx, &look, disks), s.lookAtSpace(&look, disks), s.lookAtMemory(&look), s.lookAtStrain(ctx, &look), s.lookAtServices(ctx, &look),
+		s.lookAtUsedDisks(ctx, &look), s.lookAtDisks(ctx, &look, disks), s.lookAtSpace(&look, disks), s.lookAtMemory(&look), s.lookAtStrain(ctx, &look), s.lookAtServices(ctx, &look),
 	)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -231,7 +232,7 @@ func (s *service) healthProblems(found map[string]problem, unsure map[string]boo
 	s.health.mu.Lock()
 	defer s.health.mu.Unlock()
 	if s.health.good == nil { // Nobody has looked yet.
-		for _, key := range []string{keyFull, keyMounted, keyFailing, keyGrowing, keyWorn, keyMemory, keyHeat, keyPower, keyServices} {
+		for _, key := range []string{keyFull, keyMounted, keyMissing, keyBroken, keyFailing, keyGrowing, keyWorn, keyMemory, keyHeat, keyPower, keyServices} {
 			unsure[key] = true
 		}
 	}
@@ -256,7 +257,14 @@ func newLook(h *health, now time.Time) look {
 
 // end makes the look the last one.
 func (l *look) end() {
-	slices.SortStableFunc(l.found, func(a, b ailment) int { return cmp.Compare(a.kind, b.kind) })
+	// Something stands still because of a missing disk, so that comes with those that fail.
+	worst := func(kind nodekeepv1.HealthProblemKind) nodekeepv1.HealthProblemKind {
+		if kind == nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_MISSING {
+			return nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS
+		}
+		return kind
+	}
+	slices.SortStableFunc(l.found, func(a, b ailment) int { return cmp.Compare(worst(a.kind), worst(b.kind)) })
 	l.health.ailments, l.health.unsure, l.health.good = l.found, l.unsure, l.good
 }
 
@@ -267,6 +275,40 @@ func (l *look) was(key string) bool { return slices.Contains(l.last.Wrong, key) 
 func (l *look) hardware(key string, kind nodekeepv1.HealthProblemKind, about lasting, message messages.Message, subjects ...string) {
 	about.Kind = aboutHardware
 	l.found = append(l.found, ailment{key: key, kind: kind, problem: problem{about, message}, subjects: subjects})
+}
+
+// lookAtUsedDisks finds the disks that the user has put into use, but that do not work.
+func (s *service) lookAtUsedDisks(ctx context.Context, l *look) error {
+	used, err := s.usedDisks(ctx)
+	if err != nil || s.Changes.Locked(disksLock) {
+		l.unsure[keyMissing], l.unsure[keyBroken] = true, true
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(used)) {
+		missing, broken := keyMissing+name, keyBroken+name
+		if s.Changes.Locked(diskLock(name)) {
+			l.unsure[missing], l.unsure[broken] = true, true
+			continue
+		}
+		trouble := s.troubleOf(ctx, name, used[name])
+		if trouble == nil {
+			l.good[missing], l.good[broken] = true, true
+			continue
+		}
+		key, over := missing, " is back"
+		// The user hears about it once more if the node cannot mount the disk, because connecting it
+		// does not help. That stays so until the disk works, also while the agent has not tried it
+		// again after a restart.
+		if trouble.broken || l.was(broken) {
+			key, over = broken, " works again"
+		}
+		l.found = append(l.found, ailment{key: key, kind: nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_MISSING, subjects: []string{name}, problem: problem{
+			lasting{Kind: aboutDisk, Over: "The disk " + name + over}, messages.Message{
+				Title: "The disk " + name + " " + trouble.state, Text: trouble.advice + " What needs it stands still until then, and then starts by itself.", Link: "/nodes/storage",
+			},
+		}})
+	}
+	return nil
 }
 
 func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) error {
@@ -284,20 +326,20 @@ func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) e
 		if state != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING && state != nodekeepv1.DiskHealth_DISK_HEALTH_WEAK {
 			continue
 		}
-		contents, err := s.contentsOf(ctx, l, disk, disks)
+		contents, err := s.contentsOf(ctx, l, disk)
 		failures = append(failures, err)
 		name := disk.name()
 		message := func(title, reason, advice string) messages.Message {
 			return messages.Message{Title: name + title, Text: reason + contents + advice, Link: "/nodes/storage"}
 		}
 		if state == nodekeepv1.DiskHealth_DISK_HEALTH_FAILING {
-			l.hardware(failing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS, lasting{Over: "Solved: " + inSentence(name) + " is good again"},
+			l.hardware(failing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS, lasting{Over: "Solved: " + text.Uncapitalize(name) + " is good again"},
 				message(" is about to fail", reason, " Back up now, and replace the disk."))
 			continue
 		}
 		const advice = " Replace the disk soon."
 		if disk.grows() {
-			l.hardware(growing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, lasting{Over: "Solved: " + inSentence(name) + " has no new damaged sectors"},
+			l.hardware(growing, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, lasting{Over: "Solved: " + text.Uncapitalize(name) + " has no new damaged sectors"},
 				message(" has new damaged sectors", reason, advice))
 		}
 		if wear := disk.wear(); wear != "" {
@@ -308,25 +350,25 @@ func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) e
 	return errors.Join(failures...)
 }
 
-// contentsOf says what is on a disk. disks are all of them. It hardly ever changes, so the agent
+// contentsOf says what is on a disk. It hardly ever changes, so the agent
 // does not ask Docker at each look.
-func (s *service) contentsOf(ctx context.Context, l *look, disk knownDisk, disks []knownDisk) (string, error) {
+func (s *service) contentsOf(ctx context.Context, l *look, disk knownDisk) (string, error) {
 	known, ok := l.contents[disk.ID]
 	if ok && l.now.Sub(known.at) < contentsPeriod {
 		return known.text, nil
 	}
-	containers, err := s.Docker.List(ctx)
+	h, err := s.holdings(ctx)
 	if err != nil {
-		return cmp.Or(known.text, disk.contents(nil, disks)), err
+		return cmp.Or(known.text, disk.contents(nil, nil)), err
 	}
-	apps, _, _, err := s.group(ctx, containers)
+	table, err := s.System.MountTable()
 	if err != nil {
 		return known.text, err
 	}
 	if l.contents == nil {
 		l.contents = map[string]contents{}
 	}
-	text := disk.contents(apps, disks)
+	text := disk.contents(h.users, table)
 	l.contents[disk.ID] = contents{text, l.now}
 	return text, nil
 }
@@ -352,7 +394,7 @@ func (s *service) lookAtSpace(l *look, disks []knownDisk) error {
 		}
 		l.found = append(l.found, ailment{
 			key: key, kind: nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FULL, subjects: []string{mount.Path},
-			problem: problem{lasting{Kind: aboutDisk, Over: "Solved: " + inSentence(name) + " has enough space again"}, messages.Message{
+			problem: problem{lasting{Kind: aboutDisk, Over: "Solved: " + text.Uncapitalize(name) + " has enough space again"}, messages.Message{
 				Title: name + " is nearly full", Text: fmt.Sprintf("%s of %s are free. Remove what nobody needs, such as an old app with its data.", text.Size(mount.Free()), text.Size(mount.Total)), Link: "/nodes/storage",
 			}},
 		})
@@ -470,9 +512,6 @@ func (s *service) lookAtServices(ctx context.Context, l *look) error {
 // systemDisk is what Nodekeep calls the disk that Debian is on.
 const systemDisk = "The system disk"
 
-// inSentence writes the name of a disk as it is in the middle of a sentence.
-func inSentence(name string) string { return "the" + strings.TrimPrefix(name, "The") }
-
 // knownDisk is a disk, and what it has said the last time.
 type knownDisk struct {
 	ID    string `json:"id"`
@@ -540,31 +579,16 @@ func (d knownDisk) state() (state nodekeepv1.DiskHealth, reason string) {
 	return nodekeepv1.DiskHealth_DISK_HEALTH_GOOD, ""
 }
 
-// contents says what is on a disk. disks are all of them.
-func (d knownDisk) contents(apps []workload, disks []knownDisk) string {
-	var mounts []string
-	for _, disk := range disks {
-		if disk.Gone.IsZero() {
-			mounts = append(mounts, disk.Mounts...)
-		}
-	}
-	holds := func(folder string) bool {
-		best := ""
-		for _, mount := range mounts {
-			if host.Within(folder, mount) && len(mount) > len(best) {
-				best = mount
-			}
-		}
-		return best != "" && slices.Contains(d.Mounts, best)
-	}
+// contents says what is on a disk.
+func (d knownDisk) contents(users []folderUser, table system.MountTable) string {
 	var titles []string
-	for _, app := range apps {
-		if slices.ContainsFunc(app.containers, func(c docker.Container) bool {
-			return slices.ContainsFunc(c.Folders, holds) || len(c.Volumes) > 0 && holds(volumesDir)
-		}) {
-			titles = append(titles, app.title)
+	for _, user := range users {
+		if user.app != "" && !user.reads && !slices.Contains(titles, user.title) &&
+			slices.ContainsFunc(d.Mounts, func(mount string) bool { return table.Same(user.folder, mount) }) {
+			titles = append(titles, user.title)
 		}
 	}
+	slices.Sort(titles)
 	if len(titles) > 0 {
 		verb := " keep"
 		if len(titles) == 1 {
@@ -577,9 +601,6 @@ func (d knownDisk) contents(apps []workload, disks []knownDisk) string {
 	}
 	return ""
 }
-
-// volumesDir has the volumes of Docker.
-const volumesDir = "/var/lib/docker/volumes"
 
 // nameFrom makes a name for a message from what a disk says. Whoever plugs one in can write
 // anything there.
@@ -698,7 +719,7 @@ func tellApart(known []knownDisk, disks []system.Disk) {
 // diskToProto describes a disk for the page about the storage.
 func diskToProto(disk system.Disk, known knownDisk) *nodekeepv1.Disk {
 	item := &nodekeepv1.Disk{
-		Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size,
+		Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, Id: disk.Fingerprint, Blocked: disk.Problem,
 		WornPercent: small(known.Worn), TemperatureCelsius: small(disk.Temperature), DamagedSectors: known.Damaged, SerialNumber: text.Clean(disk.Serial),
 	}
 	item.Health, item.Problem = known.state()
@@ -707,6 +728,9 @@ func diskToProto(disk system.Disk, known knownDisk) *nodekeepv1.Disk {
 	}
 	for _, mount := range disk.Mounts {
 		item.Mounts = append(item.Mounts, &nodekeepv1.DiskMount{Path: mount.Path, UsedBytes: mount.Used, TotalBytes: mount.Total})
+	}
+	for _, part := range disk.Parts {
+		item.Parts = append(item.Parts, &nodekeepv1.DiskPart{Uuid: part.UUID, FileSystem: part.FileSystem, Label: part.Label, SizeBytes: part.Size, UsedBytes: part.Used})
 	}
 	return item
 }

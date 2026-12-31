@@ -464,8 +464,12 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 		}
 		return nil, fault.New(strings.Join(problems, " "))
 	}
+	together, err := s.checkDisksOf(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 	plan := &change.Plan{
-		Title: verb + " " + before.Title, Warnings: append(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings...),
+		Title: verb + " " + before.Title, Warnings: slices.Concat(lostAddresses(routes, before.Compose, after.Compose), definition.Warnings, together),
 		Downtime: before.Title + " is not reachable for a few seconds.",
 		Locks:    []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
 		Undo:    restoreVersion(name, version),
@@ -719,9 +723,13 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 			return nil, fault.Newf("There is a container named %s already. Remove it first, or choose another name.", service.Container)
 		}
 	}
+	together, err := s.checkDisksOf(ctx, definition)
+	if err != nil {
+		return nil, err
+	}
 
 	plan := &change.Plan{
-		Title: "Add " + app.Title, Warnings: definition.Warnings, Locks: []string{workloadLock(name)},
+		Title: "Add " + app.Title, Warnings: slices.Concat(definition.Warnings, together), Locks: []string{workloadLock(name)},
 		Topics:  []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: name}}},
 		Summary: app.Title + " works.", Differences: given,
