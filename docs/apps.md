@@ -189,6 +189,7 @@ If a container does not start, Nodekeep goes back to what worked, and the contai
 
 - **The reason in one sentence**, such as `photos-web did not start: PHOTOS_SECRET_KEY is missing`. Nodekeep finds out if a variable is missing, if the container needed too much memory, if its health check fails, if a port is in use, and if the image is made for another processor. Otherwise, it names the code with which the container ended. The page of an app that could not go back, and the message about a job that has failed, say the same.
 - **The last lines of the container**, up to 200 lines or 64 KB. Those that look like the error are marked. `Download` saves them.
+- **What runs now**, if the app had another version before. Going back does not change the data. If the new version has changed it, restore the backup. Nodekeep makes one at the beginning of such a run if backups are set up.
 
 If a variable is missing, `Add secret` opens the form with its name, and you enter the value. Then press `OK`, and `Try again` on the page of the run. Nodekeep makes the same change once more, and writes the variable into the Compose file if it is not there yet:
 
@@ -196,6 +197,10 @@ If a variable is missing, `Add secret` opens the form with its name, and you ent
 environment:
   PHOTOS_SECRET_KEY: ${PHOTOS_SECRET_KEY}
 ```
+
+Many programs only name the first variable that they miss. If the next try asks for another one, do the same again. Nodekeep keeps those of all tries.
+
+If the app already has a secret with this name, only another service gets it, or the Compose file gives it another name. Nodekeep does not pass it on by itself, because an image could ask for a secret that it must not have. Write it into the Compose file if the service should have it.
 
 `Try again` is there for 24 hours, until the change has worked or Nodekeep starts again. After that, make the change anew. A playbook decides itself what it tries again.
 

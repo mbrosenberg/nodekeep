@@ -31,6 +31,8 @@ test('says why a new version did not start, and tries it again', async ({ page }
   const main = page.getByRole('main')
   await expect(main.getByText(`photos-web ${reason}`, { exact: true })).toHaveCount(1)
   await expect(main.getByText('Go back to 2.4.0')).toBeVisible()
+  await expect(main.getByText(/^Photos runs with 2\.4\.0 again\./)).toBeVisible()
+  await expect(main.getByText('Give it a value, and try again.')).toBeVisible()
   const lines = page.getByRole('list', { name: 'Last lines of photos-web' })
   await expect(lines).toContainText('database: 3 changes applied')
   await expect(lines).toContainText('the container ended with code 1')

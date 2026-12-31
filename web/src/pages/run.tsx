@@ -15,7 +15,7 @@ import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { useWayBack } from '../ui/way-back'
-import { reasonOf } from './run-reason'
+import { nextMissing, reasonOf, secretsOf } from './run-reason'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { resultKey, useRunResult } from './use-run-result'
@@ -29,21 +29,27 @@ const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]
 
 const linesOf = (lines: RunLogLine[], first = 0) => lines.map((line, index): LogLine => ({ key: first + index, time: line.time, text: line.text, level: levels[line.level] }))
 
+/** A container that did not start, with its last lines. */
+interface Crash {
+  report: CrashReport
+  lines: LogLine[]
+}
+
 /** Follows a run until its end, also after the connection was lost. */
 function useRun(id: string) {
-  const [state, setState] = useState<{ run?: Run; lines: LogLine[]; crashes: CrashReport[]; error?: unknown }>({ lines: [], crashes: [] })
+  const [state, setState] = useState<{ run?: Run; lines: LogLine[]; crashes: Crash[]; error?: unknown }>({ lines: [], crashes: [] })
   useEffect(() => {
     const abort = new AbortController()
     // The server may restart, as a part of this very run. Then the page asks again.
     void follow(abort.signal, async () => {
       let lines: LogLine[] = []
       let run: Run | undefined
-      let crashes: CrashReport[] = []
+      let crashes: Crash[] = []
       try {
         for await (const response of api.streamRun({ runId: id }, { signal: abort.signal })) {
           run = response.run ?? run
           lines = [...lines, ...linesOf(response.lines, lines.length)]
-          if (response.crashes.length > 0) crashes = response.crashes
+          if (response.crashes.length > 0) crashes = response.crashes.map((report) => ({ report, lines: linesOf(report.lines) }))
           setState({ run, lines, crashes })
           // A run may replace its result, such as a link that is too old.
           if (run?.hasResult) void queries.invalidateQueries({ queryKey: resultKey(id) })
@@ -74,32 +80,23 @@ function lookOf(step: RunStep, running: boolean) {
   return step.status === StepStatus.PENDING && !running ? { ...look, text: 'not done' } : look
 }
 
-const wentBack = (run: Run) => run.steps.some((step) => step.goesBack && step.status === StepStatus.DONE)
-
-/** Adds the variable that an app has missed. An app that has it already only needs another try. */
-function AddMissing({ crash }: { crash: CrashReport }) {
-  const secrets = useSecrets()
-  const path = `apps/${crash.workload}`
-  if (!secrets.data?.owners.some((owner) => owner.path === path) || secrets.data.secrets.some((secret) => secret.path === path && secret.name === crash.missingVariable)) return null
-  return <ButtonLink word="Add secret" to="/secrets/add" search={{ path, name: crash.missingVariable }} />
-}
-
 function TryAgain({ run }: { run: string }) {
   const retry = useRetry()
   return <Button word="Try again" disabled={retry.isPending} onClick={() => retry.mutate(run)} />
 }
 
-/** Why a run has failed, and what to do about it. */
+/** Why a run has failed, and what to do about it. An app that has all variables only needs another try. */
 function Reason({ run, crashes }: { run: Run; crashes: CrashReport[] }) {
-  const { title, text } = reasonOf(run.summary, crashes)
-  const missing = crashes.find((crash) => crash.missingVariable)
+  const secrets = useSecrets(crashes.some((crash) => crash.missingVariable))
+  const missing = nextMissing(crashes, secrets.data)
+  const { title, text } = reasonOf(run.summary, crashes, missing, run.canRetry)
   return (
     <Note
       title={title}
       action={
         (missing || run.canRetry) && (
           <>
-            {missing && <AddMissing crash={missing} />}
+            {missing && <ButtonLink word="Add secret" to="/secrets/add" search={{ path: secretsOf(missing), name: missing.missingVariable }} />}
             {run.canRetry && <TryAgain run={run.id} />}
           </>
         )
@@ -177,7 +174,7 @@ export function RunPage() {
     )
   }
   const failed = run.status === RunStatus.FAILED
-  const back = failed && wentBack(run)
+  const back = failed ? run.steps.find((step) => step.goesBack && step.status === StepStatus.DONE) : undefined
   const status: { tone: Tone; text: string } = runStatuses[run.status]
   // The log begins with what the user should know.
   const others = lines.findIndex((line) => line.level !== 'warning')
@@ -218,10 +215,10 @@ export function RunPage() {
         <Fact name="Took">
           <Took run={run} />
         </Fact>
-        {back && <Fact name="Now">As it was before</Fact>}
+        {back?.result && <Fact name="Now">{back.result}</Fact>}
         {!failed && <Fact name="Result">{!running ? run.summary : run.trial ? 'Not known yet' : 'Not known yet. It goes on if you leave this page.'}</Fact>}
       </dl>
-      {failed && <Reason run={run} crashes={crashes} />}
+      {failed && <Reason run={run} crashes={crashes.map(({ report }) => report)} />}
       {run.terminal && (
         <Suspense fallback={<p role="status">Loading</p>}>
           <Terminal run={id} />
@@ -251,7 +248,7 @@ export function RunPage() {
         {/* The log of a terminal repeats what the terminal shows. */}
         {!run.terminal && (
           <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-6 max-md:basis-full">
-            {crashes.map((crash) => crash.lines.length > 0 && <LastLines key={crash.container} name={crash.container} lines={linesOf(crash.lines)} />)}
+            {crashes.map(({ report, lines }) => lines.length > 0 && <LastLines key={report.container} name={report.container} lines={lines} />)}
             <RunLog lines={lines.slice(warnings.length)} live={running} name={run.title} />
           </div>
         )}
