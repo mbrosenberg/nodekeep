@@ -385,7 +385,9 @@ func (s *Stack) addApps(ctx context.Context, hosted *apps.Apps) error {
 	const password = "fake-password"
 	s.Vault.Set(vault.App("photos"), map[string]string{"DB_PASSWORD": password})
 	for _, name := range []string{"photos-web", "photos-db"} {
-		s.Engine.Find(name).Labels = map[string]string{docker.SecretsLabel: fmt.Sprintf("{%q:%q}", "DB_PASSWORD", apps.Hash(password))}
+		s.Engine.Alter(name, func(c *fake.Container) {
+			c.Labels = map[string]string{docker.SecretsLabel: fmt.Sprintf("{%q:%q}", "DB_PASSWORD", apps.Hash(password))}
+		})
 	}
 	route := func(app string, access platform.Route) error {
 		access.Host, access.App, access.Container, access.Port = app+".home.example.dev", app, app+"-web", 8080

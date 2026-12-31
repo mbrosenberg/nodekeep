@@ -340,7 +340,7 @@ func TestDatabaseUpgradeIsRefused(t *testing.T) {
 
 	s.Engine.Attach("recipes-web", oldData)
 	problem("The volume photos_data belongs to recipes-web too", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_COMPOSE)
-	s.Engine.Find("recipes-web").Volumes = nil
+	s.Engine.Alter("recipes-web", func(c *fake.Container) { c.Volumes = nil })
 
 	s.Engine.Refuse("'administrator'", "the database system is starting up")
 	problem("The database system is starting up.", nodekeepv1.DatabaseProblemPlace_DATABASE_PROBLEM_PLACE_APP)
@@ -499,7 +499,7 @@ func TestDatabaseIsWrittenMeanwhile(t *testing.T) {
 // moves data.
 func TestLabelHidesNothing(t *testing.T) {
 	s, b := admin(t)
-	s.Engine.Find("wiki").Project = "nodekeep-upgrade"
+	s.Engine.Alter("wiki", func(c *fake.Container) { c.Project = "nodekeep-upgrade" })
 	response, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
 	if err != nil {
 		t.Fatal(err)

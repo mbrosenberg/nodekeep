@@ -406,6 +406,13 @@ func (e *Engine) Find(name string) *Container {
 	return e.find(name)
 }
 
+// Alter changes a container, also while the agent looks at it.
+func (e *Engine) Alter(name string, change func(c *Container)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	change(e.find(name))
+}
+
 // Runs reports whether a container runs. Unlike Find, it is also for the time of a run.
 func (e *Engine) Runs(name string) bool {
 	e.mu.Lock()

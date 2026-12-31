@@ -312,7 +312,7 @@ func TestDiskMissingAtStart(t *testing.T) {
 	s.Engine.Mount("photos-web", "/srv/films/holidays")
 	s.Engine.Mount("wiki", "/srv/films")
 	b.must(stop("", "wiki"))
-	s.Engine.Find("photos-web").Running = false
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Running = false })
 	s.unplug(b)
 	s.holdDisks(b)
 	s.Engine.TryStart("photos-web")
@@ -335,7 +335,7 @@ func TestDiskBackBeforeDocker(t *testing.T) {
 	s, b := withFilms(t)
 	b.must(keepDisk("films", films))
 	s.Engine.Mount("photos-web", "/srv/films/holidays")
-	s.Engine.Find("photos-web").Running = false
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Running = false })
 	s.unplug(b)
 	s.holdDisks(b)
 	s.Engine.TryStart("photos-web")

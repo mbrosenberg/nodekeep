@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/test/fake"
 )
 
 // logStream reads a log as a page does.
@@ -124,7 +125,7 @@ func TestLogOfStoppedContainer(t *testing.T) {
 
 func TestLogOfPausedContainer(t *testing.T) {
 	s, b := admin(t)
-	s.Engine.Find("photos-db").Paused = true
+	s.Engine.Alter("photos-db", func(c *fake.Container) { c.Paused = true })
 	log := b.log(&nodekeepv1.StreamLogsRequest{Containers: []string{"photos-db"}, Tail: 10})
 	log.past()
 	s.Engine.Say("photos-db", time.Now(), "goes on")

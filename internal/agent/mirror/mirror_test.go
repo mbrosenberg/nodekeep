@@ -30,10 +30,10 @@ func write(t *testing.T, name, content string) {
 	must(t, os.MkdirAll(filepath.Dir(name), 0o755), os.WriteFile(name, []byte(content), 0o644))
 }
 
-// accessList lets another user read a file.
-func accessList() []byte {
+// accessList lets another user read a file or a folder, and gives its owner these rights.
+func accessList(owner uint32) []byte {
 	list := binary.LittleEndian.AppendUint32(nil, 2)
-	for _, entry := range [][3]uint32{{1, 6, 0xffffffff}, {2, 4, 1234}, {4, 4, 0xffffffff}, {16, 4, 0xffffffff}, {32, 0, 0xffffffff}} {
+	for _, entry := range [][3]uint32{{1, owner, 0xffffffff}, {2, 4, 1234}, {4, 4, 0xffffffff}, {16, 4, 0xffffffff}, {32, 0, 0xffffffff}} {
 		list = binary.LittleEndian.AppendUint16(list, uint16(entry[0]))
 		list = binary.LittleEndian.AppendUint16(list, uint16(entry[1]))
 		list = binary.LittleEndian.AppendUint32(list, entry[2])
@@ -61,8 +61,8 @@ func example(t *testing.T) Mirror {
 		unix.Mkfifo(from+"/pipe", 0o620),
 		os.Chmod(from+"/run.sh", 0o751|fs.ModeSetuid),
 		unix.Setxattr(from+"/a/one.txt", "user.color", []byte("green"), 0),
-		unix.Setxattr(from+"/list.txt", "system.posix_acl_access", accessList(), 0),
-		unix.Setxattr(from+"/a", "system.posix_acl_default", accessList(), 0),
+		unix.Setxattr(from+"/list.txt", "system.posix_acl_access", accessList(6), 0),
+		unix.Setxattr(from+"/a", "system.posix_acl_default", accessList(7), 0),
 	)
 	if os.Getuid() == 0 {
 		must(t, os.Lchown(from+"/a/b/two.txt", 1001, 1002), os.Lchown(from+"/a/link", 1001, 1002), os.Lchown(from+"/run.sh", 1001, 1002), os.Chmod(from+"/run.sh", 0o751|fs.ModeSetuid))

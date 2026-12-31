@@ -80,31 +80,31 @@ func TestMessages(t *testing.T) {
 	s.told(b)
 
 	// A container that does not work is news once, and once more when it works again.
-	s.Engine.Find("photos-web").Broken = true
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Broken = true })
 	if got := s.told(b); !slices.Equal(got, []string{"Photos does not work"}) {
 		t.Errorf("the phone has %q", got)
 	}
 	if got := s.told(b); len(got) != 0 {
 		t.Errorf("the phone has %q again", got)
 	}
-	s.Engine.Find("photos-web").Broken = false
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Broken = false })
 	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) {
 		t.Errorf("the phone has %q", got)
 	}
 
 	// One that somebody has stopped since does not work again.
-	s.Engine.Find("wiki").Broken = true
+	s.Engine.Alter("wiki", func(c *fake.Container) { c.Broken = true })
 	if got := s.told(b); !slices.Equal(got, []string{"wiki does not work"}) {
 		t.Errorf("the phone has %q", got)
 	}
-	s.Engine.Find("wiki").Running = false
+	s.Engine.Alter("wiki", func(c *fake.Container) { c.Running = false })
 	if got := s.told(b); len(got) != 0 {
 		t.Errorf("the phone has %q about a container that does not run", got)
 	}
-	s.Engine.Find("wiki").Broken, s.Engine.Find("wiki").Running = false, true
+	s.Engine.Alter("wiki", func(c *fake.Container) { c.Broken, c.Running = false, true })
 
 	// An app can run without an answer for its visitors.
-	s.Engine.Find("photos-web").Silent = true
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Silent = true })
 	if got := s.told(b); len(got) != 0 { // It may only need a moment.
 		t.Errorf("the phone has %q", got)
 	}
@@ -123,7 +123,7 @@ func TestMessages(t *testing.T) {
 			t.Errorf("address = %v", address)
 		}
 	}
-	s.Engine.Find("photos-web").Silent = false
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Silent = false })
 	if got := s.told(b); !slices.Equal(got, []string{"Photos works again"}) || b.problemOf("photos") != "" {
 		t.Errorf("the phone has %q", got)
 	}
@@ -176,7 +176,7 @@ func TestMessages(t *testing.T) {
 
 	// What does not arrive comes later, and the page says so.
 	s.Internet.Silent = true
-	s.Engine.Find("recipes-web").Broken = true
+	s.Engine.Alter("recipes-web", func(c *fake.Container) { c.Broken = true })
 	s.told(b)
 	if problem := b.messages().GetProblem(); !strings.Contains(problem, "Check the token") {
 		t.Errorf("problem = %q", problem)
