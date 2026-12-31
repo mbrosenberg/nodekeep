@@ -62,7 +62,7 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
     .map((app) => ({ app, internet: open && app.routes.some((route) => route.internet), risk: riskOf(app, targets) }))
     .sort((a, b) => Number(b.internet) - Number(a.internet) || b.risk - a.risk || a.app.title.localeCompare(b.app.title))
   const devices = addresses
-    .flatMap(({ route, title, problem }) => (route?.device ? [{ title, problem, host: route.host, internet: open && route.internet, unasked: route.access === Access.PUBLIC }] : []))
+    .flatMap(({ route, title, problem, otherCertificate }) => (route?.device ? [{ title, broken: !!problem || !!otherCertificate, host: route.host, internet: open && route.internet, unasked: route.access === Access.PUBLIC }] : []))
     .sort((a, b) => Number(b.internet) - Number(a.internet) || a.title.localeCompare(b.title))
   // Without the firewall, the router alone decides who gets to the addresses.
   const web = doors.get(front)
@@ -92,8 +92,8 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   }
 
   const shown = devices.slice(0, Math.max(0, most - found.length))
-  for (const { title, problem, host, internet, unasked } of shown) {
-    const [text, tone]: [string, Tone] = internet && unasked ? ['No sign-in', 'critical'] : problem ? ['Does not work', 'critical'] : ['Device at home', 'muted']
+  for (const { title, broken, host, internet, unasked } of shown) {
+    const [text, tone]: [string, Tone] = internet && unasked ? ['No sign-in', 'critical'] : broken ? ['Does not work', 'critical'] : ['Device at home', 'muted']
     places.push({ id: `device ${host}`, title, text, tone, column: 2, host })
     ways.push({ from: `door ${front}`, to: `device ${host}`, internet })
   }
