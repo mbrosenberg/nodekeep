@@ -40,6 +40,7 @@ const words = {
   'Add playbook': { look: 'primary', icon: 'plus' },
   'Add place': { look: 'primary', icon: 'plus' },
   'Swap places': {},
+  'Use disk': { look: 'primary' },
   Allow: {},
   Block: {},
   Unblock: {},

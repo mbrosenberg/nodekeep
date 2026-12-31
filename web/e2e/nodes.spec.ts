@@ -59,7 +59,7 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
 test('shows the disks, and cleans up', async ({ page }) => {
   await signIn(page, '/nodes/storage')
   await expect(page.getByRole('row', { name: /NVMe disk/ })).toContainText('Good')
-  await expect(page.getByRole('region', { name: 'What uses the space' })).toContainText('Volumes of the containers')
+  await expect(page.getByRole('region', { name: 'What uses the space' })).toContainText(/Recipes.*System/)
   await expect(page.getByRole('region', { name: 'Not needed any more' })).toContainText('What remains of builds')
   await page.getByRole('button', { name: 'Clean up the node' }).click()
   await ended(page, 'Clean up the node')

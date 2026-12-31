@@ -248,7 +248,7 @@ func (s *service) GetBackupOptions(ctx context.Context, _ *connect.Request[nodek
 	if err != nil {
 		return nil, err
 	}
-	systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
+	systems, err := s.disksForBackups(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +257,24 @@ func (s *service) GetBackupOptions(ctx context.Context, _ *connect.Request[nodek
 		response.Disks = append(response.Disks, &nodekeepv1.BackupDisk{Id: item.UUID, Title: item.Title, SizeBytes: item.Size})
 	}
 	return connect.NewResponse(response), nil
+}
+
+// disksForBackups returns the file systems that can hold backups. Those that Nodekeep has put
+// into use have the name that the user gave them.
+func (s *service) disksForBackups(ctx context.Context) ([]system.FileSystem, error) {
+	systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.usedDisks(ctx)
+	for name, disk := range used {
+		for i := range systems {
+			if systems[i].UUID == disk.UUID {
+				systems[i].Title = titleOf(name)
+			}
+		}
+	}
+	return systems, err
 }
 
 func (s *service) GetBackupParts(ctx context.Context, req *connect.Request[nodekeepv1.GetBackupPartsRequest]) (*connect.Response[nodekeepv1.GetBackupPartsResponse], error) {
@@ -299,7 +317,7 @@ func (s *service) readTarget(ctx context.Context, request *nodekeepv1.SetBackupT
 		return target, login, err
 	}
 	if target.Folder != nil && target.Folder.Disk != "" {
-		systems, err := s.System.FileSystems(ctx, s.Platform.Protected()...)
+		systems, err := s.disksForBackups(ctx)
 		if err != nil {
 			return target, login, err
 		}

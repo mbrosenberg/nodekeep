@@ -120,6 +120,9 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 	} else if !errors.Is(err, system.ErrNoNetwork) {
 		return nil, err
 	}
+	if response.MissingDisks, err = s.missingDisks(ctx); err != nil {
+		return nil, err
+	}
 	users, err := s.System.Users()
 	if err != nil {
 		return nil, err

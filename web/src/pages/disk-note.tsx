@@ -2,9 +2,20 @@ import { ButtonLink, ChangeButton } from '../ui/action'
 import { bytes } from '../ui/format'
 import { Note } from '../ui/parts'
 import { partOf, useLoad } from './use-load'
+import { useNode } from './use-node'
 import { useStorage } from './use-storage'
 
 export const CleanUpNode = () => <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />
+
+/** Says which disks are missing, while they are. */
+export function MissingDisks() {
+  const missing = useNode().data?.missingDisks ?? []
+  return missing.map((name) => (
+    <Note key={name} title={`The disk ${name} is missing`} action={<ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />}>
+      Connect it again. What needs it stands still until then, and then starts by itself.
+    </Note>
+  ))
+}
 
 /** Says that the disk has hardly any space, while that is so. */
 export function DiskNote() {

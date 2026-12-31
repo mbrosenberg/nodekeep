@@ -237,7 +237,9 @@ type GetNodeResponse struct {
 	// Absent if the node has no network.
 	Network *NodeNetwork `protobuf:"bytes,12,opt,name=network,proto3" json:"network,omitempty"`
 	// Those who could sign in at the node itself, over SSH.
-	Users         []*NodeUser `protobuf:"bytes,13,rep,name=users,proto3" json:"users,omitempty"`
+	Users []*NodeUser `protobuf:"bytes,13,rep,name=users,proto3" json:"users,omitempty"`
+	// The names of the disks that Nodekeep has put into use, but that do not work.
+	MissingDisks  []string `protobuf:"bytes,14,rep,name=missing_disks,json=missingDisks,proto3" json:"missing_disks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -359,6 +361,13 @@ func (x *GetNodeResponse) GetNetwork() *NodeNetwork {
 func (x *GetNodeResponse) GetUsers() []*NodeUser {
 	if x != nil {
 		return x.Users
+	}
+	return nil
+}
+
+func (x *GetNodeResponse) GetMissingDisks() []string {
+	if x != nil {
+		return x.MissingDisks
 	}
 	return nil
 }
@@ -918,20 +927,20 @@ type Disk struct {
 	WornPercent        *int32 `protobuf:"varint,6,opt,name=worn_percent,json=wornPercent,proto3,oneof" json:"worn_percent,omitempty"`
 	TemperatureCelsius *int32 `protobuf:"varint,7,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
 	// What the user calls it, such as "System", "Media", or "New disk".
-	DisplayName string `protobuf:"bytes,8,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	DisplayName string `protobuf:"bytes,12,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// Its name if Nodekeep has put it into use, such as "media" for /srv/media.
-	Name string `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,13,opt,name=name,proto3" json:"name,omitempty"`
 	// What it is for, such as "Debian", "9 apps", "Photos", or "Backups".
-	Uses []string `protobuf:"bytes,10,rep,name=uses,proto3" json:"uses,omitempty"`
+	Uses []string `protobuf:"bytes,14,rep,name=uses,proto3" json:"uses,omitempty"`
 	// Stands for this disk with exactly what is on it now, for EraseDisk. Empty if nobody may
 	// erase it.
-	Id string `protobuf:"bytes,11,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,15,opt,name=id,proto3" json:"id,omitempty"`
 	// What is on a disk that nobody uses.
-	Parts []*DiskPart `protobuf:"bytes,12,rep,name=parts,proto3" json:"parts,omitempty"`
-	// Why nobody can use it here, or why it does not work.
-	Problem string `protobuf:"bytes,13,opt,name=problem,proto3" json:"problem,omitempty"`
-	// Nodekeep has put it into use, but it does not work.
-	Missing       bool `protobuf:"varint,14,opt,name=missing,proto3" json:"missing,omitempty"`
+	Parts []*DiskPart `protobuf:"bytes,16,rep,name=parts,proto3" json:"parts,omitempty"`
+	// Why nobody can use it here. If it has a name, why it does not work.
+	Blocked string `protobuf:"bytes,17,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	// It has a name, but it is not connected.
+	Missing       bool `protobuf:"varint,18,opt,name=missing,proto3" json:"missing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1050,9 +1059,9 @@ func (x *Disk) GetParts() []*DiskPart {
 	return nil
 }
 
-func (x *Disk) GetProblem() string {
+func (x *Disk) GetBlocked() string {
 	if x != nil {
-		return x.Problem
+		return x.Blocked
 	}
 	return ""
 }
@@ -1999,7 +2008,7 @@ var File_nodekeep_v1_node_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"\x16nodekeep/v1/node.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
-	"\x0eGetNodeRequest\"\xef\x03\n" +
+	"\x0eGetNodeRequest\"\x94\x04\n" +
 	"\x0fGetNodeResponse\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12)\n" +
@@ -2015,7 +2024,8 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"restartFor\x12*\n" +
 	"\x11restart_for_rules\x18\v \x03(\tR\x0frestartForRules\x122\n" +
 	"\anetwork\x18\f \x01(\v2\x18.nodekeep.v1.NodeNetworkR\anetwork\x12+\n" +
-	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\"\xa5\x01\n" +
+	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\x12#\n" +
+	"\rmissing_disks\x18\x0e \x03(\tR\fmissingDisks\"\xa5\x01\n" +
 	"\vNodeNetwork\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12-\n" +
 	"\x03now\x18\x02 \x01(\v2\x1b.nodekeep.v1.NodeAddressingR\x03now\x12/\n" +
@@ -2062,14 +2072,13 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x06health\x18\x05 \x01(\x0e2\x17.nodekeep.v1.DiskHealthR\x06health\x12&\n" +
 	"\fworn_percent\x18\x06 \x01(\x05H\x00R\vwornPercent\x88\x01\x01\x124\n" +
 	"\x13temperature_celsius\x18\a \x01(\x05H\x01R\x12temperatureCelsius\x88\x01\x01\x12!\n" +
-	"\fdisplay_name\x18\b \x01(\tR\vdisplayName\x12\x12\n" +
-	"\x04name\x18\t \x01(\tR\x04name\x12\x12\n" +
-	"\x04uses\x18\n" +
-	" \x03(\tR\x04uses\x12\x0e\n" +
-	"\x02id\x18\v \x01(\tR\x02id\x12+\n" +
-	"\x05parts\x18\f \x03(\v2\x15.nodekeep.v1.DiskPartR\x05parts\x12\x18\n" +
-	"\aproblem\x18\r \x01(\tR\aproblem\x12\x18\n" +
-	"\amissing\x18\x0e \x01(\bR\amissingB\x0f\n" +
+	"\fdisplay_name\x18\f \x01(\tR\vdisplayName\x12\x12\n" +
+	"\x04name\x18\r \x01(\tR\x04name\x12\x12\n" +
+	"\x04uses\x18\x0e \x03(\tR\x04uses\x12\x0e\n" +
+	"\x02id\x18\x0f \x01(\tR\x02id\x12+\n" +
+	"\x05parts\x18\x10 \x03(\v2\x15.nodekeep.v1.DiskPartR\x05parts\x12\x18\n" +
+	"\ablocked\x18\x11 \x01(\tR\ablocked\x12\x18\n" +
+	"\amissing\x18\x12 \x01(\bR\amissingB\x0f\n" +
 	"\r_worn_percentB\x16\n" +
 	"\x14_temperature_celsius\"\xa7\x01\n" +
 	"\bDiskPart\x12\x12\n" +

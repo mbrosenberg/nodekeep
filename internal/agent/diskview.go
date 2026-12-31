@@ -69,13 +69,14 @@ func (s *service) disks(ctx context.Context, look func(context.Context, map[stri
 	}
 	for i, disk := range found {
 		item := diskToProto(disk)
+		broken := ""
 		for name, one := range used {
 			if !slices.Contains(disk.UUIDs, one.UUID) {
 				continue
 			}
 			item.Name = name
 			if s.System.DiskState(one.placed(name)) != system.DiskMounted {
-				item.Missing, item.Problem = true, "The node cannot mount it. Its file system may be damaged."
+				broken = "It is not mounted. If that stays so, its file system is damaged."
 			} else if len(disk.Mounts) > 1 {
 				// A disk can have others too, but this is the one with a name.
 				slices.SortStableFunc(item.Mounts, func(a, b *nodekeepv1.DiskMount) int {
@@ -91,9 +92,10 @@ func (s *service) disks(ctx context.Context, look func(context.Context, map[stri
 			// Nearly everything is there, so the names would say nothing.
 			_, release := s.Host.Name()
 			item.Uses = append(strings.Fields(release)[:min(1, len(strings.Fields(release)))], usesOfSystem(len(all), slices.Contains(item.GetUses(), "Backups"))...)
-		} else if len(item.GetUses()) > 0 && !item.GetMissing() {
-			item.Problem = ""
+		} else if len(item.GetUses()) > 0 {
+			item.Blocked = ""
 		}
+		item.Blocked = cmp.Or(broken, item.GetBlocked())
 		item.DisplayName = cmp.Or(displayName(item, disk), disk.Title)
 		list = append(list, item)
 	}
@@ -103,7 +105,7 @@ func (s *service) disks(ctx context.Context, look func(context.Context, map[stri
 			return nil, nil, err
 		}
 		list = append(list, &nodekeepv1.Disk{
-			Title: used[name].Title, Model: used[name].Model, SizeBytes: used[name].Size, Name: name, DisplayName: titleOf(name), Uses: titles, Missing: true, Problem: "It is not connected.",
+			Title: used[name].Title, Model: used[name].Model, SizeBytes: used[name].Size, Name: name, DisplayName: titleOf(name), Uses: titles, Missing: true, Blocked: "It is not connected.",
 		})
 	}
 	return list, found, nil
@@ -139,7 +141,7 @@ func displayName(item *nodekeepv1.Disk, disk system.Disk) string {
 
 func diskToProto(disk system.Disk) *nodekeepv1.Disk {
 	item := &nodekeepv1.Disk{
-		Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, WornPercent: small(disk.Worn), TemperatureCelsius: small(disk.Temperature), Id: disk.ID, Problem: disk.Problem,
+		Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, WornPercent: small(disk.Worn), TemperatureCelsius: small(disk.Temperature), Id: disk.ID, Blocked: disk.Problem,
 	}
 	if disk.Healthy != nil {
 		item.Health = nodekeepv1.DiskHealth_DISK_HEALTH_FAILING

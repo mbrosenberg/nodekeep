@@ -28,6 +28,8 @@ message GetNodeResponse {
   NodeNetwork network = 12;
   // Those who could sign in at the node itself, over SSH.
   repeated NodeUser users = 13;
+  // The names of the disks that Nodekeep has put into use, but that do not work.
+  repeated string missing_disks = 14;
 }
 
 // NodeNetwork is how the node is reached at home.
@@ -118,20 +120,20 @@ message Disk {
   optional int32 worn_percent = 6;
   optional int32 temperature_celsius = 7;
   // What the user calls it, such as "System", "Media", or "New disk".
-  string display_name = 8;
+  string display_name = 12;
   // Its name if Nodekeep has put it into use, such as "media" for /srv/media.
-  string name = 9;
+  string name = 13;
   // What it is for, such as "Debian", "9 apps", "Photos", or "Backups".
-  repeated string uses = 10;
+  repeated string uses = 14;
   // Stands for this disk with exactly what is on it now, for EraseDisk. Empty if nobody may
   // erase it.
-  string id = 11;
+  string id = 15;
   // What is on a disk that nobody uses.
-  repeated DiskPart parts = 12;
-  // Why nobody can use it here, or why it does not work.
-  string problem = 13;
-  // Nodekeep has put it into use, but it does not work.
-  bool missing = 14;
+  repeated DiskPart parts = 16;
+  // Why nobody can use it here. If it has a name, why it does not work.
+  string blocked = 17;
+  // It has a name, but it is not connected.
+  bool missing = 18;
 }
 
 // DiskPart is a file system on a disk that nobody uses.

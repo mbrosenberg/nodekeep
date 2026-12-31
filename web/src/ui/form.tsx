@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
-import { Button } from './action'
+import { Button, type Word } from './action'
 
 const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
 
@@ -282,12 +282,20 @@ export function CodeField({ label, value, onChange }: { label: string; value: st
   )
 }
 
+interface SaveOrCancelProps {
+  cancel: () => void
+  disabled?: boolean
+  pending: boolean
+  /** What the form does, if that is not to save something. */
+  word?: Word
+}
+
 /** The end of a form. It cannot be sent twice while its change is pending. */
-export function SaveOrCancel({ cancel, disabled = false, pending }: { cancel: () => void; disabled?: boolean; pending: boolean }) {
+export function SaveOrCancel({ cancel, disabled = false, pending, word = 'Save' }: SaveOrCancelProps) {
   return (
     <div className="flex gap-3">
       <Button word="Cancel" onClick={cancel} />
-      <Button word="Save" submit disabled={disabled || pending} />
+      <Button word={word} submit disabled={disabled || pending} />
     </div>
   )
 }

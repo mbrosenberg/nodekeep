@@ -125,7 +125,7 @@ func TestEraseDisk(t *testing.T) {
 		t.Errorf("run = %v", run)
 	}
 	media := b.disks()["Media"]
-	if media.GetName() != "media" || media.GetMounts()[0].GetPath() != "/srv/media" || media.GetId() != "" || media.GetMissing() || media.GetProblem() != "" {
+	if media.GetName() != "media" || media.GetMounts()[0].GetPath() != "/srv/media" || media.GetId() != "" || media.GetMissing() || media.GetBlocked() != "" {
 		t.Errorf("disk = %v", media)
 	}
 	if got := b.refused(change); !strings.Contains(got, "There is a disk with the name media already") {
@@ -194,6 +194,13 @@ func TestDiskInUse(t *testing.T) {
 	// A disk in use can take the backups too.
 	b.must(keepDisk("films", films))
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Target: &nodekeepv1.BackupTarget{Place: &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: films, Path: "/nodekeep"}}}}))
+	options, err := b.api.GetBackupOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupOptionsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(options.Msg.GetDisks(), func(disk *nodekeepv1.BackupDisk) bool { return disk.GetId() == films && disk.GetTitle() == "Films" }) {
+		t.Errorf("disks for backups = %v", options.Msg.GetDisks())
+	}
 	if got := b.refused(removeDisk("films")); !strings.Contains(got, "backups go to this disk") {
 		t.Errorf("refused = %q", got)
 	}
@@ -225,7 +232,7 @@ func TestMissingDisk(t *testing.T) {
 		t.Error("the database does not need the disk")
 	}
 	disk := b.disks()["Films"]
-	if !disk.GetMissing() || disk.GetProblem() != "It is not connected." || !slices.Equal(disk.GetUses(), []string{"Photos", "wiki"}) || disk.GetSizeBytes() == 0 {
+	if !disk.GetMissing() || disk.GetBlocked() != "It is not connected." || !slices.Equal(disk.GetUses(), []string{"Photos", "wiki"}) || disk.GetSizeBytes() == 0 {
 		t.Errorf("disk = %v", disk)
 	}
 	if got := b.problemOf("photos"); got != "photos-web waits for the disk films, which is missing." {
@@ -325,7 +332,7 @@ func TestDamagedDisk(t *testing.T) {
 	if err := s.Agent.HoldDisks(t.Context()); err == nil {
 		t.Error("nobody has noticed it")
 	}
-	if disk := b.disks()["Films"]; !disk.GetMissing() || !strings.Contains(disk.GetProblem(), "damaged") {
+	if disk := b.disks()["Films"]; disk.GetMissing() || !strings.Contains(disk.GetBlocked(), "damaged") {
 		t.Errorf("disk = %v", disk)
 	}
 	b.must(removeDisk("films"))
