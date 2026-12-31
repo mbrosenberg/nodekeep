@@ -352,12 +352,12 @@ func TestNodeTerminalEnds(t *testing.T) {
 	})
 	t.Run("nobody looks", func(t *testing.T) {
 		s, _ := admin(t)
-		s.terminalCheck = 300 * time.Millisecond
+		s.terminalPatience = 2 * time.Second
 		s.restart(t)
 		ends(t, s, "Nobody had it on the screen any more.", func(b *browser, id string) {
 			ctx, leave := context.WithCancel(t.Context())
 			b.watchShell(ctx, id)
-			time.Sleep(time.Second) // It goes on for as long as a page shows it.
+			time.Sleep(3 * time.Second) // It goes on for as long as a page shows it.
 			if b.nodeTerminal().GetRunId() != id {
 				t.Error("the shell ends too early")
 			}

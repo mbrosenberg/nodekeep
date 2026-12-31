@@ -148,8 +148,9 @@ type nodeShell struct {
 	*shell.Shell
 	on       *permission
 	recorder *recording.Recorder
-	// patience is how long the shell goes on when nobody has it on the screen.
-	patience time.Duration
+	// patience is how long the shell goes on when nobody has it on the screen, and check how often
+	// the agent looks at who has.
+	patience, check time.Duration
 
 	mu      sync.Mutex
 	viewers int
@@ -202,7 +203,7 @@ func (n *nodeShell) admit(who visitor) {
 func (n *nodeShell) admits(who visitor) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return time.Since(n.admitted[who]) < n.patience
+	return time.Since(n.admitted[who]) < n.check
 }
 
 // place returns from where somebody comes, or an error if they cannot use the terminal of the node
@@ -455,7 +456,7 @@ func (s *service) runNodeTerminal(ctx context.Context, run *change.Run, who call
 		_, problem := recorder.Close()
 		return errors.Join(err, problem, s.forgetRecording(after, run.ID()))
 	}
-	node := &nodeShell{Shell: root, on: on, recorder: recorder, patience: s.TerminalCheck, admitted: map[visitor]time.Time{}}
+	node := &nodeShell{Shell: root, on: on, recorder: recorder, patience: s.TerminalPatience, check: s.TerminalCheck, admitted: map[visitor]time.Time{}}
 	node.alone = time.AfterFunc(node.patience, func() { node.end("Nobody had it on the screen any more.") })
 	defer node.alone.Stop()
 	item := newTerminal(who.Subject, node)

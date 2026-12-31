@@ -85,9 +85,10 @@ type Stack struct {
 	relay relay
 	// life is that of the agent.
 	life *life
-	// terminalTime is how long the terminal of the node stays on, and terminalCheck how often the
-	// agent looks who has it on the screen. Both hold from the next start of the agent on.
-	terminalTime, terminalCheck time.Duration
+	// terminalTime is how long the terminal of the node stays on, terminalCheck how often the agent
+	// looks who has it on the screen, and terminalPatience how long a shell goes on when nobody has.
+	// All of them hold from the next start of the agent on.
+	terminalTime, terminalCheck, terminalPatience time.Duration
 }
 
 // runs is the version of Nodekeep.
@@ -100,7 +101,7 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Mail: fake.NewMailServer(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Mail: fake.NewMailServer(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second, terminalPatience: 30 * time.Second}
 	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
@@ -235,7 +236,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		VPN:      tailscale,
 		Messages: messenger, ListenEmail: s.relay.listen, RelayPause: 50 * time.Millisecond,
 		Updater:    &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
-		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck,
+		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck, TerminalPatience: s.terminalPatience,
 		System: node, Runner: host, Socket: s.Socket, TempDir: dir,
 		Identity: identity.NewVerifier(func(context.Context) (string, error) { return s.Identity.URL, nil }, oidc.NewRemoteKeySet(ctx, s.Identity.URL+"/.well-known/jwks.json")),
 	})

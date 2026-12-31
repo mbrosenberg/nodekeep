@@ -218,7 +218,7 @@ func run(ctx context.Context, cfg config) error {
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
 		Names:    known, Outgoing: connections,
 		VPN:        tailscale,
-		Recordings: filepath.Join(stateDir, "terminal"), TerminalTime: 30 * time.Minute, TerminalCheck: 30 * time.Second,
+		Recordings: filepath.Join(stateDir, "terminal"), TerminalTime: 30 * time.Minute, TerminalCheck: 30 * time.Second, TerminalPatience: 30 * time.Second,
 		System: node, Runner: runner, Socket: agentclient.DefaultSocket, TempDir: "/var/tmp",
 		Identity: identity.NewVerifier(issuer, pocketIDKeySet(ctx, engine)),
 	})

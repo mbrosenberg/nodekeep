@@ -93,10 +93,11 @@ type Options struct {
 	StrainTime time.Duration
 	// Recordings is the folder with those of the terminal of the node. TerminalTime is how long
 	// this terminal stays on. TerminalCheck is how often the agent looks whether somebody may still
-	// have it on the screen, and how long a shell goes on when nobody has.
-	Recordings    string
-	TerminalTime  time.Duration
-	TerminalCheck time.Duration
+	// have it on the screen, and TerminalPatience how long a shell goes on when nobody has.
+	Recordings       string
+	TerminalTime     time.Duration
+	TerminalCheck    time.Duration
+	TerminalPatience time.Duration
 }
 
 type service struct {
