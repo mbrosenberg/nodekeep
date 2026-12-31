@@ -135,14 +135,15 @@ async function signOnToApp(page: Page) {
     await page.getByRole('button', { name: 'Sign in with passkey' }).click()
     await page.waitForURL(/whoami\.home\.example\.test\/callback/)
     const code = new URL(page.url()).searchParams.get('code') ?? ''
-    // Any page there will do, but an empty one does not open.
+    // An app reads there where to ask for the tokens and the person, and reaches only public addresses.
     await page.goto('https://id.home.example.test/.well-known/openid-configuration')
     return page.evaluate(
       async ([code, secret, callback]) => {
+        const addresses = (await (await fetch(location.href)).json()) as { token_endpoint: string; userinfo_endpoint: string }
         const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: callback, client_id: 'app-whoami', client_secret: secret })
-        const tokens = (await (await fetch('/api/oidc/token', { method: 'POST', body })).json()) as { access_token?: string; error?: string }
+        const tokens = (await (await fetch(addresses.token_endpoint, { method: 'POST', body })).json()) as { access_token?: string; error?: string }
         if (!tokens.access_token) return tokens.error
-        const answer = await fetch('/api/oidc/userinfo', { headers: { Authorization: `Bearer ${tokens.access_token}` } })
+        const answer = await fetch(addresses.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokens.access_token}` } })
         return ((await answer.json()) as { preferred_username: string }).preferred_username
       },
       [code, secret, callback] as const,
