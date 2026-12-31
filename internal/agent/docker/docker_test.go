@@ -210,8 +210,8 @@ func TestBridges(t *testing.T) {
 // a container can be a part of.
 func TestSubnets(t *testing.T) {
 	client := NewClient(serveEngine(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[{"Id": "6fb431e7dc15aaaa", "Name": "photos", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.1/16"}, {"Subnet": "fd12::/64"}, {"Subnet": ""}]}},
-			{"Id": "05f7ace6f599bbbb", "Name": "tv", "Driver": "macvlan", "IPAM": {"Config": [{"Subnet": "192.168.1.0/24"}]}}, {"Id": "e7fd7a016b96cccc", "Name": "host", "Driver": "host", "IPAM": {"Config": null}}]`))
+		_, _ = w.Write([]byte(`[{"Id": "6fb431e7dc15aaaa", "Name": "photos", "Driver": "bridge", "IPAM": {"Config": [{"Subnet": "172.18.0.1/16", "Gateway": "172.18.0.1"}, {"Subnet": "fd12::/64", "Gateway": "fd12::1"}, {"Subnet": ""}]}},
+			{"Id": "05f7ace6f599bbbb", "Name": "tv", "Driver": "macvlan", "IPAM": {"Config": [{"Subnet": "192.168.1.0/24", "Gateway": "192.168.1.1"}]}}, {"Id": "e7fd7a016b96cccc", "Name": "host", "Driver": "host", "IPAM": {"Config": null}}]`))
 	})), 0)
 	networks, err := client.Networks(t.Context())
 	if err != nil {
@@ -225,6 +225,10 @@ func TestSubnets(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("subnets of %s = %v, want %v", networks[i].Name, got, want)
 		}
+	}
+	// The router of the home network is not the node.
+	if networks[0].Gateway.String() != "172.18.0.1" || networks[1].Gateway.IsValid() || networks[2].Gateway.IsValid() {
+		t.Errorf("gateways = %v, %v, %v", networks[0].Gateway, networks[1].Gateway, networks[2].Gateway)
 	}
 }
 
