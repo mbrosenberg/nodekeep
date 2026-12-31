@@ -53,7 +53,7 @@ function On({ terminal: { person, own, blocked, runId }, end, button, children }
             On{!own && ` for ${person}`}, <Left end={end} />
           </span>
         </Status>
-        <span className="text-muted min-w-0 flex-1 basis-60">Everything is recorded. Only administrators at home or in the VPN.{runId && ' Half a minute after you leave this page, all that runs here ends.'}</span>
+        <span className="text-muted min-w-0 flex-1 basis-60">Everything is recorded. Only administrators at home or in the VPN.{runId && !blocked && ' Half a minute after you leave this page, all that runs here ends.'}</span>
         {button}
       </div>
       {blocked ? <Empty>{blocked}</Empty> : own && (runId ? <LazyTerminal run={runId} /> : children)}
