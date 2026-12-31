@@ -44,7 +44,7 @@ func run(ctx context.Context, address string) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addFiles(running), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -54,6 +54,23 @@ func run(ctx context.Context, address string) error {
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
 	return nil
+}
+
+// addPlaybook has a copy of a playbook on GitHub, which has changed there yesterday.
+func addPlaybook(ctx context.Context, running *stack.Stack) error {
+	const repository, path = "example/ops", "deploy/release.yml"
+	source := map[string]string{"repository": repository, "ref": "main"}
+	copied, now := time.Date(2026, 12, 12, 19, 40, 0, 0, time.UTC), time.Now().UTC().Truncate(time.Second)
+	yesterday := now.Add(-24 * time.Hour)
+	running.Internet.Changed[repository+"/"+path] = yesterday
+	return errors.Join(
+		store.Save(ctx, running.Store, "Alex Example", "playbook", "release-recipes", map[string]any{
+			"content": fake.ReleaseRecipesBefore, "source": source, "path": path, "commit": "4f1c0a9d27b85e36c1d94f70ab62e8537d09c1be", "commit_time": copied,
+		}),
+		running.Store.SaveFact(ctx, "playbook_news", "release-recipes", map[string]any{
+			"source": source, "path": path, "commit": "b83e5d6012fa49c7e8d3016b95a47cf2de107a64", "commit_time": yesterday, "content": running.Internet.Files[repository+"/"+path], "at": now,
+		}),
+	)
 }
 
 // addFiles puts films on the disk of the system, which an app can read.

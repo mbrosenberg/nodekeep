@@ -150,6 +150,10 @@ type service struct {
 	folderSizes folderSizes
 	relay       relayState
 	uploads     uploads
+	// found are the playbooks in repositories that somebody has looked at, and secretLimits what
+	// those that run may read.
+	found        foundPlaybooks
+	secretLimits secretLimits
 }
 
 // Server answers calls.

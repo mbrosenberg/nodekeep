@@ -2,9 +2,11 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
+  await page.route('**/ListPlaybooks', (route) => route.fulfill({ json: {} }))
   await signIn(page, '/automation/job')
   await expect(page.getByText('Add a playbook first')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await page.unroute('**/ListPlaybooks')
   await page.getByRole('link', { name: 'Add playbook' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Update photos')
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('update-photos')
@@ -34,6 +36,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await page.goto('/automation')
   await page.getByRole('link', { name: 'Add job' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Photos on Sunday')
+  await page.getByRole('combobox', { name: 'Playbook' }).selectOption('update-photos')
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) await page.getByRole('checkbox', { name: day }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the job Photos on Sunday')

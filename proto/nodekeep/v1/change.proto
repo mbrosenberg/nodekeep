@@ -133,6 +133,7 @@ message Change {
     SetNodeTerminal set_node_terminal = 101;
     SetAppEmail set_app_email = 102;
     TestAppEmail test_app_email = 103;
+    UpdatePlaybook update_playbook = 108;
   }
 }
 

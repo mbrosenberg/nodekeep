@@ -117,6 +117,16 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			return nil
 		}})
 	}
+	if all {
+		steps, err := s.playbookSteps(ctx)
+		if err != nil {
+			return nil, err
+		}
+		plan.Steps = append(plan.Steps, steps...)
+		if len(steps) > 0 {
+			plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_AUTOMATION)
+		}
+	}
 	look := s.Apps.Registry.Look()
 	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
 		return s.findImage(ctx, look, target, !request.GetVersionsOnly(), run)
@@ -150,7 +160,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 // endScan stores that everything was scanned, and forgets images that are gone for long.
 func (s *service) endScan(ctx context.Context) error {
 	now := time.Now().UTC()
-	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factVersions, factSeen, factSigned, factSigners, factUpstream} {
+	for _, kind := range []string{factReport, factDetails, factNewer, factNews, factAnnounced, factVersions, factSeen, factSigned, factSigners, factUpstream, factPlaybookNews} {
 		if err := s.Store.ForgetFacts(ctx, kind, now.Add(-copyLifetime)); err != nil {
 			return err
 		}
@@ -492,6 +502,7 @@ func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 		}
 		found = found || newer.Image != before.Image || newer.Digest != before.Digest || newer.Doubt != before.Doubt
 	}
+	problems = append(problems, s.findNewerPlaybooks(ctx, func(string) {}))
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_SECURITY)
 	return found, errors.Join(problems...)
 }

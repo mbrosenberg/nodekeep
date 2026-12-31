@@ -111,7 +111,7 @@ func TestAddAppFromGitHub(t *testing.T) {
 		t.Errorf("a wrong token: %s", got)
 	}
 	b.must(connectGitHub(fake.Token))
-	if got := list(); !got.GetConnected() || got.GetImagesConnected() || len(got.GetRepositories()) != 2 {
+	if got := list(); !got.GetConnected() || got.GetImagesConnected() || len(got.GetRepositories()) != 3 {
 		t.Errorf("repositories = %v", got)
 	}
 	s.Internet.Revoked = true

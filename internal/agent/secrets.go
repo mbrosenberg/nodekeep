@@ -591,6 +591,9 @@ func (s *service) setPostgresPassword(ctx context.Context, service apps.Service)
 
 func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	path, name := c.GetShowSecret().GetPath(), c.GetShowSecret().GetName()
+	if err := s.mayRead(ctx, path+"/"+name); err != nil {
+		return nil, err
+	}
 	owners, err := s.secretOwners(ctx)
 	if err != nil {
 		return nil, err

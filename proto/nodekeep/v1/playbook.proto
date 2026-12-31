@@ -14,6 +14,23 @@ message SavePlaybook {
   string path = 4;
   // Whether there must be none with this name yet.
   bool new = 5;
+  // The commit at which the user has seen the file. Nodekeep then gets the content from GitHub
+  // itself, and saves nothing if the file has changed since. content stays empty.
+  string commit = 6;
+  // Secrets that the user lets the file read, such as "apps/shop/TOKEN". If it reads others that
+  // the version from before does not, it is not saved.
+  repeated string secrets = 7;
+  // An older version to take again. Everything else but the name is empty.
+  int32 version = 8;
+}
+
+// UpdatePlaybook replaces the copy of a playbook with the newer file from GitHub.
+message UpdatePlaybook {
+  string name = 1;
+  // The commit of the newer file that the user has seen.
+  string commit = 2;
+  // Secrets that the user lets it read, besides those that the copy reads already.
+  repeated string secrets = 3;
 }
 
 message RemovePlaybook {

@@ -210,6 +210,14 @@ service NodekeepService {
   }
   // ReadPlaybook says what a text does as a playbook, and what is wrong with it.
   rpc ReadPlaybook(ReadPlaybookRequest) returns (ReadPlaybookResponse);
+  // ListRepositoryBranches returns the branches of a repository on GitHub.
+  rpc ListRepositoryBranches(ListRepositoryBranchesRequest) returns (ListRepositoryBranchesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListRepositoryPlaybooks finds the playbooks in a repository on GitHub.
+  rpc ListRepositoryPlaybooks(ListRepositoryPlaybooksRequest) returns (ListRepositoryPlaybooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetMessages returns where messages go, and about what.
   rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse) {
