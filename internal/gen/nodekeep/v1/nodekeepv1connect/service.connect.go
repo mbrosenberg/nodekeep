@@ -178,6 +178,9 @@ const (
 	// NodekeepServiceLookUpNameProcedure is the fully-qualified name of the NodekeepService's
 	// LookUpName RPC.
 	NodekeepServiceLookUpNameProcedure = "/nodekeep.v1.NodekeepService/LookUpName"
+	// NodekeepServiceTestRouteProcedure is the fully-qualified name of the NodekeepService's TestRoute
+	// RPC.
+	NodekeepServiceTestRouteProcedure = "/nodekeep.v1.NodekeepService/TestRoute"
 	// NodekeepServiceListPeopleProcedure is the fully-qualified name of the NodekeepService's
 	// ListPeople RPC.
 	NodekeepServiceListPeopleProcedure = "/nodekeep.v1.NodekeepService/ListPeople"
@@ -323,6 +326,8 @@ type NodekeepServiceClient interface {
 	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
+	// TestRoute asks what an address would lead to, before anybody saves it.
+	TestRoute(context.Context, *connect.Request[v1.TestRouteRequest]) (*connect.Response[v1.TestRouteResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
 	ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error)
 	// ListGroups returns the names of the groups, without what they open.
@@ -695,6 +700,12 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		testRoute: connect.NewClient[v1.TestRouteRequest, v1.TestRouteResponse](
+			httpClient,
+			baseURL+NodekeepServiceTestRouteProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("TestRoute")),
+			connect.WithClientOptions(opts...),
+		),
 		listPeople: connect.NewClient[v1.ListPeopleRequest, v1.ListPeopleResponse](
 			httpClient,
 			baseURL+NodekeepServiceListPeopleProcedure,
@@ -832,6 +843,7 @@ type nodekeepServiceClient struct {
 	getOutgoing         *connect.Client[v1.GetOutgoingRequest, v1.GetOutgoingResponse]
 	getVpn              *connect.Client[v1.GetVpnRequest, v1.GetVpnResponse]
 	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
+	testRoute           *connect.Client[v1.TestRouteRequest, v1.TestRouteResponse]
 	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
 	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
 	listMyApps          *connect.Client[v1.ListMyAppsRequest, v1.ListMyAppsResponse]
@@ -1087,6 +1099,11 @@ func (c *nodekeepServiceClient) LookUpName(ctx context.Context, req *connect.Req
 	return c.lookUpName.CallUnary(ctx, req)
 }
 
+// TestRoute calls nodekeep.v1.NodekeepService.TestRoute.
+func (c *nodekeepServiceClient) TestRoute(ctx context.Context, req *connect.Request[v1.TestRouteRequest]) (*connect.Response[v1.TestRouteResponse], error) {
+	return c.testRoute.CallUnary(ctx, req)
+}
+
 // ListPeople calls nodekeep.v1.NodekeepService.ListPeople.
 func (c *nodekeepServiceClient) ListPeople(ctx context.Context, req *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error) {
 	return c.listPeople.CallUnary(ctx, req)
@@ -1251,6 +1268,8 @@ type NodekeepServiceHandler interface {
 	GetVpn(context.Context, *connect.Request[v1.GetVpnRequest]) (*connect.Response[v1.GetVpnResponse], error)
 	// LookUpName asks for the addresses of a name, at home and on the internet.
 	LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error)
+	// TestRoute asks what an address would lead to, before anybody saves it.
+	TestRoute(context.Context, *connect.Request[v1.TestRouteRequest]) (*connect.Response[v1.TestRouteResponse], error)
 	// ListPeople returns everyone who has an account, and the groups.
 	ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error)
 	// ListGroups returns the names of the groups, without what they open.
@@ -1619,6 +1638,12 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceTestRouteHandler := connect.NewUnaryHandler(
+		NodekeepServiceTestRouteProcedure,
+		svc.TestRoute,
+		connect.WithSchema(nodekeepServiceMethods.ByName("TestRoute")),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListPeopleHandler := connect.NewUnaryHandler(
 		NodekeepServiceListPeopleProcedure,
 		svc.ListPeople,
@@ -1801,6 +1826,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetVpnHandler.ServeHTTP(w, r)
 		case NodekeepServiceLookUpNameProcedure:
 			nodekeepServiceLookUpNameHandler.ServeHTTP(w, r)
+		case NodekeepServiceTestRouteProcedure:
+			nodekeepServiceTestRouteHandler.ServeHTTP(w, r)
 		case NodekeepServiceListPeopleProcedure:
 			nodekeepServiceListPeopleHandler.ServeHTTP(w, r)
 		case NodekeepServiceListGroupsProcedure:
@@ -2026,6 +2053,10 @@ func (UnimplementedNodekeepServiceHandler) GetVpn(context.Context, *connect.Requ
 
 func (UnimplementedNodekeepServiceHandler) LookUpName(context.Context, *connect.Request[v1.LookUpNameRequest]) (*connect.Response[v1.LookUpNameResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.LookUpName is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) TestRoute(context.Context, *connect.Request[v1.TestRouteRequest]) (*connect.Response[v1.TestRouteResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.TestRoute is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListPeople(context.Context, *connect.Request[v1.ListPeopleRequest]) (*connect.Response[v1.ListPeopleResponse], error) {

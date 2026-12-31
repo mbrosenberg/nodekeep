@@ -101,9 +101,26 @@ func testPlatform(t *testing.T) *Platform {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	dir := t.TempDir()
-	return &Platform{gateway: &atomic.Bool{}, routing: &sync.Mutex{}, Home: func(context.Context) ([]netip.Prefix, error) {
+	// The engine has no containers.
+	docker := engine(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[]") })
+	return &Platform{Docker: docker, gateway: &atomic.Bool{}, routing: &sync.Mutex{}, onNode: &sync.Map{}, Home: func(context.Context) ([]netip.Prefix, error) {
 		return []netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")}, nil
 	}, Runner: tools{"28.0.0\n", "2.33.1\n"}, Dir: dir, Version: "1.2.3", SocketDir: "/run/nodekeep", Store: db, Compose: &compose.Compose{Dir: filepath.Join(dir, "stacks"), RuntimeDir: dir}}
+}
+
+// engine returns a client for an engine of Docker that answers like a function.
+func engine(t *testing.T, answer http.HandlerFunc) *docker.Client {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(answer)
+	server.Listener = listener
+	server.Start()
+	t.Cleanup(server.Close)
+	return docker.NewClient(socket, 0)
 }
 
 // tools are the versions of Docker and of Compose.
@@ -311,13 +328,8 @@ func TestRotateVaultLog(t *testing.T) {
 
 	// If OpenBao does not get the signal, it still writes into the old log, so the next try
 	// has to send it again.
-	socket := filepath.Join(t.TempDir(), "docker.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
 	signals := 0
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.Docker = engine(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/kill") {
 			fmt.Fprintf(w, `[{"Id":%q,"Names":["/openbao"],"State":"running"}]`, strings.Repeat("a", 64))
 		} else if signals++; signals == 1 {
@@ -325,11 +337,7 @@ func TestRotateVaultLog(t *testing.T) {
 		} else {
 			w.WriteHeader(http.StatusNoContent)
 		}
-	}))
-	server.Listener = listener
-	server.Start()
-	defer server.Close()
-	p.Docker = docker.NewClient(socket, 1<<30)
+	})
 	if err := os.Truncate(p.VaultLog(), maxVaultLog); err != nil {
 		t.Fatal(err)
 	}

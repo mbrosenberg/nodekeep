@@ -66,6 +66,7 @@ type Stack struct {
 	Vault    *fake.Vault
 	People   *fake.People
 	Internet *fake.Internet
+	Home     *fake.Home
 	VPN      *fake.Tailscale
 	Store    *store.Store
 	Agent    *agent.Server
@@ -92,7 +93,7 @@ var trial = 3 * time.Minute
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Socket: filepath.Join(dir, "agent.sock"), dir: dir}
 	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
@@ -304,7 +305,7 @@ func (s *Stack) platform(ctx context.Context, engine *docker.Client, host comman
 		}
 		return "Example CA"
 	}, func() time.Duration { return time.Duration(s.certificateLifetime.Load()) })))
-	services.LookUp = s.lookUp
+	services.LookUp, services.DialHome = s.lookUp, s.Home.Dial
 	checks, err := s.serve("tcp", "127.0.0.1:0", fake.Traefik(filepath.Join(services.Compose.Path(platform.Traefik), "dynamic", "routes.yaml")))
 	if err != nil {
 		return nil, err

@@ -101,6 +101,18 @@ const paths = {
       <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />
     </>
   ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="1.5" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  monitor: (
+    <>
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M9 20h6M12 16v4" />
+    </>
+  ),
   more: (
     <>
       <circle cx="5.5" cy="12" r="1" />
@@ -146,6 +158,11 @@ const paths = {
     <>
       <path d="M20 12a8 8 0 1 1-3-6.2" />
       <path d="M20 4v4h-4" />
+    </>
+  ),
+  right: (
+    <>
+      <path d="M4 12h16M14 6l6 6-6 6" />
     </>
   ),
   route: (

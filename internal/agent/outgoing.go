@@ -266,8 +266,8 @@ func (s *service) changeFirewall(ctx context.Context, on bool, do func() error) 
 }
 
 // FollowNetworks tells Traefik about each new network, whose containers are not at home, and brings
-// the firewall in line as soon as an app with a limit is in another network. Until then, a new
-// network is closed.
+// the firewall in line as soon as an app with a limit is in another network, or Traefik has another
+// address for its visits to apps in the network of the node. Until then, a new network is closed.
 func (s *service) FollowNetworks(ctx context.Context) error {
 	setUp := func() bool {
 		_, err := s.Platform.Settings(ctx)
@@ -277,17 +277,27 @@ func (s *service) FollowNetworks(ctx context.Context) error {
 		if err := s.Platform.HoldHome(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot tell Traefik which networks are at home", "error", err)
 		}
-		if all, err := s.Platform.AllOutgoing(ctx); err == nil && len(all) == 0 {
+		if all, err := s.Platform.AllOutgoing(ctx); err == nil && len(all) == 0 && !s.visitsNode(ctx) {
 			return
 		}
 		if err := s.HoldFirewall(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("cannot limit what apps connect to", "error", err)
+			slog.Error("cannot bring the firewall in line with the networks of Docker", "error", err)
 		}
 	})
 	if !setUp() { // The node may not have Docker yet.
 		return nil
 	}
 	return err
+}
+
+// visitsNode reports whether an address leads to an app that uses the network of the node. HoldHome
+// has looked at the containers just before.
+func (s *service) visitsNode(ctx context.Context) bool {
+	routes, err := s.Platform.Routes(ctx)
+	if err == nil {
+		routes, err = s.Platform.Situate(ctx, routes, nil)
+	}
+	return err != nil || slices.ContainsFunc(routes, func(r platform.Route) bool { return r.OnNode })
 }
 
 // WatchOutgoing counts what the apps have connected to since the last time.

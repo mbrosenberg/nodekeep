@@ -35,7 +35,8 @@ func say(w http.ResponseWriter, status int, m message) {
 
 // visit answers Traefik, which asks about each request to an app that needs a sign-in.
 // With a status of 200, the request goes on to the app, with the headers of the answer.
-// Traefik gives any other answer to the browser, as if it came from the address of the app.
+// Traefik gives any other answer to the browser, as if it came from the address of the app. Each
+// request to a device at home comes here too, also if nobody has to sign in.
 func (h *Handler) visit(w http.ResponseWriter, r *http.Request) {
 	host, uri := forwardedHost(r), r.Header.Get("X-Forwarded-Uri")
 	switch path, query, _ := strings.Cut(uri, "?"); path {
@@ -83,6 +84,25 @@ func (h *Handler) visit(w http.ResponseWriter, r *http.Request) {
 			header.Set(name, value)
 		}
 	}
+	// Only a device at home gets this one instead of what the browser has sent. It could use the
+	// session of the visitor otherwise.
+	if others := h.otherCookies(r); others != "" {
+		header.Set("Cookie", others)
+	}
+}
+
+// otherCookies returns the cookies that the browser has sent, without those of Nodekeep. The others
+// stay as they are, also if they do not follow the rules.
+func (h *Handler) otherCookies(r *http.Request) string {
+	var others []string
+	for _, header := range r.Header.Values("Cookie") {
+		for cookie := range strings.SplitSeq(header, ";") {
+			if cookie = strings.TrimSpace(cookie); cookie != "" && !strings.HasPrefix(cookie, h.cookieName("")) {
+				others = append(others, cookie)
+			}
+		}
+	}
+	return strings.Join(others, "; ")
 }
 
 // forwardedHost returns the address of the app that a request is for, without its port.

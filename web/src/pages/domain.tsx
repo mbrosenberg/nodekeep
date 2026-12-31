@@ -9,6 +9,7 @@ import { when } from '../ui/format'
 import { Columns, Facts, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { saveFile } from '../ui/save-file'
+import { isAdded } from './routes'
 import { Refusals, RoutingFrame } from './routing'
 
 const methods = [
@@ -22,7 +23,7 @@ export function DomainPage() {
     <RoutingFrame>
       {(network) => (
         <>
-          {network.addresses.filter(({ route }) => !route?.app).map((address) => <Refusals key={address.route?.host} address={address} />)}
+          {network.addresses.filter(({ route }) => !isAdded(route)).map((address) => <Refusals key={address.route?.host} address={address} />)}
           {network.settings && <DomainForm key={JSON.stringify(network.settings)} network={network} settings={network.settings} />}
         </>
       )}
