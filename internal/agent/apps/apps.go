@@ -207,8 +207,17 @@ func isDotenv(value any) bool {
 	return false
 }
 
-// Define says what a Compose file describes. Variables without a value count as zero.
+// Define says what a Compose file describes, or why no app can have it. Variables without a value
+// count as zero.
 func (a *Apps) Define(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
+	file, definition, err := a.describe(ctx, name, text, values)
+	if err == nil {
+		err = definition.refused
+	}
+	return file, definition, err
+}
+
+func (a *Apps) describe(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
 	file, err := Parse(text)
 	if err == nil {
 		err = file.check()
@@ -232,13 +241,14 @@ func (a *Apps) Define(ctx context.Context, name, text string, values map[string]
 	return file, definition, err
 }
 
-// Definition returns what an app consists of, with the values that it has now.
+// Definition returns what an app consists of, with the values that it has now. An app that runs
+// already has one even if it must not start again, so that its data gets into the backups.
 func (a *Apps) Definition(ctx context.Context, name string, app App) (Definition, error) {
 	values, err := a.Values(ctx, name)
 	if err != nil {
 		return Definition{}, err
 	}
-	_, definition, err := a.Define(ctx, name, app.Compose, values)
+	_, definition, err := a.describe(ctx, name, app.Compose, values)
 	return definition, err
 }
 

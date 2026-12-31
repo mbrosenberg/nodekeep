@@ -50,6 +50,15 @@ type Definition struct {
 	Folders []Folder // by path
 	// Shared are networks that other containers use too.
 	Shared []string
+
+	// refused is why the app must not start, although all of the above is known.
+	refused error
+}
+
+func (d *Definition) refuse(reason error) {
+	if d.refused == nil {
+		d.refused = reason
+	}
 }
 
 // Volume is a volume that a service uses.
@@ -163,6 +172,7 @@ type resolved struct {
 	Volumes map[string]struct {
 		Name       string            `json:"name"`
 		External   bool              `json:"external"`
+		Driver     string            `json:"driver"`
 		DriverOpts map[string]string `json:"driver_opts"`
 	} `json:"volumes"`
 }
@@ -205,6 +215,18 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			d.Warnings = append(d.Warnings, "It joins the network "+name+", so other containers there can reach it.")
 		}
 	}
+	shows := map[string][]string{} // folders of the node by the volume in which they are
+	for _, key := range slices.Sorted(maps.Keys(file.Volumes)) {
+		volume := file.Volumes[key]
+		if volume.Driver != "" && volume.Driver != "local" {
+			d.Warnings = append(d.Warnings, "The volume "+key+" uses the driver "+volume.Driver+", so Nodekeep cannot check what it shows of the node.")
+		}
+		var err error
+		if shows[key], err = mounted(volume.Driver, volume.DriverOpts); err != nil {
+			d.refuse(fault.Newf("the volume %s %w", key, err))
+		}
+	}
+	var mounts []mount
 	jobs := map[string]bool{} // services that others wait for until they have ended
 	for _, s := range file.Services {
 		for name, other := range s.DependsOn {
@@ -288,11 +310,11 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 				if !filepath.IsAbs(folder) {
 					folder = filepath.Join(dir, folder)
 				}
-				folders = []string{folder}
+				folders = []string{filepath.Clean(folder)}
 			}
 			if volume.Type == "volume" && volume.Source != "" {
 				source := file.Volumes[volume.Source]
-				folders = mounted(source.DriverOpts)
+				folders = shows[volume.Source]
 				d.addVolume(Volume{Key: volume.Source, Name: source.Name, External: source.External, Placed: len(source.DriverOpts) > 0})
 				if owner, _, ok := strings.Cut(source.Name, "_"); ok && owner != app {
 					warn("uses the data of %s, in the volume %s", owner, source.Name)
@@ -301,6 +323,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 			for _, folder := range folders {
 				// A container can put links into its own folder, and Docker follows them.
 				target := resolve(folder)
+				mounts = append(mounts, mount{service.Container, folder, target, volume.ReadOnly})
 				if own := resolve(dir); host.Within(target, own) {
 					// Nodekeep writes there as root, and then lets Compose read it.
 					if !volume.ReadOnly && (target == own || slices.Contains(written, target[len(own)+1:])) {
@@ -332,6 +355,7 @@ func define(app string, data []byte, dir string, protected []string) (Definition
 		}
 		d.Services = append(d.Services, service)
 	}
+	d.checkNested(mounts, dir)
 	slices.SortFunc(d.Volumes, func(a, b Volume) int { return strings.Compare(a.Key, b.Key) })
 	slices.SortFunc(d.Folders, func(a, b Folder) int { return strings.Compare(a.Path, b.Path) })
 	return d, nil
@@ -344,10 +368,10 @@ var written = []string{"compose.yaml", "compose.override.yaml", ".env"}
 func Written(path string) bool { return slices.Contains(written, path) }
 
 // expandHome replaces "~" at the beginning of a path like Docker Compose does when it starts
-// the app: by the home directory of the agent, whatever comes next.
+// the app: by the home directory of the agent. "~alex" is a folder of the app with this name.
 func expandHome(path string) string {
 	rest, ok := strings.CutPrefix(path, "~")
-	if !ok {
+	if !ok || rest != "" && rest[0] != '/' {
 		return path
 	}
 	home, err := os.UserHomeDir()
@@ -357,41 +381,139 @@ func expandHome(path string) string {
 	return filepath.Join(home, rest)
 }
 
-// mounted returns the folders of the node that a volume shows because of the options of
-// its driver: its device, or the layers of an overlay. Docker looks for a relative one from
-// its own working directory, which is that of the whole node.
-func mounted(options map[string]string) []string {
-	var paths []string
-	add := func(path string, relative bool) {
-		if filepath.IsAbs(path) {
-			paths = append(paths, path)
-		} else if relative && path != "" {
-			paths = append(paths, filepath.Join("/", path))
-		}
-	}
-	list := strings.Split(options["o"], ",")
-	add(options["device"], slices.Contains(list, "bind") || slices.Contains(list, "rbind"))
-	for _, option := range list {
-		name, value, _ := strings.Cut(option, "=")
-		for path := range strings.SplitSeq(value, ":") {
-			add(path, strings.HasSuffix(strings.TrimSuffix(name, "+"), "dir"))
-		}
-	}
-	return paths
+// mount is a folder of the node that a container sees.
+type mount struct {
+	container string
+	// folder is what the file names, and target where it is without any links.
+	folder, target string
+	readOnly       bool
 }
 
-// resolve follows the links in a path, as far as it exists.
-func resolve(path string) string {
-	rest := ""
-	for existing := filepath.Clean(path); ; existing = filepath.Dir(existing) {
-		if target, err := filepath.EvalSymlinks(existing); err == nil {
-			return filepath.Join(target, rest)
+// checkNested finds folders that lie in one that another container can change. Docker looks for a
+// folder again each time it starts a container, also without Nodekeep. Until then, the other one
+// can have replaced it by a link to any folder of the node.
+func (d *Definition) checkNested(mounts []mount, dir string) {
+	for _, inner := range mounts {
+		name := inner.folder
+		if own, err := filepath.Rel(dir, name); err == nil && filepath.IsLocal(own) {
+			name = "./" + own
 		}
-		if existing == filepath.Dir(existing) {
-			return path
+		for _, outer := range mounts {
+			if outer.readOnly || !crosses(inner.folder, outer.target) {
+				continue
+			}
+			if !host.Within(inner.target, outer.target) {
+				d.refuse(fault.Newf("%s must not see %s, because it leads through a link to %s, and %s can change that link", inner.container, name, inner.target, outer.container))
+			}
+			who := outer.container
+			if who == inner.container {
+				who = "it"
+			}
+			warning := fmt.Sprintf("%s gets %s, which %s can replace by a link to another folder of the node.", inner.container, name, who)
+			if !slices.Contains(d.Warnings, warning) {
+				d.Warnings = append(d.Warnings, warning)
+			}
 		}
-		rest = filepath.Join(filepath.Base(existing), rest)
 	}
+}
+
+// mounted returns the folders of the node that a volume shows because of the options of its
+// driver. That of Docker mounts whatever they say as root, so it may only do what is known here.
+func mounted(driver string, options map[string]string) ([]string, error) {
+	var folders []string
+	for _, name := range slices.Sorted(maps.Keys(options)) {
+		if strings.Contains(options[name], `\`) {
+			// The kernel leaves it out of some paths.
+			return nil, fault.Newf("must not have a backslash in the option %s of its driver", name)
+		}
+		if driver != "" && driver != "local" {
+			if filepath.IsAbs(options[name]) {
+				folders = append(folders, options[name])
+			}
+		} else if !slices.Contains([]string{"type", "device", "o", "size"}, name) {
+			return nil, fault.Newf("must not have the option %s, which Docker does not know", name)
+		}
+	}
+	if driver != "" && driver != "local" {
+		return folders, nil
+	}
+	// Docker looks for a relative path from its own working directory, which is that of the whole
+	// node. What comes after a link must stay as it is: ".." then belongs to where the link leads.
+	add := func(path string) {
+		switch {
+		case filepath.IsAbs(path):
+			folders = append(folders, path)
+		case path != "":
+			folders = append(folders, "/"+path)
+		}
+	}
+	list, kind := strings.Split(options["o"], ","), options["type"]
+	switch {
+	case slices.Contains(list, "bind") || slices.Contains(list, "rbind"):
+		add(options["device"]) // The kernel ignores the type then.
+	case kind == "overlay":
+		for _, option := range list {
+			name, value, _ := strings.Cut(option, "=")
+			if !strings.HasSuffix(strings.TrimSuffix(name, "+"), "dir") {
+				continue
+			}
+			// Only some of these options are lists, and the others can have a colon in the name.
+			add(value)
+			if strings.Contains(value, ":") {
+				for path := range strings.SplitSeq(value, ":") {
+					add(path)
+				}
+			}
+		}
+	case slices.Contains([]string{"tmpfs", "nfs", "nfs4", "cifs"}, kind) || kind == "" && options["device"] == "":
+		// It shows nothing of the node.
+	default:
+		return nil, fault.Newf("must not mount a file system of the type %q, because the app could then control the node; mount a disk on the node itself, and use a folder of it", kind)
+	}
+	return folders, nil
+}
+
+// maxLinks is how many links a path can have before it counts as a circle.
+const maxLinks = 255
+
+// follow goes the way of a path like the kernel does, link by link, as far as it exists. It calls
+// yield with each folder in which it looks for the next part, and returns where it ends.
+func follow(path string, yield func(folder string)) string {
+	at, rest := "/", strings.Split(path, "/")
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		yield(at)
+		next := filepath.Join(at, name)
+		link, err := os.Readlink(next)
+		if err != nil || links == maxLinks {
+			at = next
+			continue
+		}
+		links++
+		if filepath.IsAbs(link) {
+			at = "/"
+		}
+		rest = append(strings.Split(link, "/"), rest...)
+	}
+	return at
+}
+
+// resolve returns where a path is without any links.
+func resolve(path string) string { return follow(path, func(string) {}) }
+
+// crosses reports whether whoever can change a folder decides where a path leads.
+func crosses(path, folder string) bool {
+	found := false
+	follow(path, func(at string) { found = found || host.Within(at, folder) })
+	return found
 }
 
 // overlaps reports whether one path contains the other. /var/run is a link to /run.
