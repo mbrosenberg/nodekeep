@@ -158,7 +158,7 @@ func (f *File) check() error {
 			}
 		}
 	}
-	return nil
+	return f.checkKnown()
 }
 
 // checkKeys refuses keys that are not simply a text. Compose reads one with a tag of its own, or
