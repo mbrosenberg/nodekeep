@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"maps"
 	"regexp"
 	"slices"
@@ -104,11 +105,16 @@ func (f *File) imageNode(service string) (*yaml.Node, error) {
 // the default in the file, or one of the values, which it then returns as well. values is nil if
 // they stay. It returns an error if it is not clear what to change.
 func ReplaceImages(text string, current map[string]string, images map[string]string) (compose string, values map[string]string, err error) {
+	return replaceImages(text, current, images, "")
+}
+
+// replaceImages is ReplaceImages for only one service, or for all of them if only is empty.
+func replaceImages(text string, current map[string]string, images map[string]string, only string) (compose string, values map[string]string, err error) {
 	file, err := Parse(text)
 	if err != nil {
 		return "", nil, err
 	}
-	lines, places, plain := strings.Split(text, "\n"), map[*yaml.Node]string{}, true
+	places := map[*yaml.Node]string{}
 	replaced, variables := map[string]bool{}, map[string]bool{}
 	wanted := map[string]string{} // what each service has to have in the end
 	for _, name := range file.Services() {
@@ -122,7 +128,7 @@ func ReplaceImages(text string, current map[string]string, images map[string]str
 		parts := partsOf(node.Value, current)
 		old := valueOf(parts)
 		image, ok := images[old]
-		if !ok {
+		if !ok || only != "" && name != only {
 			wanted[name] = old
 			continue
 		}
@@ -156,29 +162,13 @@ func ReplaceImages(text string, current map[string]string, images map[string]str
 			raw.WriteString(part.raw)
 		}
 		places[node] = raw.String()
-		line := []rune(lines[node.Line-1])
-		before, after := string(line[:node.Column-1]), string(line[node.Column-1:])
-		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
-			before, after = before+after[:1], after[1:]
-		}
-		if rest, ok := strings.CutPrefix(after, node.Value); ok {
-			lines[node.Line-1] = before + raw.String() + rest
-		} else {
-			plain = false // Such as a name with an anchor in front of it.
-		}
 	}
 	for old := range images {
 		if !replaced[old] {
 			return "", nil, unclearImage(old)
 		}
 	}
-	compose = strings.Join(lines, "\n")
-	if !plain {
-		for node, raw := range places {
-			node.SetString(raw)
-		}
-		compose = file.String()
-	}
+	compose = file.replace(text, places)
 	after := current
 	if values != nil {
 		after = maps.Clone(current)
@@ -191,6 +181,32 @@ func ReplaceImages(text string, current map[string]string, images map[string]str
 		}
 	}
 	return compose, values, nil
+}
+
+// replace gives nodes of a file with a text other values, and leaves all other characters as they
+// are if it can.
+func (f *File) replace(text string, places map[*yaml.Node]string) string {
+	lines, plain := strings.Split(text, "\n"), true
+	// Those at the end of a line come first, so that the others stay where they are.
+	for _, node := range slices.SortedFunc(maps.Keys(places), func(a, b *yaml.Node) int { return cmp.Compare(b.Column, a.Column) }) {
+		line := []rune(lines[node.Line-1])
+		before, after := string(line[:node.Column-1]), string(line[node.Column-1:])
+		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
+			before, after = before+after[:1], after[1:]
+		}
+		if rest, ok := strings.CutPrefix(after, node.Value); ok {
+			lines[node.Line-1] = before + places[node] + rest
+		} else {
+			plain = false // Such as a name with an anchor in front of it.
+		}
+	}
+	if plain {
+		return strings.Join(lines, "\n")
+	}
+	for node, value := range places {
+		node.SetString(value)
+	}
+	return f.String()
 }
 
 // checkImages returns an error if a change of variables has given a service another image than the
