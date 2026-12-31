@@ -265,7 +265,9 @@ Options=nosuid,nodev,nofail
 WantedBy=multi-user.target
 `,
 		// What this mounts has no answer for anybody. Without it, Docker would start apps with the
-		// empty folder below, and they could take their files for deleted.
+		// empty folder below, and they could take their files for deleted. Only the classic call may
+		// mount it: after the newer ones, mount looks at the folder again. If the kernel keeps an audit,
+		// that look asks for an answer, and only mount itself could give it.
 		filepath.Join(unitsDir, d.guardUnit()): `# From Nodekeep, which manages this disk.
 [Unit]
 Description=Keeps everything out of ` + d.Folder() + ` while its disk is missing
@@ -275,6 +277,8 @@ ConditionPathIsMountPoint=!` + d.Folder() + `
 
 [Service]
 Type=oneshot
+TimeoutStartSec=30s
+Environment=LIBMOUNT_FORCE_MOUNT2=always
 ExecStart=/bin/sh -c "exec 3<>/dev/fuse && exec mount --internal-only --types fuse --options ro,fd=3,rootmode=40000,user_id=0,group_id=0 ` + missingSource + ` ` + d.Folder() + `"
 
 [Install]
