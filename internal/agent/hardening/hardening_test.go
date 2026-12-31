@@ -355,7 +355,7 @@ func TestWhatIsNotPossible(t *testing.T) {
 		"a start with GRUB":                {files: map[string]string{"boot/grub/grub.cfg": ""}, rule: "boot-password", why: "restart by itself"},
 		"a disk that fstab does not know":  {files: map[string]string{"proc/self/mounts": "/dev/sda1 /home ext4 rw 0 0\n"}, rule: "partitions", why: "/etc/fstab", terminal: true},
 		"nobody has a key":                 {gone: []string{"home/alex/.ssh/authorized_keys"}, rule: "ssh-keys", why: "Add one"},
-		"a program that the user installs": {rule: "file-watch", why: "install AIDE"},
+		"a program that the user installs": {rule: "file-watch", why: "install AIDE", terminal: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			node, host := newNode(t)

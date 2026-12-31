@@ -100,7 +100,7 @@ var serviceRules = []Rule{
 	}},
 	{ID: "file-watch", Group: Services, Title: "Find changed system files", Why: "You see it if somebody has replaced a program", Except: "It would read the whole disk each day, which wears out an SD card.", check: func(n *Node, d *Draft) error {
 		if !n.hasPackage("aide") {
-			d.Blocked = "Nodekeep does not do that yet. If you install AIDE yourself, this rule is fulfilled."
+			d.byHand("Nodekeep does not do that yet. If you install AIDE yourself, this rule is fulfilled.")
 		}
 		return nil
 	}},
