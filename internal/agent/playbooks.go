@@ -430,18 +430,19 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 		s.finishPatches(plan, chosen, " in "+title)
 		return plan, nil
 	}
-	image, err := s.choosableImage(ctx, name, request.GetService())
+	image, err := choosableImage(name, title, images)
 	if err != nil {
 		return nil, err
 	}
-	if readImage(image).Tag == version {
+	reference := readImage(image)
+	if reference.Tag == version && reference.Digest == "" {
 		return nil, change.ErrNothing
 	}
-	wanted, err := registry.Parse(readImage(image).With(version))
+	wanted, err := registry.Parse(reference.With(version))
 	if err != nil {
 		return nil, fault.Newf("%q is not a version.", version)
 	}
-	newer := newerImage{Image: readImage(image).With(version)}
+	newer := newerImage{Image: reference.With(version)}
 	if newer.Digest, err = s.Apps.Registry.Digest(ctx, wanted); err != nil {
 		return nil, err
 	}

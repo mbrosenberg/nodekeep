@@ -18,8 +18,8 @@ test.each<[string, MessageInitShape<typeof ScanTargetSchema>, ReturnType<typeof 
   ['says that there is none', { image, versionCheck: { state: VersionState.COMPARED, checkTime } }, { title: 'You have the newest', text: 'Checked today 03:12' }],
   [
     'tells a database that does not fit from one that is not there',
-    { image, versionCheck: { state: VersionState.COMPARED, checkTime, otherData: 'PostgreSQL 18 is there. Its data does not fit.' } },
-    { title: 'You have the newest that fits', text: 'PostgreSQL 18 is there. Its data does not fit. Checked today 03:12.' },
+    { image: 'postgres:17.6-alpine', versionCheck: { state: VersionState.COMPARED, checkTime, otherData: 'PostgreSQL 18 is there. Its data does not fit.' } },
+    { title: 'You have the newest 17', text: 'PostgreSQL 18 is there. Its data does not fit. Checked today 03:12.' },
   ],
   [
     'says since when nobody knows it, and why',

@@ -86,6 +86,19 @@ func changeOne(parts []part, image string) (index int, value string, ok bool) {
 	return index, value, ok
 }
 
+// imageNode returns where the image of a service stands, or nil if it has none.
+func (f *File) imageNode(service string) (*yaml.Node, error) {
+	node, err := f.service(service)
+	if err != nil {
+		return nil, err
+	}
+	image := value(node, "image")
+	if image != nil && image.Alias != nil {
+		image = image.Alias
+	}
+	return image, nil
+}
+
 // ReplaceImages gives a Compose file other images, by the name of the old one, and leaves all other
 // characters as they are. If the version of an image is the value of a variable, it changes that:
 // the default in the file, or one of the values, which it then returns as well. values is nil if
@@ -99,12 +112,9 @@ func ReplaceImages(text string, current map[string]string, images map[string]str
 	replaced, variables := map[string]bool{}, map[string]bool{}
 	wanted := map[string]string{} // what each service has to have in the end
 	for _, name := range file.Services() {
-		node, err := file.service(name)
+		node, err := file.imageNode(name)
 		if err != nil {
 			return "", nil, err
-		}
-		if node = value(node, "image"); node != nil && node.Alias != nil {
-			node = node.Alias
 		}
 		if node == nil {
 			continue
@@ -193,13 +203,9 @@ func checkImages(compose string, values, wanted map[string]string, variables map
 	unclear := unclearImage(slices.Sorted(maps.Keys(images))[0])
 	var items []*yaml.Node
 	for name, image := range wanted {
-		node, err := file.service(name)
+		item, err := file.imageNode(name)
 		if err != nil {
 			return err
-		}
-		item := value(node, "image")
-		if item != nil && item.Alias != nil {
-			item = item.Alias
 		}
 		if item == nil || valueOf(partsOf(item.Value, values)) != image {
 			return unclear

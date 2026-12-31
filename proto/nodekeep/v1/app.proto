@@ -143,7 +143,7 @@ message ListImageTagsRequest {
 message ListImageTagsResponse {
   // Name of the image without its tag.
   string image = 1;
-  // The tag of now. Empty if there is only a digest.
+  // The tag of now. Empty if the image names a digest.
   string tag = 2;
   // Tags of the registry that fit the node, the newest version first.
   repeated string tags = 3;

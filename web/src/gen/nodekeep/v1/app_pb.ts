@@ -530,7 +530,7 @@ export type ListImageTagsResponse = Message<"nodekeep.v1.ListImageTagsResponse">
   image: string;
 
   /**
-   * The tag of now. Empty if there is only a digest.
+   * The tag of now. Empty if the image names a digest.
    *
    * @generated from field: string tag = 2;
    */

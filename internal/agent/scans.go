@@ -533,7 +533,7 @@ func (s *service) summarizeVersions(ctx context.Context, targets []*target, unkn
 	if err != nil {
 		return err
 	}
-	var found []string
+	var found, unclear []string
 	for _, wanted := range targets {
 		target := view.target(wanted.id)
 		switch {
@@ -550,11 +550,16 @@ func (s *service) summarizeVersions(ctx context.Context, targets []*target, unkn
 			}
 		case target.update != nil:
 			found = append(found, target.title+" "+cmp.Or(target.update.to, "built again"))
+		case target.versions.Unclear != "" && target.versions.Since.IsZero():
+			unclear = append(unclear, target.title)
 		}
 	}
 	var sentences []string
 	if len(found) > 0 {
 		sentences = append(sentences, "There is something newer: "+strings.Join(found, ", ")+".")
+	}
+	if len(unclear) > 0 {
+		sentences = append(sentences, "Nodekeep cannot compare the version of "+strings.Join(unclear, ", ")+".")
 	}
 	if len(unknown) > 0 {
 		sentences = append(sentences, "Nodekeep could not check "+strings.Join(unknown, ", ")+". The log says why.")

@@ -29,7 +29,7 @@ const (
 	// memory and the processor.
 	nearlyFull = 0.90
 	diskEnough = 0.85
-	// maxNamed is how many vulnerabilities a message names.
+	// maxNamed is how many vulnerabilities or apps a message names.
 	maxNamed = 10
 )
 
@@ -66,8 +66,8 @@ type told struct {
 	Release         string    `json:"release,omitempty"`
 	// Versions are those of the images of apps that were in a message, and Looked is when Nodekeep
 	// had looked for them.
-	Versions map[string]string `json:"versions,omitempty"`
-	Looked   time.Time         `json:"looked,omitzero"`
+	Versions map[string][]string `json:"versions,omitempty"`
+	Looked   time.Time           `json:"looked,omitzero"`
 }
 
 // lasting is what the user hears after a problem.
@@ -325,7 +325,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		}
 		working[container+w.name] = running(w.containers)
 	}
-	if problems, answers, err := s.versionProblems(ctx, versions, slices.Concat(services, apps)); err != nil {
+	if problems, answers, err := s.versionProblems(ctx, versions, slices.Concat(services, apps), known.Problems); err != nil {
 		unsure[versions] = true
 	} else {
 		maps.Copy(found, problems)
@@ -433,16 +433,21 @@ func (s *service) newVulnerabilities(ctx context.Context, known *told) ([]news, 
 		slices.SortStableFunc(fresh, func(a, b string) int { return int(worst[b].Severity) - int(worst[a].Severity) })
 		message.Title = text.Count(len(fresh), "new vulnerability with a patch", "new vulnerabilities with a patch")
 		var lines []string
-		for _, id := range fresh[:min(len(fresh), maxNamed)] {
+		for i, id := range fresh {
 			lines = append(lines, strings.TrimSpace(id+" "+worst[id].Title))
-			message.Urgent = message.Urgent || worst[id].Severity == scan.Critical || view.threats[id].Exploited
+			message.Urgent = message.Urgent || i < maxNamed && (worst[id].Severity == scan.Critical || view.threats[id].Exploited)
 		}
-		if more := len(fresh) - maxNamed; more > 0 {
-			lines = append(lines, "and "+text.Count(more, "other", "others"))
-		}
-		message.Text = strings.Join(lines, "\n")
+		message.Text = namedLines(lines)
 	}
 	return []news{{aboutPatches, message, len(fresh) == 0, func() { known.Vulnerabilities, known.Scan = all, at }}}, nil
+}
+
+// namedLines puts the first ones of some lines into the text of a message, and counts the others.
+func namedLines(lines []string) string {
+	if more := len(lines) - maxNamed; more > 0 {
+		lines = append(slices.Clone(lines[:maxNamed]), "and "+text.Count(more, "other", "others"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *service) newRelease(ctx context.Context, known *told) ([]news, error) {

@@ -32,8 +32,8 @@ const (
 	// Nodekeep has asked until then, because the node can also have been off.
 	unknownFor  = 24 * time.Hour
 	minFailures = 3
-	// maxNamedApps is how many apps a message names.
-	maxNamedApps = 10
+	// maxTold is how many versions of an image in an app stay known after a message.
+	maxTold = 20
 )
 
 // Why Nodekeep does not know whether there is a newer version.
@@ -158,21 +158,19 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 	}
 	// Nodekeep chooses the versions of the platform itself.
 	choosable := target.kind == nodekeepv1.TargetKind_TARGET_KIND_APP
+	listed := registry.IsVersion(reference.Tag) || choosable && !registry.IsChannel(reference.Tag)
 	var tags []string
 	all := true
-	if version := registry.IsVersion(reference.Tag); version || choosable && !registry.IsChannel(reference.Tag) {
+	if listed {
 		if tags, all, err = asked.TagsAfter(ctx, reference); err != nil {
 			return newer, check, err
-		}
-		if choosable {
-			check.Unclear = unclear(reference.Tag, tags, all)
 		}
 	}
 	after := registry.After(reference.Tag, tags)
 	next := after.Same
 	if choosable && after.Major != "" {
 		if hasDatabase(target.image) {
-			check.OtherData = fmt.Sprintf("%s %d is there. Its data does not fit.", apps.DatabaseTitle(target.image), registry.First(after.Major))
+			check.OtherData = otherData(target.image, after.Major)
 		} else {
 			next = cmp.Or(next, after.Major)
 		}
@@ -182,39 +180,55 @@ func (s *service) newerImage(ctx context.Context, asked *registry.Client, target
 		if err != nil {
 			return newer, check, err
 		}
-		check.Unclear = ""
 		digest, err := asked.Digest(ctx, wanted)
 		return newerImage{Image: reference.With(next), Digest: digest}, check, err
 	}
-	if reference.Digest != "" { // Somebody wants exactly this one.
+	if choosable && listed && check.OtherData == "" {
+		check.Unclear = unclear(reference.Tag, tags, all)
+	}
+	if reference.Tag == "" {
 		return newer, check, nil
 	}
+	pinned := reference.Digest != ""
+	reference.Digest = ""
 	digest, err := asked.Digest(ctx, reference)
-	if errors.Is(err, registry.ErrNotFound) && len(tags) > 0 && choosable {
+	switch {
+	case errors.Is(err, registry.ErrNotFound) && len(tags) > 0 && choosable:
 		check.Unclear = "The registry does not have it any more." + newestOf(reference.Tag, tags, " %s is the newest one.", "")
 		return newer, check, nil
-	}
-	if err != nil || slices.Contains(digests, digest) {
+	case err != nil || slices.Contains(digests, digest):
 		return newer, check, err
+	case pinned: // Somebody wants exactly this one.
+		check.Unclear = cmp.Or(check.Unclear, "It names one exact build, and "+reference.Tag+" stands for another one now.")
+		return newer, check, nil
 	}
 	return newerImage{Image: target.image, Digest: digest}, check, nil
 }
 
-// unclear says why a tag cannot be compared with others, or nothing. all tells that these are all
-// that the registry has.
+// otherData says that there is a version of a database with another first number.
+func otherData(image, version string) string {
+	title := fmt.Sprintf("%s %d", apps.DatabaseTitle(image), registry.First(version))
+	if (apps.Service{Image: image}).Database() == apps.Postgres {
+		return title + " is there. Its data does not fit."
+	}
+	return title + " is there. Read its release notes before you change to it."
+}
+
+// unclear says why a tag that nothing follows cannot be compared with others, or nothing. all tells
+// that these are all that the registry has.
 func unclear(tag string, tags []string, all bool) string {
-	switch beyond := registry.Beyond(tag, tags, time.Now()); {
+	switch {
 	case tag == "":
 		return newestOf(tag, tags, "It names only a digest. %s is the newest version.", "It names only a digest, and no version.")
 	case registry.IsTest(tag) && strings.ContainsAny(tag, "0123456789"):
 		return newestOf(tag, tags, "It names no finished version. %s is the newest one.", "It names no finished version.")
 	case !registry.IsVersion(tag):
 		return newestOf(tag, tags, "It names no version. %s is the newest one that does.", "It names no version.")
-	case registry.After(tag, tags) != (registry.Newer{}):
-		return ""
-	case beyond != "":
+	}
+	if beyond := registry.Beyond(tag, tags, time.Now()); beyond != "" {
 		return beyond + " is there, but it has another form."
-	case !all:
+	}
+	if !all {
 		return "The registry has more versions than Nodekeep can read."
 	}
 	return ""
@@ -231,7 +245,11 @@ func newestOf(tag string, tags []string, sentence, without string) string {
 
 // ListImageTags returns the versions of an image of an app that somebody can choose.
 func (s *service) ListImageTags(ctx context.Context, req *connect.Request[nodekeepv1.ListImageTagsRequest]) (*connect.Response[nodekeepv1.ListImageTagsResponse], error) {
-	image, err := s.choosableImage(ctx, req.Msg.GetApp(), req.Msg.GetService())
+	title, images, err := s.imagesOf(ctx, req.Msg.GetApp(), req.Msg.GetService())
+	if err != nil {
+		return nil, err
+	}
+	image, err := choosableImage(req.Msg.GetApp(), title, images)
 	if err != nil {
 		return nil, err
 	}
@@ -240,15 +258,15 @@ func (s *service) ListImageTags(ctx context.Context, req *connect.Request[nodeke
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&nodekeepv1.ListImageTagsResponse{Image: reference.Name(), Tag: reference.Tag, Tags: tags, Database: hasDatabase(image)}), nil
+	response := &nodekeepv1.ListImageTagsResponse{Image: reference.Name(), Tags: tags, Database: hasDatabase(image)}
+	if reference.Digest == "" { // With one, the tag can stand for another image now.
+		response.Tag = reference.Tag
+	}
+	return connect.NewResponse(response), nil
 }
 
-// choosableImage returns the image of an app whose version somebody can choose.
-func (s *service) choosableImage(ctx context.Context, name, only string) (string, error) {
-	title, images, err := s.imagesOf(ctx, name, only)
-	if err != nil {
-		return "", err
-	}
+// choosableImage returns the one of the images of an app whose version somebody can choose.
+func choosableImage(name, title string, images []string) (string, error) {
 	if _, ok := platform.Find(name); ok {
 		return "", fault.Newf("Nodekeep chooses the version of %s itself. Only the newest one is possible.", title)
 	}
@@ -269,7 +287,7 @@ func (s *service) newVersions(ctx context.Context, known *told) ([]news, error) 
 	if err != nil {
 		return nil, err
 	}
-	versions := map[string]string{}
+	versions := map[string][]string{}
 	titles := map[string]string{}
 	var lines []string
 	for _, target := range view.targets {
@@ -278,14 +296,15 @@ func (s *service) newVersions(ctx context.Context, known *told) ([]news, error) 
 				continue
 			}
 			name := w.name + " " + readImage(target.image).Name()
-			if before, ok := known.Versions[name]; ok { // Also after an update, in case somebody goes back.
-				versions[name] = cmp.Or(versions[name], before)
+			if before, ok := known.Versions[name]; ok && versions[name] == nil { // Also after an update, in case somebody goes back.
+				versions[name] = before
 			}
 			found := target.update
-			if found == nil || found.kind != nodekeepv1.PatchKind_PATCH_KIND_VERSION || found.newer.Doubt != "" || known.Versions[name] == found.to || versions[name] == found.to {
+			if found == nil || found.kind != nodekeepv1.PatchKind_PATCH_KIND_VERSION || found.newer.Doubt != "" || slices.Contains(versions[name], found.to) {
 				continue
 			}
-			versions[name] = found.to
+			told := append(slices.Clone(versions[name]), found.to)
+			versions[name] = told[max(0, len(told)-maxTold):]
 			lines, titles[w.name] = append(lines, titleIn(target, w)+" "+found.to), w.title
 		}
 	}
@@ -302,49 +321,50 @@ func (s *service) newVersions(ctx context.Context, known *told) ([]news, error) 
 	return []news{{aboutUpdates, message, len(lines) == 0, func() { known.Versions, known.Looked = versions, at }}}, nil
 }
 
-func namedLines(lines []string) string {
-	if more := len(lines) - maxNamedApps; more > 0 {
-		lines = append(slices.Clone(lines[:maxNamedApps]), "and "+text.Count(more, "other", "others"))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// versionProblems returns the registries that Nodekeep could not ask for a day, and those that
-// answer. The keys start with prefix.
-func (s *service) versionProblems(ctx context.Context, prefix string, workloads []workload) (found map[string]problem, answers map[string]bool, err error) {
+// versionProblems returns the registries that have not told the versions of some images for a day,
+// and of which one the user knows that has told them since then. The keys start with prefix. Why a
+// registry gives no answer can change from one hour to the next, so that is not part of them.
+func (s *service) versionProblems(ctx context.Context, prefix string, workloads []workload, known map[string]lasting) (found map[string]problem, answers map[string]bool, err error) {
 	checks, err := store.Facts[versionCheck](ctx, s.Store, factVersions)
 	if err != nil {
 		return nil, nil, err
 	}
 	found, answers = map[string]problem{}, map[string]bool{}
-	titles, reasons := map[string][]string{}, map[string]string{}
+	failing := map[string]map[string]time.Time{}                          // the images of a registry, and since when
+	titles, link := map[string]map[string][]string{}, map[string]string{} // of the apps, by the reason
 	for _, w := range workloads {
 		for _, image := range slices.Compact(slices.Sorted(slices.Values(imagesOfContainers(w.containers)))) {
 			check, ok := checks[image]
 			if !ok {
 				continue
 			}
-			for _, why := range []string{failedRefused, failedMissing, failedAnswer} {
-				key := prefix + why + "/" + readImage(image).Registry
-				if check.Since.IsZero() {
-					answers[key] = true
-				} else if check.Why == why && check.lasts() {
-					titles[key], reasons[key] = append(titles[key], w.title), check.Problem
-				}
+			key := prefix + readImage(image).Registry
+			if _, told := known[key].Of[image]; told && check.Since.IsZero() {
+				answers[key] = true
+			}
+			if !check.lasts() {
+				continue
+			}
+			if failing[key] == nil {
+				failing[key], titles[key], link[key] = map[string]time.Time{}, map[string][]string{}, "/apps"
+			}
+			failing[key][image] = check.Since
+			titles[key][check.Problem] = append(titles[key][check.Problem], w.title)
+			if check.Why == failedRefused {
+				link[key] = "/settings"
 			}
 		}
 	}
-	for key, names := range titles {
-		slices.Sort(names)
-		link := "/apps"
-		if strings.HasPrefix(key, prefix+failedRefused) {
-			link = "/settings"
+	for key, images := range failing {
+		var reasons []string
+		for _, reason := range slices.Sorted(maps.Keys(titles[key])) {
+			names := slices.Compact(slices.Sorted(slices.Values(titles[key][reason])))
+			reasons = append(reasons, reason+" For a day, nobody knows whether there is something new for:\n"+namedLines(names))
 		}
-		found[key] = problem{lasting{Kind: aboutUpdates, Over: "Nodekeep looks for new versions again"}, messages.Message{
-			Title: "Nodekeep cannot look for new versions", Text: reasons[key] + " For a day, nobody knows whether there is something new for:\n" + namedLines(slices.Compact(names)), Link: link,
+		found[key] = problem{lasting{Kind: aboutUpdates, Over: "Nodekeep looks for new versions again", Of: images}, messages.Message{
+			Title: "Nodekeep cannot look for new versions", Text: strings.Join(reasons, "\n\n"), Link: link[key],
 		}}
 	}
-	maps.DeleteFunc(answers, func(key string, _ bool) bool { _, still := found[key]; return still })
 	return found, answers, nil
 }
 

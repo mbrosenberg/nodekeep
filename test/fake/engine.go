@@ -158,6 +158,8 @@ type Engine struct {
 	Containers []*Container
 	// Images are the names of images that no container has to use.
 	Images []string
+	// Built are the names of images that were built on the node.
+	Built []string
 	// Volumes is a folder with one folder for each volume.
 	Volumes  string
 	networks map[string]bool   // whether it is internal, by name
@@ -396,7 +398,7 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1.44")
+	r.URL.Path = strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1.44"), "/v1.54")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	for len(parts) < 3 {
 		parts = append(parts, "")
@@ -448,11 +450,13 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		image := e.images()[i]
-		digests := []string{}
-		if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
+		digests, origin := []string{}, "Pull"
+		if slices.Contains(e.Built, image) { // Like where containerd stores the images.
+			digests, origin = append(digests, "example/image@"+imageID(image)), "Build"
+		} else if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
 			digests = append(digests, "example/image@"+imageDigest(image))
 		}
-		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "Identity": map[string]any{origin: []any{map[string]string{}}}, "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":

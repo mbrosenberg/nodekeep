@@ -1016,7 +1016,7 @@ type ListImageTagsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of the image without its tag.
 	Image string `protobuf:"bytes,1,opt,name=image,proto3" json:"image,omitempty"`
-	// The tag of now. Empty if there is only a digest.
+	// The tag of now. Empty if the image names a digest.
 	Tag string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
 	// Tags of the registry that fit the node, the newest version first.
 	Tags []string `protobuf:"bytes,3,rep,name=tags,proto3" json:"tags,omitempty"`

@@ -173,18 +173,11 @@ func (f *File) Name() string {
 
 // image returns the image of a service as the file names it, or an empty text.
 func (f *File) image(service string) string {
-	node, err := f.service(service)
-	if err != nil {
+	node, err := f.imageNode(service)
+	if err != nil || node == nil {
 		return ""
 	}
-	image := value(node, "image")
-	if image != nil && image.Alias != nil {
-		image = image.Alias
-	}
-	if image == nil {
-		return ""
-	}
-	return image.Value
+	return node.Value
 }
 
 // findPort finds out where an app answers: from its Compose file, or from its images.

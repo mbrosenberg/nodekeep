@@ -329,7 +329,7 @@ func (s *service) planImages(ctx context.Context, user store.User, name string, 
 		if compose != before.Compose || len(names) < len(changes) {
 			return nil, fault.Newf("%s has some of its versions in Secrets, and the others in its compose.yaml. Update one container after the other.", before.Title)
 		}
-		plan, err = s.planStoredVersions(ctx, name, before, version, values, changes)
+		plan, err = s.planStoredVersions(ctx, user, name, before, version, values, changes)
 	} else {
 		plan, err = s.planAppVersion(ctx, user, "Patch", name, int32(version), func(app *apps.App) error { //nolint:gosec // It counts up from one.
 			app.Compose, app.Images = compose, maps.Clone(app.Images)
@@ -356,7 +356,22 @@ func (s *service) planImages(ctx context.Context, user store.User, name string, 
 
 // planStoredVersions plans other images for an app whose Compose file takes their versions from
 // Secrets. values are all secrets of the app after that.
-func (s *service) planStoredVersions(ctx context.Context, name string, app apps.App, version int, values map[string]string, changes []imageChange) (*change.Plan, error) {
+func (s *service) planStoredVersions(ctx context.Context, user store.User, name string, before apps.App, version int, values map[string]string, changes []imageChange) (*change.Plan, error) {
+	definition, err := s.Apps.Definition(ctx, name, before)
+	if err != nil {
+		return nil, err
+	}
+	// The image of now keeps its pin, because the way back only changes the value.
+	after := before
+	after.Images = map[string]platform.Pin{}
+	for _, service := range definition.Services {
+		if pin, ok := before.Images[service.Image]; ok {
+			after.Images[service.Image] = pin
+		}
+	}
+	for _, item := range changes {
+		after.Images[item.to] = item.pin
+	}
 	plan, err := s.planSecrets(ctx, vault.App(name), "Update", func(now map[string]string) error {
 		clear(now)
 		maps.Copy(now, values)
@@ -366,26 +381,22 @@ func (s *service) planStoredVersions(ctx context.Context, name string, app apps.
 		return nil, err
 	}
 	first := &change.Plan{}
-	if err := s.backupFirst(ctx, name, app.Title, first); err != nil {
+	if err := s.backupFirst(ctx, name, before.Title, first); err != nil {
 		return nil, err
 	}
+	guard, start := plan.Steps[0].Guard, &plan.Steps[len(plan.Steps)-1]
+	start.Settles = false
+	start.Do = func(ctx context.Context, run *change.Run) error { return s.Apps.Deploy(ctx, name, after, run.Log) }
 	// The app reads the new names from OpenBao, so they are there before the download.
-	pull := change.Step{Title: "Download the images", Guard: plan.Steps[0].Guard, Do: func(ctx context.Context, run *change.Run) error {
-		for _, item := range changes {
-			digest, err := s.Apps.Registry.Digest(ctx, readImage(item.to))
-			if err != nil {
-				return err
-			}
-			if digest != item.pin.Digest {
-				return fault.Newf("There is another image with the name %s in the meantime. Press Check, and update it then.", item.to)
-			}
-		}
-		return s.Apps.Pull(ctx, name, app, run.Log)
-	}}
-	plan.Steps = slices.Insert(plan.Steps, 1, pull)
+	plan.Steps = slices.Insert(plan.Steps, 1, change.Step{Title: "Download the images", Guard: guard, Do: func(ctx context.Context, run *change.Run) error {
+		return s.Apps.Pull(ctx, name, after, run.Log)
+	}})
+	plan.Steps = append(plan.Steps, change.Step{Title: "Save the new version", Guard: guard, Settles: true, Do: func(ctx context.Context, _ *change.Run) error {
+		return s.Apps.Save(ctx, user.Actor(), name, after)
+	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Apps.Save(ctx, user.Actor(), name, before) }})
 	plan.Steps = append(first.Steps, plan.Steps...)
 	plan.Locks, plan.Topics, plan.Warnings = append(plan.Locks, first.Locks...), append(plan.Topics, first.Topics...), append(plan.Warnings, first.Warnings...)
-	plan.Summary = app.Title + " works."
+	plan.Summary = before.Title + " works."
 	plan.Expect(func(ctx context.Context) error { return s.sameApp(ctx, name, version) })
 	return plan, nil
 }

@@ -47,7 +47,8 @@ export function newestVersionOf({ image, update, versionCheck: check }: ScanTarg
     case VersionState.NEW:
       return { title: 'Not checked yet', text: '' }
     default:
-      return check.otherData ? { title: 'You have the newest that fits', text: sentences(check.otherData, checkedAt(check)) } : { title: 'You have the newest', text: checkedAt(check) }
+      // For a database, it is only the newest one with its first number.
+      return { title: `You have the newest ${check.otherData ? (/\d+/.exec(tagOf(image))?.[0] ?? '') : ''}`.trim(), text: sentences(check.otherData, checkedAt(check)) }
   }
 }
 

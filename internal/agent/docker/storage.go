@@ -69,20 +69,51 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 type ImageDetail struct {
 	User string
 	// Digests are those with which registries know it, such as "sha256:...". Names have them
-	// with their repository, such as "ghcr.io/example/photos@sha256:...".
+	// with their repository, such as "ghcr.io/example/photos@sha256:...". An image that was built
+	// here, and that no registry has, has none.
 	Digests, Names []string
 }
 
 // Image returns an image on this node by its name or its ID.
 func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
 	var image struct {
+		ID          string `json:"Id"`
 		RepoDigests []string
 		Config      struct{ User string }
 	}
 	if err := c.getJSON(ctx, "/images/"+name+"/json", nil, &image); err != nil {
 		return ImageDetail{}, err
 	}
-	return ImageDetail{User: image.Config.User, Digests: digestsOf(image.RepoDigests), Names: image.RepoDigests}, nil
+	detail := ImageDetail{User: image.Config.User, Digests: digestsOf(image.RepoDigests), Names: image.RepoDigests}
+	// Where containerd stores the images, each one has its own ID as a digest, also without a registry.
+	if len(detail.Digests) == 1 && detail.Digests[0] == image.ID {
+		local, err := c.builtHere(ctx, name)
+		if err != nil {
+			return ImageDetail{}, err
+		}
+		if local {
+			detail.Digests, detail.Names = nil, nil
+		}
+	}
+	return detail, nil
+}
+
+// builtHere reports whether an image was built on this node, and is in no registry. An older engine
+// does not know that, so the answer is no.
+func (c *Client) builtHere(ctx context.Context, name string) (bool, error) {
+	resp, err := send(ctx, c.http, http.MethodGet, originVersion+"/images/"+name+"/json", nil, nil)
+	if err == nil && resp.StatusCode == http.StatusBadRequest {
+		return false, resp.Body.Close()
+	}
+	if resp, err = accepted(resp, err); err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	var image struct {
+		Identity struct{ Build, Pull []struct{} }
+	}
+	err = decode(resp, &image)
+	return len(image.Identity.Build) > 0 && len(image.Identity.Pull) == 0, err
 }
 
 type volume struct {
