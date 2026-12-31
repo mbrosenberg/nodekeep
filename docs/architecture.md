@@ -101,6 +101,8 @@ A patch changes one thing:
 | The same version, built again | The new digest is pinned next to the Compose file. |
 | Packages in an image | The agent builds an image on top of the old one, with only these packages upgraded. Libraries of an app come with a new version only. |
 
+To find a new version, the agent reads the tags of an image, and compares only those of the same form. A look at the registries is gentle: it asks each question once, sends the name of an answer that it still has, so that a registry with such names only confirms it, and reads only the tags behind the one that runs where the registry sorts them. After a refused sign-in, no answer, or a limit, it leaves the registry alone, for as long as that one says. For each image, the database has when the registry has answered last, since when it does not, and why.
+
 The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed an image by its digest, so it notices a version from somebody else also if the older signatures are gone. If a newer image has one more signature, only those that the older one has too count for the next versions. A repository counts by its number, so another one that takes over its name is somebody else. An image without a signature stays without a check, and so does one that runs already if nobody can say who has signed it. The log says so then. The check does not notice if a registry gives an older image of the same repository the name of a newer version.
 
 Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
@@ -228,6 +230,8 @@ Every minute, the agent looks for what the user does not know yet:
 - a job that has failed, or something that has had no new backup for long. That is after the job for the backups has missed its time three times, but not before two days, or after a week without the job.
 - a certificate that ends in less than two weeks, although Traefik should have renewed it, or a sign-in of the VPN that ends soon
 - a new vulnerability with a patch
+- a new version of an app, once for each version, and all of a look in one message. The services of the platform are left out, because Nodekeep brings their versions.
+- a registry that has not told the versions of an image for a day, and once more when it does again. A shorter failure of the internet is no message.
 - a disk that is nearly full. The web interface warns of it from the same limit on.
 - a new version of Nodekeep
 
