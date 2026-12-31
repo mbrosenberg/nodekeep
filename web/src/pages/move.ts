@@ -4,14 +4,23 @@ import { bytes, sum } from '../ui/format'
 /** How long an app needs in any case to stop, to start, and to look at all files. */
 const least = 60_000
 
-/** The files that move. An absent size means that nobody knows it yet. */
-export const sizeOf = (parts: MovablePart[]) => (parts.some((part) => part.sizeBytes === undefined) ? undefined : sum(parts.map((part) => Number(part.sizeBytes))))
+/** How much each part is by its path. It is absent while the node still looks at the files. */
+export type Sizes = Record<string, bigint> | undefined
+
+/** Something that moves. Without a size, nobody knows how much it is. */
+type Part = Pick<MovablePart, 'disk' | 'database'> & { size: number | undefined }
+
+export const sizeOf = (parts: Part[]) => (parts.some(({ size }) => size === undefined) ? undefined : sum(parts.map(({ size }) => size ?? 0)))
 
 /** The parts of the chosen apps that are not on the disk yet. Without a disk, that is all of them. */
-export const moving = (apps: MovableApp[], target?: string) => apps.flatMap((app) => app.parts).filter((part) => target === undefined || part.disk !== target)
+export const moving = (apps: MovableApp[], sizes: Sizes, target?: string): Part[] =>
+  apps
+    .flatMap((app) => app.parts)
+    .filter(({ disk }) => target === undefined || disk !== target)
+    .map(({ disk, database, path }) => ({ disk, database, size: sizes && path in sizes ? Number(sizes[path]) : undefined }))
 
 /** Returns for example "274 GB of files, 2.9 GB of database". */
-export function contentOf(parts: MovablePart[]): string | undefined {
+export function contentOf(parts: Part[]): string | undefined {
   const files = sizeOf(parts.filter((part) => !part.database))
   const database = sizeOf(parts.filter((part) => part.database))
   if (files === undefined || database === undefined) return undefined
@@ -19,9 +28,9 @@ export function contentOf(parts: MovablePart[]): string | undefined {
 }
 
 /** Milliseconds that a disk needs for its parts. The slower one of the two disks counts. */
-function took(parts: MovablePart[], targets: MoveTarget[], target: MoveTarget) {
+function took(parts: Part[], targets: MoveTarget[], target: MoveTarget) {
   const speed = (disk: string) => Number(targets.find(({ name }) => name === disk)?.bytesPerSecond ?? target.bytesPerSecond)
-  return sum(parts.map((part) => (Number(part.sizeBytes ?? 0n) / Math.max(1, Math.min(speed(part.disk), Number(target.bytesPerSecond)))) * 1000))
+  return sum(parts.map((part) => ((part.size ?? 0) / Math.max(1, Math.min(speed(part.disk), Number(target.bytesPerSecond)))) * 1000))
 }
 
 export interface Times {
@@ -32,16 +41,15 @@ export interface Times {
 }
 
 /**
- * About how long each step takes, in milliseconds. saved are the names of the apps that have a
- * backup, which only needs what is new. A database changes all the time, so all of it is copied
+ * About how long each step takes, in milliseconds. unsaved are the apps without any backup. For the
+ * others, the next one only needs what is new. A database changes all the time, so all of it is copied
  * again once the app has stopped.
  */
-export function timesOf(apps: MovableApp[], targets: MoveTarget[], target: MoveTarget, saved: string[]): Times | undefined {
-  const parts = moving(apps, target.name)
+export function timesOf(apps: MovableApp[], sizes: Sizes, targets: MoveTarget[], target: MoveTarget, unsaved: MovableApp[]): Times | undefined {
+  const parts = moving(apps, sizes, target.name)
   if (sizeOf(parts) === undefined) return undefined
   const databases = took(parts.filter((part) => part.database), targets, target)
-  const unsaved = took(moving(apps.filter((app) => !saved.includes(app.name))), targets, target)
-  return { backup: least + unsaved, copy: took(parts, targets, target), rest: least + databases, compare: least + databases }
+  return { backup: least + took(moving(unsaved, sizes), targets, target), copy: took(parts, targets, target), rest: least + databases, compare: least + databases }
 }
 
 /** Returns for example "3 h 10 min". Nobody knows it to the second. */

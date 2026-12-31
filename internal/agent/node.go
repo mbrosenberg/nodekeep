@@ -726,10 +726,12 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 	jobs.Go(func() { images, imageErr = s.Docker.LayersSize(ctx) })
 	jobs.Go(func() { own, ownErr = s.ownSize(ctx) })
 	use, err := s.usage(ctx)
+	old, oldErr := s.oldAlone(ctx)
 	jobs.Wait()
-	if err := errors.Join(err, diskErr, imageErr, ownErr); err != nil {
+	if err := errors.Join(err, diskErr, imageErr, ownErr, oldErr); err != nil {
 		return nil, err
 	}
+	response.OldData = old
 	for _, rest := range s.rests(use) {
 		response.Removable = append(response.Removable, &nodekeepv1.StorageUse{Title: rest.title, SizeBytes: rest.size})
 	}
@@ -759,7 +761,7 @@ type storageUse struct {
 	// unused is how many images nobody needs. They can share all they have with others, and
 	// then take no space of their own.
 	unused int
-	// old are the old copies of moved data that can go right now.
+	// old are the old copies of moved data that nobody needs.
 	old oldCopies
 }
 
@@ -777,12 +779,11 @@ func (s *service) usage(ctx context.Context) (storageUse, error) {
 			use.unused++
 		}
 	}
-	used, usedErr := s.usedDisks(ctx)
-	old, oldErr := s.oldData(ctx)
-	maps.DeleteFunc(old, func(_ string, old oldCopy) bool { return !s.reachable(ctx, used, old) })
-	use.old = old
+	data, oldErr := s.movedData(ctx)
+	maps.DeleteFunc(data.old, func(_ string, old oldCopy) bool { return !s.reachable(ctx, data, old) || !s.loose(ctx, data, old) })
+	use.old = data.old
 	jobs.Wait()
-	return use, errors.Join(err, buildErr, logErr, usedErr, oldErr)
+	return use, errors.Join(err, buildErr, logErr, oldErr)
 }
 
 // rest is something that nobody needs any more.
@@ -793,14 +794,18 @@ type rest struct {
 }
 
 func (s *service) rests(use storageUse) []rest {
-	return append(s.unusedImages(use), slices.DeleteFunc(append(s.oldRests(use), []rest{
+	return append(s.unusedImages(use), slices.DeleteFunc([]rest{
+		s.oldRest(use.old),
 		{"What remains of builds", use.builds, func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveBuildCache(ctx) }},
 		{"Downloads of installed packages", use.downloads, func(ctx context.Context, run *change.Run) error { return s.Packages.Clean(ctx, run.Log) }},
 		{"Log of the node above " + system.KeptLog, system.OldLog(use.log), func(ctx context.Context, _ *change.Run) error { return s.System.ShortenLog(ctx) }},
-	}...), func(r rest) bool { return r.size == 0 })...)
+	}, func(r rest) bool { return r.size == 0 })...)
 }
 
 func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	if key := c.GetCleanUp().GetOldData(); key != "" {
+		return s.planRemoveOld(ctx, key)
+	}
 	use, err := s.usage(ctx)
 	if err != nil {
 		return nil, err

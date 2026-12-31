@@ -172,6 +172,10 @@ service NodekeepService {
   rpc GetMoveOptions(GetMoveOptionsRequest) returns (GetMoveOptionsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetMoveSizes returns how large that data is. It looks at all files, which takes a while.
+  rpc GetMoveSizes(GetMoveSizesRequest) returns (GetMoveSizesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 
   // GetBackups returns where the backups go, and which there are.
   rpc GetBackups(GetBackupsRequest) returns (GetBackupsResponse) {

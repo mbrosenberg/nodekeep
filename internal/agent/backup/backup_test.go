@@ -456,7 +456,7 @@ func TestLinkToBackups(t *testing.T) {
 // TestForeignVolumes has an app with a whole disk, to which the volumes of others have moved.
 func TestForeignVolumes(t *testing.T) {
 	disk := filepath.Join(t.TempDir(), "films")
-	volumes := filepath.Join(disk, system.VolumesFolder)
+	volumes := filepath.Join(disk, host.VolumesFolder)
 	for _, name := range []string{"films_data", "photos_data", ".old/key"} {
 		if err := os.MkdirAll(filepath.Join(volumes, name), 0o700); err != nil {
 			t.Fatal(err)

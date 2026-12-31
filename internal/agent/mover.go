@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/mirror"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
-	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -41,16 +41,6 @@ const (
 	tellPause = time.Minute
 )
 
-// In the folder for moved volumes of each file system:
-const (
-	newData  = ".new"  // copies that are not complete
-	oldFiles = ".old"  // what has gone somewhere else
-	garbage  = ".gone" // what is being deleted
-)
-
-// diskRoots are the entries at the top of a disk that belong to nobody's data.
-var diskRoots = []string{"lost+found", system.VolumesFolder}
-
 // dataMove is data of apps on its way to another place.
 type dataMove struct {
 	Apps  []movingApp  `json:"apps"`
@@ -58,6 +48,9 @@ type dataMove struct {
 	// Switched tells that the new places count, since At. Until then, all is as before.
 	Switched bool      `json:"switched,omitempty"`
 	At       time.Time `json:"at,omitzero"`
+	// Started tells that the apps have worked with the data in the new places, so that these can have
+	// something that is nowhere else.
+	Started bool `json:"started,omitempty"`
 	// Drops are the keys of old copies that are of no use afterwards.
 	Drops []string `json:"drops,omitempty"`
 }
@@ -84,9 +77,12 @@ type movingItem struct {
 	Place  string `json:"place,omitempty"`
 	Before string `json:"before,omitempty"`
 	// Staged is where the copy grows, and Old where the original goes. Both are on the same file
-	// system as what they are for, so that nothing has to be copied there.
-	Staged string `json:"staged"`
-	Old    string `json:"old"`
+	// system as what they are for, so that nothing has to be copied there. FromTop and ToTop are the
+	// tops of these file systems.
+	Staged  string `json:"staged"`
+	Old     string `json:"old"`
+	FromTop string `json:"from_top"`
+	ToTop   string `json:"to_top"`
 	// FromWhole and ToWhole tell that the folder is a whole disk, which nobody can rename.
 	FromWhole bool   `json:"from_whole,omitempty"`
 	ToWhole   bool   `json:"to_whole,omitempty"`
@@ -97,13 +93,17 @@ type movingItem struct {
 	// Size and Files are how much it is.
 	Size  uint64 `json:"size,omitempty"`
 	Files int    `json:"files,omitempty"`
-	// Base is the key of an older copy in the new place, with which the copy begins. Trusted is until
-	// when its files are like the original if they look like it.
-	Base    string    `json:"base,omitempty"`
-	Trusted time.Time `json:"trusted,omitzero"`
+	// Base is the key of an older copy on the disk of the new place, from which the copy takes all
+	// that has not changed. It is at BasePath, and has what the original had at Trusted.
+	Base     string    `json:"base,omitempty"`
+	BasePath string    `json:"base_path,omitempty"`
+	Trusted  time.Time `json:"trusted,omitzero"`
 	// Exact tells that the app goes on with data from before, and that nothing has to be copied. What
 	// it leaves behind has data then that nothing else has.
 	Exact bool `json:"exact,omitempty"`
+	// Back is where a copy grows of what the app has made of the data in the new place, for the way
+	// back. It is on the file system of the old one.
+	Back string `json:"back,omitempty"`
 }
 
 func (i movingItem) title() string {
@@ -138,21 +138,6 @@ func (m dataMove) back() *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_MoveData{MoveData: back}}
 }
 
-// topOf returns the folder that has a place on the same file system for what is on its way, and for
-// old copies.
-func topOf(table system.MountTable, disk, path string) string {
-	top := systemFolder
-	switch mount := table.At(path); {
-	case disk != "":
-		top = system.DiskFolder(disk)
-	case !strings.HasPrefix(path, systemFolder+"/"):
-		top = dockerFolder(path)
-	case strings.HasPrefix(mount, systemFolder+"/"):
-		top = mount
-	}
-	return filepath.Join(top, system.VolumesFolder)
-}
-
 // mover moves the data of apps.
 type mover struct {
 	*service
@@ -161,10 +146,13 @@ type mover struct {
 	move  dataMove
 	// expect returns an error if something is not as it was when the plan was made.
 	expect func(context.Context) error
-	// began is when the first copy has begun. All that has changed since is compared byte by byte.
-	began time.Time
+	// passed is when the last complete copy of everything has begun. All that has changed since is
+	// compared byte by byte.
+	passed time.Time
 	// since is from when the old copies are with which the apps go on.
 	since time.Time
+	// turned tells that the move goes back already.
+	turned bool
 }
 
 func (s *service) newMover(user store.User) *mover {
@@ -183,9 +171,9 @@ func (m *mover) add(look *dataLook, part appPart, to, place string) (*movingItem
 	item := movingItem{
 		App: part.app, Volume: part.volume, Folder: part.folder, Labels: part.labels, From: part.path, To: to, Place: place, Before: part.place(),
 		FromDisk: part.disk, ToDisk: disk, FromWhole: part.whole, ToWhole: look.table.At(to) == to, Key: change.NewID(),
+		FromTop: topOf(look.table, part.disk, part.path), ToTop: topOf(look.table, disk, to),
 	}
-	item.Staged = filepath.Join(topOf(look.table, disk, to), newData, item.Key)
-	item.Old = filepath.Join(topOf(look.table, part.disk, part.path), oldFiles, item.Key)
+	item.Staged, item.Old = hidden(item.ToTop, newData, item.Key), hidden(item.FromTop, oldFiles, item.Key)
 	m.move.Items = append(m.move.Items, item)
 	return &m.move.Items[len(m.move.Items)-1], nil
 }
@@ -206,7 +194,8 @@ func (m *mover) repair(switched bool) *nodekeepv1.Change {
 func (m *mover) steps(target string) []change.Step {
 	titles := text.List(m.move.titles())
 	return append([]change.Step{{
-		Title: "Copy the data while " + titles + " " + verb(m.move.Apps, "runs", "run"), Do: m.copyRunning, UndoTimeout: longest, Guard: m.guard(false),
+		// No backup looks at the data from here on, so all others can go on.
+		Title: "Copy the data while " + titles + " " + verb(m.move.Apps, "runs", "run"), Do: m.copyRunning, UndoTimeout: backup.CopyTimeout, Guard: m.guard(false), Frees: []string{backupLock},
 		Undo: m.giveUpCopies,
 	}, {
 		Title: "Stop " + titles + ", and copy the rest", Do: m.copyStopped, Guard: m.guard(false),
@@ -216,13 +205,10 @@ func (m *mover) steps(target string) []change.Step {
 	}}, m.lastStep(target))
 }
 
-// longest is how long an undo may take that has to look at all files of a disk, or delete them.
-const longest = 60 * 24 * time.Hour
-
 func (m *mover) lastStep(target string) change.Step {
 	return change.Step{
 		Title: "Start " + text.List(m.move.titles()) + " with the data on " + target + ", and test " + verb(m.move.Apps, "it", "them"),
-		Guard: m.guard(true), Do: m.switchOver, Undo: m.switchBack, UndoTimeout: longest, Settles: true,
+		Guard: m.guard(true), Do: m.switchOver, Undo: m.switchBack, UndoTimeout: backup.CopyTimeout, Settles: true,
 	}
 }
 
@@ -265,11 +251,15 @@ func reserveOf(total uint64) uint64 { return min(max(total/20, 1<<30), 10<<30) }
 
 // mirrorOf returns the copy of an item.
 func (m *mover) mirrorOf(item movingItem) mirror.Mirror {
-	copied := mirror.Mirror{From: m.System.Path(item.From), To: m.System.Path(item.Staged), Trusted: m.began.Add(-clockSlack), Read: m.System.Read}
+	path := m.System.Path
+	copied := mirror.Mirror{From: path(item.From), To: path(item.Staged), FromTop: path(item.FromTop), ToTop: path(item.ToTop), Read: m.System.Read}
 	if item.Base != "" {
-		copied.Trusted = item.Trusted.Add(-clockSlack)
+		copied.Base, copied.Trusted = path(item.BasePath), item.Trusted.Add(-clockSlack)
 	}
-	if item.FromWhole {
+	if !m.passed.IsZero() {
+		copied.Trusted = m.passed.Add(-clockSlack)
+	}
+	if item.FromWhole || item.ToWhole {
 		copied.Except = diskRoots
 	}
 	return copied
@@ -289,6 +279,16 @@ func (m *mover) checkSpace(ctx context.Context, run *change.Run) error {
 	for i, item := range m.move.Items {
 		if item.Place != "" && !m.isFree(item) {
 			return fault.Newf("There is something at %s already.", item.To)
+		}
+		if err := m.straight(item.ToTop, item.To); err != nil {
+			return err
+		}
+		if err := m.System.MakeVolumesFolder(item.ToTop, newData); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(m.System.Path(item.BasePath)); item.Base != "" && err != nil {
+			m.move.Items[i].Base, m.move.Items[i].BasePath = "", ""
+			delete(kept, item.Base)
 		}
 		var size mirror.Size
 		if err := mirror.Quietly(func() (err error) {
@@ -318,7 +318,7 @@ func (m *mover) checkSpace(ctx context.Context, run *change.Run) error {
 		}
 	}
 	run.Log(text.Size(total) + " to move, and there is enough space.")
-	return nil
+	return m.save(ctx) // From now on, no backup takes the data of these apps.
 }
 
 // isFree reports whether nothing is in the way in the new place.
@@ -344,31 +344,6 @@ func (m *mover) near(path string) string {
 }
 
 func (m *mover) copyRunning(ctx context.Context, run *change.Run) error {
-	if err := m.save(ctx); err != nil {
-		return err
-	}
-	kept, err := m.oldData(ctx)
-	if err != nil {
-		return err
-	}
-	for _, item := range m.move.Items {
-		if err := os.MkdirAll(m.System.Path(filepath.Dir(item.Staged)), 0o700); err != nil {
-			return err
-		}
-		old, ok := kept[item.Base]
-		if !ok {
-			continue
-		}
-		// From now on, it is neither like it was nor like the data of today.
-		old.Mixed = true
-		if err := errors.Join(m.Store.SaveFact(ctx, factOldData, item.Base, old), m.Store.Sync(ctx)); err != nil {
-			return err
-		}
-		if err := os.Rename(m.System.Path(old.Path), m.System.Path(item.Staged)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	m.began = time.Now()
 	for pass := 1; pass <= maxPasses; pass++ {
 		began := time.Now()
 		if pass > 1 {
@@ -377,6 +352,7 @@ func (m *mover) copyRunning(ctx context.Context, run *change.Run) error {
 		if err := mirror.Quietly(func() error { return m.copyAll(ctx, run, true) }); err != nil {
 			return err
 		}
+		m.passed = began
 		if time.Since(began) < longPass {
 			break
 		}
@@ -391,7 +367,8 @@ func (m *mover) copyStopped(ctx context.Context, run *change.Run) error {
 	return m.copyAll(ctx, run, false)
 }
 
-// copyAll copies what is new. live tells that the apps run meanwhile.
+// copyAll copies what is new. live tells that the apps run meanwhile. Otherwise, a comparison comes
+// next.
 func (m *mover) copyAll(ctx context.Context, run *change.Run, live bool) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
@@ -399,7 +376,7 @@ func (m *mover) copyAll(ctx context.Context, run *change.Run, live bool) error {
 	var written uint64
 	for _, item := range m.move.Items {
 		copied := m.mirrorOf(item)
-		copied.Live, copied.Progress = live, tell
+		copied.Live, copied.Compared, copied.Progress = live, !live, tell
 		size, err := copied.Sync(ctx)
 		if written += size; err != nil {
 			return unreadable(cmp.Or(context.Cause(ctx), err))
@@ -562,10 +539,6 @@ func (m *mover) giveUpCopies(ctx context.Context, run *change.Run) error {
 }
 
 func (m *mover) discard(ctx context.Context) error {
-	kept, err := m.oldData(ctx)
-	if err != nil {
-		return err
-	}
 	used, err := m.usedDisks(ctx)
 	if err != nil {
 		return err
@@ -577,12 +550,7 @@ func (m *mover) discard(ctx context.Context) error {
 		if err := m.works(ctx, used, item.ToDisk); err != nil {
 			return err
 		}
-		if old, ok := kept[item.Base]; ok {
-			err = renameIfThere(m.System.Path(item.Staged), m.System.Path(old.Path))
-		} else {
-			err = os.RemoveAll(m.System.Path(item.Staged))
-		}
-		if err != nil {
+		if err := m.atTop(item.ToTop, func(top diskTop) error { return top.remove(item.Staged) }); err != nil {
 			return err
 		}
 	}
@@ -603,26 +571,25 @@ func (s *service) works(ctx context.Context, used map[string]usedDisk, name stri
 	return nil
 }
 
-func renameIfThere(from, to string) error {
-	err := os.Rename(from, to)
-	if errors.Is(err, fs.ErrNotExist) {
-		if _, missing := os.Lstat(from); errors.Is(missing, fs.ErrNotExist) {
-			return nil
-		}
-	}
-	return err
-}
-
 // switchOver makes the new places count, and starts the apps there.
 func (m *mover) switchOver(ctx context.Context, run *change.Run) error {
 	ctx = context.WithoutCancel(ctx) // Whoever cancels the run now gets the old state back afterwards.
 	if err := m.settleNow(ctx, run); err != nil {
 		return err
 	}
-	if err := m.start(ctx, nil); err != nil {
+	if err := m.startNew(ctx, nil); err != nil {
 		return err
 	}
 	return m.finish(ctx)
+}
+
+// startNew starts the apps with the data in the new places.
+func (m *mover) startNew(ctx context.Context, warn func(string)) error {
+	m.move.Started = true
+	if err := m.save(ctx); err != nil {
+		return err
+	}
+	return m.start(ctx, warn)
 }
 
 func (m *mover) settleNow(ctx context.Context, run *change.Run) error {
@@ -638,24 +605,95 @@ func (m *mover) settleNow(ctx context.Context, run *change.Run) error {
 	return m.settle(ctx, run)
 }
 
-// switchBack lets the apps go on with the data in the old places. The new one is of no use then.
+// switchBack lets the apps go on in the old places, with what they have stored since.
 func (m *mover) switchBack(ctx context.Context, run *change.Run) error {
 	if !m.move.Switched {
 		return nil
 	}
-	m.move = m.move.reversed()
+	if m.move.Started && !m.turned {
+		if err := m.stopApps(ctx, run); err != nil {
+			return err
+		}
+		if err := m.bringBack(ctx); err != nil {
+			slog.Error("cannot bring back what apps have stored in the new place", "error", err)
+			run.Warn("What " + text.List(m.move.titles()) + " " + verb(m.move.Apps, "has", "have") + " stored since " + text.When(m.move.At) + " did not come back: " + text.Sentence(err.Error()) + " It is still on " + diskTitle(m.move.Items[0].ToDisk) + ". The page Storage shows where.")
+			for i := range m.move.Items {
+				m.move.Items[i].Exact = true
+			}
+		}
+	}
+	return m.goBack(ctx, run)
+}
+
+// goBack lets the apps go on with what is there for the old places.
+func (m *mover) goBack(ctx context.Context, run *change.Run) error {
+	if !m.turned {
+		m.move, m.turned = m.move.reversed(), true
+	}
 	if err := m.save(ctx); err != nil {
 		return err
 	}
-	for _, app := range m.move.Apps {
-		if err := m.stopAll(ctx, run, app.Name); err != nil {
-			return err
-		}
+	if err := m.stopApps(ctx, run); err != nil {
+		return err
 	}
 	if err := m.settle(ctx, run); err != nil {
 		return err
 	}
 	return errors.Join(m.start(ctx, run.Warn), m.finish(ctx))
+}
+
+func (m *mover) stopApps(ctx context.Context, run *change.Run) error {
+	for _, app := range m.move.Apps {
+		if err := m.stopAll(ctx, run, app.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// bringBack makes copies of the data in the new places for the way back. They take all that has not
+// changed from the originals, which stay as they are until the copies are complete.
+func (m *mover) bringBack(ctx context.Context) error {
+	for i, item := range m.move.Items {
+		m.move.Items[i].Back = hidden(item.FromTop, newData, item.Key)
+	}
+	err := m.save(ctx)
+	for _, item := range m.move.Items {
+		if err != nil {
+			break
+		}
+		if err = m.System.MakeVolumesFolder(item.FromTop, newData); err != nil {
+			break
+		}
+		path := m.System.Path
+		copied := mirror.Mirror{
+			From: path(item.To), To: path(item.Back), Base: path(item.Old), FromTop: path(item.ToTop), ToTop: path(item.FromTop),
+			Trusted: m.move.At.Add(-clockSlack), Read: m.System.Read,
+		}
+		if item.FromWhole || item.ToWhole {
+			copied.Except = diskRoots
+		}
+		if _, err = copied.Sync(ctx); err == nil {
+			err = mirror.Flush(copied.To)
+		}
+	}
+	if err != nil {
+		return errors.Join(unreadable(err), m.removeBacks())
+	}
+	return nil
+}
+
+// removeBacks deletes copies for a way back that nobody goes.
+func (m *mover) removeBacks() error {
+	var problems []error
+	for i, item := range m.move.Items {
+		if item.Back == "" {
+			continue
+		}
+		problems = append(problems, m.atTop(item.FromTop, func(top diskTop) error { return top.remove(item.Back) }))
+		m.move.Items[i].Back = ""
+	}
+	return errors.Join(problems...)
 }
 
 // reversed returns the move that takes this one back, however far it has come.
@@ -665,11 +703,20 @@ func (m dataMove) reversed() dataMove {
 		other := item
 		other.From, other.To, other.Place, other.Before = item.To, item.From, item.Before, item.Place
 		other.FromWhole, other.ToWhole, other.FromDisk, other.ToDisk = item.ToWhole, item.FromWhole, item.ToDisk, item.FromDisk
-		other.Staged, other.Old, other.Base = item.Old, item.Staged, ""
-		back.Items = append(back.Items, other)
-		if !item.Exact {
+		other.FromTop, other.ToTop = item.ToTop, item.FromTop
+		other.Staged, other.Old, other.Base, other.BasePath, other.Back = item.Old, item.Staged, "", "", ""
+		switch {
+		case item.Exact:
+			// What it leaves behind stays, so it does not belong to what is on its way.
+			other.Old = hidden(item.ToTop, oldFiles, item.Key)
+		case item.Back != "":
+			// The original has its own key already.
+			other.Staged, other.Key = item.Back, change.NewID()
+			back.Drops = append(back.Drops, item.Key, item.Base, other.Key)
+		default:
 			back.Drops = append(back.Drops, item.Key, item.Base)
 		}
+		back.Items = append(back.Items, other)
 	}
 	return back
 }
@@ -722,12 +769,14 @@ func (m *mover) settleApp(ctx context.Context, run *change.Run, name string, ite
 			wrong, interim[item.Volume] = append(wrong, item), cmp.Or(item.Place, item.Staged)
 		}
 	}
-	if len(wrong) > 0 {
-		// Docker neither renames a volume nor changes it. Without containers that need it, another one
-		// can get its name.
-		if err := m.Apps.Recreate(ctx, name, app, interim, run.Log); err != nil {
-			return err
-		}
+	// Docker neither renames a volume nor changes it. Without containers that need it, another one can
+	// get its name. And without containers that know the old folders, Docker does not make these again
+	// after a restart of the node, when they have gone.
+	if len(wrong) == 0 {
+		interim = nil
+	}
+	if err := m.Apps.Recreate(ctx, name, app, interim, run.Log); err != nil {
+		return err
 	}
 	for _, item := range wrong {
 		if err := m.replaceVolume(ctx, item); err != nil {
@@ -741,65 +790,42 @@ func (m *mover) settleApp(ctx context.Context, run *change.Run, name string, ite
 			}
 		}
 	}
+	if len(wrong) == 0 {
+		return nil
+	}
 	return m.Apps.Recreate(ctx, name, app, nil, run.Log)
 }
 
 // place brings the copy to where it stays.
 func (m *mover) place(item movingItem) error {
-	staged, to := m.System.Path(item.Staged), m.System.Path(item.To)
-	if item.ToWhole {
-		return moveEntries(staged, to)
-	}
-	if _, err := os.Lstat(staged); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(to); err != nil {
-			return fault.Newf("The data is not at %s: %w", item.To, err)
-		}
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-		return err
-	}
-	// Docker makes an empty folder for a new volume, and where a container needs one.
-	if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fault.Newf("Something else is at %s: %w", item.To, err)
-	}
-	return os.Rename(staged, to)
-}
-
-// moveEntries brings all that is in one folder to another one on the same file system. They can both
-// be whole disks, with things that belong to nobody's data.
-func moveEntries(from, to string) error {
-	entries, err := os.ReadDir(from)
-	if errors.Is(err, fs.ErrNotExist) {
+	if item.Staged == item.To { // It has never left its place.
 		return nil
 	}
-	if err != nil {
+	if err := m.straight(item.ToTop, item.To); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(to, 0o700); err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if slices.Contains(diskRoots, entry.Name()) {
-			continue
+	return m.atTop(item.ToTop, func(top diskTop) error {
+		if item.ToWhole {
+			return top.moveEntries(item.Staged, item.To)
 		}
-		if err := os.Rename(filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name())); err != nil {
+		to := top.relative(item.To)
+		if _, err := top.root.Lstat(top.relative(item.Staged)); errors.Is(err, fs.ErrNotExist) {
+			if _, err := top.root.Lstat(to); err != nil {
+				return fault.Newf("The data is not at %s: %w", item.To, err)
+			}
+			return nil
+		} else if err != nil {
 			return err
 		}
-	}
-	if info, err := os.Lstat(from); err != nil {
-		return err
-	} else if owner, ok := info.Sys().(*syscall.Stat_t); ok {
-		if err := errors.Join(os.Chown(to, int(owner.Uid), int(owner.Gid)), os.Chmod(to, info.Mode())); err != nil {
+		if err := top.root.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return err
 		}
-	}
-	if err := os.Remove(from); err != nil && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EBUSY) {
-		return err
-	}
-	return nil
+		// Docker makes an empty folder for a new volume, and where a container needs one.
+		if err := top.root.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fault.Newf("Something else is at %s: %w", item.To, err)
+		}
+		return top.move(item.Staged, item.To)
+	})
 }
 
 // say notes where the data of an app is, also in what its backups leave out.
@@ -809,7 +835,8 @@ func (m *mover) say(ctx context.Context, name string, items []movingItem) error 
 		return err
 	}
 	now := placement
-	for _, item := range items {
+	// A folder in another one can go with it. So the outer ones come first.
+	for _, item := range slices.SortedFunc(slices.Values(items), func(a, b movingItem) int { return cmp.Compare(len(a.Folder), len(b.Folder)) }) {
 		now = now.With(item.Volume, item.Folder, item.Place)
 	}
 	if !now.Equal(placement) {
@@ -848,7 +875,7 @@ func (m *mover) showsPlace(ctx context.Context, item movingItem) (bool, error) {
 		return volume.Device == item.Place, nil
 	}
 	_, missing := os.Lstat(item.Staged)
-	return !volume.Bound() && errors.Is(missing, fs.ErrNotExist), nil
+	return !volume.Moved() && errors.Is(missing, fs.ErrNotExist), nil
 }
 
 // replaceVolume makes a volume again that shows the new place.
@@ -880,14 +907,13 @@ func (m *mover) replaceVolume(ctx context.Context, item movingItem) error {
 // putAway keeps what was in the old place. If its disk does not let anybody change it any more, it
 // stays there.
 func (m *mover) putAway(ctx context.Context, item movingItem) error {
-	from, old := m.System.Path(item.From), m.System.Path(item.Old)
 	stays := func(reason error) error {
 		slog.Warn("the old copy of moved data stays where it was", "path", item.From, "error", reason)
-		kept, err := store.Fact[oldCopy](ctx, m.Store, factOldData, item.Key)
-		if err != nil {
+		kept, err := store.OptionalFact[oldCopy](ctx, m.Store, factOldData, item.Key)
+		if err != nil || kept.App == "" {
 			return err
 		}
-		kept.Path, kept.Whole = item.From, item.FromWhole
+		kept.Path, kept.Rest, kept.Whole = item.From, item.Old, item.FromWhole
 		return m.Store.SaveFact(ctx, factOldData, item.Key, kept)
 	}
 	if item.FromDisk != "" {
@@ -899,19 +925,29 @@ func (m *mover) putAway(ctx context.Context, item movingItem) error {
 			return stays(errors.New("the disk does not work"))
 		}
 	}
-	err := os.MkdirAll(filepath.Dir(old), 0o700)
-	if err == nil && item.FromWhole {
-		err = moveEntries(from, old)
-	} else if err == nil {
-		if _, there := os.Lstat(old); there == nil {
-			// It is there already. A container can have got an empty folder in the place since.
-			_ = os.Remove(from)
+	err := m.System.MakeVolumesFolder(item.FromTop, oldFiles)
+	if err == nil {
+		err = m.atTop(item.FromTop, func(top diskTop) error {
+			if item.FromWhole {
+				return top.moveEntries(item.From, item.Old)
+			}
+			if _, there := top.root.Lstat(top.relative(item.Old)); there == nil {
+				// It is there already. A container can have got an empty folder in the place since.
+				_ = top.root.Remove(top.relative(item.From))
+				return nil
+			}
+			if err := top.move(item.From, item.Old); err != nil {
+				return err
+			}
+			if item.Exact {
+				_ = top.root.Remove(top.relative(item.Old)) // Nobody needs an empty folder.
+			}
 			return nil
-		}
-		err = renameIfThere(from, old)
+		})
 	}
 	for _, broken := range []error{syscall.EROFS, syscall.EIO, syscall.ENOTCONN, syscall.ENODEV} {
-		if errors.Is(err, broken) {
+		// Docker deletes what it keeps itself together with the volume.
+		if errors.Is(err, broken) && (item.Volume == "" || item.Before != "") {
 			return stays(err)
 		}
 	}
@@ -930,7 +966,12 @@ func (m *mover) finish(ctx context.Context) error {
 	}
 	drops := slices.Clone(m.move.Drops)
 	for _, item := range m.move.Items {
-		drops = append(drops, item.Base)
+		if item.Base != "" {
+			drops = append(drops, item.Base)
+		}
+	}
+	if err := m.removeBacks(); err != nil {
+		slog.Warn("cannot delete copies for a way back", "error", err)
 	}
 	for _, key := range unique(drops) {
 		if err := m.dropOld(ctx, key); err != nil {
@@ -992,7 +1033,7 @@ func (s *service) planRepairMove(ctx context.Context, user store.User, c *nodeke
 		if err := m.settle(ctx, run); err != nil {
 			return err
 		}
-		return errors.Join(m.start(ctx, run.Warn), m.finish(ctx))
+		return errors.Join(m.startNew(ctx, run.Warn), m.finish(ctx))
 	}}}
 	return plan, nil
 }
@@ -1007,13 +1048,13 @@ func (m *mover) planGiveUp(ctx context.Context, plan *change.Plan, disk string, 
 		if err := m.works(ctx, used, item.FromDisk); err != nil {
 			return nil, err
 		}
-		m.move.Items[i].Exact = true
+		m.move.Items[i].Exact = m.move.Started
 	}
 	titles := text.List(m.move.titles())
 	plan.Final, plan.Title = true, "Start "+titles+" with the data in the old place"
 	plan.Warnings = []string{"The disk " + disk + " does not work. If " + titles + " " + verb(m.move.Apps, "has", "have") + " stored anything on it since " + text.When(m.move.At) + ", that is only there."}
 	plan.Summary = titles + " " + verb(m.move.Apps, "works", "work") + " with the data in the old place."
-	plan.Steps = []change.Step{{Title: plan.Title, Guard: m.guard(true), Do: m.switchBack}}
+	plan.Steps = []change.Step{{Title: plan.Title, Guard: m.guard(true), Do: m.goBack}}
 	return plan, nil
 }
 
@@ -1052,13 +1093,17 @@ func (m *mover) followOld(ctx context.Context, run *change.Run) error {
 		if !ran[item.Key] || item.Exact {
 			continue
 		}
+		// What is in the old place after the original has gone is only what Docker has made there.
+		if _, err := os.Lstat(m.System.Path(item.Old)); err == nil {
+			continue
+		}
 		copied := m.mirrorOf(item)
 		copied.Trusted = m.move.At.Add(-clockSlack)
-		if _, err := os.Lstat(copied.To); errors.Is(err, fs.ErrNotExist) {
+		if item.Place != "" { // A part of it can be in its place already.
+			if err := m.place(item); err != nil {
+				return err
+			}
 			copied.To = m.System.Path(item.To)
-		}
-		if item.FromWhole || item.ToWhole {
-			copied.Except = diskRoots
 		}
 		if _, err := copied.Sync(ctx); err != nil {
 			return unreadable(err)
@@ -1067,9 +1112,9 @@ func (m *mover) followOld(ctx context.Context, run *change.Run) error {
 	return nil
 }
 
-// locks returns those that a change of all of it needs.
+// locks returns those that a change of all of it needs, besides that for the backups.
 func (m *mover) locks() []string {
-	locks := []string{backupLock}
+	var locks []string
 	for _, app := range m.move.Apps {
 		locks = append(locks, workloadLock(app.Name))
 	}

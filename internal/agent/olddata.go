@@ -1,22 +1,29 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/mirror"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -33,18 +40,20 @@ type oldCopy struct {
 	Folder string `json:"folder,omitempty"`
 	Place  string `json:"place,omitempty"`
 	// Path is where the files are, and Disk the name of the disk. Whole tells that Path is a whole
-	// disk.
+	// disk. Rest is where a part of them can be if the disk has failed on the way.
 	Path  string `json:"path"`
+	Rest  string `json:"rest,omitempty"`
 	Disk  string `json:"disk,omitempty"`
 	Whole bool   `json:"whole,omitempty"`
-	// At is when the app has stopped using it. After Until, it goes. That is zero for data that
-	// nothing else has.
-	At    time.Time `json:"at"`
-	Until time.Time `json:"until,omitzero"`
-	Size  uint64    `json:"size"`
-	// Mixed tells that newer files are in it too.
-	Mixed bool `json:"mixed,omitempty"`
+	// At is when the app has stopped using it.
+	At   time.Time `json:"at"`
+	Size uint64    `json:"size"`
+	// Only tells that it has data that nothing else has.
+	Only bool `json:"only,omitempty"`
 }
+
+// stayed reports whether the copy is where others can have files too.
+func (o oldCopy) stayed() bool { return !ownPlace(o.Path) }
 
 type oldCopies map[string]oldCopy
 
@@ -52,26 +61,39 @@ func (s *service) oldData(ctx context.Context) (oldCopies, error) {
 	return store.Facts[oldCopy](ctx, s.Store, factOldData)
 }
 
-// of returns the newest copy that is left in the new place of an item. The key is empty without one.
-func (o oldCopies) of(item movingItem) (key string, found oldCopy) {
-	for other, old := range o {
-		if old.App == item.App && old.Volume == item.Volume && old.Folder == item.Folder && old.Place == item.Place && !old.Until.IsZero() && old.At.After(found.At) {
+// oldOf returns the newest copy that is left in the new place of an item. The key is empty without
+// one.
+func (s *service) oldOf(kept oldCopies, item movingItem) (key string, found oldCopy) {
+	for other, old := range kept {
+		if old.App == item.App && old.Volume == item.Volume && old.Folder == item.Folder && old.Place == item.Place && old.At.After(found.At) && s.complete(old) {
 			key, found = other, old
 		}
 	}
 	return key, found
 }
 
+// complete reports whether an app can go on with an old copy.
+func (s *service) complete(old oldCopy) bool {
+	_, err := os.Lstat(s.System.Path(old.Path))
+	return err == nil && !old.Only
+}
+
+// hasFiles reports whether data of an app is in a folder.
+func (s *service) hasFiles(path string) bool {
+	entries, err := os.ReadDir(s.System.Path(path))
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return !slices.Contains(diskRoots, entry.Name()) })
+}
+
 // keep notes what is left in the old places.
 func (m *mover) keep(ctx context.Context, items []movingItem) error {
 	for _, item := range items {
+		if item.Exact && !m.leaves(ctx, item) {
+			continue
+		}
 		i := slices.IndexFunc(m.move.Apps, func(app movingApp) bool { return app.Name == item.App })
 		old := oldCopy{
 			App: item.App, Title: m.move.Apps[i].Title, Volume: item.Volume, Folder: item.Folder, Place: item.Before,
-			Path: item.Old, Disk: item.FromDisk, At: m.move.At, Until: m.move.At.Add(keepOld), Size: item.Size,
-		}
-		if item.Exact {
-			old.Until = time.Time{}
+			Path: item.Old, Disk: item.FromDisk, At: m.move.At, Size: item.Size, Only: item.Exact,
 		}
 		if err := m.Store.SaveFact(ctx, factOldData, item.Key, old); err != nil {
 			return err
@@ -80,7 +102,27 @@ func (m *mover) keep(ctx context.Context, items []movingItem) error {
 	return m.Store.Sync(ctx)
 }
 
-// dropOld deletes an old copy.
+// leaves reports whether something is in the old place of an item, or can be there because its disk
+// does not work.
+func (m *mover) leaves(ctx context.Context, item movingItem) bool {
+	used, err := m.usedDisks(ctx)
+	if err != nil || m.works(ctx, used, item.FromDisk) != nil {
+		return true
+	}
+	return m.hasFiles(item.From) || m.hasFiles(item.Old)
+}
+
+// othersIn reports whether an old copy that could not leave its place belongs to others now.
+func (h holdings) othersIn(old oldCopy) bool {
+	inside := func(path string) bool { return path != "" && host.Within(path, old.Path) && !ownPlace(path) }
+	return old.stayed() && (slices.ContainsFunc(h.users, func(user folderUser) bool { return inside(user.folder) }) ||
+		slices.ContainsFunc(h.places.all(), func(target *backup.Target) bool {
+			place, _ := backupFolder(*target, h.disks)
+			return inside(place)
+		}))
+}
+
+// dropOld deletes an old copy. If it belongs to others now, it only forgets it.
 func (s *service) dropOld(ctx context.Context, key string) error {
 	old, err := store.Fact[oldCopy](ctx, s.Store, factOldData, key)
 	if errors.Is(err, store.ErrNotFound) {
@@ -89,13 +131,16 @@ func (s *service) dropOld(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.HasSuffix(filepath.Dir(old.Path), "/"+oldFiles) { // It could not leave its place, where others can have files since.
-		h, err := s.holdings(ctx)
-		if err != nil {
+	h, err := s.holdings(ctx)
+	if err != nil {
+		return err
+	}
+	if h.othersIn(old) {
+		return s.Store.RemoveFact(ctx, factOldData, key)
+	}
+	if old.Rest != "" {
+		if err := s.throwAway(ctx, old.Disk, old.Rest, false, func() error { return nil }); err != nil {
 			return err
-		}
-		if slices.ContainsFunc(h.users, func(user folderUser) bool { return overlap(old.Path, user.folder) }) {
-			return s.Store.RemoveFact(ctx, factOldData, key)
 		}
 	}
 	return s.throwAway(ctx, old.Disk, old.Path, old.Whole, func() error { return s.Store.RemoveFact(ctx, factOldData, key) })
@@ -115,22 +160,25 @@ func (s *service) throwAway(ctx context.Context, disk, path string, whole bool, 
 	if err != nil {
 		return err
 	}
-	to := s.System.Path(filepath.Join(topOf(table, disk, path), garbage, change.NewID()))
-	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+	at := topOf(table, disk, path)
+	if err := s.System.MakeVolumesFolder(at, garbage); err != nil {
 		return err
 	}
-	if whole {
-		err = moveEntries(s.System.Path(path), to)
-	} else {
-		err = renameIfThere(s.System.Path(path), to)
-	}
-	if err != nil {
-		return err
-	}
-	if err := gone(); err != nil {
-		return err
-	}
-	return mirror.Quietly(func() error { return os.RemoveAll(to) })
+	return s.atTop(at, func(top diskTop) error {
+		to := hidden(at, garbage, change.NewID())
+		if whole {
+			err = top.moveEntries(path, to)
+		} else {
+			err = top.move(path, to)
+		}
+		if err != nil {
+			return err
+		}
+		if err := gone(); err != nil {
+			return err
+		}
+		return mirror.Quietly(func() error { return top.remove(to) })
+	})
 }
 
 // diskAt returns the name of the disk in use that a folder is on, or nothing.
@@ -187,6 +235,73 @@ func (s *service) deleteMoved(ctx context.Context, actor, app string, run *chang
 	return nil
 }
 
+// copies is what tells whether apps can do without their old copies.
+type copies struct {
+	holdings
+	placements map[string]apps.Placement
+	old        oldCopies
+}
+
+func (s *service) movedData(ctx context.Context) (m copies, err error) {
+	if m.holdings, err = s.holdings(ctx); err != nil {
+		return m, err
+	}
+	if m.placements, err = s.Apps.Placements(ctx); err != nil {
+		return m, err
+	}
+	m.old, err = s.oldData(ctx)
+	return m, err
+}
+
+// loose reports whether an old copy is of no use after a while: the app has its data in another
+// place, and nothing is only in the copy.
+func (s *service) loose(ctx context.Context, m copies, old oldCopy) bool {
+	return !old.Only && !old.stayed() && s.stands(ctx, m, old)
+}
+
+// stands reports whether the data is there with which the app works now. Without its disk, or with
+// an empty one in its place, the old copy can be all that is left.
+func (s *service) stands(ctx context.Context, m copies, old oldCopy) bool {
+	if _, ok := m.apps[old.App]; !ok {
+		return true
+	}
+	place := m.placements[old.App].Now(old.Folder)
+	if old.Volume != "" {
+		place = m.placements[old.App].Volumes[old.Volume]
+		if i := slices.IndexFunc(m.volumes, func(v docker.Volume) bool { return v.Name == old.Volume }); place == "" && i >= 0 {
+			place = m.volumes[i].Kept
+		}
+	}
+	if place == "" || s.works(ctx, m.disks, diskAt(m.disks, place)) != nil {
+		return false
+	}
+	return s.hasFiles(place) || !s.hasFiles(old.Path)
+}
+
+// reachable reports whether an old copy can go right now.
+func (s *service) reachable(ctx context.Context, m copies, old oldCopy) bool {
+	return s.works(ctx, m.disks, old.Disk) == nil && !s.Changes.Locked(workloadLock(old.App)) && s.owed(old.App) == nil
+}
+
+// forgetGone forgets the old copies that are not there any more, and those that belong to others now.
+func (s *service) forgetGone(ctx context.Context) error {
+	m, err := s.movedData(ctx)
+	if err != nil {
+		return err
+	}
+	var problems []error
+	for key, old := range m.old {
+		there := func(path string) bool {
+			_, err := os.Lstat(s.System.Path(path))
+			return path != "" && !errors.Is(err, fs.ErrNotExist)
+		}
+		if s.reachable(ctx, m, old) && (m.othersIn(old) || !there(old.Path) && !there(old.Rest)) {
+			problems = append(problems, s.Store.RemoveFact(ctx, factOldData, key))
+		}
+	}
+	return errors.Join(problems...)
+}
+
 // TidyMoves deletes the old copies of moved data whose time is over, and what interrupted moves have
 // left behind.
 func (s *service) TidyMoves(ctx context.Context) error {
@@ -194,11 +309,10 @@ func (s *service) TidyMoves(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	kept, err := s.oldData(ctx)
-	if err != nil {
+	if err := s.forgetGone(ctx); err != nil {
 		return err
 	}
-	used, err := s.usedDisks(ctx)
+	m, err := s.movedData(ctx)
 	if err != nil {
 		return err
 	}
@@ -206,64 +320,155 @@ func (s *service) TidyMoves(ctx context.Context) error {
 	for key, move := range moves {
 		m := &mover{service: s, key: key, move: move}
 		owed := s.owedAs(func(item change.Owed) bool { return item.Change.GetMoveData().GetRepairs() == key })
-		if move.Switched || owed != nil || s.Changes.Locked(m.locks()...) || slices.ContainsFunc(move.Items, func(item movingItem) bool { return s.works(ctx, used, item.ToDisk) != nil }) {
+		if move.Switched || owed != nil || s.Changes.Locked(m.locks()...) {
 			continue
 		}
-		problems = append(problems, m.discard(ctx))
+		if err := m.discard(ctx); err != nil {
+			slog.Warn("cannot delete copies that are not complete", "error", err) // Their disk may come back.
+		}
 	}
-	for key, old := range kept {
-		if !old.Until.IsZero() && time.Now().After(old.Until) && s.reachable(ctx, used, old) {
+	for key, old := range m.old {
+		if time.Since(old.At) > keepOld && s.reachable(ctx, m, old) && s.loose(ctx, m, old) {
 			slog.Info("delete the old copy of moved data", "app", old.App, "path", old.Path)
 			problems = append(problems, s.dropOld(ctx, key))
 		}
 	}
 	tops := []string{systemFolder}
-	for name := range used {
-		if s.works(ctx, used, name) == nil {
+	for name := range m.disks {
+		if s.works(ctx, m.disks, name) == nil {
 			tops = append(tops, system.DiskFolder(name))
 		}
 	}
-	volumes, err := s.Docker.Volumes(ctx)
-	if err == nil {
-		if i := slices.IndexFunc(volumes, func(v docker.Volume) bool { return v.Kept != "" }); i >= 0 {
-			tops = append(tops, dockerFolder(volumes[i].Kept))
-		}
+	if i := slices.IndexFunc(m.volumes, func(v docker.Volume) bool { return v.Kept != "" }); i >= 0 {
+		tops = append(tops, dockerFolder(m.volumes[i].Kept))
 	}
-	problems = append(problems, err)
 	for _, top := range tops {
-		problems = append(problems, os.RemoveAll(s.System.Path(filepath.Join(top, system.VolumesFolder, garbage))))
+		err := s.atTop(top, func(at diskTop) error { return at.remove(filepath.Join(top, host.VolumesFolder, garbage)) })
+		if !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, err)
+		}
 	}
 	return errors.Join(problems...)
 }
 
-// oldRests are the old copies that can go right now. Those that nothing else has come one by one.
-func (s *service) oldRests(use storageUse) []rest {
-	remove := func(keys []string) func(context.Context, *change.Run) error {
-		return func(ctx context.Context, run *change.Run) error {
-			for _, key := range keys {
-				if s.Changes.Locked(workloadLock(use.old[key].App)) {
-					run.Warn("The old data of " + use.old[key].Title + " stays, because another run needs it.")
-				} else if err := s.dropOld(ctx, key); err != nil {
-					return err
-				}
+// oldRest are the old copies that nobody needs, and that can go right now.
+func (s *service) oldRest(olds oldCopies) rest {
+	all := rest{title: "Old copies of moved data", remove: func(ctx context.Context, run *change.Run) error {
+		m, err := s.movedData(ctx)
+		if err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(olds)) {
+			old, ok := m.old[key]
+			if ok && (!s.reachable(ctx, m, old) || !s.loose(ctx, m, old)) {
+				run.Warn("The old data of " + old.Title + " stays, because something needs it now.")
+			} else if err := s.dropOld(ctx, key); err != nil {
+				return err
 			}
-			return nil
 		}
+		return nil
+	}}
+	for _, old := range olds {
+		all.size += old.Size
 	}
-	all, copies := rest{title: "Old copies of moved data"}, []string{}
-	var rests []rest
-	for _, key := range slices.Sorted(maps.Keys(use.old)) {
-		if old := use.old[key]; old.Until.IsZero() {
-			rests = append(rests, rest{"What " + old.Title + " has stored last at " + old.Path + ", and nowhere else", old.Size, remove([]string{key})})
-		} else {
-			all.size, copies = all.size+old.Size, append(copies, key)
-		}
-	}
-	all.remove = remove(copies)
-	return append(rests, all)
+	return all
 }
 
-// reachable reports whether an old copy can go right now.
-func (s *service) reachable(ctx context.Context, used map[string]usedDisk, old oldCopy) bool {
-	return s.works(ctx, used, old.Disk) == nil && !s.Changes.Locked(workloadLock(old.App))
+// oldAlone returns the old copies that do not go together with the others, and why.
+func (s *service) oldAlone(ctx context.Context) ([]*nodekeepv1.OldData, error) {
+	m, err := s.movedData(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var list []*nodekeepv1.OldData
+	for key, old := range m.old {
+		if !s.reachable(ctx, m, old) || s.loose(ctx, m, old) || m.othersIn(old) {
+			continue
+		}
+		item := &nodekeepv1.OldData{Key: key, Title: old.Title, Path: old.Path, SizeBytes: old.Size, Time: timestamppb.New(old.At)}
+		switch {
+		case old.Only:
+			item.Reason = "Nothing else has what " + old.Title + " has stored last there."
+		case !s.stands(ctx, m, old):
+			item.Reason = "The data that " + old.Title + " works with now is not there. So this can be the only copy."
+		default:
+			item.Reason = "The disk did not let Nodekeep move it aside, so it does not go by itself."
+		}
+		list = append(list, item)
+	}
+	slices.SortFunc(list, func(a, b *nodekeepv1.OldData) int {
+		return cmp.Compare(a.GetTitle()+a.GetPath(), b.GetTitle()+b.GetPath())
+	})
+	return list, nil
+}
+
+// planRemoveOld plans to delete one old copy that does not go by itself.
+func (s *service) planRemoveOld(ctx context.Context, key string) (*change.Plan, error) {
+	find := func(ctx context.Context) (*nodekeepv1.OldData, error) {
+		list, err := s.oldAlone(ctx)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(list, func(item *nodekeepv1.OldData) bool { return item.GetKey() == key })
+		if i < 0 {
+			return nil, fault.New("This old copy is not there any more, or another run needs it.")
+		}
+		return list[i], nil
+	}
+	old, err := find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan := nodePlan("Remove the old data of " + old.GetTitle())
+	plan.Final = true
+	plan.Warnings = []string{old.GetTitle() + " has used it until " + text.When(old.GetTime().AsTime()) + ". " + old.GetReason(), "Nobody can bring it back."}
+	plan.Differences = differences([3]string{old.GetPath(), text.Size(old.GetSizeBytes()), "Removed"})
+	plan.Summary = "The old data of " + old.GetTitle() + " is gone."
+	plan.Steps = []change.Step{{Title: "Remove it", Do: func(ctx context.Context, _ *change.Run) error { return s.dropOld(ctx, key) }}}
+	plan.Expect(func(ctx context.Context) error { _, err := find(ctx); return err })
+	return plan, nil
+}
+
+// waysBack returns the apps that miss their data on a disk, and have an old copy of it that works.
+func (s *service) waysBack(ctx context.Context, m copies, disk string) []*nodekeepv1.WayBack {
+	ways := map[string]*nodekeepv1.WayBack{}
+	incomplete := map[string]bool{}
+	for name, placement := range m.placements {
+		app, ok := m.apps[name]
+		if !ok {
+			continue
+		}
+		add := func(volume, folder, now string) {
+			if diskAt(m.disks, now) != disk {
+				return
+			}
+			var newest oldCopy
+			for _, old := range m.old {
+				if old.App == name && old.Volume == volume && old.Folder == folder && old.At.After(newest.At) && s.complete(old) && s.works(ctx, m.disks, old.Disk) == nil && !s.stands(ctx, m, old) {
+					newest = old
+				}
+			}
+			if newest.App == "" {
+				incomplete[name] = true
+				return
+			}
+			way := ways[name]
+			if way == nil {
+				way = &nodekeepv1.WayBack{Title: app.Title}
+				ways[name] = way
+			}
+			if way.Time == nil || newest.At.Before(way.GetTime().AsTime()) {
+				way.Time = timestamppb.New(newest.At)
+			}
+			way.Back = append(way.Back, &nodekeepv1.MovedData{App: name, Volume: volume, Folder: folder, Place: newest.Place})
+		}
+		for _, volume := range slices.Sorted(maps.Keys(placement.Volumes)) {
+			add(volume, "", placement.Volumes[volume])
+		}
+		for _, folder := range slices.Sorted(maps.Keys(placement.Folders)) {
+			add("", folder, placement.Folders[folder])
+		}
+	}
+	maps.DeleteFunc(ways, func(name string, _ *nodekeepv1.WayBack) bool { return incomplete[name] })
+	return slices.SortedFunc(maps.Values(ways), func(a, b *nodekeepv1.WayBack) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
 }

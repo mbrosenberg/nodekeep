@@ -3,11 +3,15 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -124,10 +128,8 @@ func (s *service) lookAtData(ctx context.Context, read bool) (*dataLook, error) 
 // diskOf returns the disk of a folder. known is false if that is neither one in use nor that with
 // the system.
 func (l *dataLook) diskOf(folder string) (name string, known bool) {
-	for name := range l.disks {
-		if host.Within(folder, system.DiskFolder(name)) {
-			return name, true
-		}
+	if name := diskAt(l.disks, folder); name != "" {
+		return name, true
 	}
 	row := slices.IndexFunc(l.rows, func(row diskRow) bool { return row.system })
 	return "", row >= 0 && slices.ContainsFunc(l.rows[row].GetMounts(), func(mount *nodekeepv1.DiskMount) bool { return l.table.Same(folder, mount.GetPath()) })
@@ -147,6 +149,14 @@ func (l *dataLook) add(part appPart) {
 		part.whole = l.table.At(part.path) == part.path
 		l.parts[part.app] = append(l.parts[part.app], part)
 	}
+}
+
+// miss notes a part that Nodekeep has brought to a folder that is not there any more, such as after
+// another disk has taken the place of the one with it.
+func (l *dataLook) miss(part appPart) {
+	part.disk, _ = l.diskOf(part.path)
+	l.lost[part.app] = append(l.lost[part.app], part)
+	l.stay(part.app, part.title(), part.path, "is not at "+part.path+" any more")
 }
 
 func (l *dataLook) stay(app, what, path, why string) {
@@ -211,10 +221,19 @@ func (s *service) lookAtVolumes(look *dataLook, app string, containers []docker.
 			look.stay(app, what, part.path, "stays, because "+other+" uses it too")
 		case !part.placed && look.table.At(part.path) != look.table.At(dockerFolder(part.path)):
 			look.stay(app, what, part.path, "stays, because Docker has a disk of its own for volumes")
+		case part.placed && s.gone(look, part.path):
+			look.miss(part)
 		default:
 			look.add(part)
 		}
 	}
+}
+
+// gone reports whether a folder is not there, although its disk works.
+func (s *service) gone(look *dataLook, path string) bool {
+	disk, _ := look.diskOf(path)
+	_, err := os.Lstat(s.System.Path(path))
+	return look.trouble[disk] == nil && os.IsNotExist(err)
 }
 
 // dockerFolder returns the folder of Docker for a volume that Docker keeps.
@@ -256,7 +275,10 @@ func (s *service) lookAtFolders(look *dataLook, app string) {
 		case !slices.Contains(definition.Paths, folder.Path):
 			stay("stays, because a link leads to it")
 		case os.IsNotExist(err):
-			left = append(left, folder.Path) // It has no files yet.
+			left = append(left, folder.Path)
+			if part.folder != part.path { // Otherwise, it has no files yet.
+				look.miss(part)
+			}
 		case err != nil || !info.IsDir():
 			stay("is a single file")
 		case look.table.Inside(folder.Path) != "":
@@ -275,22 +297,71 @@ func (s *service) lookAtFolders(look *dataLook, app string) {
 // overlap reports whether one folder is in the other. The volumes of others on a disk are not a part
 // of a folder that is the whole disk.
 func overlap(one, other string) bool {
-	return host.Within(one, other) || host.Within(other, one) && !host.Within(other, filepath.Join(one, system.VolumesFolder))
+	return host.Within(one, other) || host.Within(other, one) && !host.Within(other, filepath.Join(one, host.VolumesFolder))
+}
+
+// otherUser is somebody else than an app who has a folder of the node.
+type otherUser struct {
+	title, folder string
+	reads         bool
+}
+
+// others returns who else has folders of the node, also apps that have no container right now.
+func (l *dataLook) others(app string) []otherUser {
+	var others []otherUser
+	for _, user := range l.users {
+		if user.app != app || l.definitions[app].Service(user.container.Service) == nil {
+			others = append(others, otherUser{user.title, user.folder, user.reads})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.definitions)) {
+		if name == app {
+			continue
+		}
+		definition := l.definitions[name]
+		for _, path := range definition.Paths {
+			reads := slices.ContainsFunc(definition.Folders, func(folder apps.Folder) bool { return folder.Path == path && folder.ReadOnly })
+			others = append(others, otherUser{l.apps[name].Title, path, reads})
+		}
+	}
+	return others
 }
 
 // sharedWith returns who else has something in a folder of an app, or nothing.
 func (l *dataLook) sharedWith(app, folder string) string {
-	for _, user := range l.users {
-		if (user.app != app || l.definitions[app].Service(user.container.Service) == nil) && overlap(folder, user.folder) {
+	for _, user := range l.others(app) {
+		if overlap(folder, user.folder) {
 			return user.title
 		}
 	}
-	for name, definition := range l.definitions { // It can have no container right now.
-		if name != app && slices.ContainsFunc(definition.Paths, func(path string) bool { return overlap(folder, path) }) {
-			return l.apps[name].Title
+	return ""
+}
+
+// takenBy returns who else has the folder to which data of an app is to go, or something in it, or
+// nothing. A folder around it does not matter here.
+func (l *dataLook) takenBy(app, folder string) string {
+	for _, user := range l.others(app) {
+		if host.Within(user.folder, folder) {
+			return user.title
 		}
 	}
 	return ""
+}
+
+// checkSafe returns an error if somebody else can change the folder in which volumes go to a disk.
+// While Docker keeps them, no app gets there.
+func (l *dataLook) checkSafe(items []movingItem) error {
+	for _, item := range items {
+		if item.Volume == "" || item.Place == "" {
+			continue
+		}
+		for _, user := range l.others(item.App) {
+			if around := user.folder != "/" && host.Within(filepath.Dir(item.Place), user.folder); around && !user.reads {
+				return fault.Newf("%s has all of %s and can change everything there, so %s would not be safe. Give it only a folder in it first, or choose another disk.", text.Capitalize(user.title), user.folder, item.title())
+			}
+		}
+	}
+	return nil
 }
 
 func (l *dataLook) hasBackups(folder string) bool {
@@ -332,43 +403,44 @@ func (l *dataLook) refusal(name string) string {
 	return ""
 }
 
-// destination returns where a part goes on another disk.
-func (s *service) destination(look *dataLook, part appPart, disk string, taken []string) string {
+// destination returns where a part goes on another disk. taken are the places of other parts.
+func (s *service) destination(look *dataLook, part appPart, disk string, taken []string) (string, error) {
 	free := func(path string) bool {
 		if _, err := os.Lstat(s.System.Path(path)); err == nil {
 			return false
 		}
-		return !slices.ContainsFunc(taken, func(other string) bool { return host.Within(path, other) || host.Within(other, path) }) && look.sharedWith(part.app, path) == ""
+		return !slices.ContainsFunc(taken, func(other string) bool { return overlap(path, other) || overlap(other, path) }) && look.takenBy(part.app, path) == ""
 	}
-	top := systemFolder
-	if disk != "" {
-		top = system.DiskFolder(disk)
-	}
+	top := folderOf(disk)
 	if part.volume != "" {
-		return freePath(filepath.Join(top, system.VolumesFolder, part.volume), free)
+		return freePath(filepath.Join(top, host.VolumesFolder, part.volume), free)
 	}
 	// It goes home if there is a place for it.
 	if home, known := look.diskOf(part.folder); known && home == disk && free(part.folder) {
-		return part.folder
+		return part.folder, nil
 	}
 	name := filepath.Base(part.path)
 	if !part.whole {
-		from := systemFolder
-		if part.disk != "" {
-			from = system.DiskFolder(part.disk)
-		}
-		name, _ = filepath.Rel(from, part.path)
+		name, _ = filepath.Rel(folderOf(part.disk), part.path)
 	}
-	return freePath(filepath.Join(top, name), free)
+	path := filepath.Join(top, name)
+	if slices.ContainsFunc(taken, func(other string) bool { return other != path && host.Within(path, other) }) {
+		path = filepath.Join(top, filepath.Base(path)) // Another part has the folder around it.
+	}
+	return freePath(path, free)
 }
 
 // freePath returns a path, or the first one of "path-2", "path-3" and so on that is free.
-func freePath(path string, free func(string) bool) string {
-	found := path
-	for number := 2; !free(found); number++ {
-		found = fmt.Sprintf("%s-%d", path, number)
+func freePath(path string, free func(string) bool) (string, error) {
+	if free(path) {
+		return path, nil
 	}
-	return found
+	for number := 2; number < 100; number++ {
+		if next := fmt.Sprintf("%s-%d", path, number); free(next) {
+			return next, nil
+		}
+	}
+	return "", fault.Newf("There is no place for it at %s, because something else is there.", path)
 }
 
 func (s *service) registerMoves() {
@@ -403,6 +475,10 @@ func (s *service) planMoveData(ctx context.Context, user store.User, c *nodekeep
 	if reason := look.refusal(wanted.GetDisk()); reason != "" {
 		return nil, fault.Newf("Nothing can go to %s. %s", diskTitle(wanted.GetDisk()), reason)
 	}
+	kept, err := s.oldData(ctx)
+	if err != nil {
+		return nil, err
+	}
 	m := s.newMover(user)
 	var warnings, taken []string
 	there := false
@@ -417,13 +493,17 @@ func (s *service) planMoveData(ctx context.Context, user store.User, c *nodekeep
 			}
 			to, place := look.keptAt(part.volume), ""
 			if part.volume == "" || wanted.GetDisk() != "" {
-				to = s.destination(look, part, wanted.GetDisk(), taken)
+				if to, err = s.destination(look, part, wanted.GetDisk(), taken); err != nil {
+					return nil, err
+				}
 				place = to
 			}
 			taken = append(taken, to)
-			if _, err := m.add(look, part, to, place); err != nil {
+			item, err := m.add(look, part, to, place)
+			if err != nil {
 				return nil, err
 			}
+			s.beginWith(kept, item)
 			if part.folder != "" {
 				warnings = append(warnings, "Programs of the node, such as a file share, find "+part.path+" at "+to+" then.")
 			}
@@ -442,6 +522,13 @@ func (s *service) planMoveData(ctx context.Context, user store.User, c *nodekeep
 	return s.planMove(ctx, look, m, warnings, true)
 }
 
+// beginWith lets a copy take what it can from an old one that is left in the new place.
+func (s *service) beginWith(kept oldCopies, item *movingItem) {
+	if key, old := s.oldOf(kept, *item); key != "" && !old.stayed() {
+		item.Base, item.BasePath, item.Trusted = key, old.Path, old.At
+	}
+}
+
 // keptAt returns where Docker keeps the files of a volume if nobody has brought them somewhere else.
 func (l *dataLook) keptAt(volume string) string {
 	i := slices.IndexFunc(l.volumes, func(v docker.Volume) bool { return v.Name == volume })
@@ -453,58 +540,105 @@ func (l *dataLook) keptAt(volume string) string {
 
 // planMoveBack plans to bring data back to where it was. What was written since goes with it.
 func (s *service) planMoveBack(ctx context.Context, user store.User, look *dataLook, back []*nodekeepv1.MovedData) (*change.Plan, error) {
-	kept, err := s.oldData(ctx)
+	data, err := s.movedData(ctx)
 	if err != nil {
 		return nil, err
 	}
 	m := s.newMover(user)
-	lost := ""
+	var warnings []string
+	var lost []appPart
 	for _, moved := range back {
-		if _, _, err := s.loadApp(ctx, moved.GetApp()); err != nil {
-			return nil, err
+		app, ok := look.apps[moved.GetApp()]
+		if !ok {
+			warnings = append(warnings, titleOf(moved.GetApp())+" is not there any more, so nothing of it goes back.")
+			continue
 		}
 		here := look.parts[moved.GetApp()]
 		parts := slices.Concat(here, look.lost[moved.GetApp()])
 		i := slices.IndexFunc(parts, func(part appPart) bool { return part.is(moved) })
 		if i < 0 {
-			return nil, fault.Newf("Nodekeep cannot bring %s of %s back. %s", cmp.Or(moved.GetVolume(), moved.GetFolder()), look.apps[moved.GetApp()].Title, cmp.Or(strings.Join(look.whatStays(moved.GetApp()), " "), "The app does not use it any more."))
+			reason := cmp.Or(strings.Join(look.whatStays(moved.GetApp()), " "), "The app does not use it any more.")
+			warnings = append(warnings, fmt.Sprintf("Nodekeep cannot bring %s of %s back. %s", cmp.Or(moved.GetVolume(), moved.GetFolder()), app.Title, reason))
+			continue
 		}
-		part, away, place := parts[i], i >= len(here), moved.GetPlace()
+		part, place := parts[i], moved.GetPlace()
 		if part.place() == place {
 			continue // It is there already.
 		}
-		if inside := place != systemFolder && host.Within(place, systemFolder) && filepath.Clean(place) == place; !inside && (part.volume == "" || place != "") {
+		if !fits(part, place) {
 			return nil, fault.Newf("%s is no place for the data of an app.", cmp.Or(place, "This"))
 		}
 		to := cmp.Or(place, look.keptAt(part.volume))
-		if other := look.sharedWith(part.app, to); other != "" {
+		if other := look.takenBy(part.app, to); other != "" {
 			return nil, fault.Newf("%s uses %s now, so nothing can go back to it.", text.Capitalize(other), to)
 		}
 		item, err := m.add(look, part, to, place)
 		if err != nil {
 			return nil, err
 		}
-		switch key, old := kept.of(*item); {
-		case away && (key == "" || old.Mixed):
-			return nil, fault.Newf("The disk %s does not work, and there is no complete old copy of the data. Connect the disk.", part.disk)
+		key, old := s.oldOf(data.old, *item)
+		// Copying what is left after a disk has gone would delete the good copy.
+		away := i >= len(here) || key != "" && !s.stands(ctx, data, old)
+		switch {
+		case away && key == "":
+			return nil, fault.Newf("%s There is no old copy of it. %s", strings.Join(look.whatStays(part.app), " "), look.adviceFor(part.disk))
 		case away:
-			lost = part.disk
-			item.Staged, item.Exact, item.Size, m.since = old.Path, true, old.Size, old.At
+			lost = append(lost, part)
+			item.Staged, item.Exact, item.Size = old.Path, true, old.Size
+			if m.since.IsZero() || old.At.Before(m.since) {
+				m.since = old.At
+			}
 			m.move.Drops = append(m.move.Drops, key)
-		case key != "":
-			item.Base, item.Trusted = key, old.At
+		default:
+			s.beginWith(data.old, item)
 		}
 	}
 	if len(m.move.Items) == 0 {
+		if len(warnings) > 0 {
+			return nil, fault.New(strings.Join(unique(warnings), " "))
+		}
 		return nil, change.Nothing("The data is where it was already.")
 	}
-	if lost == "" {
-		return s.planMove(ctx, look, m, nil, false)
+	if len(lost) == 0 {
+		return s.planMove(ctx, look, m, unique(warnings), false)
 	}
-	if slices.ContainsFunc(m.move.Items, func(item movingItem) bool { return !item.Exact }) {
-		return nil, fault.Newf("Only a part of the data is on the disk %s, which does not work. Connect the disk.", lost)
+	if len(lost) < len(m.move.Items) {
+		return nil, fault.Newf("Only a part of the data is missing on %s. %s", diskTitle(lost[0].disk), look.adviceFor(lost[0].disk))
 	}
-	return s.planSwitchToOld(ctx, look, m, lost)
+	return s.planSwitchToOld(ctx, look, m, lost[0].disk, unique(warnings))
+}
+
+// moves returns an error if a run brings the data of an app to another disk right now.
+func (s *service) moves(ctx context.Context, app string) error {
+	moves, err := store.Facts[dataMove](ctx, s.Store, factMove)
+	if err != nil {
+		return err
+	}
+	for _, move := range moves {
+		if slices.Contains(move.names(), app) && s.Changes.Locked(workloadLock(app)) {
+			return errors.New("its data is on its way to another disk")
+		}
+	}
+	return nil
+}
+
+// fits reports whether a part can be at a place that a change names.
+func fits(part appPart, place string) bool {
+	if place == "" {
+		return part.volume != ""
+	}
+	if part.volume != "" && filepath.Base(filepath.Dir(place)) != host.VolumesFolder {
+		return false
+	}
+	return place != systemFolder && host.Within(place, systemFolder) && filepath.Clean(place) == place && (part.volume != "" || !ownPlace(place))
+}
+
+// adviceFor says what helps if data is not on a disk on which it should be.
+func (l *dataLook) adviceFor(disk string) string {
+	if trouble := l.trouble[disk]; trouble != nil {
+		return trouble.advice
+	}
+	return "Restore a backup."
 }
 
 // appsOf returns the names and the titles of the apps of a move.
@@ -529,7 +663,7 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 		versions[name] = version
 		m.move.Apps = append(m.move.Apps, movingApp{Name: name, Title: titles[i]})
 	}
-	plan := &change.Plan{Subject: names[0], Topics: dataTopics, Locks: m.locks()}
+	plan := &change.Plan{Subject: names[0], Topics: dataTopics, Locks: append(m.locks(), backupLock)}
 	for _, item := range m.move.Items {
 		plan.Lines = append(plan.Lines, text.Capitalize(item.title())+": from "+item.From+" to "+item.To)
 	}
@@ -556,9 +690,23 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 
 // planMove plans to copy the data, and to switch to the copy. save tells that a backup comes before.
 func (s *service) planMove(ctx context.Context, look *dataLook, m *mover, warnings []string, save bool) (*change.Plan, error) {
+	if err := look.checkSafe(m.move.Items); err != nil {
+		return nil, err
+	}
 	plan, err := s.basePlan(ctx, look, m)
 	if err != nil {
 		return nil, err
+	}
+	same := m.expect
+	m.expect = func(ctx context.Context) error {
+		if err := same(ctx); err != nil {
+			return err
+		}
+		now, err := s.lookAtData(ctx, false)
+		if err != nil {
+			return err
+		}
+		return now.checkSafe(m.move.Items)
 	}
 	titles := m.move.titles()
 	items := m.move.Items
@@ -576,11 +724,11 @@ func (s *service) planMove(ctx context.Context, look *dataLook, m *mover, warnin
 	plan.Downtime = text.List(titles) + " " + verb(titles, "does", "do") + " not answer while Nodekeep copies the last changes and compares every file."
 	plan.Summary = "The data of " + text.List(titles) + " is on " + diskTitle(target) + ". The old copy stays for 7 days."
 	plan.Warnings = append(plan.Warnings, look.warnAbout(items)...)
-	if slices.ContainsFunc(items, func(item movingItem) bool { return item.Base != "" }) {
+	if !save {
 		plan.Lines = append(plan.Lines, "What was written since the move goes back too.")
 	}
-	plan.Lines = append(plan.Lines, "No other backup begins until this has ended.")
-	plan.Steps = append(plan.Steps, change.Step{Title: "Check the space", Do: m.checkSpace})
+	plan.Lines = append(plan.Lines, "There is no backup of "+text.List(titles)+" while the data moves.")
+	plan.Steps = append(plan.Steps, change.Step{Title: "Check the space", Do: m.checkSpace, Undo: m.giveUpCopies})
 	if save {
 		for _, app := range m.move.Apps {
 			if err := s.backupFirst(ctx, app.Name, app.Title, plan); err != nil {
@@ -596,14 +744,20 @@ func (s *service) planMove(ctx context.Context, look *dataLook, m *mover, warnin
 }
 
 // planSwitchToOld plans to go on with the old copies, because the disk with the data is gone.
-func (s *service) planSwitchToOld(ctx context.Context, look *dataLook, m *mover, disk string) (*change.Plan, error) {
+func (s *service) planSwitchToOld(ctx context.Context, look *dataLook, m *mover, disk string, warnings []string) (*change.Plan, error) {
 	plan, err := s.basePlan(ctx, look, m)
 	if err != nil {
 		return nil, err
 	}
 	titles := m.move.titles()
 	plan.Title, plan.Final = "Go on with the old data of "+text.List(titles), true
-	plan.Warnings = []string{"The disk " + disk + " is missing. What " + text.List(titles) + " " + verb(titles, "has", "have") + " stored since " + text.When(m.since) + " is only there, and Nodekeep does not bring it back."}
+	stored := "What " + text.List(titles) + " " + verb(titles, "has", "have") + " stored since " + text.When(m.since)
+	if trouble := look.trouble[disk]; trouble != nil {
+		plan.Warnings = []string{"The disk " + disk + " " + trouble.state + ". " + stored + " is only there, and Nodekeep does not bring it back."}
+	} else {
+		plan.Warnings = []string{"The data is not on " + diskTitle(disk) + " any more. " + stored + " is lost, unless a backup has it."}
+	}
+	plan.Warnings = append(plan.Warnings, warnings...)
 	plan.Summary = text.List(titles) + " " + verb(titles, "works", "work") + " with the data from " + text.When(m.since) + "."
 	plan.Steps = m.stepsToOld()
 	plan.Expect(m.expect)
@@ -630,59 +784,43 @@ func (l *dataLook) warnAbout(items []movingItem) []string {
 		}) {
 			warnings = append(warnings, "Backups are on the disk "+item.ToDisk+" too. If it breaks, both are gone.")
 		}
-		for _, user := range l.users {
-			if user.app != item.App && !user.reads && host.Within(item.To, user.folder) {
-				warnings = append(warnings, text.Capitalize(user.title)+" has all of "+user.folder+", so it can change this data too.")
+		for _, user := range l.others(item.App) {
+			if host.Within(item.To, user.folder) {
+				can := "change"
+				if user.reads {
+					can = "read"
+				}
+				warnings = append(warnings, text.Capitalize(user.title)+" has all of "+user.folder+", so it can "+can+" this data too.")
 			}
 		}
 	}
 	return unique(warnings)
 }
 
-// speedOf returns about how much a disk reads or writes in a second.
-func speedOf(title string) uint64 {
-	switch {
-	case strings.Contains(title, "NVMe"):
-		return 500 << 20
-	case strings.Contains(title, "SSD"):
-		return 300 << 20
-	case strings.Contains(title, "SD card"):
-		return 40 << 20
-	}
-	return 100 << 20
-}
-
-func (s *service) GetMoveOptions(ctx context.Context, req *connect.Request[nodekeepv1.GetMoveOptionsRequest]) (*connect.Response[nodekeepv1.GetMoveOptionsResponse], error) {
+func (s *service) GetMoveOptions(ctx context.Context, _ *connect.Request[nodekeepv1.GetMoveOptionsRequest]) (*connect.Response[nodekeepv1.GetMoveOptionsResponse], error) {
 	look, err := s.lookAtData(ctx, true)
 	if err != nil {
 		return nil, err
 	}
-	var volumes map[string]uint64
-	if req.Msg.GetSizes() {
-		if volumes, err = s.sizesOfVolumes(ctx); err != nil {
+	response := &nodekeepv1.GetMoveOptionsResponse{Backups: len(look.places.all()) > 0}
+	var failures map[string]backup.Failure
+	if response.GetBackups() {
+		status, err := s.Backups.Status(ctx)
+		if err != nil {
 			return nil, err
 		}
+		failures = status.Failures
 	}
-	response := &nodekeepv1.GetMoveOptionsResponse{Backups: len(look.places.all()) > 0}
 	for name, app := range look.apps {
 		item := &nodekeepv1.MovableApp{Name: name, Title: app.Title}
+		if failure, ok := failures[name]; ok {
+			item.NoBackup = failure.Problem
+		}
 		for _, stays := range look.stays[name] {
 			item.Stays = append(item.Stays, &nodekeepv1.StayingPart{Text: stays.text, Disk: stays.disk})
 		}
 		for _, part := range look.parts[name] {
-			movable := &nodekeepv1.MovablePart{Disk: part.disk, Database: part.database}
-			if req.Msg.GetSizes() {
-				size, ok := volumes[part.volume]
-				if !ok {
-					size, err = s.sizeOf(ctx, part.path)
-				}
-				if err == nil {
-					movable.SizeBytes = &size
-				} else if ctx.Err() != nil {
-					return nil, err
-				}
-			}
-			item.Parts = append(item.Parts, movable)
+			item.Parts = append(item.Parts, &nodekeepv1.MovablePart{Disk: part.disk, Path: part.path, Database: part.database})
 		}
 		if len(item.GetParts())+len(item.GetStays()) > 0 {
 			response.Apps = append(response.Apps, item)
@@ -694,9 +832,9 @@ func (s *service) GetMoveOptions(ctx context.Context, req *connect.Request[nodek
 			continue
 		}
 		target := &nodekeepv1.MoveTarget{
-			Name: row.GetName(), DisplayName: displayTitle(row.GetName()), Title: row.GetTitle(), Health: row.GetHealth(), Blocked: look.refusal(row.GetName()), BytesPerSecond: speedOf(row.GetTitle()),
+			Name: row.GetName(), DisplayName: displayTitle(row.GetName()), Title: row.GetTitle(), Health: row.GetHealth(), Blocked: look.refusal(row.GetName()), BytesPerSecond: row.speed,
 		}
-		if at := look.table.At(cmp.Or(folderOf(row.GetName()), systemFolder)); at != "" && target.GetBlocked() == "" {
+		if at := look.table.At(folderOf(row.GetName())); at != "" && target.GetBlocked() == "" {
 			space, err := s.System.Space(at)
 			if err != nil {
 				return nil, err
@@ -709,10 +847,52 @@ func (s *service) GetMoveOptions(ctx context.Context, req *connect.Request[nodek
 	return connect.NewResponse(response), nil
 }
 
-// folderOf returns where a disk in use is, and nothing for that with the system.
-func folderOf(disk string) string {
-	if disk == "" {
-		return ""
+// folderSizes remembers for a while how large folders are.
+type folderSizes struct {
+	mu    sync.Mutex
+	known map[string]folderSize
+}
+
+type folderSize struct {
+	bytes uint64
+	err   error
+	at    time.Time
+}
+
+func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetMoveSizesRequest]) (*connect.Response[nodekeepv1.GetMoveSizesResponse], error) {
+	look, err := s.lookAtData(ctx, false)
+	if err != nil {
+		return nil, err
 	}
-	return system.DiskFolder(disk)
+	ctx = context.WithoutCancel(ctx) // It goes on if the user does not wait, so that it is there the next time.
+	volumes, err := s.sizesOfVolumes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	folders := &s.folderSizes
+	folders.mu.Lock()
+	defer folders.mu.Unlock()
+	maps.DeleteFunc(folders.known, func(_ string, size folderSize) bool { return time.Since(size.at) > volumeSizesAge })
+	if folders.known == nil {
+		folders.known = map[string]folderSize{}
+	}
+	sizes := map[string]uint64{}
+	for _, parts := range look.parts {
+		for _, part := range parts {
+			if size, ok := volumes[part.volume]; ok {
+				sizes[part.path] = size
+				continue
+			}
+			size, ok := folders.known[part.path]
+			if !ok {
+				size.bytes, size.err = s.sizeOf(ctx, part.path)
+				size.at = time.Now()
+				folders.known[part.path] = size
+			}
+			if size.err == nil {
+				sizes[part.path] = size.bytes
+			}
+		}
+	}
+	return connect.NewResponse(&nodekeepv1.GetMoveSizesResponse{Sizes: sizes}), nil
 }

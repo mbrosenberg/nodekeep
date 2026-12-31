@@ -27,6 +27,8 @@ import (
 type diskRow struct {
 	*nodekeepv1.Disk
 	system bool
+	// speed is about how many bytes it reads or writes in a second.
+	speed uint64
 }
 
 // disks returns the disks of the node, with what they are for. read asks them how they are. Without
@@ -67,6 +69,13 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 	if err != nil {
 		return nil, err
 	}
+	data := copies{holdings: h}
+	if data.placements, err = s.Apps.Placements(ctx); err != nil {
+		return nil, err
+	}
+	if data.old, err = s.oldData(ctx); err != nil {
+		return nil, err
+	}
 	var rows []diskRow
 	for i, disk := range found {
 		var answer knownDisk
@@ -89,13 +98,14 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 				item.SizeBytes = disk.Systems[used.UUID]
 			}
 			item.Name, item.DisplayName, item.Uses, item.HasData = name, titleOf(name), s.usesOf(h, table, item), h.hasAppsOn(name)
+			item.WaysBack = s.waysBack(ctx, data, name)
 			if trouble := s.troubleOf(ctx, name, used); trouble != nil {
-				item.Blocked, item.Uses, item.Mounts = trouble.reason, s.usesOfLost(ctx, h, name), nil
+				item.Blocked, item.Uses, item.Mounts, item.HasData = trouble.reason, s.usesOfLost(ctx, h, name), nil, len(s.usersOfDisk(ctx, h, name)) > 0
 				if trouble.broken {
 					item.Repair = used.UUID
 				}
 			}
-			rows = append(rows, diskRow{Disk: item})
+			rows = append(rows, diskRow{Disk: item, speed: disk.Speed})
 		}
 		var backups []*nodekeepv1.DiskMount // where backups go to that is not mounted right now
 		for uuid, space := range free {
@@ -128,12 +138,13 @@ func (s *service) disks(ctx context.Context, h holdings, read bool) ([]diskRow, 
 			item.Uses = append(strings.Fields(release)[:min(1, len(strings.Fields(release)))], usesOfSystem(len(h.apps), slices.Contains(item.GetUses(), "Backups"))...)
 		}
 		item.DisplayName = cmp.Or(displayName(item, disk), disk.Title)
-		rows = append(rows, diskRow{Disk: item, system: disk.System()})
+		rows = append(rows, diskRow{Disk: item, system: disk.System(), speed: disk.Speed})
 	}
 	for _, name := range missing {
 		disk := h.disks[name]
 		rows = append(rows, diskRow{Disk: &nodekeepv1.Disk{
 			Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, Name: name, DisplayName: titleOf(name), Uses: s.usesOfLost(ctx, h, name), Missing: true, Blocked: "It is not connected.",
+			HasData: len(s.usersOfDisk(ctx, h, name)) > 0, WaysBack: s.waysBack(ctx, data, name),
 		}})
 	}
 	return rows, nil

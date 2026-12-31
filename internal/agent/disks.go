@@ -110,7 +110,7 @@ func (w *diskWatch) isBroken(name string) bool {
 }
 
 func (s *service) registerDisks() {
-	s.Apps.Backups = s.backupFolders
+	s.Apps.Backups, s.Apps.Volumes = s.backupFolders, s.volumesFolders
 	s.Changes.Handle("use_disk", s.planUseDisk)
 	s.Changes.Handle("remove_disk", s.planRemoveDisk)
 }
@@ -237,6 +237,48 @@ func (s *service) backupFolders(ctx context.Context) ([]apps.BackupFolder, error
 		if folder, disk := backupFolder(*target, used); folder != "" {
 			folders = append(folders, apps.BackupFolder{Path: folder, Closed: disk != ""})
 		}
+	}
+	return folders, nil
+}
+
+// volumesFolders returns the folders for moved volumes on all disks for apps, also of volumes that
+// are on their way.
+func (s *service) volumesFolders(ctx context.Context) ([]apps.VolumesFolder, error) {
+	used, err := s.usedDisks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	placements, err := s.Apps.Placements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := store.Facts[dataMove](ctx, s.Store, factMove)
+	if err != nil {
+		return nil, err
+	}
+	kept := func(disk string) apps.VolumesFolder {
+		folder := apps.VolumesFolder{Path: path.Join(folderOf(disk), host.VolumesFolder)}
+		for name, placement := range placements {
+			for _, place := range placement.Volumes {
+				if host.Within(place, folder.Path) {
+					folder.Apps = append(folder.Apps, name)
+				}
+			}
+		}
+		for _, move := range moves {
+			for _, item := range move.Items {
+				if item.Volume != "" && (host.Within(item.From, folder.Path) || host.Within(item.Staged, folder.Path)) {
+					folder.Apps = append(folder.Apps, item.App)
+				}
+			}
+		}
+		slices.Sort(folder.Apps)
+		folder.Apps = slices.Compact(folder.Apps)
+		return folder
+	}
+	folders := []apps.VolumesFolder{kept("")}
+	for _, name := range slices.Sorted(maps.Keys(used)) {
+		folders = append(folders, kept(name))
 	}
 	return folders, nil
 }
@@ -557,7 +599,7 @@ func (h holdings) warnOfReplacement(name string) []string {
 	old := h.disks[name]
 	warnings := []string{"It takes the place of the missing disk " + name + ", the " + strings.TrimSpace(text.Uncapitalize(old.Title)+" "+old.Model) + " with " + text.Size(old.Size) + "."}
 	if titles := h.titlesOn(name); len(titles) > 0 {
-		warnings = append(warnings, "What needs its files stays stopped: "+text.List(titles)+". Restore the backups next. If the new disk has the files already, start it.")
+		warnings = append(warnings, "What needs its files stays stopped: "+text.List(titles)+". Restore the backups next. If the new disk has the files already, start it. If Nodekeep still has an old copy from before a move, the page Storage offers it.")
 	}
 	for _, target := range h.places.all() {
 		if target.Folder != nil && target.Folder.Disk == old.UUID {
@@ -688,10 +730,12 @@ func (s *service) planRemoveDisk(ctx context.Context, user store.User, c *nodeke
 		if !ok {
 			return disk, fault.Missing("There is no disk named %s.", name)
 		}
-		if titles := s.usersOfDisk(ctx, h, name); len(titles) == 1 {
-			return disk, fault.Newf("%s uses this disk. Move its data to another disk first, or take the folder out of its compose.yaml.", titles[0])
-		} else if len(titles) > 1 {
-			return disk, fault.Newf("%s use this disk. Move their data to another disk first, or take the folders out of their compose.yaml.", text.List(titles))
+		if titles := s.usersOfDisk(ctx, h, name); len(titles) > 0 {
+			first := "Move the data to another disk first"
+			if trouble := s.troubleOf(ctx, name, disk); trouble != nil { // Nothing can move from there.
+				first = trouble.advice + " Or use another disk in its place"
+			}
+			return disk, fault.Newf("%s %s this disk. %s, or take its folder out of the compose.yaml.", text.List(titles), verb(titles, "uses", "use"), first)
 		}
 		for _, target := range h.places.all() {
 			if _, on := backupFolder(*target, h.disks); on == name {
@@ -739,11 +783,39 @@ func (s *service) adoptDisks(ctx context.Context, run *change.Run) error {
 		if err := s.System.Guard(ctx, disk); err != nil && ctx.Err() == nil {
 			slog.Error("cannot keep everything out of the folder of a missing disk", "disk", name, "error", err)
 		}
+		// One that the node still checks, or that is damaged, has the data. Only without the disk, the
+		// data can go somewhere else.
+		if s.System.DiskState(ctx, disk) != system.DiskMissing {
+			continue
+		}
 		if err := s.bringHome(ctx, run, name); err != nil {
 			return err
 		}
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.forgetGone(ctx) // Old copies on the disk of the other node are not here.
+}
+
+// checkPlaces returns an error if the data of an app has moved to a disk that does not work.
+func (s *service) checkPlaces(ctx context.Context, name string) error {
+	placement, err := s.Apps.Placement(ctx, name)
+	if err != nil {
+		return err
+	}
+	used, err := s.usedDisks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, disk := range slices.Sorted(maps.Keys(used)) {
+		if placement.On(system.DiskFolder(disk)) {
+			if err := s.works(ctx, used, disk); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // bringHome lets apps have their data where their compose.yaml says, because the disk is not here to

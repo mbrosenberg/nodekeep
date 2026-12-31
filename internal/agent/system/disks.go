@@ -28,7 +28,9 @@ type Disk struct {
 	// is the number that is printed on it.
 	Title, Model, Label, Serial string
 	Size                        uint64
-	Mounts                      []Mount
+	// Speed is about how many bytes a disk of this kind reads or writes in a second.
+	Speed  uint64
+	Mounts []Mount
 	Condition
 	// Answered tells that the disk has said how it is, and Asleep that nobody has asked it,
 	// because that would wake it.
@@ -147,20 +149,22 @@ func (b block) mounts(measure func(string) (Mount, error), others map[string]boo
 	return mounts
 }
 
-func (b block) title() string {
+// kind returns what the disk is called, and about how many bytes such a disk reads or writes in a
+// second.
+func (b block) kind() (title string, speed uint64) {
 	switch {
 	case strings.HasPrefix(b.Name, "nvme"):
-		return "NVMe disk"
+		return "NVMe disk", 500 << 20
 	case strings.HasPrefix(b.Name, "mmcblk"):
-		return "SD card"
+		return "SD card", 40 << 20
 	case b.Bus == "usb":
-		return "USB disk"
+		return "USB disk", 100 << 20
 	case b.Rotates && b.Bus == "sata":
-		return "Hard disk"
+		return "Hard disk", 100 << 20
 	case b.Bus == "sata":
-		return "SSD"
+		return "SSD", 300 << 20
 	}
-	return "Disk"
+	return "Disk", 100 << 20
 }
 
 // id returns a name that only this disk has. Some enclosures give all their disks the same
@@ -186,7 +190,8 @@ func ids(devices []block) []string {
 
 // disk describes the device itself, with nothing that is on it.
 func (b block) disk(id string) Disk {
-	return Disk{ID: id, Title: b.title(), Model: b.model(), Label: b.label(), Serial: strings.TrimSpace(b.Serial), Size: b.Size, Systems: map[string]uint64{}}
+	title, speed := b.kind()
+	return Disk{ID: id, Title: title, Speed: speed, Model: b.model(), Label: b.label(), Serial: strings.TrimSpace(b.Serial), Size: b.Size, Systems: map[string]uint64{}}
 }
 
 // label returns what the user has called the disk. Only a file system that is in use says so: the
@@ -252,7 +257,8 @@ func (s *System) FileSystems(ctx context.Context, used ...string) ([]FileSystem,
 			// Each disk of a RAID has the same file system on it.
 			known := slices.ContainsFunc(systems, func(f FileSystem) bool { return f.UUID == part.UUID })
 			if slices.Contains(keepable, part.FileSystem) && part.UUID != "" && !known && !slices.ContainsFunc(part.Mounts, func(path string) bool { return taken[path] }) {
-				systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(device.title() + " " + cmp.Or(part.Label, device.model())), Size: part.Size})
+				title, _ := device.kind()
+				systems = append(systems, FileSystem{UUID: part.UUID, Title: strings.TrimSpace(title + " " + cmp.Or(part.Label, device.model())), Size: part.Size})
 			}
 		}
 	}

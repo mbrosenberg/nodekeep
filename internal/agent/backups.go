@@ -688,6 +688,9 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 			if _, ok := all[name]; !ok && name != backup.Node {
 				return nil, fault.Missing("There is no app named %s.", name)
 			}
+			if err := s.moves(ctx, name); err != nil {
+				return nil, fault.Newf("There is no backup of %s right now, because %w.", backupTitle(name, all[name]), err)
+			}
 			titles = append(titles, backupTitle(name, all[name]))
 		}
 		plan.Title = "Back up " + strings.Join(titles, ", ")
@@ -700,6 +703,10 @@ func (s *service) planBackUp(ctx context.Context, _ store.User, c *nodekeepv1.Ch
 	for _, name := range items {
 		title := backupTitle(name, all[name])
 		plan.Steps = append(plan.Steps, change.Step{Title: "Back up " + title, Do: func(ctx context.Context, run *change.Run) error {
+			if err := s.moves(ctx, name); err != nil { // It comes back by itself, so nothing has failed.
+				run.Warn("There is no backup of " + title + " this time, because " + err.Error() + ".")
+				return nil
+			}
 			err := s.incomplete(name)
 			if err == nil {
 				_, err = s.Backups.Save(ctx, name, false, run)

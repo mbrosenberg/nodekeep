@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 )
 
 // validName matches the names of volumes and containers, which become a part of paths.
@@ -35,7 +37,8 @@ type Volume struct {
 	Name string
 	// Project is the project of Docker Compose that has made it.
 	Project string
-	// Folder is where its files are on this node. Empty if they are somewhere else.
+	// Folder is where its files are on this node. Empty if they are somewhere else, or in a folder
+	// that the options name, which can also belong to others.
 	Folder string
 	// Device is the folder or the disk that the volume shows, if its options name one.
 	Device string
@@ -43,8 +46,9 @@ type Volume struct {
 	Kept string
 }
 
-// Bound reports whether the volume shows a folder of the node, which Device names.
-func (v Volume) Bound() bool { return v.Folder != "" && v.Device != "" }
+// Moved reports whether Nodekeep has brought the files of the volume to another folder, which
+// Device names.
+func (v Volume) Moved() bool { return v.Folder != "" && v.Device != "" }
 
 // Images returns the images on this node, the largest first.
 func (c *Client) Images(ctx context.Context) ([]Image, error) {
@@ -143,7 +147,7 @@ func (v volume) read(root string) Volume {
 		result.Folder = v.Mountpoint
 	} else if filepath.IsAbs(v.Options["device"]) {
 		result.Device = filepath.Clean(v.Options["device"])
-		if list := strings.Split(v.Options["o"], ","); slices.Contains(list, "bind") || slices.Contains(list, "rbind") {
+		if v.Options["o"] == "bind" && filepath.Base(filepath.Dir(result.Device)) == host.VolumesFolder {
 			result.Folder = filepath.Join(root, result.Device)
 		}
 	}

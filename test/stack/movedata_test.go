@@ -122,14 +122,28 @@ func (b *browser) isTidy() {
 	}
 }
 
-func (b *browser) removable() map[string]uint64 {
+func (b *browser) storage() *nodekeepv1.GetStorageResponse {
 	b.Helper()
 	response, err := b.api.GetStorage(b.Context(), connect.NewRequest(&nodekeepv1.GetStorageRequest{}))
 	if err != nil {
 		b.Fatal(err)
 	}
+	return response.Msg
+}
+
+func removeOld(old *nodekeepv1.OldData) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{OldData: old.GetKey()}}}
+}
+
+func (b *browser) cleanUp() {
+	b.Helper()
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{}}})
+}
+
+func (b *browser) removable() map[string]uint64 {
+	b.Helper()
 	sizes := map[string]uint64{}
-	for _, item := range response.Msg.GetRemovable() {
+	for _, item := range b.storage().GetRemovable() {
 		sizes[item.GetTitle()] = item.GetSizeBytes()
 	}
 	return sizes
@@ -157,7 +171,7 @@ func TestMoveData(t *testing.T) {
 	if got := b.refused(moveData("films", "photos")); !strings.Contains(got, "already") {
 		t.Errorf("refused = %q", got)
 	}
-	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Move its data to another disk first") {
+	if got := b.refused(removeDisk("films")); !strings.Contains(got, "Move the data to another disk first") {
 		t.Errorf("refused = %q", got)
 	}
 	if b.removable()[oldCopies] == 0 {
@@ -438,16 +452,20 @@ func TestDiskIsGone(t *testing.T) {
 	if got := read(s.place(volumeOnFilms + "/new.txt")); got != "new" {
 		t.Errorf("the file on the disk = %q", got)
 	}
-	found := false
-	for title := range b.removable() {
-		found = found || strings.Contains(title, "What Photos has stored last at "+volumeOnFilms)
+	b.cleanUp()
+	alone := b.storage().GetOldData()
+	if len(alone) != 2 || !isThere(s.place(volumeOnFilms+"/new.txt")) {
+		t.Fatalf("the only copies = %v", alone)
 	}
-	if !found {
-		t.Errorf("removable = %v", b.removable())
+	for _, old := range alone {
+		change := removeOld(old)
+		if plan := b.plan(change); !plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "Nothing else has what Photos has stored last there.") {
+			t.Errorf("plan = %v", plan)
+		}
+		b.must(change)
 	}
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{}}})
-	if isThere(s.place(volumeOnFilms)) || isThere(s.place(albumsOnFilms)) {
-		t.Error("the disk still has the old data")
+	if left := b.storage().GetOldData(); len(left) > 0 || isThere(s.place(volumeOnFilms)) || isThere(s.place(albumsOnFilms)) {
+		t.Errorf("the disk still has the old data, left = %v", left)
 	}
 	b.isAsBefore()
 }
@@ -487,7 +505,7 @@ func TestOldCopyGoes(t *testing.T) {
 		t.Fatalf("kept = %v, %v", kept, err)
 	}
 	for key, old := range kept {
-		old["until"] = time.Now().Add(-time.Minute)
+		old["at"] = time.Now().Add(-8 * 24 * time.Hour)
 		if err := s.Store.SaveFact(t.Context(), "old-data", key, old); err != nil {
 			t.Fatal(err)
 		}
@@ -626,7 +644,11 @@ func TestFailingDiskAsksToMove(t *testing.T) {
 
 func TestMoveOptions(t *testing.T) {
 	_, b := withData(t)
-	response, err := b.api.GetMoveOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveOptionsRequest{Sizes: true}))
+	response, err := b.api.GetMoveOptions(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveOptionsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes, err := b.api.GetMoveSizes(t.Context(), connect.NewRequest(&nodekeepv1.GetMoveSizesRequest{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -635,8 +657,13 @@ func TestMoveOptions(t *testing.T) {
 		t.Fatalf("options = %v", options)
 	}
 	photos := options.GetApps()[0]
-	if photos.GetTitle() != "Photos" || len(photos.GetParts()) != 2 || photos.GetParts()[0].GetSizeBytes() == 0 || !photos.GetParts()[0].GetDatabase() || photos.GetParts()[1].GetDatabase() || len(photos.GetStays()) != 0 {
+	if photos.GetTitle() != "Photos" || len(photos.GetParts()) != 2 || !photos.GetParts()[0].GetDatabase() || photos.GetParts()[1].GetDatabase() || len(photos.GetStays()) != 0 {
 		t.Errorf("app = %v", photos)
+	}
+	for _, part := range photos.GetParts() {
+		if sizes.Msg.GetSizes()[part.GetPath()] == 0 {
+			t.Errorf("sizes = %v, want one of %s", sizes.Msg.GetSizes(), part.GetPath())
+		}
 	}
 	var names []string
 	for _, target := range options.GetTargets() {

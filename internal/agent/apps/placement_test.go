@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -37,6 +38,23 @@ func TestPlacement(t *testing.T) {
 	}
 	if back := moved.With("photos_data", "", "").With("", "/srv/photos", "/srv/photos").With("", "/srv/photos/raw", ""); !back.Equal(none) {
 		t.Errorf("back = %+v", back)
+	}
+}
+
+// TestPlacementWithinAnother moves a folder out of one that has moved, and back into it.
+func TestPlacementWithinAnother(t *testing.T) {
+	outer := Placement{}.With("", "/srv/albums", "/srv/films/albums")
+	for _, place := range []string{"/srv/albums/2026", "", "/srv/other/2026"} {
+		moved := outer.With("", "/srv/albums/2026", place)
+		if now := moved.Now("/srv/albums/2026/summer"); now != cmp.Or(place, "/srv/albums/2026")+"/summer" {
+			t.Errorf("with %q it is at %s", place, now)
+		}
+		if named := moved.Named(cmp.Or(place, "/srv/albums/2026")); named != "/srv/albums/2026" {
+			t.Errorf("with %q its name is %s", place, named)
+		}
+		if back := moved.With("", "/srv/albums/2026", "/srv/films/albums/2026"); !back.Equal(outer) {
+			t.Errorf("back = %+v", back)
+		}
 	}
 }
 

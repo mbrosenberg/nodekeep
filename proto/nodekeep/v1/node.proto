@@ -136,6 +136,23 @@ message GetStorageResponse {
   repeated StorageUse uses = 2;
   // What a clean-up removes.
   repeated StorageUse removable = 3;
+  // Old copies of moved data that only go one by one, because each can be the only one.
+  repeated OldData old_data = 4;
+}
+
+// OldData is a copy of data of an app that the app does not use any more.
+message OldData {
+  // For CleanUp.
+  string key = 1;
+  // The title of the app.
+  string title = 2;
+  // Where it is.
+  string path = 3;
+  uint64 size_bytes = 4;
+  // When the app has stopped using it.
+  google.protobuf.Timestamp time = 5;
+  // Why it is not simply gone after a while.
+  string reason = 6;
 }
 
 // Disk is a disk, or several that are combined, such as those of a RAID.
@@ -177,6 +194,18 @@ message Disk {
   string repair = 19;
   // Apps keep data on it. A disk in use cannot be removed then.
   bool has_data = 20;
+  // The apps that miss their data on it, but have an old copy of it on another disk.
+  repeated WayBack ways_back = 21;
+}
+
+// WayBack is how apps can go on with the old copy of data that has moved.
+message WayBack {
+  // The title of the app.
+  string title = 1;
+  // From when the copy is.
+  google.protobuf.Timestamp time = 2;
+  // For MoveData.
+  repeated MovedData back = 3;
 }
 
 // DiskPart is a file system on a disk that nobody uses.
@@ -233,10 +262,7 @@ message AppSize {
   uint64 system_bytes = 6;
 }
 
-message GetMoveOptionsRequest {
-  // Whether to look at all files for their sizes. It takes a while.
-  bool sizes = 1;
-}
+message GetMoveOptionsRequest {}
 
 message GetMoveOptionsResponse {
   // By title.
@@ -253,6 +279,9 @@ message MovableApp {
   string title = 2;
   repeated MovablePart parts = 3;
   repeated StayingPart stays = 4;
+  // Why Nodekeep makes no backup of it before, although there is a place for backups. Empty if it
+  // does.
+  string no_backup = 5;
 }
 
 // StayingPart is what does not go with an app.
@@ -267,10 +296,18 @@ message StayingPart {
 message MovablePart {
   // The disk on which it is, like the name of a target.
   string disk = 1;
-  // Absent if the request has not asked for it, or nobody can tell.
-  optional uint64 size_bytes = 2;
+  // The folder where it is.
+  string path = 2;
   // Whether it belongs to a database.
   bool database = 3;
+}
+
+message GetMoveSizesRequest {}
+
+message GetMoveSizesResponse {
+  // The bytes in all parts that can move, by their paths. One whose size nobody can find out is not
+  // in it.
+  map<string, uint64> sizes = 1;
 }
 
 // MoveTarget is a disk to which data can go.
@@ -364,6 +401,8 @@ enum ServiceAction {
 message CleanUp {
   // Leaves everything but the images as it is.
   bool only_images = 1;
+  // The key of an OldData. Leaves everything else as it is.
+  string old_data = 2;
 }
 
 // UseDisk puts a disk into use at /srv/<name>, also after each restart of the node.

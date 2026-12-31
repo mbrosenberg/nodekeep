@@ -739,6 +739,9 @@ func (s *service) restoreNewest(ctx context.Context, user store.User, progress *
 		run.Log("It is back already.")
 		return nil
 	}
+	if err := s.checkPlaces(ctx, name); err != nil {
+		return err
+	}
 	if !data {
 		// Later ones are from this node, which did not have everything yet.
 		backups := slices.DeleteFunc(status.Of(name), func(b backup.Backup) bool { return b.At.After(progress.Until) })

@@ -143,11 +143,13 @@ type service struct {
 	// disksRead is locked while the agent asks the disks how they are.
 	disksRead sync.Mutex
 	answers   answers
-	// diskWatch is what HoldDisks remembers, and appSizes how much space the apps take.
-	diskWatch diskWatch
-	appSizes  appSizes
-	relay     relayState
-	uploads   uploads
+	// diskWatch is what HoldDisks remembers, appSizes how much space the apps take, and folderSizes
+	// how much the folders that can move.
+	diskWatch   diskWatch
+	appSizes    appSizes
+	folderSizes folderSizes
+	relay       relayState
+	uploads     uploads
 }
 
 // Server answers calls.

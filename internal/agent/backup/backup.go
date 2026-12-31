@@ -28,7 +28,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
-	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -665,7 +664,7 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 func foreignVolumes(record Record) []string {
 	var foreign []string
 	for _, folder := range record.Folders {
-		for _, place := range []string{system.VolumesFolder, filepath.Join("*", system.VolumesFolder)} {
+		for _, place := range []string{host.VolumesFolder, filepath.Join("*", host.VolumesFolder)} {
 			found, _ := filepath.Glob(filepath.Join(pattern(folder), place, "*"))
 			foreign = append(foreign, slices.DeleteFunc(found, func(path string) bool {
 				return slices.ContainsFunc(record.Volumes, func(volume Volume) bool { return volume.Folder == path })

@@ -4,38 +4,40 @@ import { MovableAppSchema, MoveTargetSchema } from '../gen/nodekeep/v1/node_pb'
 import { about, contentOf, list, moving, sizeOf, timesOf } from './move'
 
 const gigabyte = 2n ** 30n
-const films = create(MovableAppSchema, { name: 'films', parts: [{ disk: 'media', sizeBytes: 600n * gigabyte }] })
+const films = create(MovableAppSchema, { name: 'films', parts: [{ disk: 'media', path: '/srv/media/films' }] })
 const photos = create(MovableAppSchema, {
   name: 'photos',
   parts: [
-    { disk: 'media', sizeBytes: 274n * gigabyte },
-    { disk: '', sizeBytes: 3n * gigabyte, database: true },
+    { disk: 'media', path: '/srv/media/photos' },
+    { disk: '', path: '/srv/photos', database: true },
   ],
 })
+const sizes = { '/srv/media/films': 600n * gigabyte, '/srv/media/photos': 274n * gigabyte, '/srv/photos': 3n * gigabyte }
 const disk = (name: string, megabytes: number) => create(MoveTargetSchema, { name, bytesPerSecond: BigInt(megabytes) * 2n ** 20n })
 const [system, media, archive] = [disk('', 500), disk('media', 100), disk('archive', 300)]
 const disks = [system, media, archive]
 
 test('says how much of what moves', () => {
-  expect(contentOf(films.parts)).toBe('600 GB of files')
-  expect(contentOf(photos.parts)).toBe('274 GB of files, 3.0 GB of database')
-  expect(contentOf(moving([photos], 'media'))).toBe('3.0 GB of database')
+  expect(contentOf(moving([films], sizes))).toBe('600 GB of files')
+  expect(contentOf(moving([photos], sizes))).toBe('274 GB of files, 3.0 GB of database')
+  expect(contentOf(moving([photos], sizes, 'media'))).toBe('3.0 GB of database')
   expect(contentOf([])).toBe('0 B of files')
-  expect(sizeOf(moving([films, photos], 'media'))).toBe(Number(3n * gigabyte))
+  expect(sizeOf(moving([films, photos], sizes, 'media'))).toBe(Number(3n * gigabyte))
 })
 
 test('does not invent a size', () => {
-  const unknown = create(MovableAppSchema, { name: 'wiki', parts: [{ disk: 'media' }] })
-  expect(contentOf(unknown.parts)).toBeUndefined()
-  expect(timesOf([films, unknown], disks, archive, [])).toBeUndefined()
+  const unknown = create(MovableAppSchema, { name: 'wiki', parts: [{ disk: 'media', path: '/srv/media/wiki' }] })
+  expect(contentOf(moving([unknown], sizes))).toBeUndefined()
+  expect(contentOf(moving([films], undefined))).toBeUndefined()
+  expect(timesOf([films, unknown], sizes, disks, archive, [])).toBeUndefined()
 })
 
 test('estimates the time from the slower disk', () => {
-  const times = timesOf([films], disks, archive, ['films'])
+  const times = timesOf([films], sizes, disks, archive, [])
   expect(about(times?.copy ?? 0)).toBe('1 h 40 min')
   expect(times).toMatchObject({ backup: 60_000, rest: 60_000, compare: 60_000 })
   // The first backup reads all files, and a database is copied twice.
-  const first = timesOf([photos], disks, archive, [])
+  const first = timesOf([photos], sizes, disks, archive, [photos])
   expect(first?.backup).toBeGreaterThan(40 * 60_000)
   expect(first?.rest).toBeGreaterThan(60_000)
 })

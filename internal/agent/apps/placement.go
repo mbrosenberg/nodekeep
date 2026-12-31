@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -72,21 +73,19 @@ func (p Placement) Without(folder string) Placement {
 // for one that is where the file says.
 func (p Placement) With(volume, folder, place string) Placement {
 	p.Volumes, p.Folders = maps.Clone(p.Volumes), maps.Clone(p.Folders)
-	set := func(places *map[string]string, name string) {
-		if place == "" || place == name {
-			delete(*places, name)
-			return
-		}
-		if *places == nil {
-			*places = map[string]string{}
-		}
-		(*places)[name] = place
+	places, name := &p.Volumes, volume
+	if volume == "" {
+		places, name = &p.Folders, folder
+		place = cmp.Or(place, folder)
 	}
-	if volume != "" {
-		set(&p.Volumes, volume)
-	} else {
-		set(&p.Folders, folder)
+	delete(*places, name)
+	if volume == "" && p.Now(folder) == place || place == "" {
+		return p // It is there without an entry, also if it is in a folder that has moved.
 	}
+	if *places == nil {
+		*places = map[string]string{}
+	}
+	(*places)[name] = place
 	return p
 }
 
@@ -119,8 +118,7 @@ func (p Placement) apply(data []byte, interim map[string]string) (changed []byte
 	if len(p.Volumes)+len(p.Folders)+len(interim) == 0 {
 		return data, nil, nil
 	}
-	// Compose escapes the dollar signs of its answer.
-	escape, plain := strings.NewReplacer("$", "$$"), strings.NewReplacer("$$", "$")
+	plain := strings.NewReplacer("$$", "$") // Compose escapes the dollar signs of its answer.
 	var file object
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, nil, fault.New("Docker Compose did not answer properly")
@@ -132,11 +130,7 @@ func (p Placement) apply(data []byte, interim map[string]string) (changed []byte
 		name, _ := volume["name"].(string)
 		names[key] = plain.Replace(name)
 		if folder := p.Volumes[names[key]]; folder != "" {
-			options := object{}
-			for name, value := range docker.FolderOptions(folder) {
-				options[name] = escape.Replace(value)
-			}
-			volume["driver"], volume["driver_opts"] = "local", options
+			maps.Copy(volume, showing(folder))
 		}
 	}
 	services, _ := file["services"].(object)
@@ -163,7 +157,7 @@ func (p Placement) apply(data []byte, interim map[string]string) (changed []byte
 				mount["type"] = "bind"
 			}
 			if folder != "" {
-				mount["source"] = escape.Replace(folder)
+				mount["source"] = escaped(folder)
 				mounts[i], moved[name] = mount, append(moved[name], mount)
 			}
 		}
@@ -177,17 +171,22 @@ func (p Placement) apply(data []byte, interim map[string]string) (changed []byte
 	return changed, moved, err
 }
 
+// showing is what a Compose file says about a volume that shows a folder of the node.
+func showing(folder string) object {
+	options := object{}
+	for name, value := range docker.FolderOptions(folder) {
+		options[name] = escaped(value)
+	}
+	return object{"driver": "local", "driver_opts": options}
+}
+
 // options returns what the Compose file has to say in addition about the volumes that are somewhere
 // else.
 func (p Placement) options(volumes []Volume) object {
 	added := object{}
 	for _, volume := range volumes {
 		if folder := p.Volumes[volume.Name]; folder != "" && !volume.External {
-			options := object{}
-			for name, value := range docker.FolderOptions(folder) {
-				options[name] = strings.ReplaceAll(value, "$", "$$")
-			}
-			added[volume.Key] = object{"driver": "local", "driver_opts": options}
+			added[volume.Key] = showing(folder)
 		}
 	}
 	return added

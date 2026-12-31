@@ -1,15 +1,15 @@
 import { useSearch } from '@tanstack/react-router'
 import { DiskHealth, type GetMoveOptionsResponse, type MovableApp, type MoveTarget } from '../gen/nodekeep/v1/node_pb'
-import { ButtonLink } from '../ui/action'
+import { ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, SaveOrCancel, Toggle } from '../ui/form'
 import { bytes, part } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Empty, Lines, Load, Meter, Note, Page, Section, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
-import { about, contentOf, list, moving, sizeOf, timesOf } from './move'
+import { about, contentOf, list, moving, sizeOf, type Sizes, timesOf } from './move'
 import { useBackups } from './use-backups'
-import { useMoveOptions } from './use-move-options'
+import { useMoveOptions, useMoveSizes } from './use-move-options'
 import { useNode } from './use-node'
 
 export function MoveDataPage() {
@@ -50,7 +50,9 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
   const names = draft.apps ?? (leaves || here.length === 1 ? here.map(({ name }) => name) : [])
   const chosen = here.filter(({ name }) => names.includes(name))
   const target = usable.length === 1 ? usable[0] : usable.find(({ name }) => name === draft.disk)
-  const size = target && sizeOf(moving(chosen, target.name))
+  const measured = useMoveSizes(apps.flatMap(({ parts }) => parts.map(({ path }) => path)))
+  const sizes = measured.data?.sizes
+  const size = target && sizeOf(moving(chosen, sizes, target.name))
   const full = target && size !== undefined && size > Number(target.freeBytes)
   if (here.length + fixed.length === 0) return <Empty>No app has data on {source ? `the disk ${source.displayName}` : 'this disk'} that can move.</Empty>
   return (
@@ -68,7 +70,12 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
               <Toggle
                 key={app.name}
                 title={app.title}
-                text={<Content app={app} target={target?.name} />}
+                text={
+                  <>
+                    {contentOf(moving([app], sizes, target?.name)) ?? (measured.isPending ? 'Nodekeep still measures it' : 'Nodekeep cannot measure it')}
+                    <Stays app={app} />
+                  </>
+                }
                 checked={chosen.includes(app)}
                 onChange={(on) => change({ apps: on ? [...names, app.name] : names.filter((name) => name !== app.name) })}
               />
@@ -99,7 +106,7 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
           )}
         </Section>
       </div>
-      {target && chosen.length > 0 && <Plan apps={chosen} targets={targets} target={target} backups={backups} />}
+      {target && chosen.length > 0 && <Plan apps={chosen} sizes={sizes} targets={targets} target={target} backups={backups} />}
       {full && (
         <Note tone="high" title={`There is not enough space on ${target.displayName}`}>
           It needs {bytes(size)}, and {bytes(target.freeBytes)} are free. Nodekeep leaves some space for everything else on the disk.
@@ -107,15 +114,6 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
       )}
       <SaveOrCancel word="Move data" cancel={cancel} disabled={!target || chosen.length === 0 || full} pending={propose.isPending} />
     </form>
-  )
-}
-
-function Content({ app, target }: { app: MovableApp; target?: string }) {
-  return (
-    <>
-      {contentOf(moving([app], target)) ?? 'Nodekeep still measures it'}
-      <Stays app={app} />
-    </>
   )
 }
 
@@ -127,14 +125,21 @@ const Stays = ({ app }: { app: MovableApp }) =>
     </span>
   ))
 
-function Plan({ apps, targets, target, backups }: { apps: MovableApp[]; targets: MoveTarget[]; target: MoveTarget; backups: boolean }) {
-  const saved = useBackups(backups).data?.items.filter((item) => item.backups.length > 0).map(({ name }) => name) ?? []
-  const parts = moving(apps, target.name)
+function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; sizes: Sizes; targets: MoveTarget[]; target: MoveTarget; backups: boolean }) {
+  const { data: known } = useBackups(backups)
+  const saved = apps.filter(({ noBackup }) => backups && !noBackup)
+  const parts = moving(apps, sizes, target.name)
   const sources = targets.filter(({ name }) => parts.some(({ disk }) => disk === name))
-  const times = timesOf(apps, targets, target, saved)
+  const times = timesOf(
+    apps,
+    sizes,
+    targets,
+    target,
+    saved.filter(({ name }) => !known?.items.some((item) => item.name === name && item.backups.length > 0)),
+  )
   const titles = apps.map(({ title }) => title)
   const [one] = titles
-  const all = titles.length === 1 ? one : titles.length === 2 ? 'both' : 'all'
+  const all = allOf(titles)
   const silent = `${list(titles)} ${titles.length === 1 ? 'does' : 'do'} not answer`
   const steps = [
     { title: titles.length === 1 ? `Copy while ${one} runs` : 'Copy while the apps run', time: times?.copy },
@@ -142,7 +147,7 @@ function Plan({ apps, targets, target, backups }: { apps: MovableApp[]; targets:
     { title: `Compare every file, start ${all}`, time: times?.compare, meanwhile: silent },
     { title: 'Keep the old copy for 7 days', meanwhile: 'Until then, Undo brings everything back quickly' },
   ]
-  if (backups) steps.unshift({ title: `Back up ${all}`, time: times?.backup })
+  if (saved.length > 0) steps.unshift({ title: `Back up ${saved.length === apps.length ? all : list(saved.map(({ title }) => title))}`, time: times?.backup })
   return (
     <>
       <div className="flex items-center gap-x-4 gap-y-2 max-md:flex-col max-md:items-stretch">
@@ -174,9 +179,19 @@ function Plan({ apps, targets, target, backups }: { apps: MovableApp[]; targets:
           If a disk breaks while Nodekeep copies, nothing brings the data back.
         </Note>
       )}
+      {backups &&
+        apps
+          .filter(({ noBackup }) => noBackup)
+          .map(({ name, title, noBackup }) => (
+            <Note key={name} tone="high" title={`There is no new backup of ${title} before`} action={<ChangeButton word="Back up" subject={title} quiet change={{ case: 'backUp', value: { items: [name] } }} />}>
+              The last one has failed: {noBackup}
+            </Note>
+          ))}
     </>
   )
 }
+
+const allOf = ([one, ...others]: string[]) => (others.length === 0 ? one : others.length === 1 ? 'both' : 'all')
 
 /** How full a disk is now, and once the data has come or gone. change is NaN while nobody knows how much that is. */
 function Room({ disk: { displayName, title, usedBytes, totalBytes }, change }: { disk: MoveTarget; change: number }) {

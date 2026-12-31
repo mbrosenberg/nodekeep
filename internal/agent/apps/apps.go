@@ -74,6 +74,8 @@ type Apps struct {
 	Backups func(ctx context.Context) ([]BackupFolder, error)
 	// Email returns how an app reaches the relay for its emails. It may be nil if no app may send.
 	Email func(ctx context.Context, name string) (platform.EmailAccess, error)
+	// Volumes returns the folders for volumes that have moved. It may be nil.
+	Volumes func(ctx context.Context) ([]VolumesFolder, error)
 
 	resolved resolutions
 }
@@ -239,11 +241,11 @@ func (a *Apps) describe(ctx context.Context, name, text string, values, interim 
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	backups, err := a.backups(ctx)
+	places, err := a.places(ctx, placement, interim)
 	if err != nil {
 		return nil, Definition{}, err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.protected(interim), backups, a.local(ctx), waiting, nil)
+	definition, err := define(name, data, a.Compose.Path(name), places, a.local(ctx), waiting, nil)
 	definition.Placement, definition.moved = placement, moved
 	for i, volume := range definition.Volumes {
 		if folder := placement.Volumes[volume.Name]; folder != "" && !volume.External {
@@ -281,20 +283,24 @@ func (a *Apps) resolve(ctx context.Context, name, text string, values map[string
 	return file, data, err
 }
 
-// protected returns the folders that no app may see. Nothing starts with interim folders, which can
-// be next to the volumes of Docker, and what the containers get after that is checked again.
-func (a *Apps) protected(interim map[string]string) []string {
+// places returns the folders of the node that matter for what an app may see. Nothing starts with
+// interim folders, which are among those that no app may see, and what the containers get after that
+// is checked again.
+func (a *Apps) places(ctx context.Context, own Placement, interim map[string]string) (found places, err error) {
+	found.own = own
+	if a.Backups != nil {
+		if found.backups, err = a.Backups(ctx); err != nil {
+			return found, err
+		}
+	}
 	if interim != nil {
-		return nil
+		return found, nil
 	}
-	return a.Platform.Protected()
-}
-
-func (a *Apps) backups(ctx context.Context) ([]BackupFolder, error) {
-	if a.Backups == nil {
-		return nil, nil
+	found.protected = a.Platform.Protected()
+	if a.Volumes != nil {
+		found.volumes, err = a.Volumes(ctx)
 	}
-	return a.Backups(ctx)
+	return found, err
 }
 
 // local returns the networks of the node itself, without those of Docker.
@@ -482,11 +488,11 @@ func (a *Apps) stackWith(ctx context.Context, name string, app App, interim map[
 // checkStart checks what really starts. given are the names of networks and in them that Nodekeep
 // has added, by service. Everything else has to be like in the definition that the user has seen.
 func (a *Apps) checkStart(ctx context.Context, name string, data []byte, seen Definition, given map[string][]string, interim map[string]string) error {
-	backups, err := a.backups(ctx)
+	places, err := a.places(ctx, seen.Placement, interim)
 	if err != nil {
 		return err
 	}
-	definition, err := define(name, data, a.Compose.Path(name), a.protected(interim), backups, a.local(ctx), nil, given)
+	definition, err := define(name, data, a.Compose.Path(name), places, a.local(ctx), nil, given)
 	if err == nil {
 		err = cmp.Or(definition.refused, definition.lost)
 	}

@@ -379,22 +379,27 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		working[container+"/"+item.Name] = running([]docker.Container{item})
 	}
 	for _, owed := range s.Changes.Owed() {
-		name := owed.Change.GetRepairWorkload().GetWorkload()
 		if owed.Problem == "" {
 			continue
 		}
-		if s.Changes.Locked(workloadLock(name)) {
-			unsure[container+name] = true
-			continue
+		names := owed.Change.GetMoveData().GetApps()
+		if name := owed.Change.GetRepairWorkload().GetWorkload(); name != "" {
+			names = []string{name}
 		}
-		// An app that a run should have added is not in the list.
-		title, link := titleOf(name), "/runs/"+owed.Run
-		if i := slices.IndexFunc(apps, func(w workload) bool { return w.name == name }); i >= 0 {
-			title, link = apps[i].title, "/apps/"+name
-		} else if service, ok := platform.Find(name); ok {
-			title, link = service.Title, "/platform"
+		for _, name := range names {
+			if s.Changes.Locked(workloadLock(name)) {
+				unsure[container+name] = true
+				continue
+			}
+			// An app that a run should have added is not in the list.
+			title, link := titleOf(name), "/runs/"+owed.Run
+			if i := slices.IndexFunc(apps, func(w workload) bool { return w.name == name }); i >= 0 {
+				title, link = apps[i].title, "/apps/"+name
+			} else if service, ok := platform.Find(name); ok {
+				title, link = service.Title, "/platform"
+			}
+			found[container+name] = notRepaired(title, link, owed)
 		}
-		found[container+name] = notRepaired(title, link, owed)
 	}
 	return found, unknown, ended, nil
 }

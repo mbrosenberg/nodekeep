@@ -51,15 +51,16 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
     }),
   )
   let backups = false
+  let photosFail = ''
   const gigabytes = (number: number) => String(number * 2 ** 30)
   await page.route('**/GetMoveOptions*', (route) =>
     route.fulfill({
       json: {
         apps: [
-          { name: 'films', title: 'Films', parts: [{ disk: 'media', sizeBytes: gigabytes(571) }], stays: [{ text: 'The folder /srv/media/music stays, because Radio uses it too.', disk: 'media' }] },
-          { name: 'photos', title: 'Photos', parts: [{ disk: 'media', sizeBytes: gigabytes(274) }, { disk: 'media', sizeBytes: gigabytes(3), database: true }] },
+          { name: 'films', title: 'Films', parts: [{ disk: 'media', path: '/srv/media/films' }], stays: [{ text: 'The folder /srv/media/music stays, because Radio uses it too.', disk: 'media' }] },
+          { name: 'photos', title: 'Photos', parts: [{ disk: 'media', path: '/srv/media/photos' }, { disk: 'media', path: '/srv/media/db', database: true }], noBackup: photosFail },
           { name: 'radio', title: 'Radio', stays: [{ text: 'The folder /srv/media/music stays, because Films uses it too.', disk: 'media' }] },
-          { name: 'wiki', title: 'Wiki', parts: [{ sizeBytes: gigabytes(1) }] },
+          { name: 'wiki', title: 'Wiki', parts: [{ path: '/srv/wiki' }] },
         ],
         targets: [
           { displayName: 'System', title: 'NVMe disk', usedBytes: gigabytes(151), totalBytes: gigabytes(238), freeBytes: gigabytes(77), health: 'DISK_HEALTH_GOOD', bytesPerSecond: String(500 * 2 ** 20) },
@@ -70,6 +71,9 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
         backups,
       },
     }),
+  )
+  await page.route('**/GetMoveSizes*', (route) =>
+    route.fulfill({ json: { sizes: { '/srv/media/films': gigabytes(571), '/srv/media/photos': gigabytes(274), '/srv/media/db': gigabytes(3), '/srv/wiki': gigabytes(1) } } }),
   )
   await signIn(page)
   await page.getByRole('link', { name: 'Move data: The disk “Media” is about to fail' }).click()
@@ -96,4 +100,11 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
   await expect(steps.getByRole('row')).toHaveCount(6)
   await expect(steps.getByRole('row', { name: /Copy while the apps run/ })).toContainText('2 h 30 min')
   await expect(steps.getByRole('row', { name: /Stop both, copy the rest/ })).toContainText('Films and Photos do not answer')
+  await expect(steps.getByRole('row', { name: /Back up both/ })).toBeVisible()
+  photosFail = 'The place for backups is full.'
+  await page.reload()
+  await page.getByRole('radio', { name: /^Archive/ }).check()
+  await expect(steps.getByRole('row', { name: /Back up Films/ })).toBeVisible()
+  await expect(page.getByText('There is no new backup of Photos before')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
 })

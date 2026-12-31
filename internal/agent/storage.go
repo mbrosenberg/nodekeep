@@ -201,6 +201,7 @@ func (s *service) sizesOfVolumes(ctx context.Context) (map[string]uint64, error)
 	known.mu.Lock()
 	defer known.mu.Unlock()
 	if time.Since(known.at) > volumeSizesAge {
+		ctx = context.WithoutCancel(ctx) // It goes on if the user does not wait, so that it is there the next time.
 		sizes, err := s.Docker.VolumeSizes(ctx)
 		if err != nil {
 			return nil, err
@@ -210,7 +211,7 @@ func (s *service) sizesOfVolumes(ctx context.Context) (map[string]uint64, error)
 			return nil, err
 		}
 		for _, volume := range volumes {
-			if !volume.Bound() { // Docker does not look into folders that are not its own.
+			if !volume.Moved() { // Docker does not look into folders that are not its own.
 				continue
 			}
 			if size, err := s.sizeOf(ctx, volume.Device); err == nil {

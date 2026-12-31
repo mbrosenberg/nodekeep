@@ -255,6 +255,10 @@ func Statfs(path string) (Filesystem, error) {
 	return Filesystem{Total: stat.Blocks * size, Available: uint64(stat.Bavail) * size}, nil
 }
 
+// VolumesFolder is the folder of a disk with the volumes that Nodekeep has brought there. What
+// begins with a dot in it is on its way, or the old copy of what has gone somewhere else.
+const VolumesFolder = "nodekeep-volumes"
+
 // SystemDirs are the folders of the operating system.
 var SystemDirs = []string{"/bin", "/boot", "/dev", "/etc", "/lib", "/proc", "/run", "/sbin", "/sys", "/usr"}
 
