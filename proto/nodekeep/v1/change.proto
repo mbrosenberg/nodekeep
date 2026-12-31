@@ -9,6 +9,7 @@ import "nodekeep/v1/backup.proto";
 import "nodekeep/v1/database.proto";
 import "nodekeep/v1/docker.proto";
 import "nodekeep/v1/email.proto";
+import "nodekeep/v1/file.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/job.proto";
@@ -51,7 +52,7 @@ message Change {
     RemoveImage remove_image = 19;
     RemoveVolume remove_volume = 20;
     RemoveContainer remove_container = 21;
-    VolumePath show_file = 22;
+    FilePath show_file = 22;
     ChangeFile change_file = 23;
     Scan scan = 24;
     ApplyPatches apply_patches = 25;
@@ -123,6 +124,9 @@ message Change {
     AcceptDevice accept_device = 92;
     UseDisk use_disk = 93;
     RemoveDisk remove_disk = 94;
+    AddFolder add_folder = 96;
+    MoveFiles move_files = 97;
+    RemoveFiles remove_files = 98;
     DatabaseUpgrade upgrade_database = 99;
     DatabaseUpgrade test_database_upgrade = 100;
     SetNodeTerminal set_node_terminal = 101;
@@ -333,17 +337,11 @@ message GetRunResultResponse {
   // What to do with it.
   string hint = 3;
   // The file whose content the value is, if it is one.
-  VolumePath file = 4;
+  FilePath file = 4;
   // Whether the value is an address to open, which a phone can scan.
   bool link = 5;
   // Which version of the file the value is. ChangeFile takes it.
   string version = 6;
-}
-
-// VolumePath is a file in a volume.
-message VolumePath {
-  string volume = 1;
-  string path = 2;
 }
 
 message WatchEventsRequest {}
@@ -369,4 +367,5 @@ enum Topic {
   TOPIC_BACKUPS = 11;
   TOPIC_AUTOMATION = 12;
   TOPIC_SETTINGS = 13;
+  TOPIC_FILES = 14;
 }

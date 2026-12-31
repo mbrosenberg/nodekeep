@@ -32,7 +32,8 @@ type Host struct {
 	// Copying is called before backups are copied to another place, and can hold that up. It may
 	// be nil.
 	Copying func(ctx context.Context)
-	// Space is that of file systems, by their path. The others have that of this computer.
+	// Space is that of file systems, by their path. Without one for "/", the others have that of this
+	// computer.
 	Space map[string]host.Filesystem
 	// PurgeFails tells that no package can be removed right now.
 	PurgeFails bool

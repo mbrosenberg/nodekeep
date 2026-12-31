@@ -153,7 +153,7 @@ function Overview({ shown }: { shown: Shown }) {
               { title: 'In the container', cell: (mount) => <span className="break-all">{mount.target}</span> },
               { title: 'On the node', cell: (mount) =>
                   mount.volume ? (
-                    <Link to="/docker/volumes/$name" params={{ name: mount.volume }} className="link break-all">
+                    <Link to="/files" search={{ volume: mount.volume }} className="link break-all">
                       {mount.volume}
                     </Link>
                   ) : (

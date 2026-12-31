@@ -49,6 +49,11 @@ const paths = {
       <path d="M6 6l12 12M18 6L6 18" />
     </>
   ),
+  disk: (
+    <>
+      <path d="M4 14l3-8h10l3 8M4 14h16v5H4zM16.5 16.500h.01" />
+    </>
+  ),
   down: (
     <>
       <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />

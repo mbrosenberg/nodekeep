@@ -50,6 +50,9 @@ const (
 	// the address of Pocket ID, because everyone signs in there, whatever they want to open.
 	DevicePath = "/.nodekeep/device"
 
+	// DownloadPath is where the agent answers with a file. A name that it has made up follows.
+	DownloadPath = "/download/"
+
 	// Traefik gives these headers of an answer about a visit to the app.
 	UserHeader   = "Remote-User"
 	NameHeader   = "Remote-Name"

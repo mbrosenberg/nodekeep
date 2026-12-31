@@ -211,7 +211,8 @@ func (b block) holds(path string) bool {
 	return slices.Contains(b.Mounts, path) || slices.ContainsFunc(b.Children, func(child block) bool { return child.holds(path) })
 }
 
-func (s *System) measure(path string) (Mount, error) {
+// Measure returns how full the file system of a path is.
+func (s *System) Measure(path string) (Mount, error) {
 	measure := s.Statfs
 	if measure == nil {
 		measure = func(path string) (host.Filesystem, error) { return host.Statfs(s.path(path)) }
@@ -269,7 +270,7 @@ func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, e
 	var jobs sync.WaitGroup
 	for i, device := range devices { // Some take a while to answer.
 		disks[i] = device.disk(names[i])
-		disks[i].Mounts = device.mounts(s.measure, nil)
+		disks[i].Mounts = device.mounts(s.Measure, nil)
 		if ask(names[i]) {
 			jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
 		}

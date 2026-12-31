@@ -73,6 +73,8 @@ const (
 	rotateInterval = time.Hour
 	// copiesInterval is how often the agent looks for copies of files that are too old.
 	copiesInterval = 24 * time.Hour
+	// filesInterval is how often the agent looks for files that nobody has finished to add or to move.
+	filesInterval = 10 * time.Minute
 	// firewallInterval is how often the agent looks whether the firewall is as it should be.
 	firewallInterval = time.Minute
 	// networksInterval is how soon the agent listens to Docker again after it has ended.
@@ -262,6 +264,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, publicRecordInterval, "cannot keep the record on the internet current", services.UpdatePublicRecord)
 	go every(ctx, rotateInterval, "cannot begin a new log for OpenBao", services.RotateVaultLog)
 	go every(ctx, copiesInterval, "cannot remove old copies of files", func(context.Context) error { return agent.RemoveOldCopies(stateDir) })
+	go every(ctx, filesInterval, "cannot clean up files that nobody has finished", srv.CleanFiles)
 	go every(ctx, copiesInterval, "cannot remove old recordings", srv.ForgetRecordings)
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, networksInterval, "cannot follow the networks of Docker", srv.FollowNetworks)

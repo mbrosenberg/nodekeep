@@ -129,7 +129,7 @@ func (s *System) Mounts() ([]Mount, error) {
 			slices.Contains(entry.options, "ro") || slices.Contains([]string{"devtmpfs", "erofs", "iso9660", "squashfs", "udf"}, entry.kind) {
 			continue
 		}
-		mount, err := s.measure(path)
+		mount, err := s.Measure(path)
 		if err != nil || mount.Total == 0 {
 			continue
 		}

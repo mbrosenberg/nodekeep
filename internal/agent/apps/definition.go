@@ -649,7 +649,7 @@ func mounted(driver string, options map[string]string) ([]string, error) {
 	case slices.Contains([]string{"tmpfs", "nfs", "nfs4", "cifs"}, kind) || kind == "" && options["device"] == "":
 		// It shows nothing of the node.
 	default:
-		return nil, fault.Newf("must not mount a file system of the type %q, because the app could then control the node; mount a disk on the node itself, and use a folder of it", kind)
+		return nil, fault.Newf("must not mount a file system of the type %q, because the app could then control the node; use the disk under Nodes, Storage, and name a folder of it", kind)
 	}
 	return folders, nil
 }
@@ -694,6 +694,10 @@ func confidential(folder string) bool {
 		"/etc/shadow", "/etc/gshadow", "/etc/ssh", "/etc/sudoers", "/etc/sudoers.d", "/etc/ssl/private", "/root", "/var/lib/tailscale",
 	})
 }
+
+// OfNode reports whether a folder has more of the node than the files of apps, such as settings of the
+// system, or the keys of a person.
+func OfNode(folder string) bool { return sensitive(folder) || trusted(folder) || confidential(folder) }
 
 // personal reports whether a folder has the settings of a person on the node, such as the keys for
 // SSH. They are in hidden folders. The others, such as /home/alex/media, are often for an app.

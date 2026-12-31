@@ -208,6 +208,7 @@ const (
 	Topic_TOPIC_BACKUPS     Topic = 11
 	Topic_TOPIC_AUTOMATION  Topic = 12
 	Topic_TOPIC_SETTINGS    Topic = 13
+	Topic_TOPIC_FILES       Topic = 14
 )
 
 // Enum value maps for Topic.
@@ -227,6 +228,7 @@ var (
 		11: "TOPIC_BACKUPS",
 		12: "TOPIC_AUTOMATION",
 		13: "TOPIC_SETTINGS",
+		14: "TOPIC_FILES",
 	}
 	Topic_value = map[string]int32{
 		"TOPIC_UNSPECIFIED": 0,
@@ -243,6 +245,7 @@ var (
 		"TOPIC_BACKUPS":     11,
 		"TOPIC_AUTOMATION":  12,
 		"TOPIC_SETTINGS":    13,
+		"TOPIC_FILES":       14,
 	}
 )
 
@@ -371,6 +374,9 @@ type Change struct {
 	//	*Change_AcceptDevice
 	//	*Change_UseDisk
 	//	*Change_RemoveDisk
+	//	*Change_AddFolder
+	//	*Change_MoveFiles
+	//	*Change_RemoveFiles
 	//	*Change_UpgradeDatabase
 	//	*Change_TestDatabaseUpgrade
 	//	*Change_SetNodeTerminal
@@ -598,7 +604,7 @@ func (x *Change) GetRemoveContainer() *RemoveContainer {
 	return nil
 }
 
-func (x *Change) GetShowFile() *VolumePath {
+func (x *Change) GetShowFile() *FilePath {
 	if x != nil {
 		if x, ok := x.Change.(*Change_ShowFile); ok {
 			return x.ShowFile
@@ -1246,6 +1252,33 @@ func (x *Change) GetRemoveDisk() *RemoveDisk {
 	return nil
 }
 
+func (x *Change) GetAddFolder() *AddFolder {
+	if x != nil {
+		if x, ok := x.Change.(*Change_AddFolder); ok {
+			return x.AddFolder
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetMoveFiles() *MoveFiles {
+	if x != nil {
+		if x, ok := x.Change.(*Change_MoveFiles); ok {
+			return x.MoveFiles
+		}
+	}
+	return nil
+}
+
+func (x *Change) GetRemoveFiles() *RemoveFiles {
+	if x != nil {
+		if x, ok := x.Change.(*Change_RemoveFiles); ok {
+			return x.RemoveFiles
+		}
+	}
+	return nil
+}
+
 func (x *Change) GetUpgradeDatabase() *DatabaseUpgrade {
 	if x != nil {
 		if x, ok := x.Change.(*Change_UpgradeDatabase); ok {
@@ -1376,7 +1409,7 @@ type Change_RemoveContainer struct {
 }
 
 type Change_ShowFile struct {
-	ShowFile *VolumePath `protobuf:"bytes,22,opt,name=show_file,json=showFile,proto3,oneof"`
+	ShowFile *FilePath `protobuf:"bytes,22,opt,name=show_file,json=showFile,proto3,oneof"`
 }
 
 type Change_ChangeFile struct {
@@ -1663,6 +1696,18 @@ type Change_RemoveDisk struct {
 	RemoveDisk *RemoveDisk `protobuf:"bytes,94,opt,name=remove_disk,json=removeDisk,proto3,oneof"`
 }
 
+type Change_AddFolder struct {
+	AddFolder *AddFolder `protobuf:"bytes,96,opt,name=add_folder,json=addFolder,proto3,oneof"`
+}
+
+type Change_MoveFiles struct {
+	MoveFiles *MoveFiles `protobuf:"bytes,97,opt,name=move_files,json=moveFiles,proto3,oneof"`
+}
+
+type Change_RemoveFiles struct {
+	RemoveFiles *RemoveFiles `protobuf:"bytes,98,opt,name=remove_files,json=removeFiles,proto3,oneof"`
+}
+
 type Change_UpgradeDatabase struct {
 	UpgradeDatabase *DatabaseUpgrade `protobuf:"bytes,99,opt,name=upgrade_database,json=upgradeDatabase,proto3,oneof"`
 }
@@ -1866,6 +1911,12 @@ func (*Change_AcceptDevice) isChange_Change() {}
 func (*Change_UseDisk) isChange_Change() {}
 
 func (*Change_RemoveDisk) isChange_Change() {}
+
+func (*Change_AddFolder) isChange_Change() {}
+
+func (*Change_MoveFiles) isChange_Change() {}
+
+func (*Change_RemoveFiles) isChange_Change() {}
 
 func (*Change_UpgradeDatabase) isChange_Change() {}
 
@@ -3160,7 +3211,7 @@ type GetRunResultResponse struct {
 	// What to do with it.
 	Hint string `protobuf:"bytes,3,opt,name=hint,proto3" json:"hint,omitempty"`
 	// The file whose content the value is, if it is one.
-	File *VolumePath `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
+	File *FilePath `protobuf:"bytes,4,opt,name=file,proto3" json:"file,omitempty"`
 	// Whether the value is an address to open, which a phone can scan.
 	Link bool `protobuf:"varint,5,opt,name=link,proto3" json:"link,omitempty"`
 	// Which version of the file the value is. ChangeFile takes it.
@@ -3220,7 +3271,7 @@ func (x *GetRunResultResponse) GetHint() string {
 	return ""
 }
 
-func (x *GetRunResultResponse) GetFile() *VolumePath {
+func (x *GetRunResultResponse) GetFile() *FilePath {
 	if x != nil {
 		return x.File
 	}
@@ -3241,59 +3292,6 @@ func (x *GetRunResultResponse) GetVersion() string {
 	return ""
 }
 
-// VolumePath is a file in a volume.
-type VolumePath struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Volume        string                 `protobuf:"bytes,1,opt,name=volume,proto3" json:"volume,omitempty"`
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *VolumePath) Reset() {
-	*x = VolumePath{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *VolumePath) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*VolumePath) ProtoMessage() {}
-
-func (x *VolumePath) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use VolumePath.ProtoReflect.Descriptor instead.
-func (*VolumePath) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{23}
-}
-
-func (x *VolumePath) GetVolume() string {
-	if x != nil {
-		return x.Volume
-	}
-	return ""
-}
-
-func (x *VolumePath) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
 type WatchEventsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -3302,7 +3300,7 @@ type WatchEventsRequest struct {
 
 func (x *WatchEventsRequest) Reset() {
 	*x = WatchEventsRequest{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3314,7 +3312,7 @@ func (x *WatchEventsRequest) String() string {
 func (*WatchEventsRequest) ProtoMessage() {}
 
 func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3327,7 +3325,7 @@ func (x *WatchEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsRequest.ProtoReflect.Descriptor instead.
 func (*WatchEventsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{24}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{23}
 }
 
 type WatchEventsResponse struct {
@@ -3340,7 +3338,7 @@ type WatchEventsResponse struct {
 
 func (x *WatchEventsResponse) Reset() {
 	*x = WatchEventsResponse{}
-	mi := &file_nodekeep_v1_change_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3352,7 +3350,7 @@ func (x *WatchEventsResponse) String() string {
 func (*WatchEventsResponse) ProtoMessage() {}
 
 func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_change_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_change_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3365,7 +3363,7 @@ func (x *WatchEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchEventsResponse.ProtoReflect.Descriptor instead.
 func (*WatchEventsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_change_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WatchEventsResponse) GetTopics() []Topic {
@@ -3379,7 +3377,7 @@ var File_nodekeep_v1_change_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\n" +
-	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x1anodekeep/v1/terminal.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xba1\n" +
+	"\x18nodekeep/v1/change.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\x1a\x18nodekeep/v1/backup.proto\x1a\x1anodekeep/v1/database.proto\x1a\x18nodekeep/v1/docker.proto\x1a\x17nodekeep/v1/email.proto\x1a\x16nodekeep/v1/file.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1bnodekeep/v1/hardening.proto\x1a\x15nodekeep/v1/job.proto\x1a\x19nodekeep/v1/message.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/playbook.proto\x1a\x19nodekeep/v1/release.proto\x1a\x18nodekeep/v1/secret.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x1anodekeep/v1/terminal.proto\x1a\x15nodekeep/v1/vpn.proto\x1a\x1anodekeep/v1/workload.proto\"\xe92\n" +
 	"\x06Change\x121\n" +
 	"\bundo_run\x18\x01 \x01(\v2\x14.nodekeep.v1.UndoRunH\x00R\aundoRun\x127\n" +
 	"\arestart\x18\x02 \x01(\v2\x1b.nodekeep.v1.WorkloadTargetH\x00R\arestart\x121\n" +
@@ -3404,8 +3402,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\ropen_terminal\x18\x12 \x01(\v2\x19.nodekeep.v1.OpenTerminalH\x00R\fopenTerminal\x12=\n" +
 	"\fremove_image\x18\x13 \x01(\v2\x18.nodekeep.v1.RemoveImageH\x00R\vremoveImage\x12@\n" +
 	"\rremove_volume\x18\x14 \x01(\v2\x19.nodekeep.v1.RemoveVolumeH\x00R\fremoveVolume\x12I\n" +
-	"\x10remove_container\x18\x15 \x01(\v2\x1c.nodekeep.v1.RemoveContainerH\x00R\x0fremoveContainer\x126\n" +
-	"\tshow_file\x18\x16 \x01(\v2\x17.nodekeep.v1.VolumePathH\x00R\bshowFile\x12:\n" +
+	"\x10remove_container\x18\x15 \x01(\v2\x1c.nodekeep.v1.RemoveContainerH\x00R\x0fremoveContainer\x124\n" +
+	"\tshow_file\x18\x16 \x01(\v2\x15.nodekeep.v1.FilePathH\x00R\bshowFile\x12:\n" +
 	"\vchange_file\x18\x17 \x01(\v2\x17.nodekeep.v1.ChangeFileH\x00R\n" +
 	"changeFile\x12'\n" +
 	"\x04scan\x18\x18 \x01(\v2\x11.nodekeep.v1.ScanH\x00R\x04scan\x12@\n" +
@@ -3485,7 +3483,12 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\raccept_device\x18\\ \x01(\v2\x19.nodekeep.v1.AcceptDeviceH\x00R\facceptDevice\x121\n" +
 	"\buse_disk\x18] \x01(\v2\x14.nodekeep.v1.UseDiskH\x00R\auseDisk\x12:\n" +
 	"\vremove_disk\x18^ \x01(\v2\x17.nodekeep.v1.RemoveDiskH\x00R\n" +
-	"removeDisk\x12I\n" +
+	"removeDisk\x127\n" +
+	"\n" +
+	"add_folder\x18` \x01(\v2\x16.nodekeep.v1.AddFolderH\x00R\taddFolder\x127\n" +
+	"\n" +
+	"move_files\x18a \x01(\v2\x16.nodekeep.v1.MoveFilesH\x00R\tmoveFiles\x12=\n" +
+	"\fremove_files\x18b \x01(\v2\x18.nodekeep.v1.RemoveFilesH\x00R\vremoveFiles\x12I\n" +
 	"\x10upgrade_database\x18c \x01(\v2\x1c.nodekeep.v1.DatabaseUpgradeH\x00R\x0fupgradeDatabase\x12R\n" +
 	"\x15test_database_upgrade\x18d \x01(\v2\x1c.nodekeep.v1.DatabaseUpgradeH\x00R\x13testDatabaseUpgrade\x12J\n" +
 	"\x11set_node_terminal\x18e \x01(\v2\x1c.nodekeep.v1.SetNodeTerminalH\x00R\x0fsetNodeTerminal\x12>\n" +
@@ -3579,18 +3582,14 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x05level\x18\x02 \x01(\x0e2\x15.nodekeep.v1.LogLevelR\x05level\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\",\n" +
 	"\x13GetRunResultRequest\x12\x15\n" +
-	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xb6\x01\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\xb4\x01\n" +
 	"\x14GetRunResultResponse\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tB\x03\x80\x01\x01R\x05value\x12\x12\n" +
-	"\x04hint\x18\x03 \x01(\tR\x04hint\x12+\n" +
-	"\x04file\x18\x04 \x01(\v2\x17.nodekeep.v1.VolumePathR\x04file\x12\x12\n" +
+	"\x04hint\x18\x03 \x01(\tR\x04hint\x12)\n" +
+	"\x04file\x18\x04 \x01(\v2\x15.nodekeep.v1.FilePathR\x04file\x12\x12\n" +
 	"\x04link\x18\x05 \x01(\bR\x04link\x12\x18\n" +
-	"\aversion\x18\x06 \x01(\tR\aversion\"8\n" +
-	"\n" +
-	"VolumePath\x12\x16\n" +
-	"\x06volume\x18\x01 \x01(\tR\x06volume\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\x14\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\"\x14\n" +
 	"\x12WatchEventsRequest\"A\n" +
 	"\x13WatchEventsResponse\x12*\n" +
 	"\x06topics\x18\x01 \x03(\x0e2\x12.nodekeep.v1.TopicR\x06topics*\x89\x01\n" +
@@ -3612,7 +3611,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x01\x12\x15\n" +
 	"\x11LOG_LEVEL_WARNING\x10\x02\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x03*\x97\x02\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x03*\xa8\x02\n" +
 	"\x05Topic\x12\x15\n" +
 	"\x11TOPIC_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3630,7 +3629,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x12\x11\n" +
 	"\rTOPIC_BACKUPS\x10\v\x12\x14\n" +
 	"\x10TOPIC_AUTOMATION\x10\f\x12\x12\n" +
-	"\x0eTOPIC_SETTINGS\x10\rBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x0eTOPIC_SETTINGS\x10\r\x12\x0f\n" +
+	"\vTOPIC_FILES\x10\x0eBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_change_proto_rawDescOnce sync.Once
@@ -3645,7 +3645,7 @@ func file_nodekeep_v1_change_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_change_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_nodekeep_v1_change_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_nodekeep_v1_change_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_nodekeep_v1_change_proto_goTypes = []any{
 	(RunStatus)(0),                // 0: nodekeep.v1.RunStatus
 	(StepStatus)(0),               // 1: nodekeep.v1.StepStatus
@@ -3674,25 +3674,25 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*RunLogLine)(nil),            // 24: nodekeep.v1.RunLogLine
 	(*GetRunResultRequest)(nil),   // 25: nodekeep.v1.GetRunResultRequest
 	(*GetRunResultResponse)(nil),  // 26: nodekeep.v1.GetRunResultResponse
-	(*VolumePath)(nil),            // 27: nodekeep.v1.VolumePath
-	(*WatchEventsRequest)(nil),    // 28: nodekeep.v1.WatchEventsRequest
-	(*WatchEventsResponse)(nil),   // 29: nodekeep.v1.WatchEventsResponse
-	(*SetUp)(nil),                 // 30: nodekeep.v1.SetUp
-	(*AddApp)(nil),                // 31: nodekeep.v1.AddApp
-	(*EditApp)(nil),               // 32: nodekeep.v1.EditApp
-	(*ConfigureApp)(nil),          // 33: nodekeep.v1.ConfigureApp
-	(*RestoreAppVersion)(nil),     // 34: nodekeep.v1.RestoreAppVersion
-	(*RemoveApp)(nil),             // 35: nodekeep.v1.RemoveApp
-	(*SetSecrets)(nil),            // 36: nodekeep.v1.SetSecrets
-	(*RemoveSecret)(nil),          // 37: nodekeep.v1.RemoveSecret
-	(*RestoreSecret)(nil),         // 38: nodekeep.v1.RestoreSecret
-	(*ShowSecret)(nil),            // 39: nodekeep.v1.ShowSecret
-	(*SetSecretAccess)(nil),       // 40: nodekeep.v1.SetSecretAccess
-	(*ShowRecoveryKey)(nil),       // 41: nodekeep.v1.ShowRecoveryKey
-	(*OpenTerminal)(nil),          // 42: nodekeep.v1.OpenTerminal
-	(*RemoveImage)(nil),           // 43: nodekeep.v1.RemoveImage
-	(*RemoveVolume)(nil),          // 44: nodekeep.v1.RemoveVolume
-	(*RemoveContainer)(nil),       // 45: nodekeep.v1.RemoveContainer
+	(*WatchEventsRequest)(nil),    // 27: nodekeep.v1.WatchEventsRequest
+	(*WatchEventsResponse)(nil),   // 28: nodekeep.v1.WatchEventsResponse
+	(*SetUp)(nil),                 // 29: nodekeep.v1.SetUp
+	(*AddApp)(nil),                // 30: nodekeep.v1.AddApp
+	(*EditApp)(nil),               // 31: nodekeep.v1.EditApp
+	(*ConfigureApp)(nil),          // 32: nodekeep.v1.ConfigureApp
+	(*RestoreAppVersion)(nil),     // 33: nodekeep.v1.RestoreAppVersion
+	(*RemoveApp)(nil),             // 34: nodekeep.v1.RemoveApp
+	(*SetSecrets)(nil),            // 35: nodekeep.v1.SetSecrets
+	(*RemoveSecret)(nil),          // 36: nodekeep.v1.RemoveSecret
+	(*RestoreSecret)(nil),         // 37: nodekeep.v1.RestoreSecret
+	(*ShowSecret)(nil),            // 38: nodekeep.v1.ShowSecret
+	(*SetSecretAccess)(nil),       // 39: nodekeep.v1.SetSecretAccess
+	(*ShowRecoveryKey)(nil),       // 40: nodekeep.v1.ShowRecoveryKey
+	(*OpenTerminal)(nil),          // 41: nodekeep.v1.OpenTerminal
+	(*RemoveImage)(nil),           // 42: nodekeep.v1.RemoveImage
+	(*RemoveVolume)(nil),          // 43: nodekeep.v1.RemoveVolume
+	(*RemoveContainer)(nil),       // 44: nodekeep.v1.RemoveContainer
+	(*FilePath)(nil),              // 45: nodekeep.v1.FilePath
 	(*ChangeFile)(nil),            // 46: nodekeep.v1.ChangeFile
 	(*Scan)(nil),                  // 47: nodekeep.v1.Scan
 	(*ApplyPatches)(nil),          // 48: nodekeep.v1.ApplyPatches
@@ -3763,35 +3763,38 @@ var file_nodekeep_v1_change_proto_goTypes = []any{
 	(*AcceptDevice)(nil),          // 113: nodekeep.v1.AcceptDevice
 	(*UseDisk)(nil),               // 114: nodekeep.v1.UseDisk
 	(*RemoveDisk)(nil),            // 115: nodekeep.v1.RemoveDisk
-	(*DatabaseUpgrade)(nil),       // 116: nodekeep.v1.DatabaseUpgrade
-	(*SetNodeTerminal)(nil),       // 117: nodekeep.v1.SetNodeTerminal
-	(*SetAppEmail)(nil),           // 118: nodekeep.v1.SetAppEmail
-	(*TestAppEmail)(nil),          // 119: nodekeep.v1.TestAppEmail
-	(*timestamppb.Timestamp)(nil), // 120: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 121: google.protobuf.Duration
+	(*AddFolder)(nil),             // 116: nodekeep.v1.AddFolder
+	(*MoveFiles)(nil),             // 117: nodekeep.v1.MoveFiles
+	(*RemoveFiles)(nil),           // 118: nodekeep.v1.RemoveFiles
+	(*DatabaseUpgrade)(nil),       // 119: nodekeep.v1.DatabaseUpgrade
+	(*SetNodeTerminal)(nil),       // 120: nodekeep.v1.SetNodeTerminal
+	(*SetAppEmail)(nil),           // 121: nodekeep.v1.SetAppEmail
+	(*TestAppEmail)(nil),          // 122: nodekeep.v1.TestAppEmail
+	(*timestamppb.Timestamp)(nil), // 123: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 124: google.protobuf.Duration
 }
 var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	6,   // 0: nodekeep.v1.Change.undo_run:type_name -> nodekeep.v1.UndoRun
 	7,   // 1: nodekeep.v1.Change.restart:type_name -> nodekeep.v1.WorkloadTarget
 	7,   // 2: nodekeep.v1.Change.stop:type_name -> nodekeep.v1.WorkloadTarget
 	7,   // 3: nodekeep.v1.Change.start:type_name -> nodekeep.v1.WorkloadTarget
-	30,  // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
-	31,  // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
-	32,  // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
-	33,  // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
-	34,  // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
-	35,  // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
-	36,  // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
-	37,  // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
-	38,  // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
-	39,  // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
-	40,  // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
-	41,  // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
-	42,  // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
-	43,  // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
-	44,  // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
-	45,  // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
-	27,  // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.VolumePath
+	29,  // 4: nodekeep.v1.Change.set_up:type_name -> nodekeep.v1.SetUp
+	30,  // 5: nodekeep.v1.Change.add_app:type_name -> nodekeep.v1.AddApp
+	31,  // 6: nodekeep.v1.Change.edit_app:type_name -> nodekeep.v1.EditApp
+	32,  // 7: nodekeep.v1.Change.configure_app:type_name -> nodekeep.v1.ConfigureApp
+	33,  // 8: nodekeep.v1.Change.restore_app_version:type_name -> nodekeep.v1.RestoreAppVersion
+	34,  // 9: nodekeep.v1.Change.remove_app:type_name -> nodekeep.v1.RemoveApp
+	35,  // 10: nodekeep.v1.Change.set_secrets:type_name -> nodekeep.v1.SetSecrets
+	36,  // 11: nodekeep.v1.Change.remove_secret:type_name -> nodekeep.v1.RemoveSecret
+	37,  // 12: nodekeep.v1.Change.restore_secret:type_name -> nodekeep.v1.RestoreSecret
+	38,  // 13: nodekeep.v1.Change.show_secret:type_name -> nodekeep.v1.ShowSecret
+	39,  // 14: nodekeep.v1.Change.set_secret_access:type_name -> nodekeep.v1.SetSecretAccess
+	40,  // 15: nodekeep.v1.Change.show_recovery_key:type_name -> nodekeep.v1.ShowRecoveryKey
+	41,  // 16: nodekeep.v1.Change.open_terminal:type_name -> nodekeep.v1.OpenTerminal
+	42,  // 17: nodekeep.v1.Change.remove_image:type_name -> nodekeep.v1.RemoveImage
+	43,  // 18: nodekeep.v1.Change.remove_volume:type_name -> nodekeep.v1.RemoveVolume
+	44,  // 19: nodekeep.v1.Change.remove_container:type_name -> nodekeep.v1.RemoveContainer
+	45,  // 20: nodekeep.v1.Change.show_file:type_name -> nodekeep.v1.FilePath
 	46,  // 21: nodekeep.v1.Change.change_file:type_name -> nodekeep.v1.ChangeFile
 	47,  // 22: nodekeep.v1.Change.scan:type_name -> nodekeep.v1.Scan
 	48,  // 23: nodekeep.v1.Change.apply_patches:type_name -> nodekeep.v1.ApplyPatches
@@ -3863,37 +3866,40 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	113, // 89: nodekeep.v1.Change.accept_device:type_name -> nodekeep.v1.AcceptDevice
 	114, // 90: nodekeep.v1.Change.use_disk:type_name -> nodekeep.v1.UseDisk
 	115, // 91: nodekeep.v1.Change.remove_disk:type_name -> nodekeep.v1.RemoveDisk
-	116, // 92: nodekeep.v1.Change.upgrade_database:type_name -> nodekeep.v1.DatabaseUpgrade
-	116, // 93: nodekeep.v1.Change.test_database_upgrade:type_name -> nodekeep.v1.DatabaseUpgrade
-	117, // 94: nodekeep.v1.Change.set_node_terminal:type_name -> nodekeep.v1.SetNodeTerminal
-	118, // 95: nodekeep.v1.Change.set_app_email:type_name -> nodekeep.v1.SetAppEmail
-	119, // 96: nodekeep.v1.Change.test_app_email:type_name -> nodekeep.v1.TestAppEmail
-	4,   // 97: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
-	4,   // 98: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
-	10,  // 99: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
-	11,  // 100: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
-	18,  // 101: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
-	0,   // 102: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
-	120, // 103: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	120, // 104: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
-	20,  // 105: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
-	19,  // 106: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
-	120, // 107: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	1,   // 108: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	121, // 109: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
-	18,  // 110: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	24,  // 111: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	23,  // 112: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
-	24,  // 113: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
-	120, // 114: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	2,   // 115: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	27,  // 116: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.VolumePath
-	3,   // 117: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	118, // [118:118] is the sub-list for method output_type
-	118, // [118:118] is the sub-list for method input_type
-	118, // [118:118] is the sub-list for extension type_name
-	118, // [118:118] is the sub-list for extension extendee
-	0,   // [0:118] is the sub-list for field type_name
+	116, // 92: nodekeep.v1.Change.add_folder:type_name -> nodekeep.v1.AddFolder
+	117, // 93: nodekeep.v1.Change.move_files:type_name -> nodekeep.v1.MoveFiles
+	118, // 94: nodekeep.v1.Change.remove_files:type_name -> nodekeep.v1.RemoveFiles
+	119, // 95: nodekeep.v1.Change.upgrade_database:type_name -> nodekeep.v1.DatabaseUpgrade
+	119, // 96: nodekeep.v1.Change.test_database_upgrade:type_name -> nodekeep.v1.DatabaseUpgrade
+	120, // 97: nodekeep.v1.Change.set_node_terminal:type_name -> nodekeep.v1.SetNodeTerminal
+	121, // 98: nodekeep.v1.Change.set_app_email:type_name -> nodekeep.v1.SetAppEmail
+	122, // 99: nodekeep.v1.Change.test_app_email:type_name -> nodekeep.v1.TestAppEmail
+	4,   // 100: nodekeep.v1.Several.changes:type_name -> nodekeep.v1.Change
+	4,   // 101: nodekeep.v1.PlanChangeRequest.change:type_name -> nodekeep.v1.Change
+	10,  // 102: nodekeep.v1.PlanChangeResponse.plan:type_name -> nodekeep.v1.Plan
+	11,  // 103: nodekeep.v1.Plan.differences:type_name -> nodekeep.v1.Difference
+	18,  // 104: nodekeep.v1.ApplyPlanResponse.run:type_name -> nodekeep.v1.Run
+	0,   // 105: nodekeep.v1.Run.status:type_name -> nodekeep.v1.RunStatus
+	123, // 106: nodekeep.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	123, // 107: nodekeep.v1.Run.end_time:type_name -> google.protobuf.Timestamp
+	20,  // 108: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
+	19,  // 109: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
+	123, // 110: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	1,   // 111: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	124, // 112: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
+	18,  // 113: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	24,  // 114: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	23,  // 115: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
+	24,  // 116: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
+	123, // 117: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	2,   // 118: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	45,  // 119: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.FilePath
+	3,   // 120: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	121, // [121:121] is the sub-list for method output_type
+	121, // [121:121] is the sub-list for method input_type
+	121, // [121:121] is the sub-list for extension type_name
+	121, // [121:121] is the sub-list for extension extendee
+	0,   // [0:121] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }
@@ -3906,6 +3912,7 @@ func file_nodekeep_v1_change_proto_init() {
 	file_nodekeep_v1_database_proto_init()
 	file_nodekeep_v1_docker_proto_init()
 	file_nodekeep_v1_email_proto_init()
+	file_nodekeep_v1_file_proto_init()
 	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_hardening_proto_init()
 	file_nodekeep_v1_job_proto_init()
@@ -4014,6 +4021,9 @@ func file_nodekeep_v1_change_proto_init() {
 		(*Change_AcceptDevice)(nil),
 		(*Change_UseDisk)(nil),
 		(*Change_RemoveDisk)(nil),
+		(*Change_AddFolder)(nil),
+		(*Change_MoveFiles)(nil),
+		(*Change_RemoveFiles)(nil),
 		(*Change_UpgradeDatabase)(nil),
 		(*Change_TestDatabaseUpgrade)(nil),
 		(*Change_SetNodeTerminal)(nil),
@@ -4026,7 +4036,7 @@ func file_nodekeep_v1_change_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_change_proto_rawDesc), len(file_nodekeep_v1_change_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   26,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

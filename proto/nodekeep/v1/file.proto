@@ -1,0 +1,245 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// FilePath is a file or a folder. The place that it is in is a volume of Docker, or a folder of the
+// node: a disk in use such as /srv/archive, /srv itself, or a folder that an app uses.
+message FilePath {
+  // The name of the volume. Empty for a folder of the node.
+  string volume = 1;
+  // Where it is in the place, such as "films/holiday.mkv". Empty for the place itself.
+  string path = 2;
+  string folder = 3;
+}
+
+message ListFilePlacesRequest {}
+
+message ListFilePlacesResponse {
+  // The disks in use by name, and at the end /srv on the system disk.
+  repeated FilePlace disks = 1;
+  repeated FileApp apps = 2;
+}
+
+message FilePlace {
+  FilePath path = 1;
+  string title = 2;
+  // How large the disk is. 0 for everything else.
+  uint64 size_bytes = 3;
+  // Why nobody can open it right now. Empty if it works.
+  string blocked = 4;
+}
+
+// FileApp is an app with the places of its files.
+message FileApp {
+  string name = 1;
+  string title = 2;
+  repeated FilePlace places = 3;
+}
+
+message ListFilesRequest {
+  FilePath folder = 1;
+  FileOrder order = 2;
+  bool descending = 3;
+  // Only names that have this text in them.
+  string search = 4;
+  // How many at most.
+  uint32 limit = 5;
+}
+
+enum FileOrder {
+  FILE_ORDER_UNSPECIFIED = 0;
+  FILE_ORDER_NAME = 1;
+  FILE_ORDER_SIZE = 2;
+  FILE_ORDER_TIME = 3;
+}
+
+message ListFilesResponse {
+  // The folders first.
+  repeated FileEntry files = 1;
+  // How many there are, also those that are left out.
+  uint32 total = 2;
+  // What the place is called, such as "Archive".
+  string title = 3;
+  // Who else uses the folder.
+  repeated FileUser users = 4;
+  // Why nobody can change something here. Empty if that is possible.
+  string locked = 5;
+  // The files that somebody has begun to add to this folder.
+  repeated Upload uploads = 6;
+  // The database that has to stop before somebody can change something. Empty if that is not the
+  // reason.
+  RunningDatabase database = 7;
+}
+
+message RunningDatabase {
+  // As the target of a stop has them.
+  string workload = 1;
+  string container = 2;
+}
+
+message FileEntry {
+  string name = 1;
+  FileKind kind = 2;
+  // 0 for a folder.
+  uint64 size_bytes = 3;
+  google.protobuf.Timestamp change_time = 4;
+  // Whether it is a short text, which show_file can show.
+  bool text = 5;
+}
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  FILE_KIND_FILE = 1;
+  FILE_KIND_FOLDER = 2;
+  // A link to somewhere else. Nodekeep never follows it.
+  FILE_KIND_LINK = 3;
+  // A device, a socket, a pipe, or something whose name is no text. Nodekeep cannot use it.
+  FILE_KIND_OTHER = 4;
+}
+
+message FileUser {
+  // For example "Films".
+  string title = 1;
+  // Whether it can only read the folder.
+  bool reads = 2;
+}
+
+message Upload {
+  string id = 1;
+  // With the folders in front of it if it comes with them.
+  string name = 2;
+  uint64 size_bytes = 3;
+  uint64 done_bytes = 4;
+}
+
+message PrepareDownloadRequest {
+  // The folder in which all of them are.
+  FilePath folder = 1;
+  repeated string names = 2;
+}
+
+message PrepareDownloadResponse {
+  // The path of the address, which works for a day, and for the same person only.
+  string address = 1;
+}
+
+message FindFilesRequest {
+  FilePath folder = 1;
+  // With the folders in front of them.
+  repeated string names = 2;
+}
+
+message FindFilesResponse {
+  repeated string names = 1;
+}
+
+message StartUploadRequest {
+  FilePath folder = 1;
+  // With the folders in front of it, which are created if they do not exist.
+  string name = 2;
+  uint64 size_bytes = 3;
+  // When the file has changed the last time.
+  google.protobuf.Timestamp change_time = 4;
+  // Whether it takes the place of a file with this name. Otherwise, it gets another name.
+  bool replace = 5;
+  // The files of a group are one entry in the history. The browser makes up the name.
+  string group = 6;
+  // Whether it is a folder that has nothing in it. All others come with their files.
+  bool empty_folder = 7;
+}
+
+message StartUploadResponse {
+  string id = 1;
+  // How much is there already.
+  uint64 offset = 2;
+  // How large a piece is. Only the last one is smaller.
+  uint32 piece_bytes = 3;
+}
+
+message WriteUploadRequest {
+  string id = 1;
+  // Where the piece belongs. If the file is not at this point, nothing changes.
+  uint64 offset = 2;
+  bytes content = 3 [debug_redact = true];
+}
+
+message WriteUploadResponse {
+  // Where the next piece belongs.
+  uint64 offset = 1;
+}
+
+message FinishUploadRequest {
+  string id = 1;
+  // The SHA-256 of the SHA-256 of each piece, one after the other.
+  bytes hash = 2;
+  // Whether it is the last file of the group.
+  bool last = 3;
+}
+
+message FinishUploadResponse {
+  // How much of the file is checked.
+  uint64 checked_bytes = 1;
+  // The name that the file has got. Only the last response has it.
+  string name = 2;
+}
+
+message CancelUploadRequest {
+  string id = 1;
+}
+
+message CancelUploadResponse {}
+
+// ChangeFile changes a file, and keeps a copy of what was there.
+message ChangeFile {
+  string volume = 1;
+  string path = 2;
+  oneof to {
+    // Folders that do not exist are created.
+    bytes content = 3 [debug_redact = true];
+    // The copy that a run has kept.
+    string copy_run_id = 4;
+    // Remove the file.
+    bool remove = 5;
+  }
+  // What the content is based on, as GetRunResult tells it. The change is refused if the file
+  // has another one by now. Empty for a content that is based on nothing.
+  string version = 6;
+  // The folder of the node that the file is in, if it is not in a volume.
+  string folder = 7;
+}
+
+// AddFolder makes a folder at a path where nothing is.
+message AddFolder {
+  FilePath folder = 1;
+}
+
+// MoveFiles moves files and folders from one folder into another one, or gives one of them another
+// name.
+message MoveFiles {
+  FilePath from = 1;
+  repeated string names = 2;
+  // The folder in which they are afterwards.
+  FilePath to = 3;
+  // The new name if it is only one. Empty if it keeps its name.
+  string name = 4;
+  // Only an undo has it.
+  MoveBack back = 5;
+}
+
+// MoveBack tells whose files a move has given to the owner of the new folder.
+message MoveBack {
+  // The names whose files get their owner back. All others have kept it.
+  repeated string given = 1;
+}
+
+// RemoveFiles deletes files, and folders with everything in them.
+message RemoveFiles {
+  FilePath from = 1;
+  repeated string names = 2;
+  // Whether to delete folders only if nothing is in them.
+  bool empty = 3;
+}

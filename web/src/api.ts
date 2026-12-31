@@ -1,7 +1,7 @@
 import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import type { MessageInitShape } from '@bufbuild/protobuf'
-import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import type { ChangeSchema } from './gen/nodekeep/v1/change_pb'
 import { Topic } from './gen/nodekeep/v1/change_pb'
@@ -13,21 +13,35 @@ let used = Date.now()
 for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(event, () => (used = Date.now()), { passive: true })
 
 let loaded: string | undefined
+let held = false
 
-/** Tells whether somebody uses the page, and loads it again after an update of Nodekeep. */
-const watch: Interceptor = (next) => async (request) => {
+/** Says whether the page has to stay as it is, because it does something that would end with it. */
+export const holdPage = (hold: boolean) => (held = hold)
+
+/** Tells whether somebody uses the page. */
+const attend: Interceptor = (next) => (request) => {
   if (Date.now() - used > attention) request.header.set('Unattended', '1')
+  return next(request)
+}
+
+/** Loads the page again after an update of Nodekeep. */
+const watch: Interceptor = (next) => async (request) => {
   const response = await next(request)
   const version = response.header.get('Nodekeep-Version') ?? undefined
   loaded ??= version
-  if (version && version !== loaded) window.location.reload()
+  if (version && version !== loaded && !held) window.location.reload()
   return response
 }
 
-const connect = (useBinaryFormat: boolean) => createClient(NodekeepService, createConnectTransport({ baseUrl: '/api', interceptors: [watch], useBinaryFormat }))
-export const api = connect(false)
+const connect = (useBinaryFormat: boolean, ...interceptors: Interceptor[]) => createClient(NodekeepService, createConnectTransport({ baseUrl: '/api', interceptors, useBinaryFormat }))
+export const api = connect(false, attend, watch)
 /** For whole files, which are a third larger as JSON. */
-export const files = connect(true)
+export const files = connect(true, attend, watch)
+/**
+ * For files that somebody adds. That can take hours in which nobody touches the page, and the
+ * session must not end meanwhile.
+ */
+export const uploading = connect(true)
 
 /** One thing to change on the node, as the contract describes it. */
 export type Change = NonNullable<MessageInitShape<typeof ChangeSchema>['change']>
@@ -56,6 +70,8 @@ interface CallOptions {
   /** How often to load the data anyway, in seconds. */
   every?: number
   enabled?: boolean
+  /** Shows what was there for the key before until the new data comes. */
+  keep?: boolean
 }
 
 /** Loads data, and keeps it current. The key names the call and its arguments. */
@@ -64,6 +80,7 @@ export function useCall<T>(key: unknown[], call: (signal: AbortSignal) => Promis
     queryKey: key,
     queryFn: ({ signal }) => call(signal),
     enabled: options.enabled ?? true,
+    placeholderData: options.keep ? keepPreviousData : undefined,
     refetchInterval: options.every ? options.every * 1000 : false,
     meta: { topics: options.topics ?? [] },
   })

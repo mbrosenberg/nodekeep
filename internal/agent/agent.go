@@ -39,6 +39,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
+	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 	"github.com/mbrosenberg/nodekeep/internal/lifecycle"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -146,6 +147,7 @@ type service struct {
 	diskWatch diskWatch
 	appSizes  appSizes
 	relay     relayState
+	uploads   uploads
 }
 
 // Server answers calls.
@@ -188,6 +190,8 @@ type Server struct {
 	ForgetRecordings func(context.Context) error
 	// HoldEmail lets apps hand their emails to Nodekeep while one of them may.
 	HoldEmail func(context.Context) error
+	// CleanFiles removes what somebody has begun to add or to move, and not finished.
+	CleanFiles func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -226,13 +230,14 @@ func NewServer(opts Options) *Server {
 	mux.Handle(path, s.authorize(handler))
 	path, handler = nodekeepv1connect.NewGatewayServiceHandler(s, options)
 	mux.Handle(path, s.authorize(handler))
+	mux.Handle("GET "+agentclient.DownloadPath+"{ticket}", s.authorize(http.HandlerFunc(s.download)))
 
 	srv := lifecycle.NewServer(mux)
 	srv.ConnContext = ConnContext
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

@@ -50,27 +50,6 @@ message GetVolumeSizesResponse {
   map<string, uint64> sizes = 1;
 }
 
-message ListVolumeFilesRequest {
-  string volume = 1;
-  // Path of a folder in the volume. Empty for the volume itself.
-  string path = 2;
-}
-
-message ListVolumeFilesResponse {
-  // The folders first. Large folders are cut off.
-  repeated VolumeFile files = 1;
-  bool more = 2;
-  // Names of the containers that use the volume.
-  repeated string containers = 3;
-}
-
-message VolumeFile {
-  string name = 1;
-  bool folder = 2;
-  uint64 size_bytes = 3;
-  google.protobuf.Timestamp change_time = 4;
-}
-
 // RemoveImage removes an image that no container uses.
 message RemoveImage {
   string id = 1;
@@ -84,21 +63,4 @@ message RemoveVolume {
 // RemoveContainer removes a container that Nodekeep does not manage.
 message RemoveContainer {
   string name = 1;
-}
-
-// ChangeFile changes a file of a volume, and keeps a copy of what was there.
-message ChangeFile {
-  string volume = 1;
-  string path = 2;
-  oneof to {
-    // Folders that do not exist are created.
-    bytes content = 3 [debug_redact = true];
-    // The copy that a run has kept.
-    string copy_run_id = 4;
-    // Remove the file.
-    bool remove = 5;
-  }
-  // What the content is based on, as GetRunResult tells it. The change is refused if the file
-  // has another one by now. Empty for a content that is based on nothing.
-  string version = 6;
 }

@@ -315,7 +315,7 @@ func (s *service) blocksOf(ctx context.Context, containers []docker.Container, a
 			if trouble != nil {
 				blocks[id] = &docker.Block{Disk: "the disk " + name + ", which " + trouble.state, Advice: trouble.advice}
 			} else if links := s.linksOf(id, users, map[string]usedDisk{name: used[name]}); len(links) > 0 {
-				blocks[id] = &docker.Block{Link: links[0], Advice: "That is not on the disk. Remove the link on the node, or choose the other folder in compose.yaml."}
+				blocks[id] = &docker.Block{Link: links[0], Advice: "That is not on the disk. Remove the link under Files, or choose the other folder in compose.yaml."}
 			}
 			waits[id] = blocks[id] != nil && slices.Contains(fact.Containers, user.container.Name)
 		}
