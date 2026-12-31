@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api, follow, messageOf, queries } from '../api'
 import { type CrashReport, LogLevel, type Run, type RunLogLine, type RunStep, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
-import { clockWithSeconds, dayInText, duration, nameOf } from '../ui/format'
+import { clockWithSeconds, duration, nameOf, nearDay } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
 import { LazyTerminal } from '../ui/lazy-terminal'
@@ -193,7 +193,7 @@ export function RunPage() {
       }
     >
       {run.keptUntil && (
-        <Note tone="calm" title={`Removed. Kept until ${dayInText(run.keptUntil)}.`} action={<ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />} />
+        <Note tone="calm" title={`Removed. Kept until ${nearDay(run.keptUntil)}.`} action={<ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: id } }} />} />
       )}
       {run.trial && <Question run={id} trial={run.trial} />}
       {run.hasResult && <Result run={id} running={running} />}

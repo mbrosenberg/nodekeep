@@ -1,7 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import type { FormEvent } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
-import { dayInText } from '../ui/format'
+import { nearDay } from '../ui/format'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
@@ -30,7 +30,7 @@ export function PeoplePage() {
 }
 
 function StateOf({ person }: { person: Person }) {
-  if (person.keptUntil) return <span className="text-muted">Removed. Kept until {dayInText(person.keptUntil)}</span>
+  if (person.keptUntil) return <span className="text-muted">Removed. Kept until {nearDay(person.keptUntil)}</span>
   if (person.blocked) return <Status tone="critical">blocked</Status>
   return person.passkeys.length > 0 ? <Status tone="good">active</Status> : <Status tone="medium">no passkey yet</Status>
 }
@@ -58,8 +58,8 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
             </>
           ),
         },
-        { title: 'Groups', cell: (person) => titlesOf(person.groups, groups) || <span className="text-muted">none</span> },
-        { title: 'Passkeys', wide: true, cell: (person) => person.passkeys.length },
+        { title: 'Groups', cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-muted' : ''}>{titlesOf(person.groups, groups) || 'none'}</span> },
+        { title: 'Passkeys', wide: true, cell: (person) => !person.keptUntil && person.passkeys.length },
         { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status tone="high">new device</Status> : <StateOf person={person} />) },
         {
           title: '',

@@ -77,8 +77,8 @@ test('moves a database to a newer version, and back', async ({ page }) => {
 
   await page.goto(run)
   await page.getByRole('button', { name: 'Undo' }).click()
-  await expect(page.getByRole('dialog')).toContainText('All that Ledger has saved since then is lost.')
   await ended(page, 'Undo: Update ledger-db to PostgreSQL 19.0')
+  await expect(page.getByText('What Ledger has saved since then is not in it.')).toBeVisible()
   await page.goto('/apps/ledger')
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toBeVisible()
 
