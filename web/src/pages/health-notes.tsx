@@ -2,7 +2,7 @@ import { type HealthProblem, HealthProblemKind } from '../gen/nodekeep/v1/node_p
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { Note } from '../ui/parts'
 import { looks } from './health'
-import { powerOfService } from './offers'
+import { ServicePower } from './service-power'
 import { useBackups } from './use-backups'
 import { useHealth } from './use-health'
 import { useServices } from './use-node'
@@ -50,7 +50,7 @@ function ServiceHelp({ name }: { name: string }) {
   const service = useServices().data?.services.find((service) => service.name === name)
   return (
     <>
-      {service && powerOfService(service).map(({ word, change }) => <ChangeButton key={word} word={word} subject={name} change={change} />)}
+      {service && <ServicePower service={service} />}
       <ButtonLink word="Show" label={`Show ${name}`} to="/nodes/services/$name" params={{ name }} />
     </>
   )
