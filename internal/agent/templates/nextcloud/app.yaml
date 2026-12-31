@@ -6,6 +6,7 @@ app_signs_in: true
 callbacks: [/apps/user_oidc/code]
 limits: The first start takes a few minutes.
 first: To manage it, sign in there as admin. The password is the secret ADMIN_PASSWORD of the app.
+postgres: 18
 email:
   text: News about shared files, reminders for appointments, and links for a new password.
   variables:

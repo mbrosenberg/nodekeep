@@ -3,6 +3,7 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/database.proto";
 import "nodekeep/v1/route.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -24,6 +25,8 @@ message App {
   SignOn sign_on = 8;
   // Absent if the Compose file in the repository is still the one that the app comes from.
   SourceChange source_change = 9;
+  // Its databases whose data Nodekeep can move to a newer version.
+  repeated AppDatabase databases = 10;
 }
 
 // SourceChange is a newer Compose file in the repository of an app.

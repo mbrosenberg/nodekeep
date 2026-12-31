@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -247,6 +248,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	if err != nil {
 		return nil, err
 	}
+	containers = slices.DeleteFunc(containers, postgres.Owns)
 	apps, services, _, err := s.group(ctx, containers)
 	if err != nil {
 		return nil, err
@@ -757,6 +759,7 @@ func (t *target) proto() *nodekeepv1.ScanTarget {
 	}
 	if t.canUpdate() {
 		result.VersionCheck = t.versions.proto(t.image)
+		result.VersionCheck.DatabaseOffers = t.databaseOffers()
 	}
 	return result
 }

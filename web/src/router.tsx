@@ -13,6 +13,7 @@ import { BlockedPage, FirewallPage, FirewallRulePage } from './pages/firewall'
 import { HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
+import { DatabasePage } from './pages/database'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { EmailPage } from './pages/email'
@@ -62,6 +63,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/connections', component: AppConnectionsPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/database', component: DatabasePage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) ?? '' }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),

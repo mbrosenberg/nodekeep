@@ -244,7 +244,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 			}
 			NetworkMode string `json:"network_mode"`
 			Memory      string `json:"mem_limit"`
-			Volumes     []struct{ Type, Source string }
+			Volumes     []struct{ Type, Source, Target string }
 			Ports       []struct {
 				Target    int
 				Published string
@@ -258,7 +258,7 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		}
 		container := &Container{
 			Name: service.Container, Image: service.Image, Project: project, Service: name, Labels: service.Labels, Environment: service.Environment,
-			HostNetwork: service.NetworkMode == "host", Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, devices: map[string]string{}, config: string(config),
+			HostNetwork: service.NetworkMode == "host", Memory: 64 << 20, Broken: strings.Contains(service.Image, "broken"), Ports: map[string]string{}, drivers: map[string]string{}, devices: map[string]string{}, targets: map[string]string{}, config: string(config),
 		}
 		if other, shared := strings.CutPrefix(service.NetworkMode, "service:"); shared {
 			container.config += string(file.Services[other]) // Compose creates both again.
@@ -277,10 +277,13 @@ func (h *Host) resolve(ctx context.Context, c command.Command, project string) (
 		for _, volume := range service.Volumes {
 			if volume.Type == "bind" {
 				container.folders = append(container.folders, volume.Source)
+				container.targets[volume.Source] = volume.Target
 			}
 			if volume.Type == "volume" {
-				container.Volumes = append(container.Volumes, file.Volumes[volume.Source].Name)
-				container.devices[file.Volumes[volume.Source].Name] = file.Volumes[volume.Source].Options["device"]
+				name := file.Volumes[volume.Source].Name
+				container.Volumes = append(container.Volumes, name)
+				container.devices[name] = file.Volumes[volume.Source].Options["device"]
+				container.targets[name] = volume.Target
 			}
 		}
 		slices.Sort(container.Networks)

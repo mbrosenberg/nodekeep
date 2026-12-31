@@ -32,12 +32,35 @@ type Service struct {
 	Published []string
 	// NetworkMode is empty for a container with networks of its own. "host" is that of the node.
 	NetworkMode string
+	// Mounts are the volumes and folders that it sees.
+	Mounts []Mount
 
 	networks    []string
 	restart     bool
 	logging     bool
 	dns         bool // whether it asks DNS servers of its own
 	environment map[string]string
+}
+
+// Mount is a volume or a folder of the node in a container.
+type Mount struct {
+	// Target is where the container sees it.
+	Target string
+	// Volume is what the file calls the volume. It is empty for a folder.
+	Volume string
+	// Part tells that it is not all of the volume.
+	Part bool
+}
+
+// Mount returns the one in which a folder of the container is, or nil.
+func (s Service) Mount(folder string) *Mount {
+	var found *Mount
+	for i, mount := range s.Mounts {
+		if host.Within(folder, mount.Target) && (found == nil || len(mount.Target) > len(found.Target)) {
+			found = &s.Mounts[i]
+		}
+	}
+	return found
 }
 
 // Joins reports whether the container can be in a network of its own. One that uses the
@@ -163,7 +186,11 @@ type resolved struct {
 		Volumes []struct {
 			Type     string `json:"type"`
 			Source   string `json:"source"`
+			Target   string `json:"target"`
 			ReadOnly bool   `json:"read_only"`
+			Volume   struct {
+				Subpath string `json:"subpath"`
+			} `json:"volume"`
 		} `json:"volumes"`
 		Privileged  bool              `json:"privileged"`
 		CapAdd      []string          `json:"cap_add"`
@@ -437,6 +464,13 @@ func define(app string, data []byte, dir string, protected []string, backups []B
 					folder = filepath.Join(dir, folder)
 				}
 				folders = []string{filepath.Clean(folder)}
+			}
+			seen := Mount{Target: filepath.Clean(volume.Target), Part: volume.Volume.Subpath != ""}
+			if volume.Type == "volume" {
+				seen.Volume = volume.Source
+			}
+			if volume.Source != "" {
+				service.Mounts = append(service.Mounts, seen)
 			}
 			if volume.Type == "volume" && volume.Source != "" {
 				source := file.Volumes[volume.Source]

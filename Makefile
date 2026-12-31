@@ -58,6 +58,11 @@ test: ## Run Go tests with the race detector
 test-templates: ## Check that the images of the known apps exist for each kind of node
 	go test -count=1 -tags network -run TestTemplateImages -v ./internal/agent/apps
 
+# Needs Docker, and downloads images of PostgreSQL, so it is not a part of verify.
+.PHONY: test-databases
+test-databases: ## Move data between the real images of PostgreSQL
+	go test -count=1 -tags databases -run TestReal -v ./internal/agent/postgres
+
 # Needs Docker, and for SYSTEM=vm also QEMU and cloud-localds. It is not a part of verify.
 SYSTEM ?= container
 .PHONY: test-system

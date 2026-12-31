@@ -219,16 +219,36 @@ func (a *Apps) Define(ctx context.Context, name, text string, values map[string]
 }
 
 func (a *Apps) describe(ctx context.Context, name, text string, values map[string]string) (*File, Definition, error) {
-	file, err := Parse(text)
-	if err == nil {
-		err = file.check()
-	}
+	file, data, err := a.resolve(ctx, name, text, values)
 	if err != nil {
 		return nil, Definition{}, err
 	}
 	waiting, err := file.waiting(values)
 	if err != nil {
 		return nil, Definition{}, err
+	}
+	backups, err := a.backups(ctx)
+	if err != nil {
+		return nil, Definition{}, err
+	}
+	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), waiting, nil)
+	return file, definition, err
+}
+
+// Resolve returns what Compose makes of a file, in JSON. It contains secrets, and paths from the
+// folder of the app.
+func (a *Apps) Resolve(ctx context.Context, name, text string, values map[string]string) ([]byte, error) {
+	_, data, err := a.resolve(ctx, name, text, values)
+	return data, err
+}
+
+func (a *Apps) resolve(ctx context.Context, name, text string, values map[string]string) (*File, []byte, error) {
+	file, err := Parse(text)
+	if err == nil {
+		err = file.check()
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	filled := map[string]string{}
 	for _, item := range file.References() {
@@ -239,15 +259,7 @@ func (a *Apps) describe(ctx context.Context, name, text string, values map[strin
 		}
 	}
 	data, err := a.resolved.of(ctx, a.Compose, compose.Stack{Name: name, Files: map[string]string{compose.FileName: text}, Values: filled})
-	if err != nil {
-		return nil, Definition{}, err
-	}
-	backups, err := a.backups(ctx)
-	if err != nil {
-		return nil, Definition{}, err
-	}
-	definition, err := define(name, data, a.Compose.Path(name), a.Platform.Protected(), backups, a.local(ctx), waiting, nil)
-	return file, definition, err
+	return file, data, err
 }
 
 func (a *Apps) backups(ctx context.Context) ([]BackupFolder, error) {

@@ -53,11 +53,11 @@ type Container struct {
 	refused string // why the engine did not start it
 	stuck   bool   // it does not stop
 	started time.Time
-	stopped time.Time // by somebody
-	cpu     uint64
+	stopped time.Time         // by somebody
 	lines   []string          // of its log, with the time in front
 	config  string            // from which it was made
 	drivers map[string]string // of its networks, by their name
+	targets map[string]string // where it has its volumes and folders
 }
 
 // maxPiece is how much of a line the engine keeps in one entry of the log.
@@ -65,6 +65,9 @@ const maxPiece = 16 << 10
 
 // created counts the containers, because no two have the same ID.
 var created atomic.Int64
+
+// begun is when the containers began to use the processor.
+var begun = time.Now()
 
 // ID returns the ID of the container, which a new name does not change.
 func (c *Container) ID() string { return cmp.Or(c.id, identifier(c.Name)) }
@@ -176,7 +179,7 @@ type Engine struct {
 	Volumes  string
 	networks map[string]bool   // whether it is internal, by name
 	drivers  map[string]string // of a network, if it is not a bridge
-	execs    map[string]string // the container by the ID
+	execs    map[string]program
 	// brokenDumps tells that no database can write what it has as SQL.
 	brokenDumps bool
 	// busy tells that the engine has no time to answer.
@@ -184,7 +187,8 @@ type Engine struct {
 	// failures are how containers fail, by the name of their image.
 	failures map[string]Failure
 	// checks is what the health check of each broken container says.
-	checks string
+	checks    string
+	databases databases
 }
 
 // Failure is how all containers with an image fail that start from now on.
@@ -225,7 +229,7 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, execs: map[string]string{}, failures: map[string]Failure{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, execs: map[string]program{}, databases: databases{rows: map[string]int{}, refusals: map[string]string{}, bytes: 640 << 20}, failures: map[string]Failure{
 		"ghcr.io/example/photos:2.6.0": {
 			Needs: "PHOTOS_SECRET_KEY",
 			Says:  []string{"photos 2.6.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
@@ -251,6 +255,8 @@ func NewEngine(volumes string) *Engine {
 	e.Containers[5].log("GET /albums 200 in 12 ms")
 	e.Containers[5].log("ERROR cannot read the preview of album 7")
 	e.Containers[2].remember(20 * 24 * time.Hour)
+	e.Containers[5].Volumes = nil // Its data is in the database.
+	e.Containers[6].targets = map[string]string{"photos_data": "/var/lib/postgresql"}
 	return e
 }
 
@@ -515,7 +521,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if options.Tty {
 			e.terminal(w, parts[1])
 		} else {
-			e.dump(w)
+			e.run(w, parts[1])
 		}
 		return
 	}
@@ -563,11 +569,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
-		code := 0
-		if e.brokenDumps {
-			code = 1
-		}
-		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false, "ExitCode": code})
+		respond(w, http.StatusOK, map[string]any{"ID": parts[1], "Running": false, "ExitCode": e.execs[parts[1]].code})
 	case parts[0] == "exec" && parts[2] == "resize":
 		w.WriteHeader(http.StatusOK)
 	case parts[0] == "containers" && parts[1] == "json":
@@ -837,7 +839,10 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 		}
 		mounts := []map[string]any{}
 		for _, volume := range c.Volumes {
-			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": "/data", "RW": true})
+			mounts = append(mounts, map[string]any{"Type": "volume", "Name": volume, "Source": e.Folder(volume), "Destination": cmp.Or(c.targets[volume], "/data"), "RW": true})
+		}
+		for _, folder := range c.folders {
+			mounts = append(mounts, map[string]any{"Type": "bind", "Source": folder, "Destination": cmp.Or(c.targets[folder], folder), "RW": true})
 		}
 		checks := []map[string]any{}
 		if c.Broken && e.checks != "" {
@@ -852,15 +857,18 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			"NetworkSettings": map[string]any{"Networks": networks},
 		})
 	case "stats":
-		c.cpu += c.Memory
+		// The time decides how much of the processor it has used, so that each two answers fit together.
+		now := time.Now()
 		respond(w, http.StatusOK, map[string]any{
-			"read":         time.Now(),
+			"read":         now,
 			"memory_stats": map[string]any{"usage": c.Memory, "limit": c.Limit},
-			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": c.cpu}},
+			"cpu_stats":    map[string]any{"cpu_usage": map[string]any{"total_usage": uint64(float64(c.Memory) * now.Sub(begun).Seconds())}},
 		})
 	case "exec":
 		id := identifier(fmt.Sprintf("exec-%d", len(e.execs)+1))
-		e.execs[id] = c.Name
+		var options struct{ Cmd []string }
+		_ = json.NewDecoder(r.Body).Decode(&options)
+		e.execs[id] = program{container: c.Name, script: strings.TrimPrefix(strings.Join(options.Cmd, " "), "/bin/sh -c ")}
 		respond(w, http.StatusCreated, map[string]string{"Id": id})
 	case "rename":
 		c.Name = r.URL.Query().Get("name")
@@ -948,17 +956,6 @@ func (e *Engine) logs(w http.ResponseWriter, r *http.Request, name string) {
 	}
 }
 
-// dump answers like a database that writes what it has as SQL, in the frames of Docker.
-func (e *Engine) dump(w http.ResponseWriter) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	stream, text := byte(1), "CREATE TABLE albums (title text);\n"
-	if e.brokenDumps {
-		stream, text = 2, "the password is wrong\n"
-	}
-	_, _ = w.Write(append(binary.BigEndian.AppendUint32([]byte{stream, 0, 0, 0}, uint32(len(text))), text...)) //nolint:gosec // Short.
-}
-
 // BreakDumps lets no database write what it has as SQL.
 func (e *Engine) BreakDumps() {
 	e.mu.Lock()
@@ -991,7 +988,8 @@ func (e *Engine) Join(container, other string) {
 // terminal is a shell that knows exit, and repeats everything else.
 func (e *Engine) terminal(w http.ResponseWriter, id string) {
 	e.mu.Lock()
-	name, ok := e.execs[id]
+	exec, ok := e.execs[id]
+	name := exec.container
 	e.mu.Unlock()
 	if !ok {
 		http.Error(w, `{"message":"No such exec instance"}`, http.StatusNotFound)

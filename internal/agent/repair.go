@@ -228,7 +228,7 @@ func (s *service) registerRepairs() {
 			scope.Locks = append(scope.Locks, volumeLock(part))
 		}
 		// Without anything to go back to, the repair only starts it, and others can do that too.
-		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || repair.Email != nil || len(repair.GetDatabases()) > 0
+		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || repair.Email != nil || repair.GetNewVolume() != "" || len(repair.GetDatabases()) > 0
 		return scope
 	})
 }
@@ -384,6 +384,21 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 		}), Do: func(ctx context.Context, run *change.Run) error {
 			return s.startOld(ctx, user, run, repair)
 		}})
+	}
+	if volume := repair.GetNewVolume(); volume != "" {
+		used, err := s.usedMeanwhile(ctx, usersOf(volume, containers))
+		if err != nil {
+			return err
+		}
+		if used { // Then it has data that is nowhere else.
+			plan.Warnings = append(plan.Warnings, "The volume "+volume+" has what "+app.Title+" has saved since the interruption. It stays, but the app does not use it any more.")
+		} else {
+			plan.Locks, plan.Topics = append(plan.Locks, databaseLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
+			rest := repairChange(proto.CloneOf(repair))
+			plan.Steps = append(plan.Steps, change.Step{Title: "Remove what the update of its database has left", Do: func(ctx context.Context, _ *change.Run) error {
+				return s.removeHalfDatabase(ctx, volume)
+			}, Guard: func(context.Context) (*nodekeepv1.Change, error) { return rest, nil }})
+		}
 	}
 	if len(plan.Steps) == 0 {
 		return change.ErrNothing

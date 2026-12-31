@@ -495,6 +495,9 @@ type RepairWorkload struct {
 	// The version of what it may connect to outside to go back to, if the run has saved another
 	// one. Zero means everything.
 	Outgoing *int32 `protobuf:"varint,18,opt,name=outgoing,proto3,oneof" json:"outgoing,omitempty"`
+	// The volume that the run fills with the data of a database for a newer version. It goes, unless
+	// the app uses it.
+	NewVolume string `protobuf:"bytes,19,opt,name=new_volume,json=newVolume,proto3" json:"new_volume,omitempty"`
 	// The version of whether it may send emails to go back to, if the run has saved another one.
 	// Zero means that it may not.
 	Email         *int32 `protobuf:"varint,20,opt,name=email,proto3,oneof" json:"email,omitempty"`
@@ -658,6 +661,13 @@ func (x *RepairWorkload) GetOutgoing() int32 {
 	return 0
 }
 
+func (x *RepairWorkload) GetNewVolume() string {
+	if x != nil {
+		return x.NewVolume
+	}
+	return ""
+}
+
 func (x *RepairWorkload) GetEmail() int32 {
 	if x != nil && x.Email != nil {
 		return *x.Email
@@ -817,7 +827,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\tnext_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\x12\x1e\n" +
 	"\n" +
 	"incomplete\x18\x05 \x01(\bR\n" +
-	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\x81\x05\n" +
+	"incompleteJ\x04\b\x01\x10\x02R\x06run_id\"\xa0\x05\n" +
 	"\x0eRepairWorkload\x12\x1a\n" +
 	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x16\n" +
 	"\x06create\x18\x02 \x01(\bR\x06create\x12\x18\n" +
@@ -839,7 +849,9 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x06access\x18\x10 \x01(\x05H\x03R\x06access\x88\x01\x01\x12\x1f\n" +
 	"\vnew_secrets\x18\x11 \x03(\tR\n" +
 	"newSecrets\x12\x1f\n" +
-	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x19\n" +
+	"\boutgoing\x18\x12 \x01(\x05H\x04R\boutgoing\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"new_volume\x18\x13 \x01(\tR\tnewVolume\x12\x19\n" +
 	"\x05email\x18\x14 \x01(\x05H\x05R\x05email\x88\x01\x01B\n" +
 	"\n" +
 	"\b_secretsB\n" +

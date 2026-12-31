@@ -15,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -27,6 +28,7 @@ const factStopped = "stopped"
 type workload struct {
 	name, title string
 	service     *platform.Service // nil for an app
+	template    string            // from which somebody has added the app, or empty
 	containers  []docker.Container
 	// silent says why an address of it does not answer.
 	silent string
@@ -107,6 +109,9 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	}
 	projects := map[string][]docker.Container{}
 	for _, container := range containers {
+		if postgres.Owns(container) { // It is there only while Nodekeep moves data.
+			continue
+		}
 		_, isApp := known[container.Stack]
 		if _, isService := platform.Find(container.Stack); !isApp && !isService {
 			unmanaged = append(unmanaged, container)
@@ -120,7 +125,7 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name)})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
+		apps = append(apps, workload{name: name, title: app.Title, template: app.Template, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil

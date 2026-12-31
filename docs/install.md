@@ -94,11 +94,7 @@ The page of an app shows its last backup, and whether a test could restore it. T
 
 If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
 
-Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to move to another major version of the database, or to another server. Download it, start the new database without data, and let it read the file:
-
-```bash
-docker exec -i shop-db psql --username=shop postgres < shop-db.sql
-```
+Of PostgreSQL, MariaDB, and MySQL, a backup also has a file with everything as SQL. You need it only to take the data to another server: download it, and read it into a database there with the tools of that database. Nodekeep restores the files of the database, and does not read this one. For a newer major version of PostgreSQL, you do not need it either: [Nodekeep moves the data](apps.md#a-newer-major-version-of-a-database).
 
 If you want nobody who breaks into the node to be able to delete the backups, use a [REST server of restic](https://github.com/restic/rest-server) with `--append-only`. It keeps all backups, so make space there from time to time.
 

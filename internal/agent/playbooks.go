@@ -442,37 +442,46 @@ func (s *service) planSetAppVersion(ctx context.Context, user store.User, c *nod
 	if err != nil {
 		return nil, fault.Newf("%q is not a version.", version)
 	}
-	newer := newerImage{Image: reference.With(version)}
-	if newer.Digest, err = s.Apps.Registry.Digest(ctx, wanted); err != nil {
-		return nil, err
-	}
-	if _, err := s.Apps.Registry.Config(ctx, wanted); err != nil { // It can be for another processor.
-		return nil, err
-	}
-	targets, err := s.scanTargets(ctx)
+	pin, warnings, err := s.trusted(ctx, name, image, wanted)
 	if err != nil {
 		return nil, err
 	}
-	var warnings []string
-	for _, target := range targets {
-		if target.image != image || !target.belongsTo(name) {
-			continue
-		}
-		doubt, err := s.doubt(ctx, target, newer, false)
-		if doubt != "" {
-			return nil, fault.New(doubt)
-		}
-		if err != nil {
-			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
-		}
-	}
-	plan, err := s.planImages(ctx, user, name, []imageChange{{from: image, to: newer.Image, pin: platform.Pin{Digest: newer.Digest}}})
+	plan, err := s.planImages(ctx, user, name, []imageChange{{from: image, to: reference.With(version), pin: pin}})
 	if err != nil {
 		return nil, err
 	}
 	plan.Warnings = append(plan.Warnings, warnings...)
 	plan.Title = "Update " + title + " to " + version
 	return plan, nil
+}
+
+// trusted returns the pin of an image that somebody has chosen in place of the one that an app has. It
+// fails if the image is for another processor, or may be from somebody else than the one before.
+func (s *service) trusted(ctx context.Context, name, before string, wanted registry.Reference) (pin platform.Pin, warnings []string, err error) {
+	digest, err := s.Apps.Registry.Digest(ctx, wanted)
+	if err != nil {
+		return pin, nil, err
+	}
+	if _, err := s.Apps.Registry.Config(ctx, wanted); err != nil {
+		return pin, nil, err
+	}
+	targets, err := s.scanTargets(ctx)
+	if err != nil {
+		return pin, nil, err
+	}
+	for _, target := range targets {
+		if target.image != before || !target.belongsTo(name) {
+			continue
+		}
+		doubt, err := s.doubt(ctx, target, newerImage{Image: wanted.With(wanted.Tag), Digest: digest}, false)
+		if doubt != "" {
+			return pin, nil, fault.New(doubt)
+		}
+		if err != nil {
+			warnings = append(warnings, "Nodekeep cannot find out who has signed "+target.image+": "+err.Error())
+		}
+	}
+	return platform.Pin{Digest: digest}, warnings, nil
 }
 
 // imagesOf returns the title of an app or a service of the platform, and its images. only is

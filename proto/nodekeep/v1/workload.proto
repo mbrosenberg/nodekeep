@@ -104,6 +104,9 @@ message RepairWorkload {
   // The version of what it may connect to outside to go back to, if the run has saved another
   // one. Zero means everything.
   optional int32 outgoing = 18;
+  // The volume that the run fills with the data of a database for a newer version. It goes, unless
+  // the app uses it.
+  string new_volume = 19;
   // The version of whether it may send emails to go back to, if the run has saved another one.
   // Zero means that it may not.
   optional int32 email = 20;

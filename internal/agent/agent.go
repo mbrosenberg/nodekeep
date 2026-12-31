@@ -32,6 +32,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/names"
 	"github.com/mbrosenberg/nodekeep/internal/agent/outgoing"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/signature"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -63,12 +64,14 @@ type Options struct {
 	Apps     *apps.Apps
 	Metrics  *metrics.Recorder
 	Backups  *backup.Backups
-	Messages *messages.Messenger
-	Updater  *update.Updater
-	Scanner  *scan.Scanner
-	Signed   *signature.Checker
-	Packages debian.Packages
-	Firewall *firewall.Firewall
+	// Databases moves the data of a PostgreSQL to a newer version.
+	Databases *postgres.Mover
+	Messages  *messages.Messenger
+	Updater   *update.Updater
+	Scanner   *scan.Scanner
+	Signed    *signature.Checker
+	Packages  debian.Packages
+	Firewall  *firewall.Firewall
 	// Names and Outgoing are for what apps connect to.
 	Names    *names.Names
 	Outgoing *outgoing.Log
