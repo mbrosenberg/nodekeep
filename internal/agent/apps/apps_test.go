@@ -326,6 +326,14 @@ volumes:
 	}
 }
 
+// TestImages checks that an image behind an anchor has its own name, and not that of the anchor.
+func TestImages(t *testing.T) {
+	file := parse(t, "x-image: &img 'example/web:1.0'\nx-base: &base {image: *img}\nservices: {web: {image: *img}, worker: {<<: *base}, db: {image: 'postgres:18.1'}, own: {build: .}}")
+	if got := file.Images(); !slices.Equal(got, []string{"example/web:1.0", "postgres:18.1"}) {
+		t.Errorf("Images() = %q", got)
+	}
+}
+
 func TestReplaceImage(t *testing.T) {
 	const compose = `# My app
 x-base: &base

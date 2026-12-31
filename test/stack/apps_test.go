@@ -447,6 +447,20 @@ func TestChangeAnApp(t *testing.T) {
 	}
 }
 
+// TestNewVersionBehindAnAnchor changes an image that the services only refer to. The plan has the
+// same steps as for one that they name.
+func TestNewVersionBehindAnAnchor(t *testing.T) {
+	_, b := admin(t)
+	edit := func(image string) *nodekeepv1.Change {
+		file := "x-image: &img ghcr.io/example/recipes:" + image + "\nservices: {web: {image: *img, mem_limit: 256m}}\n"
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "recipes", Compose: file}}}
+	}
+	b.must(edit("1.9.2"))
+	if plan := b.plan(edit("1.9.3")); !slices.Contains(plan.GetSteps(), "Download the images") {
+		t.Errorf("the plan has the steps %q", plan.GetSteps())
+	}
+}
+
 func setSecret(path, name, value string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: path, Values: []*nodekeepv1.SecretValue{{Name: name, Value: value}}}}}
 }
