@@ -198,8 +198,8 @@ func TestKnownKeys(t *testing.T) {
 		return nil
 	}
 	if describe(allKeys) != nil {
-		// Older versions of Compose do not have these two, but all others.
-		newer := regexp.MustCompile(`(?m)^    (pre_start|umask): .*\n`)
+		// Older versions of Compose do not have these, but all others.
+		newer := regexp.MustCompile(`(?m)^(jobs|    pre_start|    umask): .*\n`)
 		if err := describe(newer.ReplaceAllString(allKeys, "")); err != nil {
 			t.Errorf("Compose does not know this file: %v", err)
 		}
