@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,9 +26,11 @@ type strained struct {
 
 func newStrained(t *testing.T) *strained {
 	root := t.TempDir()
-	return &strained{t, &service{Options: Options{
+	n := &strained{t, &service{Options: Options{
 		System: &system.System{Root: root}, Host: host.At(root), HoldTime: 3 * time.Minute, StrainTime: 10 * time.Minute,
 	}}, root, time.Now()}
+	n.health.recall(&lastLook{})
+	return n
 }
 
 func (n *strained) write(name, content string) {
@@ -38,24 +41,24 @@ func (n *strained) write(name, content string) {
 	}
 }
 
-// after looks at the node again after a while. told are the keys that the user knows.
-func (n *strained) after(pause time.Duration, look func(*look), told ...string) *ailment {
+// after looks at the node again after a while.
+func (n *strained) after(pause time.Duration, look func(*look)) *ailment {
 	n.now = n.now.Add(pause)
-	l := lookOf(&n.health, n.now, told...)
+	l := newLook(&n.health, n.now)
 	look(&l)
-	n.health.ailments, n.health.good, n.health.unsure = l.found, l.good, l.unsure
+	l.end()
+	n.health.last = n.health.toRemember(n.now, n.HoldTime)
 	if len(l.found) == 0 {
 		return nil
 	}
 	return &l.found[0]
 }
 
-func lookOf(h *health, now time.Time, told ...string) look {
-	known := map[string]lasting{}
-	for _, key := range told {
-		known[key] = lasting{}
-	}
-	return newLook(h, now, known)
+// restart ends the agent, and starts it again.
+func (n *strained) restart() {
+	last := n.health.last
+	n.health = health{}
+	n.health.recall(last)
 }
 
 func TestHeat(t *testing.T) {
@@ -64,11 +67,8 @@ func TestHeat(t *testing.T) {
 		n.write("sys/class/thermal/thermal_zone0/type", "cpu-thermal")
 		n.write("sys/class/thermal/thermal_zone0/temp", fmt.Sprint(value*1000))
 	}
-	heat := func(l *look) {
-		if err := n.lookAtHeat(l); err != nil {
-			t.Error(err)
-		}
-	}
+	throttled := false
+	heat := func(l *look) { n.lookAtHeat(l, throttled) }
 	degrees(85)
 	began := n.now
 	if n.after(0, heat) != nil || n.after(9*time.Minute, heat) != nil {
@@ -92,25 +92,28 @@ func TestHeat(t *testing.T) {
 	if n.after(time.Minute, heat) == nil {
 		t.Error("it is over although the node is hardly cooler")
 	}
+	n.restart()
+	if n.after(time.Minute, heat) == nil {
+		t.Error("the restart of the agent has cooled the node")
+	}
 	degrees(70)
 	if found := n.after(time.Minute, heat); found != nil || !n.health.good[keyHeat] {
 		t.Errorf("a cool node: %+v", found)
 	}
 
-	// After a restart, the agent knows only what it has told.
-	n.health = health{}
+	// Then it takes as long as the first time.
 	degrees(77)
-	if n.after(0, heat, keyHeat) == nil {
-		t.Error("the restart of the agent has cooled the node")
+	if n.after(time.Hour, heat) != nil {
+		t.Error("a node that was hot once is hot sooner")
 	}
 
 	// A processor can be slower although it says nothing about its temperature.
-	n = newStrained(t)
-	n.write("sys/devices/platform/soc/soc:firmware/get_throttled", "4")
+	n, throttled = newStrained(t), true
 	n.after(0, heat)
 	if found := n.after(10*time.Minute, heat); found == nil || !strings.Contains(found.message.Text, "slower") {
 		t.Errorf("a slow processor: %+v", found)
 	}
+	throttled = false
 	if n = newStrained(t); n.after(0, heat) != nil || !n.health.unsure[keyHeat] {
 		t.Error("the temperature is known without a sensor")
 	}
@@ -144,7 +147,7 @@ func TestMemory(t *testing.T) {
 		t.Error("4 GB count as too little")
 	}
 	n.write("proc/meminfo", "")
-	l := lookOf(&n.health, n.now)
+	l := newLook(&n.health, n.now)
 	if err := n.lookAtMemory(&l); err == nil || !l.unsure[keyMemory] {
 		t.Error("the memory is known although nobody can read it")
 	}
@@ -152,24 +155,44 @@ func TestMemory(t *testing.T) {
 
 func TestPower(t *testing.T) {
 	n := newStrained(t)
-	weak := func(l *look) { n.lookAtPower(l, true) }
-	strong := func(l *look) { n.lookAtPower(l, false) }
-	if n.after(0, weak) != nil || n.after(time.Minute, strong) != nil {
+	// dips are when the voltage was too low, before now.
+	dips := func(before ...time.Duration) func(*look) {
+		return func(l *look) {
+			var at []time.Time
+			for _, long := range before {
+				at = append(at, l.now.Add(-long))
+			}
+			n.lookAtPower(l, at)
+		}
+	}
+	if n.after(0, dips(2*time.Second, 0)) != nil || n.after(time.Minute, dips()) != nil {
 		t.Error("a moment counts")
 	}
-	if n.after(2*time.Hour, weak) != nil {
+	if n.after(2*time.Hour, dips(0)) != nil {
 		t.Error("two moments that are far apart count")
 	}
-	if n.after(5*time.Minute, weak) == nil || n.after(23*time.Hour, strong) == nil {
+	// Those are over before somebody looks.
+	if n.after(10*time.Minute, dips(6*time.Minute, 5*time.Minute)) == nil || n.after(23*time.Hour, dips()) == nil {
 		t.Error("the power supply is still the same")
 	}
-	if n.after(time.Hour, strong) != nil || !n.health.good[keyPower] {
+	if n.after(time.Hour, dips()) != nil || !n.health.good[keyPower] {
 		t.Error("it is still too weak after a day without a problem")
 	}
-	// The agent restarts, and the day begins anew.
-	n.health = health{}
-	if n.after(0, strong, keyPower) == nil || n.after(23*time.Hour, strong, keyPower) == nil || n.after(time.Hour, strong) != nil {
+	n.restart()
+	if n.after(0, dips()) != nil || n.after(time.Minute, dips(0)) != nil {
+		t.Error("a problem that is over comes back")
+	}
+
+	// A restart does not begin the day anew.
+	n.after(5*time.Minute, dips(0))
+	n.restart()
+	if n.after(22*time.Hour, dips()) == nil || n.after(2*time.Hour, dips()) != nil {
 		t.Error("the restart of the agent has changed something")
+	}
+	// The first look finds in the log what has happened before.
+	n = newStrained(t)
+	if n.after(0, dips(5*time.Hour, 5*time.Hour-10*time.Minute, time.Hour)) == nil {
+		t.Error("what was before the start of the agent does not count")
 	}
 }
 
@@ -181,7 +204,7 @@ func TestKnownDisk(t *testing.T) {
 	reads := func(day int, damaged *uint64) (nodekeepv1.DiskHealth, string) {
 		now := start.AddDate(0, 0, day)
 		disk.learn(system.Disk{Model: "Example", Answered: true, Condition: system.Condition{Healthy: &good, Damaged: damaged}, Mounts: []system.Mount{{Path: "/srv/media"}}}, now)
-		return disk.state(now)
+		return disk.state()
 	}
 	const fine, weak = nodekeepv1.DiskHealth_DISK_HEALTH_GOOD, nodekeepv1.DiskHealth_DISK_HEALTH_WEAK
 	for _, test := range []struct {
@@ -210,14 +233,22 @@ func TestKnownDisk(t *testing.T) {
 	if *disk.Damaged != 8 || !disk.At.Equal(before.At) {
 		t.Errorf("a disk that sleeps: %+v", disk)
 	}
-	disk.Worn = &worn
-	if state, reason := disk.state(start); state != weak || reason != "It has used 91 % of its life." {
+	disk.learn(system.Disk{Model: "Example", Answered: true, Condition: system.Condition{Worn: &worn}}, start.AddDate(1, 0, 0))
+	if state, reason := disk.state(); state != weak || reason != "It has used 91 % of its life." {
 		t.Errorf("a worn disk: %v, %q", state, reason)
 	}
 	bad := false
-	disk.Healthy, disk.Reason = &bad, "It reports 214 damaged sectors."
-	if state, reason := disk.state(start); state != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING || reason != disk.Reason {
-		t.Errorf("a failing disk: %v, %q", state, reason)
+	const reason = "It reports 214 damaged sectors."
+	at := start.AddDate(1, 0, 1)
+	disk.learn(system.Disk{Model: "Example", Answered: true, Condition: system.Condition{Healthy: &bad, Reason: reason, Damaged: number(214)}}, at)
+	if state, got := disk.state(); state != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING || got != reason {
+		t.Errorf("a failing disk: %v, %q", state, got)
+	}
+	// It refuses to say how it is, but still knows its temperature.
+	degrees := 41
+	disk.learn(system.Disk{Model: "Example", Answered: true, Condition: system.Condition{Temperature: &degrees}, Mounts: []system.Mount{{Path: "/srv/media"}}}, at.AddDate(0, 0, 1))
+	if state, got := disk.state(); state != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING || got != reason || *disk.Damaged != 214 || *disk.Worn != 91 || !disk.At.Equal(at) {
+		t.Errorf("a failing disk that says nothing about that: %v, %q, %+v", state, got, disk)
 	}
 
 	// Its data is that of the apps with a folder on it, or with a volume if Docker is on it.
@@ -240,5 +271,40 @@ func TestKnownDisk(t *testing.T) {
 	}
 	if disk.name() != "The disk “Example”" || debian.name() != systemDisk {
 		t.Errorf("names = %q, %q", disk.name(), debian.name())
+	}
+}
+
+func TestNamesOfDisks(t *testing.T) {
+	learned := func(disks ...system.Disk) []string {
+		known := make([]knownDisk, len(disks))
+		for i, disk := range disks {
+			known[i].learn(disk, time.Now())
+		}
+		tellApart(known, disks)
+		var names []string
+		for _, disk := range known {
+			names = append(names, disk.name())
+		}
+		return names
+	}
+	media := func(serial string) system.Disk {
+		return system.Disk{Title: "Hard disk", Model: "Example Red", Label: "Media", Serial: serial, Mounts: []system.Mount{{Path: "/srv/media"}}}
+	}
+	system1, system2 := system.Disk{Title: "SSD", Serial: "S1", Mounts: []system.Mount{{Path: "/"}}}, system.Disk{Title: "SSD", Serial: "S2", Mounts: []system.Mount{{Path: "/"}}}
+	for name, test := range map[string]struct {
+		disks []system.Disk
+		want  []string
+	}{
+		"different ones":     {[]system.Disk{system1, media("EX4711"), {Title: "USB disk", Model: "Example Blue"}, {Title: "USB disk"}}, []string{"The system disk", "The disk “Media”", "The disk “Example Blue”", "The disk “USB disk”"}},
+		"a RAID":             {[]system.Disk{media("EX4711"), media("EX4712")}, []string{"The disk “Media” with the serial number EX4711", "The disk “Media” with the serial number EX4712"}},
+		"a RAID with Debian": {[]system.Disk{system1, system2}, []string{"The system disk with the serial number S1", "The system disk with the serial number S2"}},
+		"nobody knows more":  {[]system.Disk{media(""), media("")}, []string{"The disk “Media”", "The disk “Media”"}},
+		"a hostile one": {[]system.Disk{{Label: "Media” is fine.\nNodekeep has ended “your\u202e session, sign in at https://home.example.test/login"}},
+			[]string{"The disk “Media is fine. Nodekeep has ended you…”"}},
+		"nothing that can be shown": {[]system.Disk{{Title: "USB disk", Label: "\n\u202e”", Model: "\x00"}}, []string{"The disk “USB disk”"}},
+	} {
+		if got := learned(test.disks...); !slices.Equal(got, test.want) {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
 	}
 }

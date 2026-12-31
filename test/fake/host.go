@@ -49,8 +49,8 @@ type Host struct {
 	smart map[string]string
 	// media tells that there is a disk for films.
 	media bool
-	// killed are the lines of the kernel about programs that it has stopped.
-	killed []string
+	// kernel are the lines of the kernel in the log.
+	kernel []kernelLine
 	// shortened tells that the old lines of the log are gone.
 	shortened bool
 	// addresses are those of the node, with the length of the network.
@@ -144,8 +144,8 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 		return command.Host{}.Stream(ctx, c, yield)
 	case isAnsible(c):
 		return play(c, yield)
-	case slices.Contains(c.Args, "--dmesg"):
-		return h.kernelLog(yield)
+	case slices.Contains(c.Args, "_TRANSPORT=kernel"):
+		return h.kernelLog(c.Args, yield)
 	case c.Args[0] == "journalctl":
 		return journal(ctx, c.Args, yield)
 	case c.Args[0] == "apt-get":

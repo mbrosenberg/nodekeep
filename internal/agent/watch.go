@@ -142,11 +142,8 @@ func (s *service) WatchNode(ctx context.Context) error {
 
 func (s *service) tellNews(ctx context.Context) error {
 	settings, err := s.Messages.Settings(ctx)
-	if err != nil || !settings.Anywhere() || time.Now().Before(s.watch.pause) {
+	if err != nil || !settings.Anywhere() {
 		return err
-	}
-	if err := s.Messages.Prepare(ctx); err != nil {
-		slog.Debug("cannot read the secrets for messages", "error", err) // What that means is a message of its own.
 	}
 	known, err := store.OptionalFact[*told](ctx, s.Store, factTold, nodeTarget)
 	if err != nil {
@@ -156,10 +153,23 @@ func (s *service) tellNews(ctx context.Context) error {
 	if first {
 		known = &told{Problems: map[string]lasting{}, Jobs: map[string]string{}}
 	}
-	found, problem := s.news(ctx, known)
+	counted, problem := s.countKills(ctx, known)
+	if counted && !first {
+		if err := s.Store.SaveFact(ctx, factTold, nodeTarget, known); err != nil {
+			return err
+		}
+	}
+	if time.Now().Before(s.watch.pause) {
+		return problem
+	}
+	if err := s.Messages.Prepare(ctx); err != nil {
+		slog.Debug("cannot read the secrets for messages", "error", err) // What that means is a message of its own.
+	}
+	found, failure := s.news(ctx, known)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	problem = errors.Join(problem, failure)
 	for _, item := range found {
 		// A job that has failed before somebody wanted messages is no news.
 		if !item.silent && !slices.Contains(settings.Muted, item.kind) && (!first || item.kind != aboutJobs) {
@@ -272,7 +282,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 	good := s.healthProblems(found, unsure)
 	maps.Copy(working, good)
 	unknown = func(key string) bool {
-		return !good[key] && (unsure[key] || unsure[key[:strings.Index(key, "/")+1]]) // The kind ends with the slash.
+		return !good[key] && isUnsure(unsure, key)
 	}
 	ended = func(key string) bool { return !working[key] }
 

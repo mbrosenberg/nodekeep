@@ -54,12 +54,6 @@ func rankOfZone(zone string) int {
 	return 1
 }
 
-// content returns the content of a small file, or an empty text.
-func content(path ...string) string {
-	data, _ := os.ReadFile(filepath.Join(path...))
-	return strings.TrimSpace(string(data))
-}
-
 // What the firmware of a Raspberry Pi says. It keeps the second bit until somebody has asked
 // for it, which the kernel can do as well.
 const (
@@ -68,23 +62,54 @@ const (
 	hadLowVoltage = 1 << 16
 )
 
-// Strained tells whether a Raspberry Pi gets too little voltage, and whether its processor runs
-// slower because of the heat. Other computers never say so.
-func (s *System) Strained() (power, heat bool) {
+// Strained tells when a Raspberry Pi has got too little voltage since a time, and whether its
+// processor runs slower because of the heat. Other computers never say so.
+func (s *System) Strained(ctx context.Context, since time.Time) (dips []time.Time, heat bool, err error) {
+	var tells, low bool
 	monitors, _ := filepath.Glob(s.path("/sys/class/hwmon/hwmon*"))
 	for _, monitor := range monitors {
 		if content(monitor, "name") == "rpi_volt" {
-			power = content(monitor, "in0_lcrit_alarm") == "1"
+			tells, low = true, content(monitor, "in0_lcrit_alarm") == "1"
 		}
 	}
 	for _, pattern := range []string{"/sys/devices/platform/*/*/get_throttled", "/sys/devices/platform/*/get_throttled"} {
 		files, _ := filepath.Glob(s.path(pattern))
 		for _, file := range files {
 			state, _ := strconv.ParseUint(strings.TrimPrefix(content(file), "0x"), 16, 64)
-			power, heat = power || state&(lowVoltage|hadLowVoltage) != 0, heat || state&throttled != 0
+			tells = true
+			if state&(lowVoltage|hadLowVoltage) != 0 {
+				low = true
+			} else if state&throttled != 0 { // It is slower without enough voltage too.
+				heat = true
+			}
 		}
 	}
-	return power, heat
+	if !tells {
+		return nil, false, nil
+	}
+	// The voltage is low for a moment, and the sensor forgets that after two seconds.
+	err = s.kernelLog(ctx, "(?i)under-?voltage detected", func(at time.Time, _ string) { dips = append(dips, at) },
+		"--boot=all", fmt.Sprintf("--since=@%d", since.Unix()))
+	if low {
+		dips = append(dips, time.Now())
+	}
+	return dips, heat, err
+}
+
+// kernelLog reads the lines of the kernel that fit a pattern.
+func (s *System) kernelLog(ctx context.Context, pattern string, yield func(at time.Time, line string), options ...string) error {
+	args := append([]string{"journalctl", "--no-pager", "--output=short-unix", "--grep=" + pattern}, options...)
+	err := s.Runner.Stream(ctx, command.Command{Args: append(args, "_TRANSPORT=kernel"), Timeout: time.Minute}, func(line string) {
+		head, message, _ := strings.Cut(line, " kernel: ") // Such as "1789000000.123456 nodekeep".
+		seconds, _, _ := strings.Cut(head, " ")
+		if at, err := strconv.ParseFloat(seconds, 64); err == nil {
+			yield(time.UnixMicro(int64(at*1e6)), message)
+		}
+	})
+	if command.ExitCode(err) == 1 { // There is no such line.
+		return nil
+	}
+	return err
 }
 
 // Mounts returns the file systems on the disks that can get full, each one once. Those over the
@@ -144,10 +169,8 @@ func (m Mount) Free() uint64 { return m.Total - m.Used }
 // up, consoles that a computer does not have, and what belongs to a session.
 var harmless = regexp.MustCompile(`^(apt-daily.*|.*getty@.*|console-getty|console-setup|e2scrub.*|fwupd.*|keyboard-setup|man-db|motd-news|packagekit.*|plymouth.*|run-.*|session-.*|smartmontools|smartd|systemd-binfmt|systemd-vconsole-setup|user@.*|user-runtime-dir@.*|.*-wait-online(@.*)?)$`)
 
-// watched are services that Nodekeep watches in another way.
-var watched = regexp.MustCompile(`^(` + Docker + `|nodekeep-.*|tailscaled)$`)
-
-// FailedServices returns the names of those that somebody should know of.
+// FailedServices returns the names of those that somebody should know of. Docker is watched in
+// another way.
 func (s *System) FailedServices(ctx context.Context) ([]string, error) {
 	output, err := s.output(ctx, "systemctl", "list-units", "--type=service", "--state=failed", "--output=json", "--no-pager")
 	if err != nil {
@@ -159,7 +182,7 @@ func (s *System) FailedServices(ctx context.Context) ([]string, error) {
 	}
 	var names []string
 	for _, unit := range units {
-		if name := strings.TrimSuffix(unit.Unit, serviceSuffix); !harmless.MatchString(name) && !watched.MatchString(name) {
+		if name := strings.TrimSuffix(unit.Unit, serviceSuffix); name != Docker && !harmless.MatchString(name) {
 			names = append(names, name)
 		}
 	}
@@ -182,8 +205,12 @@ func (s *System) Kills() (uint64, error) {
 	return 0, nil // The kernel is too old to count them.
 }
 
+// maxKills bounds how many of them somebody hears about.
+const maxKills = 20
+
 // Kill is a program that the kernel has stopped, because no memory was left.
 type Kill struct {
+	At      time.Time
 	Program string
 	// Container is the ID of the container that it was in, or else Service the one of systemd.
 	Container, Service string
@@ -191,19 +218,21 @@ type Kill struct {
 	Limited bool
 }
 
-// maxKills bounds how many of them somebody hears about.
-const maxKills = 20
+// KernelBoot identifies the time since the last start of the kernel, as the log does.
+func (s *System) KernelBoot() string {
+	return strings.ReplaceAll(s.line("/proc/sys/kernel/random/boot_id"), "-", "")
+}
 
-// LastKills returns the last ones since the start of the node, as the log knows them.
-func (s *System) LastKills(ctx context.Context, number uint64) ([]Kill, error) {
+// KillsOf returns the last ones since one of the starts of the kernel, as the log knows them. It
+// returns all of them if number is zero.
+func (s *System) KillsOf(ctx context.Context, boot string, number uint64) ([]Kill, error) {
+	options := []string{"--boot=" + boot}
+	if number > 0 {
+		options = append(options, "--lines="+strconv.FormatUint(min(number, maxKills), 10))
+	}
 	var kills []Kill
-	err := s.Runner.Stream(ctx, command.Command{Args: []string{
-		"journalctl", "--dmesg", "--no-pager", "--output=cat", "--grep=^oom-kill:", "--lines=" + strconv.FormatUint(min(number, maxKills), 10),
-	}, Timeout: time.Minute}, func(line string) {
-		if !strings.HasPrefix(line, "oom-kill:") {
-			return
-		}
-		kill := Kill{Limited: strings.Contains(line, "constraint=CONSTRAINT_MEMCG")}
+	err := s.kernelLog(ctx, "^oom-kill:", func(at time.Time, line string) {
+		kill := Kill{At: at, Limited: strings.Contains(line, "constraint=CONSTRAINT_MEMCG")}
 		if found := killedProgram.FindStringSubmatch(line); found != nil {
 			kill.Program = found[1]
 		}
@@ -213,7 +242,7 @@ func (s *System) LastKills(ctx context.Context, number uint64) ([]Kill, error) {
 			kill.Service = found[1]
 		}
 		kills = append(kills, kill)
-	})
+	}, options...)
 	return kills, err
 }
 

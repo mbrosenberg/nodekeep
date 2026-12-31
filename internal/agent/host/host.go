@@ -198,7 +198,28 @@ func (c *Collector) Memory() (Memory, error) {
 	if memory.Total == 0 {
 		return Memory{}, fmt.Errorf("parse /proc/meminfo: MemTotal is missing")
 	}
+	memory.Available = min(memory.Available+c.cacheOfZFS(), memory.Total)
 	return memory, nil
+}
+
+// cacheOfZFS returns how much memory ZFS gives back as soon as a program wants it. The kernel does
+// not count that as available.
+func (c *Collector) cacheOfZFS() uint64 {
+	data, _ := fs.ReadFile(c.files, "proc/spl/kstat/zfs/arcstats") // Few nodes have ZFS.
+	var size, least uint64
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 {
+			continue
+		}
+		switch number, _ := strconv.ParseUint(fields[2], 10, 64); fields[0] {
+		case "size":
+			size = number
+		case "c_min":
+			least = number
+		}
+	}
+	return size - min(size, least)
 }
 
 // osName returns the name of the system for people.

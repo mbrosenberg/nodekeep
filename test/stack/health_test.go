@@ -80,6 +80,28 @@ func (s *Stack) aDayLater(b *browser) {
 	}
 }
 
+// restart ends the agent, and starts another one.
+func (s *Stack) restart(t *testing.T) {
+	t.Helper()
+	s.life.kill()
+	if err := s.startAgent(t.Context(), false, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// remembered changes something that the agent keeps about the node.
+func (s *Stack) remembered(t *testing.T, kind string, change func(fact map[string]any)) {
+	t.Helper()
+	fact, err := store.OptionalFact[map[string]any](t.Context(), s.Store, kind, "@node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(fact)
+	if err := s.Store.SaveFact(t.Context(), kind, "@node", fact); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (s *Stack) expect(b *browser, want ...string) {
 	b.Helper()
 	if got := s.told(b); !slices.Equal(got, want) {
@@ -128,19 +150,51 @@ func TestDiskThatFails(t *testing.T) {
 	if disk := b.disk("/srv/media"); disk.GetHealth() != nodekeepv1.DiskHealth_DISK_HEALTH_FAILING || !disk.GetHealthTime().AsTime().Equal(before) {
 		t.Errorf("a disk that sleeps: %v", disk)
 	}
-	s.life.kill()
-	if err := s.startAgent(t.Context(), false, nil); err != nil {
-		t.Fatal(err)
-	}
+	s.restart(t)
 	s.expect(b)
 	if got := b.health(); len(got) != 1 {
 		t.Errorf("problems = %q", got)
 	}
 
+	// A value recovers, but the disk still has new damaged sectors. That is neither good nor news.
+	s.Host.SetSmart(fake.Media, fmt.Sprintf(healthy, 214))
+	if disk := b.disk("/srv/media"); disk.GetHealth() != nodekeepv1.DiskHealth_DISK_HEALTH_WEAK {
+		t.Errorf("disk = %v", disk)
+	}
+	s.expect(b)
+	s.Host.SetSmart(fake.Media, failing)
+	b.disk("/srv/media")
+	s.expect(b, "The disk “Media” is about to fail")
+
 	// Somebody has replaced it.
 	s.Host.SetSmart(fake.Media, fmt.Sprintf(healthy, 0))
 	b.disk("/srv/media")
-	s.expect(b, "Solved: the disk “Media” is good again")
+	s.expect(b, "Solved: the disk “Media” is good again", "Solved: the disk “Media” has no new damaged sectors")
+}
+
+func TestWornDisk(t *testing.T) {
+	s, b := withMessages(t)
+	s.Host.AddMedia()
+	const worn = `{"smart_status":{"passed":true},"nvme_smart_health_information_log":{"percentage_used":%d,"media_errors":%d}}`
+	for _, step := range []struct {
+		answer   string
+		messages []string
+		notes    int
+	}{
+		{fmt.Sprintf(worn, 89, 0), nil, 0},
+		{fmt.Sprintf(worn, 92, 0), []string{"The disk “Media” is nearly worn out"}, 1},
+		{fmt.Sprintf(worn, 92, 4), []string{"The disk “Media” has new damaged sectors"}, 1}, // Both are in one note.
+		{fmt.Sprintf(worn, 92, 0), []string{"Solved: the disk “Media” has no new damaged sectors"}, 1},
+		{failing, []string{"The disk “Media” is about to fail"}, 1},
+		{fmt.Sprintf(worn, 92, 0), nil, 1},
+	} {
+		s.Host.SetSmart(fake.Media, step.answer)
+		b.disk("/srv/media")
+		s.expect(b, step.messages...)
+		if got := b.health(); len(got) != step.notes {
+			t.Errorf("after %s: %q", step.answer, got)
+		}
+	}
 }
 
 func TestFullDisks(t *testing.T) {
@@ -202,18 +256,24 @@ func TestStrainedNode(t *testing.T) {
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ControlService{ControlService: &nodekeepv1.ControlService{Name: "fancontrol", Action: nodekeepv1.ServiceAction_SERVICE_ACTION_RESTART}}})
 	s.expect(b, "Solved: all services work again")
 
-	// Low voltage lasts only for moments, so its end is not certain at once.
-	const alarm = "sys/class/hwmon/hwmon1/in0_lcrit_alarm"
-	if err := s.Host.Write(alarm, "1\n"); err != nil {
-		t.Fatal(err)
-	}
+	// Low voltage lasts only for a moment, which is over when somebody looks. So its end is not
+	// certain at once.
+	s.Host.Say("hwmon hwmon1: Undervoltage detected!")
 	s.expect(b, "The power supply is too weak")
-	if err := s.Host.Write(alarm, "0\n"); err != nil {
-		t.Fatal(err)
-	}
 	s.expect(b)
 	if got := b.health(); !slices.Equal(got, []string{"The power supply is too weak"}) {
 		t.Errorf("problems = %q", got)
+	}
+
+	// Without messages, the Overview still knows when it is over.
+	b.must(setMessages(&nodekeepv1.MessageSettings{}, ""))
+	s.Host.ForgetKernelLog()
+	s.remembered(t, "health", func(fact map[string]any) { fact["lately"] = time.Now().Add(-25 * time.Hour) })
+	for range 2 {
+		s.restart(t)
+		if got := b.health(); len(got) != 0 {
+			t.Errorf("problems = %q", got)
+		}
 	}
 }
 
@@ -225,6 +285,10 @@ func TestNoMemoryLeft(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	anHourLater := func() {
+		t.Helper()
+		s.remembered(t, "told", func(fact map[string]any) { fact["kills"].(map[string]any)["at"] = time.Now().Add(-61 * time.Minute) })
+	}
 	kill("photos-web", "python3")
 	kill("photos-web", "python3")
 	s.expect(b, "No memory was left for Photos")
@@ -234,24 +298,49 @@ func TestNoMemoryLeft(t *testing.T) {
 	s.expect(b)
 	kill("recipes-web", "node")
 	s.expect(b)
-	known, err := store.OptionalFact[map[string]any](t.Context(), s.Store, "told", "@node")
-	if err != nil {
-		t.Fatal(err)
-	}
-	known["kills"].(map[string]any)["at"] = time.Now().Add(-61 * time.Minute)
-	if err := s.Store.SaveFact(t.Context(), "told", "@node", known); err != nil {
-		t.Fatal(err)
-	}
+	anHourLater()
 	s.expect(b, "No memory was left for Photos and Recipes")
 
-	// The node counts from the beginning after a restart.
-	if err := s.Host.Write("proc/sys/kernel/random/boot_id", "another\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Host.Write("proc/vmstat", "oom_kill 0\n"); err != nil {
-		t.Fatal(err)
-	}
+	// The node counts from the beginning after a restart. What it has seen before is not lost.
+	kill("recipes-web", "node")
 	s.expect(b)
+	boot := func(id string) {
+		t.Helper()
+		if err := s.Host.Boot(id); err != nil {
+			t.Fatal(err)
+		}
+		s.restart(t)
+	}
+	boot("2")
+	s.expect(b)
+	anHourLater()
+	s.expect(b, "No memory was left for Recipes")
+
+	// It stops before anybody can look, or before the message has arrived.
+	anHourLater()
+	kill("photos-web", "python3")
+	boot("3")
+	s.Internet.Silent = true
+	s.told(b)
+	boot("4")
+	s.Internet.Silent = false
+	s.expect(b, "No memory was left for Photos")
+	boot("5")
+	anHourLater()
+	s.expect(b)
+
+	// Docker starts later than the agent, and only Docker knows the names of the containers.
+	kill("recipes-web", "node")
+	boot("6")
+	s.Engine.Starting.Store(true)
+	if err := s.Agent.WatchNode(t.Context()); err == nil {
+		t.Error("the agent knows what the kernel has stopped without Docker")
+	}
+	if got := s.Internet.Messages(); !slices.Equal(got, []string{"Docker does not answer"}) {
+		t.Errorf("the phone has %q", got)
+	}
+	s.Engine.Starting.Store(false)
+	s.expect(b, "Docker answers again", "No memory was left for Recipes")
 }
 
 func TestAttackedWithoutPatch(t *testing.T) {
@@ -284,10 +373,7 @@ func TestAttackedWithoutPatch(t *testing.T) {
 		t.Error("nobody knows that a message has not arrived")
 	}
 	s.Internet.Silent = false
-	s.life.kill() // Another agent does not wait before it tries again.
-	if err := s.startAgent(t.Context(), false, nil); err != nil {
-		t.Fatal(err)
-	}
+	s.restart(t) // Another agent does not wait before it tries again.
 	s.expect(b, "1 vulnerability is attacked, and has no patch yet")
 	s.overdue(t, 25*time.Hour, "scan")
 	s.tick(b, "scan")

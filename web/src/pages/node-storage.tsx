@@ -49,6 +49,7 @@ function Disks({ disks }: { disks: Disk[] }) {
               <>
                 {disk.title}, {bytes(disk.sizeBytes)}
                 <span className="text-muted block font-sans">{disk.model}</span>
+                {disk.serialNumber && <span className="text-muted block font-sans break-all">Serial number {disk.serialNumber}</span>}
               </>
             ),
           },

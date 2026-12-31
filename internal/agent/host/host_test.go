@@ -106,3 +106,24 @@ func TestCPUUsageAfterBreak(t *testing.T) {
 		t.Errorf("CPUPercent = %v, %v; want that of the last interval, 0", got.CPUPercent, err)
 	}
 }
+
+func TestMemoryOfZFS(t *testing.T) {
+	for name, test := range map[string]struct {
+		cache string
+		want  uint64
+	}{
+		"without ZFS":          {"", 1 << 30},
+		"it gives back most":   {"9 1 0x01 147 39984 1 2\nname type data\nhits 4 77\nc_min 4 536870912\nsize 4 8589934592\narc_no_grow 4 0\n", 1<<30 + 8<<30 - 512<<20},
+		"it needs that itself": {"name type data\nc_min 4 536870912\nsize 4 1000\n", 1 << 30},
+		"nonsense":             {"size 4 99999999999999999\n", 16 << 30},
+	} {
+		files := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal: 16777216 kB\nMemAvailable: 1048576 kB\n")}}
+		if test.cache != "" {
+			files["proc/spl/kstat/zfs/arcstats"] = &fstest.MapFile{Data: []byte(test.cache)}
+		}
+		memory, err := (&Collector{files: files}).Memory()
+		if err != nil || memory.Available != test.want {
+			t.Errorf("%s: %d, %v, want %d", name, memory.Available, err, test.want)
+		}
+	}
+}

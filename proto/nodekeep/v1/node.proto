@@ -151,6 +151,8 @@ message Disk {
   string problem = 9;
   // When the disk has said how it is. A disk that sleeps is not asked.
   google.protobuf.Timestamp health_time = 10;
+  // The number that is printed on it. Empty if nobody knows it.
+  string serial_number = 11;
 }
 
 message DiskMount {

@@ -24,10 +24,11 @@ import (
 type Disk struct {
 	// ID stays the same if the disk gets another place on the node.
 	ID string
-	// Title is for example "NVMe disk", and Label what the user has called it, if anything.
-	Title, Model, Label string
-	Size                uint64
-	Mounts              []Mount
+	// Title is for example "NVMe disk", and Label what the user has called it, if anything. Serial
+	// is the number that is printed on it.
+	Title, Model, Label, Serial string
+	Size                        uint64
+	Mounts                      []Mount
 	Condition
 	// Answered tells that the disk has said how it is, and Asleep that nobody has asked it,
 	// because that would wake it.
@@ -108,13 +109,17 @@ func (b block) id() string {
 	return strings.Join(strings.Fields(cmp.Or(b.WWN, b.Serial, b.Name)+" "+b.Model+" "+strconv.FormatUint(b.Size, 10)), "-")
 }
 
-// label returns what the user has called the disk. The names of the parts that the node starts
-// from say nothing.
+// label returns what the user has called the disk. Only a file system that is in use says so: the
+// parts of a RAID have the name of the node, and a stick that somebody has plugged in can have
+// any name. Those of the disk that the node starts from say nothing.
 func (b block) label() string {
 	if b.holds("/") {
 		return ""
 	}
-	name := b.Label
+	name := ""
+	if slices.ContainsFunc(b.Mounts, func(path string) bool { return strings.HasPrefix(path, "/") }) {
+		name = b.Label
+	}
 	for _, child := range b.Children {
 		name = cmp.Or(name, child.label())
 	}
@@ -199,7 +204,7 @@ func (s *System) Disks(ctx context.Context, ask func(id string) bool) ([]Disk, e
 		if ids[id] > 1 {
 			id += "-" + device.Name
 		}
-		disks[i] = Disk{ID: id, Title: device.title(), Model: strings.TrimSpace(device.Model), Label: device.label(), Size: device.Size, Mounts: device.mounts(s.measure)}
+		disks[i] = Disk{ID: id, Title: device.title(), Model: strings.TrimSpace(device.Model), Label: device.label(), Serial: strings.TrimSpace(device.Serial), Size: device.Size, Mounts: device.mounts(s.measure)}
 		if ask(id) {
 			jobs.Go(func() { s.examine(ctx, device, &disks[i]) })
 		}

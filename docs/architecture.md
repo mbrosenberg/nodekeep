@@ -230,15 +230,15 @@ Every minute, the agent looks for what the user does not know yet:
 - a new vulnerability with a patch, or one that is attacked before there is a patch
 - a file system on a disk that is 90 % full, until less than 85 % are used. Servers on the network do not count, because the agent would wait for one that does not answer.
 - a disk that is about to fail, has new damaged sectors, or has used 90 % of its life
-- heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, and less than 1 GB.
-- a program that the kernel has stopped because no memory was left. Several within an hour are one message.
-- a Raspberry Pi whose power supply gives too little voltage again and again. This is over after a day without it.
-- a service of Debian that has failed, unless it only waits or tidies up
+- heat above 80 °C, or hardly any free memory, for 10 minutes. The memory is short if less than a tenth of it is free, and less than 1 GB. What ZFS uses as a cache counts as free, because ZFS gives it back.
+- a program that the kernel has stopped because no memory was left. Several within an hour are one message, also if the node restarts in between.
+- a Raspberry Pi whose power supply gives too little voltage again within an hour. Each time takes only a moment, so the agent reads in the log of the kernel when it was. This is over after a day without it.
+- a service of Debian that has failed, unless it only waits or tidies up. The one that loads the firewall when the node starts counts too.
 - a new version of Nodekeep
 
-The agent asks each disk with `smartctl` once a day how it is, and also when somebody opens the page Storage. It does not wake a disk that sleeps. It keeps the last answer in its database, so it knows how many damaged sectors there were before. Some enclosures for USB do not pass the question on. Nothing is known about their disks then, and that is no problem.
+The agent asks each disk with `smartctl` once a day how it is, and also when somebody opens the page Storage. It does not wake a disk that sleeps. It keeps the last answer in its database, so it knows how many damaged sectors there were before. Some enclosures for USB do not pass the question on. Nothing is known about their disks then, and that is no problem. A disk that is about to fail can refuse an answer, so it stays that way until it says that it is well again. A message calls a disk by the name of its file system, or by its model if that is not mounted, because anybody can choose the name of a stick. If two disks have the same name, such as those of a RAID, it adds the serial number.
 
-The Overview shows what is wrong with the node for as long as it lasts, also if nobody has turned on messages. Both have the same limits and the same words.
+The Overview shows what is wrong with the node for as long as it lasts, also if nobody has turned on messages, and after a restart of the agent. Both have the same limits and the same words.
 
 The agent sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, always over an encrypted connection to the mail server. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 

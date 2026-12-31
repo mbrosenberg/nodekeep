@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -84,8 +85,8 @@ func TestConditionOfDisks(t *testing.T) {
 func TestNamesOfDisks(t *testing.T) {
 	const listed = `{"blockdevices":[
 		{"name":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":9,"model":"System","wwn":"eui.1","children":[{"name":"a","label":"rootfs","mountpoints":["/"]}]},
-		{"name":"sda","path":"/dev/sda","type":"disk","size":9,"model":"Twin","serial":"0123","children":[{"name":"sda1","label":"media"}]},
-		{"name":"sdb","path":"/dev/sdb","type":"disk","size":9,"model":"Twin","serial":"0123"}]}`
+		{"name":"sda","path":"/dev/sda","type":"disk","size":9,"model":"Twin","serial":"0123","children":[{"name":"sda1","label":"nodekeep:0","fstype":"linux_raid_member","mountpoints":[null],"children":[{"name":"md0","label":"media","mountpoints":["/srv/media"]}]}]},
+		{"name":"sdb","path":"/dev/sdb","type":"disk","size":9,"model":"Twin","serial":"0123","label":"Anything","mountpoints":[null]}]}`
 	s, runner := newSystem(t, nil, map[string]string{"lsblk": listed})
 	disks, err := s.Disks(t.Context(), func(id string) bool { return strings.HasPrefix(id, "eui.1") })
 	if err != nil || len(disks) != 3 {
@@ -95,6 +96,7 @@ func TestNamesOfDisks(t *testing.T) {
 	if disks[0].ID != "eui.1-System-9" || disks[1].ID == disks[2].ID {
 		t.Errorf("IDs = %q, %q, %q", disks[0].ID, disks[1].ID, disks[2].ID)
 	}
+	// Nobody has chosen the name of a disk that only somebody has plugged in.
 	if disks[0].Label != "" || disks[1].Label != "media" || disks[2].Label != "" {
 		t.Errorf("labels = %q, %q, %q", disks[0].Label, disks[1].Label, disks[2].Label)
 	}
@@ -134,24 +136,44 @@ func TestTemperature(t *testing.T) {
 }
 
 func TestStrained(t *testing.T) {
-	const firmware = "/sys/devices/platform/soc/soc:firmware/get_throttled"
+	const firmware, monitor = "/sys/devices/platform/soc/soc:firmware/get_throttled", "/sys/class/hwmon/hwmon2/"
+	sensor := func(name, alarm string) map[string]string {
+		return map[string]string{monitor + "name": name + "\n", monitor + "in0_lcrit_alarm": alarm + "\n"}
+	}
 	for name, test := range map[string]struct {
 		files       map[string]string
+		log         string
 		power, heat bool
 	}{
-		"another computer":          {nil, false, false},
-		"enough voltage":            {map[string]string{"/sys/class/hwmon/hwmon2/name": "rpi_volt\n", "/sys/class/hwmon/hwmon2/in0_lcrit_alarm": "0\n", firmware: "0\n"}, false, false},
-		"too little voltage":        {map[string]string{"/sys/class/hwmon/hwmon2/name": "rpi_volt\n", "/sys/class/hwmon/hwmon2/in0_lcrit_alarm": "1\n"}, true, false},
-		"another sensor":            {map[string]string{"/sys/class/hwmon/hwmon2/name": "nvme\n", "/sys/class/hwmon/hwmon2/in0_lcrit_alarm": "1\n"}, false, false},
-		"it had too little voltage": {map[string]string{firmware: "50000\n"}, true, false},
-		"it is slower from heat":    {map[string]string{firmware: "e0006\n"}, false, true},
+		"another computer":          {nil, "1789000000.5 nodekeep kernel: hwmon hwmon2: Undervoltage detected!", false, false},
+		"enough voltage":            {sensor("rpi_volt", "0"), "-- No entries --", false, false},
+		"too little voltage":        {sensor("rpi_volt", "1"), "", true, false},
+		"only for a moment":         {sensor("rpi_volt", "0"), "1789000000.5 nodekeep kernel: hwmon hwmon2: Undervoltage detected!\n", true, false},
+		"another sensor":            {sensor("nvme", "1"), "", false, false},
+		"it had too little voltage": {map[string]string{firmware: "50000\n"}, "", true, false},
+		"it is slower from heat":    {map[string]string{firmware: "e0006\n"}, "", false, true},
+		// A weak power supply makes a cool processor slower too.
+		"it is slower without enough voltage": {map[string]string{firmware: "50005\n"}, "", true, false},
+		"it is still slower":                  {map[string]string{firmware: "50004\n"}, "", true, false},
 		// A Raspberry Pi 3 has this limit at 60 °C already.
-		"the soft limit": {map[string]string{firmware: "80008\n"}, false, false},
+		"the soft limit": {map[string]string{firmware: "80008\n"}, "", false, false},
 	} {
-		s, _ := newSystem(t, test.files, nil)
-		if power, heat := s.Strained(); power != test.power || heat != test.heat {
-			t.Errorf("%s: power %t, heat %t", name, power, heat)
+		s, _ := newSystem(t, test.files, map[string]string{"journalctl": test.log})
+		if dips, heat, err := s.Strained(t.Context(), time.Now()); len(dips) > 0 != test.power || heat != test.heat || err != nil {
+			t.Errorf("%s: power %v, heat %t, %v", name, dips, heat, err)
 		}
+	}
+	s, runner := newSystem(t, sensor("rpi_volt", "0"), map[string]string{"journalctl": "1789000000.5 nodekeep kernel: hwmon hwmon2: Undervoltage detected!\n1789000300.25 nodekeep kernel: Under-voltage detected! (0x00050005)\n"})
+	dips, _, err := s.Strained(t.Context(), time.Unix(1788999999, 0))
+	if err != nil || len(dips) != 2 || !dips[0].Equal(time.UnixMilli(1789000000500)) || !dips[1].Equal(time.UnixMilli(1789000300250)) {
+		t.Errorf("dips = %v, %v", dips, err)
+	}
+	if !strings.Contains(runner.calls[0], "--since=@1788999999") {
+		t.Errorf("calls = %q", runner.calls)
+	}
+	s, _ = newSystem(t, sensor("rpi_volt", "1"), map[string]string{"journalctl": "fail"})
+	if dips, _, err := s.Strained(t.Context(), time.Now()); err == nil || len(dips) != 1 {
+		t.Errorf("without the log: %v, %v", dips, err)
 	}
 }
 
@@ -209,7 +231,7 @@ func TestFailedServices(t *testing.T) {
 		{"unit":"systemd-networkd-wait-online.service"},{"unit":"NetworkManager-wait-online.service"},{"unit":"serial-getty@ttyS0.service"},{"unit":"getty@tty1.service"},{"unit":"user@1000.service"},
 		{"unit":"smartmontools.service"},{"unit":"run-r12.service"},{"unit":"systemd-fsck@dev-sda1.service"},{"unit":"cron.service"}]`})
 	got, err := s.FailedServices(t.Context())
-	if want := []string{"cron", "smbd", "systemd-fsck@dev-sda1"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"cron", "nodekeep-firewall", "smbd", "systemd-fsck@dev-sda1", "tailscaled"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("FailedServices() = %q, %v, want %q", got, err, want)
 	}
 	s, _ = newSystem(t, nil, map[string]string{"systemctl list-units": "[]"})
@@ -220,18 +242,18 @@ func TestFailedServices(t *testing.T) {
 
 func TestKills(t *testing.T) {
 	id := strings.Repeat("0a", 32)
-	s, runner := newSystem(t, map[string]string{"/proc/vmstat": "nr_free_pages 12\noom_kill 3\noom_reaper 4\n"}, map[string]string{"journalctl": `oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=docker-` + id + `.scope,mems_allowed=0,oom_memcg=/system.slice/docker-` + id + `.scope,task_memcg=/system.slice/docker-` + id + `.scope,task=python3,pid=77,uid=0
-oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/smbd.service,task=smbd, the server,pid=78,uid=0
+	s, runner := newSystem(t, map[string]string{"/proc/vmstat": "nr_free_pages 12\noom_kill 3\noom_reaper 4\n", "/proc/sys/kernel/random/boot_id": "0a1b2c3d-0000-4000-8000-000000000001\n"}, map[string]string{"journalctl": `1789000000.123456 nodekeep kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=docker-` + id + `.scope,mems_allowed=0,oom_memcg=/system.slice/docker-` + id + `.scope,task_memcg=/system.slice/docker-` + id + `.scope,task=python3,pid=77,uid=0
+1789000001.000000 nodekeep kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/smbd.service,task=smbd, the server,pid=78,uid=0
 -- No entries --
 `})
 	if number, err := s.Kills(); number != 3 || err != nil {
 		t.Errorf("Kills() = %d, %v", number, err)
 	}
-	got, err := s.LastKills(t.Context(), 1000)
-	if want := []Kill{{Program: "python3", Container: id, Limited: true}, {Program: "smbd, the server", Service: "smbd"}}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("LastKills() = %+v, %v, want %+v", got, err, want)
+	got, err := s.KillsOf(t.Context(), s.KernelBoot(), 1000)
+	if want := []Kill{{At: time.UnixMicro(1789000000123456), Program: "python3", Container: id, Limited: true}, {At: time.Unix(1789000001, 0), Program: "smbd, the server", Service: "smbd"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("KillsOf() = %+v, %v, want %+v", got, err, want)
 	}
-	if !strings.HasSuffix(runner.calls[0], "--lines=20") {
+	if !strings.Contains(runner.calls[0], "--boot=0a1b2c3d000040008000000000000001 --lines=20 ") {
 		t.Errorf("calls = %q", runner.calls)
 	}
 	s, _ = newSystem(t, map[string]string{"/proc/vmstat": "nr_free_pages 12\n"}, nil)

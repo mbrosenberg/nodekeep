@@ -80,7 +80,7 @@ test('warns of a disk that is about to fail, and helps to save the data', async 
     const response = await route.fetch()
     const storage = await response.json()
     storage.disks.push({
-      title: 'USB disk', model: 'Example Red', sizeBytes: '4000787030016', health: 'DISK_HEALTH_FAILING', problem: 'It reports 214 damaged sectors.', damagedSectors: '214',
+      title: 'USB disk', model: 'Example Red', serialNumber: 'EX4711', sizeBytes: '4000787030016', health: 'DISK_HEALTH_FAILING', problem: 'It reports 214 damaged sectors.', damagedSectors: '214',
       healthTime: new Date(Date.now() - 86_400_000).toISOString(), mounts: [{ path: '/srv/media', usedBytes: '1000', totalBytes: '4000' }],
     })
     await route.fulfill({ response, json: storage })
@@ -96,6 +96,7 @@ test('warns of a disk that is about to fail, and helps to save the data', async 
   await main.getByRole('link', { name: 'Show: The disk “Media” is about to fail' }).click()
   await expect(page).toHaveURL('/nodes/storage')
   const disk = page.getByRole('row', { name: /Example Red/ })
+  await expect(disk).toContainText('Serial number EX4711')
   await expect(disk).toContainText('Failing, replace it')
   await expect(disk).toContainText('It reports 214 damaged sectors.')
   await expect(disk).toContainText('This is from yesterday')

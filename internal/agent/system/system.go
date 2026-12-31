@@ -42,8 +42,11 @@ func (s *System) output(ctx context.Context, args ...string) (string, error) {
 }
 
 // line returns the content of a small file, or an empty text.
-func (s *System) line(name string) string {
-	data, _ := os.ReadFile(s.path(name))
+func (s *System) line(name string) string { return content(s.path(name)) }
+
+// content is like line for a file whose path has the root in front already.
+func content(path ...string) string {
+	data, _ := os.ReadFile(filepath.Join(path...))
 	return strings.Trim(strings.TrimSpace(string(data)), "\x00")
 }
 

@@ -1,11 +1,14 @@
 package fake
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
@@ -93,19 +96,85 @@ func (h *Host) FailService(name string, failed bool) {
 	h.setUnit(name, unit)
 }
 
-// Kill lets the kernel stop a program in a container, because it has reached its limit.
-func (h *Host) Kill(container, program string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	scope := "docker-" + h.Engine.Find(container).ID() + ".scope"
-	h.killed = append(h.killed, fmt.Sprintf("oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=%s,mems_allowed=0,oom_memcg=/system.slice/%s,task_memcg=/system.slice/%s,task=%s,pid=4711,uid=0", scope, scope, scope, program))
-	return h.Write("proc/vmstat", "oom_kill "+strconv.Itoa(len(h.killed))+"\n")
+// kernelLine is something that the kernel has said since the start of the node with an ID.
+type kernelLine struct {
+	boot, text string
+	at         time.Time
 }
 
-func (h *Host) kernelLog(yield func(string)) error {
+const (
+	bootFile    = "proc/sys/kernel/random/boot_id"
+	countedFile = "proc/vmstat"
+	killedStart = "oom-kill:"
+)
+
+func (h *Host) boot() string {
+	data, _ := os.ReadFile(filepath.Join(h.Root, bootFile))
+	return strings.ReplaceAll(strings.TrimSpace(string(data)), "-", "")
+}
+
+// Say lets the kernel write something into the log.
+func (h *Host) Say(text string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, line := range h.killed {
+	h.kernel = append(h.kernel, kernelLine{h.boot(), text, time.Now()})
+}
+
+// ForgetKernelLog removes the lines of the kernel from the log.
+func (h *Host) ForgetKernelLog() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.kernel = nil
+}
+
+// Kill lets the kernel stop a program in a container, because it has reached its limit.
+func (h *Host) Kill(container, program string) error {
+	scope := "docker-" + h.Engine.Find(container).ID() + ".scope"
+	h.Say(fmt.Sprintf("%sconstraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=%s,mems_allowed=0,oom_memcg=/system.slice/%s,task_memcg=/system.slice/%s,task=%s,pid=4711,uid=0", killedStart, scope, scope, scope, program))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	number := 0
+	for _, line := range h.kernel {
+		if line.boot == h.boot() && strings.HasPrefix(line.text, killedStart) {
+			number++
+		}
+	}
+	return h.Write(countedFile, "oom_kill "+strconv.Itoa(number)+"\n")
+}
+
+// Boot starts the kernel again, which counts from the beginning then.
+func (h *Host) Boot(id string) error {
+	return errors.Join(h.Write(bootFile, id+"\n"), h.Write(countedFile, "oom_kill 0\n"))
+}
+
+// kernelLog answers like journalctl for the lines of the kernel.
+func (h *Host) kernelLog(args []string, yield func(string)) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	pattern, boot, since := regexp.MustCompile("."), "all", int64(0)
+	lines := len(h.kernel)
+	for _, arg := range args {
+		switch option, value, _ := strings.Cut(arg, "="); option {
+		case "--grep":
+			pattern = regexp.MustCompile(value)
+		case "--boot":
+			boot = value
+		case "--lines":
+			lines, _ = strconv.Atoi(value)
+		case "--since":
+			since, _ = strconv.ParseInt(strings.TrimPrefix(value, "@"), 10, 64)
+		}
+	}
+	var found []string
+	for _, line := range h.kernel {
+		if (boot == "all" || boot == line.boot) && line.at.Unix() >= since && pattern.MatchString(line.text) {
+			found = append(found, fmt.Sprintf("%.6f nodekeep kernel: %s", float64(line.at.UnixMicro())/1e6, line.text))
+		}
+	}
+	if len(found) == 0 {
+		return &command.ExitError{Code: 1}
+	}
+	for _, line := range found[max(0, len(found)-lines):] {
 		yield(line)
 	}
 	return nil

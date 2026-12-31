@@ -1142,7 +1142,9 @@ type Disk struct {
 	// Why somebody should replace it. Empty if there is no reason.
 	Problem string `protobuf:"bytes,9,opt,name=problem,proto3" json:"problem,omitempty"`
 	// When the disk has said how it is. A disk that sleeps is not asked.
-	HealthTime    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=health_time,json=healthTime,proto3" json:"health_time,omitempty"`
+	HealthTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=health_time,json=healthTime,proto3" json:"health_time,omitempty"`
+	// The number that is printed on it. Empty if nobody knows it.
+	SerialNumber  string `protobuf:"bytes,11,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1245,6 +1247,13 @@ func (x *Disk) GetHealthTime() *timestamppb.Timestamp {
 		return x.HealthTime
 	}
 	return nil
+}
+
+func (x *Disk) GetSerialNumber() string {
+	if x != nil {
+		return x.SerialNumber
+	}
+	return ""
 }
 
 type DiskMount struct {
@@ -1801,7 +1810,7 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x12GetStorageResponse\x12'\n" +
 	"\x05disks\x18\x01 \x03(\v2\x11.nodekeep.v1.DiskR\x05disks\x12+\n" +
 	"\x04uses\x18\x02 \x03(\v2\x17.nodekeep.v1.StorageUseR\x04uses\x125\n" +
-	"\tremovable\x18\x03 \x03(\v2\x17.nodekeep.v1.StorageUseR\tremovable\"\xd2\x03\n" +
+	"\tremovable\x18\x03 \x03(\v2\x17.nodekeep.v1.StorageUseR\tremovable\"\xf7\x03\n" +
 	"\x04Disk\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x1d\n" +
@@ -1815,7 +1824,8 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\aproblem\x18\t \x01(\tR\aproblem\x12;\n" +
 	"\vhealth_time\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"healthTimeB\x0f\n" +
+	"healthTime\x12#\n" +
+	"\rserial_number\x18\v \x01(\tR\fserialNumberB\x0f\n" +
 	"\r_worn_percentB\x16\n" +
 	"\x14_temperature_celsiusB\x12\n" +
 	"\x10_damaged_sectors\"_\n" +
