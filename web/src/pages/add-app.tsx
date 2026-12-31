@@ -9,6 +9,7 @@ import { Choice, CodeField, Fields, TextField, Toggle } from '../ui/form'
 import { Load, Note, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useLeave } from '../ui/way-back'
+import { AccessFields } from './access-fields'
 import { callbacksIn } from './callbacks'
 import { Findings } from './compose-check'
 import { GitHubAccess, Repositories, type TokenKind } from './github'
@@ -236,8 +237,13 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
           <div className="card">
             <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={(address) => change({ address })} />
           </div>
-          {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} signOn={callbacks.length > 0} />}
+          {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} />}
         </Section>
+        {address && (
+          <Section title="Who can open it">
+            <AccessFields route={shown} onChange={(route) => change({ route })} signOn={callbacks.length > 0} />
+          </Section>
+        )}
         {opens.length > 0 && (
           <Section title="Ports of the node">
             <div className="card">

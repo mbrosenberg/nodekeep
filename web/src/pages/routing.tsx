@@ -4,14 +4,18 @@ import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, SaveOrCancel, SelectField } from '../ui/form'
+import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
 import { dayOf, when } from '../ui/format'
 import { Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
+import { AccessFields } from './access-fields'
+import { DeviceFields } from './device-fields'
+import { HowItWorks } from './how-it-works'
+import { OtherCertificate } from './other-certificate'
 import { RouteFields } from './route-fields'
-import { accessOf, addressOf, draftOf, routeOf, withContainer } from './routes'
+import { acceptOf, accessOf, addressOf, draftOf, isAdded, type RouteDraft, routeOf, type Target, withContainer } from './routes'
 import { useApp } from './use-app'
 import { useNetwork } from './use-network'
 import { useGroups } from './use-people'
@@ -21,7 +25,7 @@ import { useWorkloads } from './use-workloads'
 export function RoutingFrame({ actions, children }: { actions?: ReactNode; children: (network: GetNetworkResponse) => ReactNode }) {
   const network = useNetwork()
   return (
-    <Page title="Routing" text="Which address leads to which app." actions={actions}>
+    <Page title="Routing" text="Which address leads to which app or device." actions={actions}>
       <Tabs label="Routing" tabs={sections.routing.tabs} />
       <Load from={network}>{children}</Load>
     </Page>
@@ -75,7 +79,7 @@ export function AddressesPage() {
                       title
                     )}
                     <span className="text-muted block">
-                      {route?.container}:{route?.port}
+                      {route?.device?.address ?? route?.container}:{route?.port}
                     </span>
                   </>
                 ),
@@ -92,7 +96,19 @@ export function AddressesPage() {
                     </>
                   ),
               },
-              { title: 'State', cell: ({ running, problem }) => (!running ? <Status tone="critical">does not run</Status> : problem ? <Status tone="critical">does not answer</Status> : <Status tone="good">runs</Status>) },
+              {
+                title: 'State',
+                cell: ({ route, running, problem, otherCertificate }) =>
+                  !running ? (
+                    <Status tone="critical">does not run</Status>
+                  ) : otherCertificate ? (
+                    <Status tone="critical">another certificate</Status>
+                  ) : problem ? (
+                    <Status tone="critical">does not answer</Status>
+                  ) : (
+                    <Status tone="good">{route?.device ? 'answers' : 'runs'}</Status>
+                  ),
+              },
               { title: '', cell: (address) => <AddressActions address={address} /> },
             ]}
           />
@@ -102,14 +118,15 @@ export function AddressesPage() {
   )
 }
 
-function AddressActions({ address: { route } }: { address: Address }) {
+function AddressActions({ address: { route, otherCertificate } }: { address: Address }) {
   if (!route) return null
   const { host } = route
   return (
     <Actions>
+      {otherCertificate && <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} />}
       {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
-      {route.app ? <ButtonLink word="Change" label={`Change ${host}`} to="/routing/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/routing/domain" />}
-      {route.app && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
+      {isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/routing/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/routing/domain" />}
+      {isAdded(route) && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
     </Actions>
   )
 }
@@ -124,10 +141,11 @@ export function AddressPage() {
   return (
     <Page title={title} path={[{ title: 'Routing', link: { to: '/routing' } }]}>
       <Load from={network}>
-        {({ settings }) => (host && !route?.app ? <Note title="There is no such address of an app" action={<ButtonLink word="Back" to="/routing" />} /> : (
+        {({ settings }) => (host && !isAdded(route) ? <Note title="There is no such address of an app or a device" action={<ButtonLink word="Back" to="/routing" />} /> : (
           <>
             {address && <Refusals address={address} />}
-            <AddressForm key={JSON.stringify([host, app, route])} host={host} route={route} suggested={app} domain={settings?.domain ?? ''} />
+            {route && address?.otherCertificate && <OtherCertificate route={route} known={address.deviceCertificate} other={address.otherCertificate} />}
+            <AddressForm key={JSON.stringify([host, app, route])} host={host} address={address} suggested={app} domain={settings?.domain ?? ''} />
           </>
         ))}
       </Load>
@@ -138,8 +156,8 @@ export function AddressPage() {
 /** Who could not open an address because it is for home only, and what to do about it. */
 export function Refusals({ address: { route, title, tunnelTime, containerTime } }: { address: Address }) {
   const isApp = !!route?.app
-  const open = isApp ? 'turn on “Reachable from the internet”' : 'turn on “Open Nodekeep from the internet”'
-  const name = isApp ? 'this address' : `the address of ${title}`
+  const open = isAdded(route) ? 'turn on “Reachable from the internet”' : 'turn on “Open Nodekeep from the internet”'
+  const name = isAdded(route) ? 'this address' : `the address of ${title}`
   return (
     <>
       {tunnelTime && (
@@ -156,32 +174,55 @@ export function Refusals({ address: { route, title, tunnelTime, containerTime } 
   )
 }
 
-function AddressForm({ host, route, suggested, domain }: { host?: string; route?: Route; suggested?: string; domain: string }) {
+const targets: Option<Target>[] = [
+  { value: 'app', title: 'An app', text: 'A container that Nodekeep manages. It can use the network of the node, as Home Assistant does.' },
+  { value: 'device', title: 'A device at home', text: 'A NAS, a printer, a camera, or another server.' },
+]
+
+function AddressForm({ host, address, suggested, domain }: { host?: string; address?: Address; suggested?: string; domain: string }) {
+  const route = address?.route
   const apps = useWorkloads({ enabled: !route }).data?.apps ?? []
   const { draft, change, savedBy } = useDraft('address', { chosen: route?.app ?? suggested, route: draftOf(route) })
   // The list can still change, and the form shows the first of it.
   const name = (apps.find(({ name }) => name === draft.chosen) ?? apps[0])?.name ?? draft.chosen ?? ''
   const app = useApp(name).data
   const services = app?.composition?.services ?? []
-  const shown = withContainer(draft.route, services, app?.routes)
+  const isDevice = draft.route.target === 'device'
+  const shown = isDevice ? draft.route : withContainer(draft.route, services, app?.routes)
+  const onChange = (route: RouteDraft) => change({ route })
   const { propose, cancel } = useForm({ to: '/routing' }, savedBy)
   return (
     <form
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault()
-        propose.mutate({ case: 'setRoute', value: { host, route: routeOf(shown, name) } })
+        propose.mutate({ case: 'setRoute', value: { host, route: routeOf(shown, name, route) } })
       }}
     >
       {!route && (
-        <Fields>
-          <SelectField title="App" value={name} onChange={(chosen) => change({ chosen })} options={apps.map((app) => [app.name, app.title])} />
-        </Fields>
+        <Section title="Leads to">
+          <Choice label="Leads to" options={targets} value={draft.route.target} onChange={(target) => onChange({ ...draft.route, target, port: '', https: false })} />
+        </Section>
       )}
-      <Section title="Address" note="Nodekeep creates its name at home and its certificate">
-        <RouteFields route={shown} onChange={(route) => change({ route })} services={services} example={`${name}.${domain}`} signOn={app?.signOn !== undefined} />
+      {isDevice ? (
+        <Section title="Device">
+          <DeviceFields route={shown} onChange={onChange} domain={domain} />
+        </Section>
+      ) : (
+        <Section title="Address" note="Nodekeep creates its name at home and its certificate">
+          {!route && (
+            <Fields>
+              <SelectField title="App" value={name} onChange={(chosen) => change({ chosen })} options={apps.map((app) => [app.name, app.title])} />
+            </Fields>
+          )}
+          <RouteFields route={shown} onChange={onChange} services={services} example={`${name}.${domain}`} />
+        </Section>
+      )}
+      <Section title="Who can open it">
+        <AccessFields route={shown} onChange={onChange} signOn={app?.signOn !== undefined} />
       </Section>
-      <SaveOrCancel cancel={cancel} disabled={services.length === 0} pending={propose.isPending} />
+      <HowItWorks route={shown} app={name} address={address} />
+      <SaveOrCancel cancel={cancel} disabled={!isDevice && services.length === 0} pending={propose.isPending} />
     </form>
   )
 }

@@ -51,7 +51,7 @@ func (p *Platform) ask(ctx context.Context, route Route, network string) error {
 	}
 	if err != nil || response.StatusCode == http.StatusBadRequest {
 		if route.Device != nil && route.Scheme != "https" && p.speaksHTTPS(ctx, route) {
-			return fault.Newf("%s speaks HTTPS on port %d. Say so at the address.", host, route.Port)
+			return fault.Newf("%s speaks HTTPS on port %d. Turn on “The device speaks HTTPS itself”.", host, route.Port)
 		}
 	}
 	if err != nil {
