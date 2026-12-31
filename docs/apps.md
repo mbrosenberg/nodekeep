@@ -321,17 +321,17 @@ Docker makes the folder on the first start. Put your files into it under [Files]
 
 **Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Docker → Volumes**.
 
-- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, choose the same file again within a day, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name.
+- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name.
 - **`Download`** saves one file as it is, and a folder or several files as a ZIP file.
 - **`Move`** takes what you have chosen along. Open the folder where it belongs, also on another disk or in another app, and press `Move` there.
 - **`Remove`** is final. Only a backup brings the files back.
 - **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back. `Write text` makes a new one.
 
-A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`.
+A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`. If you move files from the folder of one app to that of another, those of the first app belong to the second one after that. Files of other users keep theirs, and so does everything if some of it belongs to the second app already.
 
-Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, stop the container first. The folder of the backups never changes here, and a folder that an app uses can only go away once no `compose.yaml` names it. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
+Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, press `Stop` on the page first. The folder of the backups never changes here, and a folder that an app uses can only go away once no `compose.yaml` names it. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
 
-The history says who has added, changed, moved, removed, and downloaded what.
+The history says who has added, changed, moved, removed, and downloaded what. If several files have moved or are gone, the page of the run names each of them.
 
 ## When an app does not start
 
