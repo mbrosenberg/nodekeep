@@ -561,15 +561,15 @@ func (s *service) isAway(ctx context.Context, folder string) error {
 	return nil
 }
 
-// unfinishedIn refuses to move a folder to which somebody adds a file right now: the file would not
-// find what has arrived of it.
+// unfinishedIn refuses to move a folder to which somebody adds a file right now. The file would be in
+// the old folder, or not find what has arrived of it.
 func (s *service) unfinishedIn(ctx context.Context, folder string) error {
 	all, err := store.Facts[upload](ctx, s.Store, factUpload)
 	if err != nil {
 		return err
 	}
 	for _, u := range all {
-		if u.Done == nil && u.Folder != "" && host.Within(path.Join(u.Folder, u.Path), folder) {
+		if u.Done == nil && u.Folder != "" && host.Within(path.Join(u.Folder, u.Path, path.Dir(u.Name)), folder) {
 			return fault.Newf("Somebody adds the file %s to %s right now. Wait for it, or cancel it under Files.", path.Base(u.Name), u.Title)
 		}
 	}

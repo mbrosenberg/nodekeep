@@ -674,13 +674,15 @@ func TestFilesOfMovedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inAlbums, err := b.startUpload(inFolder("/srv", "albums"), "later.txt", 4, false, "group")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.fails(moveData("films", "photos"), "Somebody adds the file later.txt to System/albums right now.")
-	if _, err := b.api.CancelUpload(t.Context(), connect.NewRequest(&nodekeepv1.CancelUploadRequest{Id: inAlbums.GetId()})); err != nil {
-		t.Fatal(err)
+	for path, name := range map[string]string{"albums": "later.txt", "": "albums/2027/later.txt"} {
+		later, err := b.startUpload(inFolder("/srv", path), name, 4, false, "group")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.fails(moveData("films", "photos"), "Somebody adds the file later.txt to System")
+		if _, err := b.api.CancelUpload(t.Context(), connect.NewRequest(&nodekeepv1.CancelUploadRequest{Id: later.GetId()})); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	reached, goOn := s.holdCopy()
