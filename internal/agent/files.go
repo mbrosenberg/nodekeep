@@ -69,6 +69,9 @@ func locationOf(at *nodekeepv1.FilePath) location {
 	return location{at.GetVolume(), at.GetFolder(), at.GetPath()}
 }
 
+// folder returns the path on the node, or a relative one in a volume.
+func (l location) folder() string { return path.Join(l.Folder, l.Path) }
+
 func (l location) filePath() *nodekeepv1.FilePath {
 	return &nodekeepv1.FilePath{Volume: l.Volume, Folder: l.Folder, Path: l.Path}
 }
@@ -82,8 +85,8 @@ type place struct {
 	folder, title string
 	// hidden are names in it that belong to another place.
 	hidden []string
-	// held reports whether a run has a lock right now.
-	held func(locks ...string) bool
+	// moves is dataMoves of the service.
+	moves func(path string, around bool) bool
 	holdings
 }
 
@@ -105,7 +108,7 @@ func (p *place) name(name string) string { return path.Join(p.title, name) }
 func (p *place) locks(names ...string) []string {
 	var locks []string
 	for _, name := range names {
-		locks = append(locks, "file/"+path.Join(p.folder, name))
+		locks = append(locks, fileLock(path.Join(p.folder, name)))
 	}
 	if p.volume != "" {
 		locks = append(locks, volumeLock(p.volume))
@@ -141,7 +144,7 @@ func (s *service) openPlaceOf(ctx context.Context, h holdings, target *nodekeepv
 	if err != nil {
 		return nil, "", err
 	}
-	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), held: s.Changes.Locked, holdings: h}
+	p := &place{volume: target.GetVolume(), folder: target.GetFolder(), moves: s.dataMoves, holdings: h}
 	if p.volume != "" {
 		i := slices.IndexFunc(h.volumes, func(v docker.Volume) bool { return v.Name == p.volume })
 		if i < 0 {
@@ -272,6 +275,8 @@ func databaseOf(users []folderUser) *folderUser {
 	return nil
 }
 
+var errMoves = fault.Of(connect.CodeUnavailable, "The data of an app is on its way to another disk, and this belongs to it. Try it again afterwards.")
+
 // locked returns why nobody can change something at a path, or nil. whole tells that it goes away, or
 // to another place, with everything in it.
 func (p *place) locked(name string, whole bool) error {
@@ -283,12 +288,8 @@ func (p *place) locked(name string, whole bool) error {
 		return fault.Newf("The database %s of %s runs and has its files here. Every change from outside could damage it. Stop %s first.", apps.DatabaseTitle(user.container.Image), user.title, user.container.Name)
 	}
 	at := path.Join(p.folder, name)
-	moves := whole && slices.ContainsFunc(inside, func(user folderUser) bool { return p.held(dataLock(user.folder)) })
-	for folder := at; host.Within(folder, p.folder) && !moves; folder = path.Dir(folder) {
-		moves = p.held(dataLock(folder))
-	}
-	if moves {
-		return fault.Of(connect.CodeUnavailable, "The data of an app goes to another disk right now, and this belongs to it. Try it again afterwards.")
+	if p.moves(at, whole) {
+		return errMoves
 	}
 	for _, target := range p.places.all() {
 		if folder, _ := backupFolder(*target, p.disks); folder != "" && (host.Within(at, folder) || whole && host.Within(folder, at)) {
@@ -299,6 +300,15 @@ func (p *place) locked(name string, whole bool) error {
 		return fault.Newf("%s uses the folder %s. Give it another folder in its Compose file first.", text.Capitalize(inside[0].title), inside[0].folder)
 	}
 	return nil
+}
+
+// mayPut returns why nobody can put something at a path, or nil. Data of an app that is on its way to
+// exactly this path is not there yet.
+func (p *place) mayPut(name string) error {
+	if p.moves(path.Join(p.folder, name), true) {
+		return errMoves
+	}
+	return p.locked(name, false)
 }
 
 func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekeepv1.ListFilePlacesRequest]) (*connect.Response[nodekeepv1.ListFilePlacesResponse], error) {
@@ -472,7 +482,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 		return nil, err
 	}
 	defer p.close()
-	if err := p.locked(name, false); err != nil {
+	if err := p.mayPut(name); err != nil {
 		return nil, err
 	}
 	size, exists, err := p.Size(name)
@@ -540,7 +550,7 @@ func (s *service) planChangeFile(ctx context.Context, _ store.User, c *nodekeepv
 	plan.Steps = append(plan.Steps, change.Step{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
 		begun := false
 		if err := s.withPlace(ctx, target, func(p *place) error {
-			if err := p.locked(name, false); err != nil {
+			if err := p.mayPut(name); err != nil {
 				return err
 			}
 			// Without a copy of a file that is new since the plan, nothing could bring it back.

@@ -472,8 +472,39 @@ func (s *service) registerMoves() {
 		for _, app := range c.GetMoveData().GetApps() {
 			scope.Locks = append(scope.Locks, workloadLock(app))
 		}
+		for _, volume := range c.GetMoveData().GetVolumes() {
+			scope.Locks = append(scope.Locks, volumeLock(volume))
+		}
+		for _, folder := range c.GetMoveData().GetFolders() {
+			scope.Locks = append(scope.Locks, dataLock(folder))
+		}
 		return scope
 	})
+}
+
+// dataMoves reports whether data of an app is on its way to another disk, from or to a folder that has
+// a path. around tells that a folder in this path counts too.
+func (s *service) dataMoves(path string, around bool) bool {
+	return s.Changes.Claimed(func(lock string) bool {
+		folder, ok := strings.CutPrefix(lock, dataLock(""))
+		return ok && overlap(folder, path) && (around || host.Within(path, folder))
+	})
+}
+
+// filesChange returns an error while a run changes files where data comes from, or goes to. One that
+// begins later finds the locks of the move.
+func (s *service) filesChange(items []movingItem) error {
+	for _, item := range items {
+		for _, folder := range []string{item.From, item.To} {
+			if s.Changes.Claimed(func(lock string) bool {
+				path, ok := strings.CutPrefix(lock, fileLock(""))
+				return ok && overlap(folder, path)
+			}) {
+				return fault.Newf("Another run changes files in %s right now. Wait until it has ended.", folder)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *service) planMoveData(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -682,6 +713,9 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 		versions[name] = version
 		m.move.Apps = append(m.move.Apps, movingApp{Name: name, Title: titles[i]})
 	}
+	if err := s.filesChange(m.move.Items); err != nil {
+		return nil, err
+	}
 	plan := &change.Plan{Subject: names[0], Topics: dataTopics, Locks: append(m.locks(), backupLock)}
 	for _, item := range m.move.Items {
 		plan.Lines = append(plan.Lines, text.Capitalize(item.title())+": from "+item.From+" to "+item.To)
@@ -692,6 +726,9 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 		places[name] = look.definitions[name].Placement
 	}
 	m.expect = func(ctx context.Context) error {
+		if err := s.filesChange(m.move.Items); err != nil {
+			return err
+		}
 		for _, name := range names {
 			if err := s.sameApp(ctx, name, versions[name]); err != nil {
 				return err
@@ -705,6 +742,9 @@ func (s *service) basePlan(ctx context.Context, look *dataLook, m *mover) (*chan
 		for _, item := range m.move.Items {
 			if item.Folder != "" && !item.Exact {
 				if err := s.unfinishedIn(ctx, item.From); err != nil {
+					return err
+				}
+				if err := s.endMovesIn(ctx, item.From); err != nil {
 					return err
 				}
 			}

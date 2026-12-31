@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
@@ -89,6 +91,19 @@ func (t diskTop) move(from, to string) error {
 }
 
 func (t diskTop) remove(path string) error { return t.root.RemoveAll(t.relative(path)) }
+
+// removeEmpty removes an empty folder, if it is there. It never removes a file.
+func (t diskTop) removeEmpty(path string) error {
+	around, err := t.root.Open(t.relative(filepath.Dir(path)))
+	if err == nil {
+		defer around.Close()
+		err = unix.Unlinkat(int(around.Fd()), filepath.Base(path), unix.AT_REMOVEDIR)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
 
 // moveEntries brings all that is in one folder to another one. They can both be whole disks, with
 // things that belong to nobody's data.

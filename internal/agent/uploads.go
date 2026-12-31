@@ -175,8 +175,8 @@ func (s *service) spaceOf(p *place, folder string) (total, free uint64, err erro
 // openForUpload opens the folder that somebody adds a file to, if that is possible right now.
 func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath, name string) (*place, string, error) {
 	// This comes first: while the volume moves, nobody knows where it is.
-	if volume := folder.GetVolume(); volume != "" && s.Changes.Locked(volumeLock(volume)) {
-		return nil, "", fault.Of(connect.CodeUnavailable, "A run changes this volume right now.")
+	if err := s.staysThere(locationOf(folder)); err != nil {
+		return nil, "", err
 	}
 	h, err := s.knownHoldings(ctx)
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *service) openForUpload(ctx context.Context, folder *nodekeepv1.FilePath
 	if err != nil {
 		return nil, "", err
 	}
-	if err := cmp.Or(p.apart(path.Join(at, name)), p.locked(path.Join(at, path.Dir(name)), false)); err != nil {
+	if err := cmp.Or(p.apart(path.Join(at, name)), p.mayPut(path.Join(at, name))); err != nil {
 		p.close()
 		return nil, "", err
 	}
@@ -428,6 +428,13 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 		if err != nil {
 			return err
 		}
+		// That can take minutes. The volume can be at another place by now, or on its way there. The new
+		// name would then only be in the old copy.
+		p, folder, err = s.openForUpload(ctx, u.filePath(), u.Name)
+		if err != nil {
+			return err
+		}
+		defer p.close()
 		if !bytes.Equal(hash, req.Msg.GetHash()) {
 			return errors.Join(fault.New("What has arrived is not the same as your file. It may have changed meanwhile. Add it again."),
 				p.RemoveDraft(ctx, folder, draftOf(id)), s.Store.RemoveFact(ctx, factUpload, id))
@@ -501,6 +508,9 @@ func (s *service) CancelUpload(ctx context.Context, req *connect.Request[nodekee
 	if err != nil {
 		return nil, err
 	}
+	if err := s.staysThere(u.location); err != nil {
+		return nil, err
+	}
 	if err := s.dropUpload(ctx, id, u); err != nil {
 		return nil, err
 	}
@@ -518,6 +528,19 @@ func (s *service) dropUpload(ctx context.Context, id string, u upload) error {
 
 // errAway tells that a disk is not there, together with what somebody has begun to add to it.
 var errAway = fault.New("The disk of this folder is not in use right now.")
+
+// staysThere returns an error while a run, or one that has to be repaired first, brings a folder to
+// another place, or its volume. What the agent leaves or removes there now could be in the copy.
+func (s *service) staysThere(at location) error {
+	if at.Volume != "" {
+		if s.Changes.Claimed(func(lock string) bool { return lock == volumeLock(at.Volume) }) {
+			return fault.Of(connect.CodeUnavailable, "Another run has to finish with this volume first. Try it again afterwards.")
+		}
+	} else if s.dataMoves(at.folder(), false) {
+		return errMoves
+	}
+	return nil
+}
 
 // openLeft opens a folder in which the agent has left something, whoever may work there by now. gone
 // tells that the folder does not exist any more.
@@ -681,8 +704,8 @@ func (s *service) CleanFiles(ctx context.Context) error {
 	problems := []error{s.Store.ForgetFacts(ctx, factDownload, time.Now().Add(-downloadLifetime))}
 	leftovers, err := store.Facts[leftover](ctx, s.Store, factLeftover)
 	problems = append(problems, err)
-	for id := range leftovers {
-		if s.Changes.Running(id) != nil {
+	for id, left := range leftovers {
+		if s.Changes.Running(id) != nil || s.staysThere(left.From) != nil || s.staysThere(left.To) != nil {
 			continue
 		}
 		if err := s.endMove(ctx, id); !errors.Is(err, errAway) {
@@ -724,6 +747,9 @@ func (s *service) cleanUpload(ctx context.Context, id string, u upload) error {
 		return nil //nolint:nilerr // Somebody works on it.
 	}
 	defer free()
+	if s.staysThere(u.location) != nil {
+		return nil // It has its turn later.
+	}
 	if u, err = store.Fact[upload](ctx, s.Store, factUpload, id); errors.Is(err, store.ErrNotFound) || u.Done != nil {
 		return nil // It has ended meanwhile.
 	}

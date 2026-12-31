@@ -727,6 +727,19 @@ func (e *Engine) Holder(locks ...string) string {
 // Locked reports whether a run in progress has one of the locks.
 func (e *Engine) Locked(locks ...string) bool { return e.Holder(locks...) != "" }
 
+// Claimed reports whether is agrees to one of the locks of the runs in progress, or of the repairs
+// that have to come before other changes. A thing between two attempts of its repair has no run.
+func (e *Engine) Claimed(is func(lock string) bool) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, run := range e.running {
+		if slices.ContainsFunc(run.locks, is) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(e.owed, func(item *owed) bool { return item.Holds && slices.ContainsFunc(item.Locks, is) })
+}
+
 // Asking returns a run that waits for the user, or nil.
 func (e *Engine) Asking() *Run {
 	e.mu.Lock()

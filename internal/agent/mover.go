@@ -187,7 +187,16 @@ func (m *mover) guard(switched bool) func(context.Context) (*nodekeepv1.Change, 
 }
 
 func (m *mover) repair(switched bool) *nodekeepv1.Change {
-	return &nodekeepv1.Change{Change: &nodekeepv1.Change_MoveData{MoveData: &nodekeepv1.MoveData{Apps: m.move.names(), Repairs: m.key, Switched: switched}}}
+	repair := &nodekeepv1.MoveData{Apps: m.move.names(), Repairs: m.key, Switched: switched}
+	if switched { // Until then, the old place has all that counts.
+		for _, item := range m.move.Items {
+			if item.Volume != "" {
+				repair.Volumes = append(repair.Volumes, item.Volume)
+			}
+			repair.Folders = append(repair.Folders, item.From, item.To)
+		}
+	}
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_MoveData{MoveData: repair}}
 }
 
 // steps copy the data, and let the apps go on with the copy.
@@ -822,7 +831,7 @@ func (m *mover) place(item movingItem) error {
 			return err
 		}
 		// Docker makes an empty folder for a new volume, and where a container needs one.
-		if err := top.root.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := top.removeEmpty(item.To); err != nil {
 			return fault.Newf("Something else is at %s: %w", item.To, err)
 		}
 		return top.move(item.Staged, item.To)
@@ -934,14 +943,14 @@ func (m *mover) putAway(ctx context.Context, item movingItem) error {
 			}
 			if _, there := top.root.Lstat(top.relative(item.Old)); there == nil {
 				// It is there already. A container can have got an empty folder in the place since.
-				_ = top.root.Remove(top.relative(item.From))
+				_ = top.removeEmpty(item.From)
 				return nil
 			}
 			if err := top.move(item.From, item.Old); err != nil {
 				return err
 			}
 			if item.Exact {
-				_ = top.root.Remove(top.relative(item.Old)) // Nobody needs an empty folder.
+				_ = top.removeEmpty(item.Old) // Nobody needs an empty folder.
 			}
 			return nil
 		})

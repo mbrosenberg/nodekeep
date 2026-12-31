@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -462,6 +464,169 @@ func TestDiskIsGone(t *testing.T) {
 	b.isAsBefore()
 }
 
+func saveText(at *nodekeepv1.FilePath, text string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_ChangeFile{ChangeFile: &nodekeepv1.ChangeFile{
+		Volume: at.GetVolume(), Folder: at.GetFolder(), Path: at.GetPath(), To: &nodekeepv1.ChangeFile_Content{Content: []byte(text)},
+	}}}
+}
+
+// drafts returns the hidden files in a folder of the node.
+func (b *browser) drafts(folder string) []string {
+	b.Helper()
+	names, err := filepath.Glob(b.stack.place(folder + "/.nodekeep-*"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return names
+}
+
+// TestFilesWaitForRepair checks that nobody changes the old data while the rest of a move waits for its
+// disk. The app goes on with the new data, and would not have the change.
+func TestFilesWaitForRepair(t *testing.T) {
+	s, b := withData(t)
+	id := b.killDuring(moveData("films", "photos"), before("run", " create "))
+	s.unplug(b)
+	b.restart(nil)
+	b.eventually("the repair waits", func() bool {
+		owed := s.changes.Owed()
+		return len(owed) == 1 && strings.Contains(owed[0].Problem, "The data is on the disk films, which is missing.")
+	})
+	for _, at := range []*nodekeepv1.FilePath{inVolume("photos_data", ""), inFolder("/srv", "albums")} {
+		if _, err := b.startUpload(at, "late.txt", 4, false, "group"); connect.CodeOf(err) != connect.CodeUnavailable {
+			t.Errorf("an upload to %v: %v", at, err)
+		}
+	}
+	for _, change := range []*nodekeepv1.Change{
+		saveText(inVolume("photos_data", "settings.json"), "{}"), saveText(inFolder("/srv", "albums/2026/summer.txt"), "winter"),
+		addFolder(inVolume("photos_data", "new")), addFolder(inFolder("/srv", "albums/new")), removeFiles(inVolume("photos_data", ""), "albums"),
+	} {
+		plan, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change}))
+		if err == nil {
+			_, err = b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.Msg.GetPlan().GetId(), Agreed: true}))
+		}
+		if err == nil {
+			t.Errorf("%v is possible", change)
+		}
+	}
+	s.replug(b)
+	s.holdDisks(b)
+	b.repaired(id)
+	b.isMoved()
+	b.must(saveText(inFolder("/srv/films", "albums/2026/summer.txt"), "winter"))
+}
+
+// TestNewPlaceIsTaken lets a program of the node put a file where data is about to go.
+func TestNewPlaceIsTaken(t *testing.T) {
+	s, b := withData(t)
+	reached, goOn := s.holdCopy()
+	id := b.begin(b.plan(moveData("films", "photos")))
+	<-reached
+	put(t, s.place(albumsOnFilms), "my file")
+	goOn()
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "Something else is at /srv/films/albums") {
+		t.Errorf("run = %v", run)
+	}
+	if got := read(s.place(albumsOnFilms)); got != "my file" {
+		t.Errorf("the file = %q", got)
+	}
+	if err := os.Remove(s.place(albumsOnFilms)); err != nil {
+		t.Fatal(err)
+	}
+	b.isAsBefore()
+}
+
+// TestMoveWaitsForFiles checks that data stays where it is while a run brings files to it.
+func TestMoveWaitsForFiles(t *testing.T) {
+	s, b := withData(t)
+	onOtherDisk(t, s, "nobody_data")
+	put(t, s.volumeFile("nobody_data", "one.mkv"), "a film")
+	toAlbums := moveFiles(inVolume("nobody_data", ""), inFolder("/srv", "albums"), "", "one.mkv")
+	early := b.plan(moveData("films", "photos"))
+
+	reached, hold := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	s.life.onEvent(func(event string) error {
+		if strings.HasSuffix(event, "/volumes") && len(b.drafts(albums)) == 1 {
+			once.Do(func() { close(reached); <-hold })
+		}
+		return nil
+	})
+	id := b.begin(b.plan(toAlbums))
+	<-reached
+	s.life.onEvent(nil)
+	const want = "Another run changes files in /srv/albums right now."
+	if got := b.refused(moveData("films", "photos")); !strings.Contains(got, want) {
+		t.Errorf("refused = %q", got)
+	}
+	if run := b.finish(early); !strings.Contains(run.GetSummary(), want) {
+		t.Errorf("run = %v", run)
+	}
+	close(hold)
+	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
+	}
+
+	// The end of the agent has interrupted another one, and nobody has cleaned up yet.
+	put(t, s.volumeFile("nobody_data", "one.mkv"), "a film")
+	b.must(removeFiles(inFolder("/srv", "albums"), "one.mkv"))
+	b.killDuring(toAlbums, func(string) bool { return len(b.drafts(albums)) == 1 })
+	b.restart(nil)
+	b.must(moveData("films", "photos"))
+	b.isMoved()
+	if left := b.drafts(albumsOnFilms); len(left) > 0 {
+		t.Errorf("the new place has %q", left)
+	}
+}
+
+// TestMoveBeginsDuringCheck lets the data of an app begin to move while the agent checks a large file
+// that has arrived for it. The file must not get its name in the old place only.
+func TestMoveBeginsDuringCheck(t *testing.T) {
+	s, b := withData(t)
+	b.must(stop("photos", "photos-db"))
+	const pieces = 1300
+	begun, err := b.startUpload(inVolume("photos_data", ""), "film.mkv", 0, false, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := pieces * int(begun.GetPieceBytes())
+	if begun, err = b.startUpload(inVolume("photos_data", ""), "film.mkv", size, false, "group"); err != nil {
+		t.Fatal(err)
+	}
+	draft := ".nodekeep-upload-" + begun.GetId()
+	if err := os.Truncate(s.volumeFile("photos_data", draft), int64(size)); err != nil { // It takes no space.
+		t.Fatal(err)
+	}
+	piece, all := sha256.Sum256(make([]byte, begun.GetPieceBytes())), sha256.New()
+	for range pieces {
+		all.Write(piece[:])
+	}
+	plan, id := b.plan(moveData("films", "photos")), ""
+	stream, err := b.api.FinishUpload(t.Context(), connect.NewRequest(&nodekeepv1.FinishUploadRequest{Id: begun.GetId(), Hash: all.Sum(nil), Last: true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for stream.Receive() {
+		if id == "" {
+			id = b.begin(plan)
+		}
+	}
+	if id == "" {
+		t.Skip("the check is too fast for this test")
+	}
+	err = stream.Err() // The move can still be in progress, or be over.
+	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
+	}
+	if connect.CodeOf(err) == connect.CodeUnavailable {
+		if !isThere(s.place(volumeOnFilms + "/" + draft)) {
+			t.Error("nobody can go on with the file in the new place")
+		}
+	} else if err != nil || !isThere(s.place(volumeOnFilms+"/film.mkv")) {
+		t.Errorf("the file is not in the new place, although FinishUpload() = %v", err)
+	}
+}
+
 // TestDiskGoesWhileItMoves loses the new disk after the switch has begun.
 func TestDiskGoesWhileItMoves(t *testing.T) {
 	s, b := withData(t)
@@ -685,10 +850,30 @@ func TestFilesOfMovedData(t *testing.T) {
 		}
 	}
 
+	forgotten, err := b.startUpload(inVolume("photos_data", "albums"), "forgotten.txt", 4, false, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ages := time.Now().Add(-48 * time.Hour)
+	s.changeFact(t, "upload", forgotten.GetId(), map[string]any{"begun": ages})
+	if err := os.Chtimes(s.volumeFile("photos_data", "albums", ".nodekeep-upload-"+forgotten.GetId()), ages, ages); err != nil {
+		t.Fatal(err)
+	}
+	put(t, s.place("/srv/films/notes.txt"), "hello")
+
 	reached, goOn := s.holdCopy()
 	id := b.begin(b.plan(moveData("films", "photos")))
 	<-reached
 	s.life.onEvent(nil) // Everybody else goes on.
+	if _, err := b.startUpload(inFolder("/srv/films", ""), "albums", 3, true, "group"); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("an upload to the new place: %v", err)
+	}
+	if _, err := b.api.CancelUpload(t.Context(), connect.NewRequest(&nodekeepv1.CancelUploadRequest{Id: begun.GetId()})); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("CancelUpload() = %v", err)
+	}
+	if err := s.Agent.CleanFiles(t.Context()); err != nil {
+		t.Error(err)
+	}
 	for _, at := range []*nodekeepv1.FilePath{inFolder("/srv", "albums/2026"), inFolder("/srv/films", "albums"), inVolume("photos_data", "albums")} {
 		if _, err := b.startUpload(at, "new.txt", 3, false, "group"); connect.CodeOf(err) != connect.CodeUnavailable {
 			t.Errorf("an upload to %v: %v", at, err)
@@ -697,14 +882,22 @@ func TestFilesOfMovedData(t *testing.T) {
 	for _, change := range []*nodekeepv1.Change{
 		addFolder(inFolder("/srv", "albums/new")), removeFiles(inFolder("/srv", "albums"), "2026"), removeFiles(inFolder("/srv", ""), "albums"),
 		moveFiles(inFolder("/srv", "albums/2026"), inFolder("/srv", ""), "", "summer.txt"),
+		addFolder(inFolder("/srv/films", "albums")), moveFiles(inFolder("/srv/films", ""), inFolder("/srv/films", ""), "albums", "notes.txt"), saveText(inFolder("/srv/films", "albums"), "x"),
 	} {
-		if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change})); err == nil || !strings.Contains(err.Error(), "The data of an app goes to another disk right now") {
+		if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change})); err == nil || !strings.Contains(err.Error(), "The data of an app is on its way to another disk") {
 			t.Errorf("%v: %v", change, err)
 		}
 	}
 	goOn()
 	if run, lines := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
 		t.Fatalf("run = %v\n%s", run, strings.Join(lines, "\n"))
+	}
+
+	if err := s.Agent.CleanFiles(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if left := b.drafts(volumeOnFilms + "/albums"); len(left) != 1 || !strings.HasSuffix(left[0], begun.GetId()) {
+		t.Errorf("the new place has %q", left)
 	}
 
 	// The volume has the same address, and what somebody has begun to add goes on.

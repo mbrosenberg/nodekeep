@@ -342,6 +342,10 @@ message MoveData {
   string repairs = 4;
   // Only for a repair: whether the apps go on with the data in the new place.
   bool switched = 5;
+  // Only for a repair, if the apps go on in the new place: the names of the volumes that move, and
+  // the folders from which and to which data goes. Nobody may change them before the repair.
+  repeated string volumes = 6;
+  repeated string folders = 7;
 }
 
 // MovedData is a volume or a folder of an app that is somewhere else now.

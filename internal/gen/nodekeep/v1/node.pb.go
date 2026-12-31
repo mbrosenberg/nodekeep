@@ -2386,7 +2386,11 @@ type MoveData struct {
 	// itself.
 	Repairs string `protobuf:"bytes,4,opt,name=repairs,proto3" json:"repairs,omitempty"`
 	// Only for a repair: whether the apps go on with the data in the new place.
-	Switched      bool `protobuf:"varint,5,opt,name=switched,proto3" json:"switched,omitempty"`
+	Switched bool `protobuf:"varint,5,opt,name=switched,proto3" json:"switched,omitempty"`
+	// Only for a repair, if the apps go on in the new place: the names of the volumes that move, and
+	// the folders from which and to which data goes. Nobody may change them before the repair.
+	Volumes       []string `protobuf:"bytes,6,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	Folders       []string `protobuf:"bytes,7,rep,name=folders,proto3" json:"folders,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2454,6 +2458,20 @@ func (x *MoveData) GetSwitched() bool {
 		return x.Switched
 	}
 	return false
+}
+
+func (x *MoveData) GetVolumes() []string {
+	if x != nil {
+		return x.Volumes
+	}
+	return nil
+}
+
+func (x *MoveData) GetFolders() []string {
+	if x != nil {
+		return x.Folders
+	}
+	return nil
 }
 
 // MovedData is a volume or a folder of an app that is somewhere else now.
@@ -3287,13 +3305,15 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"free_bytes\x18\x06 \x01(\x04R\tfreeBytes\x12/\n" +
 	"\x06health\x18\a \x01(\x0e2\x17.nodekeep.v1.DiskHealthR\x06health\x12\x18\n" +
 	"\ablocked\x18\b \x01(\tR\ablocked\x12(\n" +
-	"\x10bytes_per_second\x18\t \x01(\x04R\x0ebytesPerSecond\"\x94\x01\n" +
+	"\x10bytes_per_second\x18\t \x01(\x04R\x0ebytesPerSecond\"\xc8\x01\n" +
 	"\bMoveData\x12\x12\n" +
 	"\x04apps\x18\x01 \x03(\tR\x04apps\x12\x12\n" +
 	"\x04disk\x18\x02 \x01(\tR\x04disk\x12*\n" +
 	"\x04back\x18\x03 \x03(\v2\x16.nodekeep.v1.MovedDataR\x04back\x12\x18\n" +
 	"\arepairs\x18\x04 \x01(\tR\arepairs\x12\x1a\n" +
-	"\bswitched\x18\x05 \x01(\bR\bswitched\"c\n" +
+	"\bswitched\x18\x05 \x01(\bR\bswitched\x12\x18\n" +
+	"\avolumes\x18\x06 \x03(\tR\avolumes\x12\x18\n" +
+	"\afolders\x18\a \x03(\tR\afolders\"c\n" +
 	"\tMovedData\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x16\n" +
 	"\x06volume\x18\x02 \x01(\tR\x06volume\x12\x16\n" +
