@@ -376,7 +376,11 @@ func (e *Engine) Age(by time.Duration) {
 func (e *Engine) Folder(volume string) string { return filepath.Join(e.Volumes, volume, "_data") }
 
 // ensure creates a volume unless it exists. It shows a folder of the node if device is not empty.
+// Like Docker, it takes no path as a name.
 func (e *Engine) ensure(volume, device string) error {
+	if strings.Contains(volume, "/") || strings.Contains(volume, "..") {
+		return fmt.Errorf("create %s: %q includes invalid characters for a local volume name", volume, volume)
+	}
 	if _, err := os.Stat(e.Folder(volume)); err == nil {
 		return nil
 	}
