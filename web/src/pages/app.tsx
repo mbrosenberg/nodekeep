@@ -8,7 +8,7 @@ import { useDraft } from '../ui/draft'
 import { LiveLog } from '../ui/live-log'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { Difference, Facts, Lines, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Difference, Facts, Rows, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
@@ -47,7 +47,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
           <Page
             title={app.title}
             path={[{ title: 'Apps', link: { to: '/apps' } }]}
-            status={state && <Status tone={state.tone}>{state.text}</Status>}
+            status={state && <Status mark={state.mark}>{state.text}</Status>}
             text={route?.host}
             actions={
               <>
@@ -176,7 +176,7 @@ export function AppOverviewPage() {
             </Note>
           ) : null}
           {app.source && app.sourceChange && (
-            <Note tone="good" title={`compose.yaml has changed in ${app.source.repository}`} action={<ButtonLink word="Show" to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} />}>
+            <Note mark="better" title={`compose.yaml has changed in ${app.source.repository}`} action={<ButtonLink word="Show" to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} />}>
               {app.sourceChange.ref} has {count(app.sourceChange.changes.length, 'line')} that differ. {app.title} goes on with its own file until you save another one.
             </Note>
           )}
@@ -190,9 +190,9 @@ export function AppOverviewPage() {
           {workload && workload.containers.length > 0 && <AppUsage containers={workload.containers} />}
           {app.composition && app.composition.warnings.length > 0 && (
             <Section title="What to know">
-              <Lines>
+              <Rows>
                 <Warnings warnings={app.composition.warnings} />
-              </Lines>
+              </Rows>
             </Section>
           )}
           <Section title="About">
@@ -242,7 +242,7 @@ function Settings({ app }: { app: App }) {
     propose.mutate({ case: 'configureApp', value: { name: app.name, version: app.version, services: changed } })
   }
   return (
-    <form onSubmit={save} className="flex flex-col gap-6">
+    <form onSubmit={save} className="flex flex-col gap-10">
       {services.map((service) => {
         const draft = drafts[service.name] ?? draftOf(service)
         return (
@@ -263,10 +263,10 @@ function Settings({ app }: { app: App }) {
         )
       })}
       {changed.length > 0 && (
-        <div className="border-primary bg-surface sticky bottom-4 flex flex-wrap items-center gap-3 rounded-[10px] border px-4 py-2.5 max-md:bottom-20">
+        <div className="raised sticky bottom-4 flex flex-wrap items-center gap-2 py-2 pr-2 pl-4 max-md:bottom-20">
           <span className="flex-1">{count(changed.reduce((sum, service) => sum + service.settings.length + (service.memoryLimitBytes === undefined ? 0 : 1), 0), 'change')}</span>
-          <Button word="Discard" onClick={() => change(Object.fromEntries(services.map(({ name }) => [name, undefined])))} />
           <Button word="Save" submit disabled={propose.isPending} />
+          <Button word="Discard" onClick={() => change(Object.fromEntries(services.map(({ name }) => [name, undefined])))} />
         </div>
       )}
     </form>
@@ -277,7 +277,7 @@ function RemoveApp({ app }: { app: App }) {
   const [data, setData] = useState(false)
   return (
     <Section title="Remove the app">
-      <div className="card flex flex-wrap items-center gap-x-6 gap-y-2 py-1.5 pr-4 max-md:pb-4 max-md:[&>button]:ml-4">
+      <div data-rows className="flex flex-wrap items-center gap-x-6 gap-y-2 py-1.5">
         <div className="flex-1 basis-72">
           <Toggle title="Delete its data and secrets too" text="Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
         </div>
@@ -332,7 +332,7 @@ function Versions({ app }: { app: App }) {
               cell: (version) => (
                 <span className="flex items-center gap-3 whitespace-nowrap">
                   {version.version}
-                  {version.version === app.version && <Status tone="good">runs</Status>}
+                  {version.version === app.version && <Status mark="good">runs</Status>}
                 </span>
               ),
             },
@@ -342,7 +342,7 @@ function Versions({ app }: { app: App }) {
               wide: true,
               cell: (version) =>
                 version.changes.length === 0 ? (
-                  <span className="text-muted">Added</span>
+                  <span className="text-bone-3">Added</span>
                 ) : (
                   <details>
                     <summary>{count(version.changes.length, 'line')}</summary>

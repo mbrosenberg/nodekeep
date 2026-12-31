@@ -24,18 +24,18 @@ export function AskProvider({ children }: { children: ReactNode }) {
     <AskContext value={ask}>
       {children}
       {/* Escape closes it too. A second answer changes nothing. */}
-      <dialog ref={dialog} aria-labelledby="question" onClose={() => close(false)} className="card text-ink m-auto w-[min(30rem,calc(100vw-2rem))] p-5 font-sans backdrop:bg-black/70">
-        <h2 id="question" className="text-base">
+      <dialog ref={dialog} aria-labelledby="question" onClose={() => close(false)} className="raised text-bone-1 m-auto w-[min(30rem,calc(100vw-2rem))] p-6 backdrop:bg-black/60">
+        <h2 id="question" className="type-heading">
           {plan?.title}?
         </h2>
         {plan?.warnings.map((warning) => (
-          <p key={warning} className="text-muted mt-2 text-sm">
+          <p key={warning} className="type-sentence text-bone-2 mt-2">
             {warning}
           </p>
         ))}
-        <div className="mt-5 flex justify-end gap-3">
-          <Button word="Cancel" onClick={() => close(false)} />
+        <div className="mt-5 flex gap-2">
           <Button word="Continue" onClick={() => close(true)} />
+          <Button word="Cancel" onClick={() => close(false)} />
         </div>
       </dialog>
     </AskContext>

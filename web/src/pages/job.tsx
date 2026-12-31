@@ -41,7 +41,7 @@ export function JobPage() {
 
 function NoPlaybook() {
   return (
-    <Note tone="calm" title="Add a playbook first" action={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
+    <Note mark="none" title="Add a playbook first" action={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
       A job runs one of your playbooks by itself.
     </Note>
   )
@@ -77,12 +77,12 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
           <>
             {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ leave: { to: '/automation' } }} />}
             {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
-            <Button word="Cancel" onClick={cancel} />
             <Button word="Save" submit disabled={propose.isPending} />
+            <Button word="Cancel" onClick={cancel} />
           </>
         }
       >
-        {job?.problem && <Note tone="high" title="The last start did not work">{job.problem}</Note>}
+        {job?.problem && <Note mark="look" title="The last start did not work">{job.problem}</Note>}
         <Columns
           side={
             job && (
@@ -95,9 +95,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
             )
           }
         >
-          <div className="card">
-            <Toggle title="On" text="Otherwise it only starts when you press Run." checked={draft.on} onChange={(on) => change({ on })} />
-          </div>
+          <Toggle title="On" text="Otherwise it only starts when you press Run." checked={draft.on} onChange={(on) => change({ on })} />
           <Section title="When it starts" note={`Times of ${timeZone}`}>
             <Fields>
               <SelectField title="Starts" value={draft.kind} onChange={(kind) => change({ kind: kind as JobDraft['kind'] })} options={kinds} />

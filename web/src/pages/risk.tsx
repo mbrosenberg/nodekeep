@@ -1,51 +1,55 @@
 import type { ReactNode } from 'react'
-import { lookOfRisk } from './risk-look'
+import { Icon } from '../ui/icons'
+import { lookOfRisk, riskLooks } from './risk-look'
 
-const radius = 16
-const around = 2 * Math.PI * radius
-
-/** A risk from 0 to 100, as a ring around the number. */
+/** A risk from 0 to 100, with the word for it. */
 export function RiskMark({ risk }: { risk: number }) {
+  const { text, title } = lookOfRisk(risk)
   return (
-    <svg role="img" aria-label={`Risk ${risk} of 100`} viewBox="0 0 40 40" className="size-10 flex-none">
-      <circle cx="20" cy="20" r={radius} fill="none" strokeWidth="3.5" className="stroke-line" />
-      <circle cx="20" cy="20" r={radius} fill="none" strokeWidth="3.5" strokeDasharray={`${(around * risk) / 100} ${around}`} transform="rotate(-90 20 20)" className={lookOfRisk(risk).stroke} />
-      <text x="20" y="24.5" textAnchor="middle" className="fill-ink text-[13px] font-semibold">
-        {risk}
-      </text>
-    </svg>
+    <span role="img" aria-label={`Risk ${risk} of 100`} className="inline-flex flex-none items-baseline gap-2 whitespace-nowrap">
+      <span className={`type-figure-small leading-5 ${text}`}>{risk}</span>
+      <span className="type-small text-bone-2">{title}</span>
+    </span>
   )
 }
 
-/** Where a risk is between 0 and 100, and where it would be with all patches. */
+/** One large number of the risk, with its band. */
+function Figure({ title, risk, plain }: { title: string; risk: number; plain?: boolean }) {
+  const look = lookOfRisk(risk)
+  return (
+    <p className="flex flex-none flex-col gap-5">
+      <span className="type-small text-bone-3">{title}</span>
+      <span className={`type-figure ${plain ? '' : look.text}`}>{risk}</span>
+      <span className="type-small text-bone-2">{look.title}</span>
+    </p>
+  )
+}
+
+const bands = [riskLooks.low, riskLooks.medium, riskLooks.high, riskLooks.critical]
+
+/** Where a risk is between 0 and 100, and what of it stays with all patches. */
 function Scale({ risk, patched }: { risk: number; patched: number }) {
   const better = patched < risk
   return (
-    <div role="img" aria-label={better ? `Risk ${risk} now, ${patched} with all patches` : `Risk ${risk}`} className="text-xs">
-      {better && (
-        // The words begin above their mark. They move to the left where the space on the right is too short.
-        <div className="flex pb-2">
-          <span style={{ width: `${patched}%` }} />
-          <span className="flex-none">{patched} with all patches</span>
-        </div>
-      )}
-      <div className="relative">
-        <div className="bg-soft relative h-3 overflow-hidden rounded-md">
-          <span className={`absolute inset-y-0 left-0 ${lookOfRisk(risk).bg}`} style={{ width: `${risk}%` }} />
-          {better && (
-            <span className="bg-surface absolute inset-y-0 left-0" style={{ width: `${patched}%` }}>
-              <span className={`absolute inset-0 opacity-55 ${lookOfRisk(patched).bg}`} />
-            </span>
-          )}
-          {[25, 50, 75].map((step) => (
-            <span key={step} className="bg-surface absolute inset-y-0 w-0.5" style={{ left: `${step}%` }} />
-          ))}
-        </div>
-        {better && <span className="border-ink absolute -inset-y-1.5 border-l-2" style={{ left: `${patched}%` }} />}
+    <div role="img" aria-label={better ? `Risk ${risk} now, ${patched} with all patches` : `Risk ${risk}`} className="type-small">
+      <div className="bg-ground-3 flex h-9 gap-0.5">
+        {patched > 0 && <span className={better ? 'bg-ash' : lookOfRisk(risk).bg} style={{ width: `${better ? patched : risk}%` }} />}
+        {better && <span className={lookOfRisk(risk).bg} style={{ width: `${risk - patched}%` }} />}
       </div>
-      <div className="text-muted flex justify-between pt-2">
-        <span>0</span>
-        <span>100</span>
+      <div className="text-bone-2 flex justify-between pt-1.5 pb-2">
+        {[0, 25, 50, 75, 100].map((step) => (
+          <span key={step} className={step === 0 || step === 100 ? '' : 'w-0 -indent-1.5'}>
+            {step}
+          </span>
+        ))}
+      </div>
+      <div className="grid grid-cols-4 gap-0.5">
+        {bands.map(({ title, bg }) => (
+          <span key={title} className="text-bone-3">
+            <span className={`block h-0.5 ${bg}`} />
+            <span className="block pt-2">{title}</span>
+          </span>
+        ))}
       </div>
     </div>
   )
@@ -63,17 +67,23 @@ interface RiskBandProps {
 /** How urgent it is, why, and what to do about it. */
 export function RiskBand({ risk, patched, why, action, children }: RiskBandProps) {
   return (
-    <section aria-label="Risk" className="card">
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 px-6 py-5 max-md:px-4">
-        <p className="flex-none">
-          <span className="text-muted block text-xs">Risk</span>
-          <span className={`font-sans text-[56px] leading-none font-semibold tracking-tight ${lookOfRisk(risk).text}`}>{risk}</span>
-          <span className="text-muted"> of 100</span>
-        </p>
+    <section aria-label="Risk" className="plate p-4 md:px-8 md:pt-8 md:pb-6">
+      <div className="flex flex-wrap items-center gap-x-20 gap-y-8">
+        <div className="flex items-center gap-7">
+          <Figure title="Risk now" risk={risk} />
+          {patched < risk && (
+            <>
+              <Icon name="arrow" className="text-bone-3" />
+              <Figure title="With all patches" risk={patched} plain />
+            </>
+          )}
+        </div>
         <div className="min-w-0 flex-1 basis-96 max-md:basis-full">
           <Scale risk={risk} patched={patched} />
-          <p className="mt-1.5 font-sans text-sm">{why}</p>
         </div>
+      </div>
+      <div className="border-rule-1 mt-7 flex flex-wrap items-center gap-x-8 gap-y-4 border-t pt-5">
+        <p className="type-sentence text-bone-2 min-w-0 flex-1 basis-72">{why}</p>
         {action}
       </div>
       {children}

@@ -1,5 +1,6 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
+import { Status } from '../ui/parts'
 import { updatable } from './offers'
 import { newest } from './patches'
 import { VersionNote } from './release-notes'
@@ -13,11 +14,11 @@ export function NewestVersion({ workload, container }: { workload: string; conta
   if (!known) return null
   const { update } = target
   const noted = update && (update.doubt || update.major || update.notesUrl)
-  const tone = update?.doubt ? 'text-critical' : known.unknown ? 'text-high' : update?.major ? 'text-medium' : ''
+  const mark = update?.doubt ? 'wrong' : known.unknown || update?.major ? 'look' : update ? 'better' : 'good'
   return (
     <span className="block">
-      <span className={`${tone} block`}>{known.title}</span>
-      <span className="text-muted block font-sans">
+      <Status mark={mark}>{known.title}</Status>
+      <span className="second-line">
         {known.text}
         {noted && (
           <>
@@ -38,7 +39,7 @@ export function ChangeVersion({ workload, container }: { workload: string; conta
     case 'tag':
       return <ButtonLink word="Change" label={`Change the version of ${container}`} to="/containers/$name/version" params={{ name: container }} />
     case 'database':
-      return <ButtonLink word="Update" quiet label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: workload }} search={{ container }} />
+      return <ButtonLink word="Update" label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: workload }} search={{ container }} />
     default:
       return null
   }

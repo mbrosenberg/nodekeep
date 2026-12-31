@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { App, Composition } from '../gen/nodekeep/v1/app_pb'
-import { Icon } from '../ui/icons'
-import { Lines, Load, LongName, Note, Section } from '../ui/parts'
+import { Mark } from '../ui/mark'
+import { Rows, Load, LongName, Note, Section } from '../ui/parts'
 import { useComposition } from './use-composition'
 import { Warnings } from './warnings'
 
@@ -23,21 +23,21 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
   return (
     <>
       <Section title="Containers">
-        <Lines>
+        <Rows>
           {composition.services.map((service) => (
-            <div key={service.name} className="px-4 py-2.5">
+            <div key={service.name} className="py-2.5">
               {service.container}
-              <LongName className="text-muted block">{service.image}</LongName>
+              <LongName className="text-bone-3 block">{service.image}</LongName>
             </div>
           ))}
-        </Lines>
+        </Rows>
       </Section>
       {(missing.length > 0 || composition.warnings.length > 0) && (
         <Section title="What to know">
-          <Lines>
+          <Rows>
             {missing.map((variable) => (
-              <p key={variable.name} className="flex gap-3 px-4 py-2.5 font-sans">
-                <Icon name="key" />
+              <p key={variable.name} className="flex items-baseline gap-2.5 py-2.5">
+                <Mark kind="look" />
                 <span>
                   {variable.name} has no value yet.{' '}
                   {app && variable.signOn ? (
@@ -53,7 +53,7 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
               </p>
             ))}
             <Warnings warnings={composition.warnings} />
-          </Lines>
+          </Rows>
         </Section>
       )}
     </>

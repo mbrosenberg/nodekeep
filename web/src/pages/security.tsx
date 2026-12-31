@@ -4,7 +4,7 @@ import { Actions, Button, ChangeButton } from '../ui/action'
 import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Load, Note, Page, Table, Tabs } from '../ui/parts'
+import { Load, Note, Page, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { isOpen } from './hardening-filter'
@@ -47,7 +47,7 @@ export function SecurityPage({ children }: { children: (data: ListVulnerabilitie
       actions={<ChangeButton word="Scan" subject="everything" change={{ case: 'scan', value: {} }} />}
     >
       {failed.map((target) => (
-        <Note key={target.id} tone="high" title={`${target.image || target.title} could not be scanned`} action={<ScanButton target={target} />}>
+        <Note key={target.id} mark="look" title={`${target.image || target.title} could not be scanned`} action={<ScanButton target={target} />}>
           {target.problem}
         </Note>
       ))}
@@ -95,13 +95,12 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
         const selected = rows.filter((patch) => chosen.includes(patch.id) && !patch.doubt)
         // A new first number can need other settings, so somebody has to choose it.
         const all = harmless(rows)
-        const most = Math.max(...rows.map(totalOf))
         const closed = sum(all.map(totalOf))
         return (
           <>
             {(all.length > 1 || selected.length > 0) && (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                <p className="text-muted min-w-0 flex-1 basis-60 font-sans">
+                <p className="type-sentence text-bone-2 min-w-0 flex-1 basis-60">
                   {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
                 </p>
                 {selected.length > 0 ? (
@@ -120,7 +119,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                 {
                   title: 'Patch',
                   cell: (patch) => (
-                    <span className="flex items-center gap-3.5">
+                    <span className="flex items-start gap-3 [&>input]:mt-0.5">
                       {patch.doubt ? (
                         <span className="size-4 flex-none max-md:size-5" />
                       ) : (
@@ -131,8 +130,8 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                         />
                       )}
                       <span className="min-w-0">
-                        <span className="block font-semibold break-words">{patch.title}</span>
-                        <span className="text-muted block wrap-anywhere">{versionsOf(patch)}</span>
+                        <span className="type-name block break-words">{patch.title}</span>
+                        <span className="type-mono text-bone-3 block wrap-anywhere">{versionsOf(patch)}</span>
                         {targets.get(patch.target)?.title !== patch.title && (
                           <span className="block md:hidden">
                             <Places ids={[patch.target]} targets={targets} />
@@ -144,12 +143,12 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                 },
                 { title: 'Where', wide: true, cell: (patch) => <Places ids={[patch.target]} targets={targets} /> },
                 { title: 'Risk before and after', cell: (patch) => <Effect patch={patch} /> },
-                { title: 'Closes', cell: (patch) => totalOf(patch) > 0 && <SeverityBar numbers={patch} most={most} /> },
+                { title: 'Closes', cell: (patch) => totalOf(patch) > 0 && <SeverityBar numbers={patch} /> },
                 {
                   title: '',
                   cell: (patch) => (
                     <Actions>
-                      <PatchButton quiet patch={patch} />
+                      <PatchButton patch={patch} />
                     </Actions>
                   ),
                 },
@@ -167,15 +166,15 @@ function Effect({ patch }: { patch: Patch }) {
   return (
     <>
       {totalOf(patch) === 0 ? (
-        <span className="text-muted font-sans">Closes nothing, only newer</span>
+        <span className="text-bone-3">Closes nothing, only newer</span>
       ) : (
         <span className="flex items-center gap-2">
           <RiskMark risk={patch.risk} />
-          <Icon name="arrow" size={14} className="text-muted" />
+          <Icon name="arrow" className="text-bone-3" />
           <RiskMark risk={patch.remainingRisk} />
         </span>
       )}
-      {(patch.doubt || patch.major) && <span className={`${patch.doubt ? 'text-critical' : 'text-medium'} block font-sans text-xs`}>{patch.doubt ? 'It may be from somebody else' : <VersionNote patch={patch} />}</span>}
+      {(patch.doubt || patch.major) && <span className="second-line">{patch.doubt ? 'It may be from somebody else' : <VersionNote patch={patch} />}</span>}
     </>
   )
 }
@@ -190,7 +189,7 @@ function Places({ ids, targets }: { ids: string[]; targets: Map<string, ScanTarg
       {found.slice(0, mostPlaces).map((target) => (
         <PlaceLink key={target.id} target={target} />
       ))}
-      {found.length > mostPlaces && <span className="text-muted">and {count(found.length - mostPlaces, 'other')}</span>}
+      {found.length > mostPlaces && <span className="text-bone-3">and {count(found.length - mostPlaces, 'other')}</span>}
     </span>
   )
 }
@@ -229,7 +228,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
               cell: ({ id, worst }) => (
                 <>
                   <CveLink id={id} />
-                  <span className="text-muted line-clamp-2 font-sans">{worst.title}</span>
+                  <span className="second-line line-clamp-2!">{worst.title}</span>
                 </>
               ),
             },
@@ -239,7 +238,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
               wide: true,
               cell: ({ worst }) => (
                 <span className="flex items-center gap-2">
-                  <SeverityMark severity={worst.severity} /> {worst.score > 0 && worst.score.toFixed(1)}
+                  <SeverityMark severity={worst.severity} /> {worst.score > 0 && <span className="type-mono text-bone-3">{worst.score.toFixed(1)}</span>}
                 </span>
               ),
             },
@@ -248,15 +247,15 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
               cell: ({ targets: ids, packages }) => (
                 <>
                   <Places ids={ids} targets={targets} />
-                  <span className="text-muted block wrap-anywhere">{packages.join(', ')}</span>
+                  <span className="type-mono text-bone-3 block wrap-anywhere">{packages.join(', ')}</span>
                 </>
               ),
             },
-            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <span className="text-critical">known already</span> : likelihood(worst)) },
+            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <Status mark="look">known already</Status> : likelihood(worst)) },
             {
               title: '',
               cell: ({ id, patches }) => (
-                <Actions>{patches.length > 0 ? <PatchAll quiet subject={id} patches={patches} /> : <AcceptLink id={id} />}</Actions>
+                <Actions>{patches.length > 0 ? <PatchAll subject={id} patches={patches} /> : <AcceptLink id={id} />}</Actions>
               ),
             },
           ]}
@@ -279,7 +278,7 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
   })
   return (
     <>
-      <p className="text-muted font-sans">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
+      <p className="type-sentence text-bone-2">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
       <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} search="CVE, app or reason">
         {(rows) => (
           <Table
@@ -294,7 +293,7 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
               },
               { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
               { title: 'Where', cell: (item) => item.targetTitle },
-              { title: 'Reason', cell: (item) => <span className="font-sans">{item.reason}</span> },
+              { title: 'Reason', cell: (item) => <span>{item.reason}</span> },
               { title: 'By', wide: true, cell: (item) => nameOf(item.actor) },
               { title: 'Until', cell: (item) => item.untilTime && when(item.untilTime) },
               {

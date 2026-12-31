@@ -152,9 +152,9 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
           />
         ))}
       </Fields>
-      <div className="flex gap-3">
-        {!open && <Button word="Cancel" onClick={cancel} />}
+      <div className="flex gap-2">
         <Button word="Connect GitHub" submit disabled={values.length === 0 || propose.isPending} />
+        {!open && <Button word="Cancel" onClick={cancel} />}
       </div>
     </form>
   )

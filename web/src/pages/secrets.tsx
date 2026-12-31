@@ -6,7 +6,7 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { type Column, Columns, Empty, Facts, Item, Lines, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { type Column, Columns, Empty, Facts, Item, Rows, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm, usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
@@ -32,20 +32,20 @@ function List({ label, secrets, empty }: { label: string; secrets: Secret[]; emp
       title: 'Secret',
       cell: (secret) => (
         <>
-          <Link to="/secrets/edit" search={{ path: secret.path, name: secret.name }} className="link break-all">
+          <Link to="/secrets/edit" search={{ path: secret.path, name: secret.name }} className="link type-mono break-all">
             {secret.name}
           </Link>
-          {secret.description && <span className="text-muted block font-sans">{secret.description}</span>}
+          {secret.description && <span className="second-line">{secret.description}</span>}
         </>
       ),
     },
     { title: 'Belongs to', cell: (secret) => secret.owner },
-    apps && { title: 'Used by', wide: true, cell: (secret) => secret.containers.join(', ') || <span className="text-muted">nobody</span> },
+    apps && { title: 'Used by', wide: true, cell: (secret) => secret.containers.join(', ') || <span className="text-bone-3">nobody</span> },
     apps && {
       title: 'In use',
       cell: (secret) => {
         if (secret.containers.length === 0) return ''
-        return secret.outdatedContainers.length > 0 ? <Status tone="medium">old value</Status> : <Status tone="good">current</Status>
+        return secret.outdatedContainers.length > 0 ? <Status mark="look">old value</Status> : <Status mark="good">current</Status>
       },
     },
     { title: 'Changed', wide: true, cell: (secret) => secret.changeTime && <span className="whitespace-nowrap">{when(secret.changeTime)}</span> },
@@ -69,7 +69,7 @@ function Outdated({ secrets }: { secrets: Secret[] }) {
   return paths.map((path) => ({ path, secrets: old.filter((secret) => secret.path === path) })).map(({ path, secrets }) => (
     <Note
       key={path}
-      tone="high"
+      mark="look"
       title={`${secrets[0]?.owner} still runs with an old ${secrets.map((secret) => secret.name).join(', ')}`}
       action={<ChangeButton word="Restart" subject={secrets[0]?.owner ?? ''} change={{ case: 'restart', value: { workload: path.replace('apps/', ''), container: '' } }} />}
     >
@@ -123,7 +123,7 @@ function AccessRow({ access }: { access: SecretAccess }) {
         )
       }
     >
-      <Lines>
+      <Rows>
         {access.availableServices.map((service) => (
           <Toggle
             key={service}
@@ -134,7 +134,7 @@ function AccessRow({ access }: { access: SecretAccess }) {
           />
         ))}
         {direct.length > 0 && <Toggle title="It may change them too" checked={write} onChange={(write) => change({ write })} />}
-      </Lines>
+      </Rows>
     </Section>
   )
 }
@@ -143,7 +143,7 @@ export function SecretAccessPage() {
   const access = useCall(['secret-access'], (signal) => api.listSecretAccess({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
   return (
     <SecretsPage>
-      <p className="text-muted max-w-[70ch] font-sans">Nodekeep hands the secrets over when a container starts. Only an app that can talk to OpenBao needs an access of its own.</p>
+      <p className="type-sentence text-bone-2 max-w-[70ch]">Nodekeep hands the secrets over when a container starts. Only an app that can talk to OpenBao needs an access of its own.</p>
       <Load from={access}>
         {({ apps }) =>
           apps.length === 0 ? <Empty>You host no app yet.</Empty> : apps.map((access) => <AccessRow key={`${access.app} ${access.services.join()} ${access.canWrite}`} access={access} />)
@@ -170,10 +170,10 @@ export function SecretReadsPage() {
               columns={[
                 { title: 'Who', cell: (read) => nameOf(read.actor) },
                 { title: 'Did', cell: (read) => read.action },
-                { title: 'What', cell: (read) => <span className="break-all">{read.target}</span> },
+                { title: 'What', cell: (read) => <span className="type-mono break-all">{read.target}</span> },
                 { title: 'When', cell: (read) => read.time && <span className="whitespace-nowrap">{when(read.time)}</span> },
-                { title: 'From', wide: true, cell: (read) => read.address },
-                { title: 'Result', cell: (read) => (read.refused ? <Status tone="critical">refused</Status> : <Status tone="good">done</Status>) },
+                { title: 'From', wide: true, cell: (read) => <span className="type-mono">{read.address}</span> },
+                { title: 'Result', cell: (read) => (read.refused ? <Status mark="wrong">refused</Status> : <Status mark="good">done</Status>) },
               ]}
             />
           </Section>
@@ -194,7 +194,7 @@ export function VaultPage() {
               <Section title="OpenBao">
                 <Facts
                   facts={[
-                    ['State', vault.open ? <Status key="state" tone="good">open</Status> : <Status key="state" tone="critical">locked</Status>],
+                    ['State', vault.open ? <Status key="state" mark="good">open</Status> : <Status key="state" mark="wrong">locked</Status>],
                     ['Version', vault.version || 'Not known'],
                     ['Holds', count(vault.secrets, 'secret')],
                     ['Reachable by', ['Nodekeep', ...vault.reachableBy].join(', ')],
@@ -274,12 +274,12 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
         </Fields>
       )}
       {chosen === 'file' && (
-        <div className="card flex flex-wrap items-center gap-4 px-4 py-3.5">
-          <label className="flex-1 font-sans">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex-1">
             <span className="block pb-2">File</span>
             <input type="file" onChange={(event) => void event.target.files?.[0]?.text().then((file) => change({ file }))} />
           </label>
-          {file && <p className="text-muted basis-full break-all">{many.map((entry) => entry.name).join(', ') || 'There is no line such as NAME=value in this file.'}</p>}
+          {file && <p className="text-bone-3 basis-full break-all">{many.map((entry) => entry.name).join(', ') || 'There is no line such as NAME=value in this file.'}</p>}
         </div>
       )}
       <SaveOrCancel cancel={cancel} disabled={!ready} pending={propose.isPending} />

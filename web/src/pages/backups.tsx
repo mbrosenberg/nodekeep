@@ -43,8 +43,8 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
               cell: (item) => (
                 <>
                   {item.title}
-                  {!item.present && <span className="text-muted block font-sans">Removed</span>}
-                  {item.name === '@node' && <span className="text-muted block font-sans">Settings, people, and secrets</span>}
+                  {!item.present && <span className="second-line">Removed</span>}
+                  {item.name === '@node' && <span className="second-line">Settings, people, and secrets</span>}
                 </>
               ),
             },
@@ -55,7 +55,7 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
               cell: (item) => (
                 <Actions>
                   {item.present && <ChangeButton word="Back up" subject={item.title} compact change={{ case: 'backUp', value: { items: [item.name] } }} />}
-                  {item.backups.length > 0 && <ButtonLink word="Restore" quiet label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />}
+                  {item.backups.length > 0 && <ButtonLink word="Restore" label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />}
                 </Actions>
               ),
             },
@@ -75,7 +75,7 @@ function Summary({ backups: { items, problem, second } }: { backups: GetBackupsR
   const failed = items.filter((item) => item.problem)
   const overdue = items.filter((item) => item.overdue)
   const missing = items.filter((item) => item.present && item.backups.length === 0)
-  const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} quiet={newest !== undefined} />
+  const action = <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} />
   if (problem) {
     return (
       <Note title="The backups cannot be read" action={second ? swap : action}>
@@ -89,27 +89,27 @@ function Summary({ backups: { items, problem, second } }: { backups: GetBackupsR
   if (broken) return <Note title={`The backup of ${broken.title} cannot be restored`} action={action}>{broken.problem}</Note>
   if (overdue.length > 0) {
     return (
-      <Note tone="high" title={`The last backup of ${overdue.map((item) => item.title).join(', ')} is too old`} action={action}>
+      <Note mark="look" title={`The last backup of ${overdue.map((item) => item.title).join(', ')} is too old`} action={action}>
         Look under Automation whether the job Backup is on.
       </Note>
     )
   }
-  if (!newest?.createTime) return <Note tone="high" title="There is no backup yet" action={action} />
-  if (missing.length > 0) return <Note tone="high" title={`There is no backup of ${missing.map((item) => item.title).join(', ')} yet`} action={action} />
+  if (!newest?.createTime) return <Note mark="look" title="There is no backup yet" action={action} />
+  if (missing.length > 0) return <Note mark="look" title={`There is no backup of ${missing.map((item) => item.title).join(', ')} yet`} action={action} />
   return (
-    <Note tone="calm" title={tested ? 'Your backups work' : 'Everything has a backup'} action={action}>
+    <Note mark="none" title={tested ? 'Your backups work' : 'Everything has a backup'} action={action}>
       The last one is from {when(newest.createTime)}.{tested?.testTime && ` Nodekeep restored ${tested.title} for a test ${when(tested.testTime)}, and compared all files.`}
     </Note>
   )
 }
 
-const swap = <ChangeButton word="Swap places" subject="for backups" change={{ case: 'swapBackupTargets', value: {} }} quiet />
+const swap = <ChangeButton word="Swap places" subject="for backups" change={{ case: 'swapBackupTargets', value: {} }} />
 
 /** Stays until there are backups that survive a broken disk. */
 function OnOneDisk({ backups: { target, second } }: { backups: GetBackupsResponse }) {
   if (!target?.withApps || (second && !second.target?.withApps)) return null
   return (
-    <Note tone="high" title="The backups are on the same disk as the apps" action={!second && <ButtonLink word="Add place" label="Add a second place" {...toSecond} />}>
+    <Note mark="look" title="The backups are on the same disk as the apps" action={!second && <ButtonLink word="Add place" label="Add a second place" {...toSecond} />}>
       If it breaks, both are gone. {second ? 'That also holds for the second place.' : 'A second place gets a copy of every backup.'}
     </Note>
   )
@@ -119,7 +119,7 @@ const toSecond = { to: '/backups/target', search: { second: true } } as const
 
 function NoSecondPlace() {
   return (
-    <Section title="Second place" actions={<ButtonLink word="Add place" quiet label="Add a second place" {...toSecond} />}>
+    <Section title="Second place" actions={<ButtonLink word="Add place" label="Add a second place" {...toSecond} />}>
       <Empty>Every backup is only in one place.</Empty>
     </Section>
   )
@@ -140,7 +140,7 @@ function SecondPlace({ second: { target, copyTime, freeBytes, problem }, swappab
       <Facts
         facts={[
           ['Goes to', `${target?.title}, encrypted`],
-          ['Up to date', problem ? <Status tone="critical">{copyTime ? `Not since ${when(copyTime)}` : 'No'}</Status> : copyTime ? when(copyTime) : 'With the next backup'],
+          ['Up to date', problem ? <Status mark="wrong">{copyTime ? `Not since ${when(copyTime)}` : 'No'}</Status> : copyTime ? when(copyTime) : 'With the next backup'],
           ...(freeBytes === undefined ? [] : [['Space', `${bytes(freeBytes)} free`] satisfies [string, string]]),
         ]}
       />

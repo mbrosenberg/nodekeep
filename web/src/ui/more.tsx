@@ -34,11 +34,11 @@ export function More({ label, children }: { label: string; children: ReactNode }
         aria-expanded={open}
         aria-controls={list}
         onClick={() => setOpen(!open)}
-        className="border-line bg-raised hover:border-muted ml-auto inline-flex size-11 items-center justify-center rounded-[7px] border md:hidden"
+        className="text-bone-2 hover:bg-ground-3 ml-auto inline-flex size-10 items-center justify-center rounded-md md:hidden"
       >
-        <Icon name="more" size={17} />
+        <Icon name="more" />
       </button>
-      <div id={list} className={`md:contents ${open ? '' : 'max-md:hidden'} card bg-raised max-md:absolute max-md:top-full max-md:right-0 max-md:z-20 max-md:mt-2 max-md:flex max-md:min-w-48 max-md:flex-col max-md:gap-2 max-md:p-2 max-md:[&>*]:justify-start`}>
+      <div id={list} className={`md:contents ${open ? '' : 'max-md:hidden'} max-md:raised max-md:absolute max-md:top-full max-md:right-0 max-md:z-20 max-md:mt-2 max-md:flex max-md:min-w-48 max-md:flex-col max-md:p-1 max-md:[&>*]:justify-start max-md:[&>*]:border-transparent`}>
         {children}
       </div>
     </div>

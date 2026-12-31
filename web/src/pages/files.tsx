@@ -9,7 +9,7 @@ import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../
 import { bytes, count, dayInText, sum, when } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
-import { Empty, Lines, Load, Note, Page, Path, type Step, Table } from '../ui/parts'
+import { Empty, Rows, Load, Note, Page, Path, type Step, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { openAddress } from '../ui/save-file'
 import { useSettled } from '../ui/use-settled'
@@ -70,10 +70,10 @@ function Places({ places, at, app }: { places: ListFilePlacesResponse; at?: At; 
   const chosen = app ?? (at && appOf(places, at)?.name)
   const sizeOf = (name: string) => sum((data?.sizes ?? []).filter((size) => size.app === name).map((size) => Number(size.filesBytes) + Number(size.databaseBytes)))
   return (
-    <nav aria-label="Places" className="card flex flex-col gap-4 px-3 py-3.5">
+    <nav aria-label="Places" className="flex flex-col gap-4">
       <Group title="Disks">
         {places.disks.map(({ title, path, sizeBytes, blocked }) => (
-          <PlaceLink key={title} icon="disk" title={title} to={path ? toAt(path) : {}} chosen={at !== undefined && path !== undefined && isSamePlace(toAt(path), at)} note={blocked ? 'not ready' : bytes(sizeBytes)} />
+          <PlaceLink key={title} icon="drum" title={title} to={path ? toAt(path) : {}} chosen={at !== undefined && path !== undefined && isSamePlace(toAt(path), at)} note={blocked ? 'not ready' : bytes(sizeBytes)} />
         ))}
       </Group>
       {places.apps.length > 0 && (
@@ -90,7 +90,7 @@ function Places({ places, at, app }: { places: ListFilePlacesResponse; at?: At; 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <h2 className="text-muted px-2.5 pb-1 font-mono text-xs font-normal">{title}</h2>
+      <h2 className="text-bone-3 px-2.5 pb-1 type-small">{title}</h2>
       {children}
     </div>
   )
@@ -104,11 +104,11 @@ function PlaceLink({ icon, title, to, chosen, note }: { icon: IconName; title: s
       aria-current={chosen || undefined}
       // The router marks each link to this page, whatever place it shows.
       activeProps={{ 'aria-current': chosen || undefined }}
-      className={`flex min-h-[34px] items-center gap-2.5 rounded-[7px] px-2.5 max-md:min-h-11 ${chosen ? 'bg-soft text-ink' : 'text-muted hover:text-ink'}`}
+      className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 max-md:min-h-11 ${chosen ? 'bg-ground-3 font-medium' : 'text-bone-2 hover:bg-ground-2'}`}
     >
-      <Icon name={icon} />
+      <Icon name={icon} className="text-bone-3" />
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <span className="text-muted text-xs whitespace-nowrap">{note}</span>
+      <span className="text-bone-3 type-small whitespace-nowrap">{note}</span>
     </Link>
   )
 }
@@ -122,16 +122,16 @@ function PlacesOfApp({ app }: { app: FileApp }) {
       <div className="md:hidden">
         <Path steps={[allPlaces]}>{app.title}</Path>
       </div>
-      <Lines>
+      <Rows>
         {app.places.map(({ title, path }) => (
-          <div key={title} className="flex items-center gap-3.5 px-4 py-2.5">
-            <Icon name="folder" className="text-muted" />
+          <div key={title} className="flex items-center gap-3.5 py-2.5">
+            <Icon name="folder" className="text-bone-3" />
             <Link to="/files" search={path ? toAt(path) : {}} className="link min-w-0 break-all max-md:py-1.5">
               {title}
             </Link>
           </div>
         ))}
-      </Lines>
+      </Rows>
     </>
   )
 }
@@ -208,12 +208,12 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
       <DropZone onDrop={free ? add : undefined}>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
           <Way steps={steps} />
-          {used && <p className="text-muted font-sans md:ml-auto">{used}</p>}
+          {used && <p className="text-bone-3 md:ml-auto">{used}</p>}
         </div>
         <MoveHere at={at} free={free} />
         {locked && (
           <Note
-            tone="calm"
+            mark="none"
             title="You can only look here, and download"
             action={database && <ChangeButton word="Stop" subject={database.container} change={{ case: 'stop', value: { workload: database.workload, container: database.container } }} />}
           >
@@ -225,7 +225,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
           {() => (
             <>
               {form ? (
-                <form onSubmit={save} className="card flex flex-wrap items-end gap-x-5 gap-y-3 px-4 py-3">
+                <form onSubmit={save} className="flex flex-wrap items-end gap-x-5 gap-y-3">
                   <div className="min-w-0 flex-1 basis-60">
                     <TextField title={form === 'folder' ? 'Name of the new folder' : `New name for ${chosen[0]}`} value={draft.name} onChange={(name) => change({ name })} required autoFocus />
                   </div>
@@ -238,7 +238,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                 </form>
               ) : (
                 (total > 0 || typed) && (
-                  <div className={`flex min-h-[54px] flex-wrap items-center gap-x-4 gap-y-3 px-3.5 py-2 ${chosen.length > 0 ? 'card bg-raised' : 'border border-transparent'}`}>
+                  <div className={`flex min-h-[46px] flex-wrap items-center gap-x-4 gap-y-3 ${chosen.length > 0 ? 'raised px-3 py-1.5' : ''}`}>
                     <CheckBox label="Choose all" checked={chosen.length > 0 && chosen.length === rows.length} some={chosen.length > 0 && chosen.length < rows.length} onChange={(all) => change({ chosen: all ? rows.map(({ name }) => name) : [] })} />
                     {chosen.length > 0 ? (
                       <Chosen
@@ -263,7 +263,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                 )
               )}
               <FileTable at={at} files={rows} chosen={chosen} onChoose={choose} empty={text ? 'Nothing in this folder has this name.' : 'It is empty.'} more={total > rows.length && limit < maxShown ? () => setLimit(limit * 4) : undefined} />
-              {total > rows.length && limit >= maxShown && <p className="text-muted font-sans">There are {count(total, 'file')}. Search for a name to find the others.</p>}
+              {total > rows.length && limit >= maxShown && <p className="type-sentence text-bone-2">There are {count(total, 'file')}. Search for a name to find the others.</p>}
             </>
           )}
         </Load>
@@ -326,12 +326,12 @@ function MoveHere({ at, free }: { at: At; free: boolean }) {
   const move = ({ from, names }: Moving) => propose.mutate({ case: 'moveFiles', value: { from: toPath(from), names, to: toPath(at) } })
   return (
     <Note
-      tone="good"
+      mark="better"
       title={`Move ${moving.names.length === 1 ? moving.names[0] : `${moving.names.length} files and folders`}`}
       action={
         <>
+          <Button word="Move" kind="filled" disabled={!free || isSame(moving.from, at) || propose.isPending} onClick={() => move(moving)} />
           <Button word="Cancel" onClick={() => setMoving(undefined)} />
-          <Button word="Move" primary disabled={!free || isSame(moving.from, at) || propose.isPending} onClick={() => move(moving)} />
         </>
       }
     >
@@ -363,9 +363,9 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
         {
           title: 'Name',
           cell: (file) => (
-            <span className="flex items-center gap-3.5">
+            <span className="flex items-start gap-3 [&>input]:mt-0.5 [&>svg]:mt-0.5">
               <CheckBox label={`Choose ${file.name}`} checked={taken.has(file.name)} onChange={(on) => onChoose(file.name, on)} />
-              <Icon name={icons[file.kind] ?? 'file'} className="text-muted" />
+              <Icon name={icons[file.kind] ?? 'page'} className="text-bone-3" />
               <span className="min-w-0">
                 {file.kind === FileKind.FOLDER ? (
                   <Link to="/files" search={path(file)} className="link break-all max-md:py-1.5">
@@ -374,8 +374,8 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
                 ) : (
                   <span className="break-all">{file.name}</span>
                 )}
-                {strange[file.kind] && <span className="text-muted block font-sans">{strange[file.kind]}</span>}
-                <span className="text-muted block md:hidden">{[sizeText(file), changedText(file)].filter(Boolean).join(', ')}</span>
+                {strange[file.kind] && <span className="second-line">{strange[file.kind]}</span>}
+                <span className="text-bone-3 block md:hidden">{[sizeText(file), changedText(file)].filter(Boolean).join(', ')}</span>
               </span>
             </span>
           ),
@@ -401,7 +401,7 @@ const sizeText = (file: FileEntry) => (file.kind === FileKind.FILE ? bytes(file.
 /** The time matters only today. */
 const changedText = ({ changeTime }: FileEntry) => changeTime && (dayInText(changeTime) === 'today' ? when(changeTime) : dayInText(changeTime))
 
-const icons: Partial<Record<FileKind, IconName>> = { [FileKind.FOLDER]: 'folder', [FileKind.LINK]: 'open' }
+const icons: Partial<Record<FileKind, IconName>> = { [FileKind.FOLDER]: 'folder', [FileKind.LINK]: 'out' }
 
 /** What to say about what is no file, because Nodekeep does not open it. */
 const strange: Partial<Record<FileKind, string>> = { [FileKind.LINK]: 'A link to somewhere else', [FileKind.OTHER]: 'Not a usual file' }
@@ -432,12 +432,12 @@ function DropZone({ onDrop, children }: { onDrop?: (files: Chosen[]) => void; ch
 
 function DropHere({ at, onAdd }: { at: At; onAdd: (files: Chosen[]) => void }) {
   return (
-    <div className="border-muted/50 group-data-over/drop:border-primary group-data-over/drop:bg-raised flex flex-wrap items-center justify-center gap-x-5 gap-y-3 rounded-[10px] border border-dashed px-4 py-3">
-      <p className="text-muted font-sans">
+    <div className="border-edge group-data-over/drop:border-ice group-data-over/drop:bg-ground-2 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 rounded-lg border border-dashed px-4 py-3">
+      <p className="type-sentence text-bone-2">
         <span className="max-md:hidden">Drop files or whole folders here. They can have any size.</span>
         <span className="md:hidden">Files can have any size.</span>
       </p>
-      <div className="flex gap-3">
+      <div className="flex gap-2">
         <Button word="Choose folder" onClick={() => void chooseFiles(true).then(onAdd)} />
         <ButtonLink word="Write text" to="/files/text" search={{ ...at, path: at.path ? `${at.path}/` : undefined }} />
       </div>

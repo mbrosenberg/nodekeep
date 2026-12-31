@@ -48,7 +48,7 @@ export function AddressesPage() {
       {({ addresses }) => (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <Filters filters={filters.map(({ title, matches }) => `${title} ${addresses.filter(({ route }) => matches(route)).length}`)} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
+            <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
           </div>
           <Table<Address>
             label="Addresses"
@@ -61,7 +61,7 @@ export function AddressesPage() {
                 cell: ({ route, certificate }) => (
                   <span className="block md:min-w-48">
                     <LongName>{route?.host ?? ''}</LongName>
-                    <span className={`block font-sans max-md:hidden ${certificate?.endTime ? 'text-muted' : 'text-high'}`}>
+                    <span className="second-line max-md:hidden">
                       {certificate?.endTime ? `Certificate until ${dayOf(certificate.endTime)}` : 'No certificate yet'}
                     </span>
                   </span>
@@ -78,7 +78,7 @@ export function AddressesPage() {
                     ) : (
                       title
                     )}
-                    <span className="text-muted block">
+                    <span className="type-mono text-bone-3 block">
                       {route?.device?.address ?? route?.container}:{route?.port}
                     </span>
                   </>
@@ -90,9 +90,9 @@ export function AddressesPage() {
                   route && (
                     <>
                       {accessOf(route, groups.data?.groups)}
-                      <span className="text-muted block">{route.internet ? 'Internet' : 'Home only'}</span>
-                      {tunnelTime && <span className="text-high block font-sans">Refused a tunnel {when(tunnelTime)}</span>}
-                      {containerTime && <span className="text-high block font-sans">Refused a container {when(containerTime)}</span>}
+                      <span className="text-bone-3 block">{route.internet ? 'Internet' : 'Home only'}</span>
+                      {tunnelTime && <Status mark="look">Refused a tunnel {when(tunnelTime)}</Status>}
+                      {containerTime && <Status mark="look">Refused a container {when(containerTime)}</Status>}
                     </>
                   ),
               },
@@ -100,13 +100,13 @@ export function AddressesPage() {
                 title: 'State',
                 cell: ({ route, running, problem, otherCertificate }) =>
                   !running ? (
-                    <Status tone="critical">does not run</Status>
+                    <Status mark="wrong">does not run</Status>
                   ) : otherCertificate ? (
-                    <Status tone="critical">another certificate</Status>
+                    <Status mark="wrong">another certificate</Status>
                   ) : problem ? (
-                    <Status tone="critical">does not answer</Status>
+                    <Status mark="wrong">does not answer</Status>
                   ) : (
-                    <Status tone="good">{route?.device ? 'answers' : 'runs'}</Status>
+                    <Status mark="good">{route?.device ? 'answers' : 'runs'}</Status>
                   ),
               },
               { title: '', cell: (address) => <AddressActions address={address} /> },
@@ -161,12 +161,12 @@ export function Refusals({ address: { route, title, tunnelTime, containerTime } 
   return (
     <>
       {tunnelTime && (
-        <Note tone="high" title={`Somebody came through a tunnel ${when(tunnelTime)}, and was refused`}>
+        <Note mark="look" title={`Somebody came through a tunnel ${when(tunnelTime)}, and was refused`}>
           A tunnel leads from the internet to {name}, which is for home only. Remove the address from the tunnel. If everyone should reach it there, {open}. A VPN that runs in a container looks like a tunnel too: use the VPN of Nodekeep instead.
         </Note>
       )}
       {containerTime && (
-        <Note tone="high" title={`A container of this node asked for ${name} ${when(containerTime)}, and was refused`}>
+        <Note mark="look" title={`A container of this node asked for ${name} ${when(containerTime)}, and was refused`}>
           Containers are not at home, because a tunnel can end in one. If an app needs this one, {isApp && 'let it use the name of the container instead, or '}{open}.
         </Note>
       )}
@@ -193,7 +193,7 @@ function AddressForm({ host, address, suggested, domain }: { host?: string; addr
   const { propose, cancel } = useForm({ to: '/routing' }, savedBy)
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-10"
       onSubmit={(event) => {
         event.preventDefault()
         propose.mutate({ case: 'setRoute', value: { host, route: routeOf(shown, name, route) } })

@@ -8,7 +8,8 @@ interface TreeMapField {
   value: number
   /** All of it, for people who cannot see the map. */
   label: string
-  look: { text: string; field: string }
+  /** The color of the value. */
+  color: string
 }
 
 interface TreeMapProps {
@@ -23,7 +24,7 @@ interface TreeMapProps {
 /** Shows items as fields of an area, the larger ones first. One of them is always chosen. */
 export function TreeMap({ label, shape, fields, chosen, onChoose }: TreeMapProps) {
   return (
-    <ul aria-label={label} className="relative min-h-130 min-w-0 flex-[7_1_460px] max-md:basis-full">
+    <ul aria-label={label} className="plate relative min-h-130 min-w-0 flex-[7_1_460px] max-md:basis-full">
       {fieldsOf(fields, shape, 1).map(({ item, left, top, width, height }) => (
         <li key={item.id} className="absolute p-0.5" style={{ left: `${(100 * left) / shape}%`, top: `${100 * top}%`, width: `${(100 * width) / shape}%`, height: `${100 * height}%` }}>
           <button
@@ -32,13 +33,13 @@ export function TreeMap({ label, shape, fields, chosen, onChoose }: TreeMapProps
             aria-label={item.label}
             title={item.title}
             onClick={() => onChoose(item.id)}
-            className={`${item.look.field} border-line aria-pressed:border-primary hover:border-muted flex size-full flex-col justify-between overflow-hidden rounded-[7px] border px-2.5 py-2 text-left`}
+            className="bg-ground-2 border-rule-1 aria-pressed:bg-ground-3 aria-pressed:border-bone-1 hover:border-edge flex size-full flex-col justify-between overflow-hidden rounded-md border px-2.5 py-2 text-left"
           >
             <span className="w-full min-w-0">
-              <span className="block truncate font-semibold">{item.title}</span>
-              <span className="block truncate text-xs">{item.text}</span>
+              <span className="type-name block truncate">{item.title}</span>
+              <span className="type-small text-bone-3 block truncate">{item.text}</span>
             </span>
-            <span className={`font-sans text-xl leading-none font-semibold ${item.look.text}`}>{item.value}</span>
+            <span className={`type-figure-small ${item.color}`}>{item.value}</span>
           </button>
         </li>
       ))}

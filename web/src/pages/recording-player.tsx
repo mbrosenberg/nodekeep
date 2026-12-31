@@ -90,7 +90,7 @@ function Playback({ events, playing, onEnd }: { events: RecordingEvent[]; playin
     }
   }, [events, playing])
   return (
-    <div role="group" aria-label="Recording" className="border-line bg-log overflow-x-auto rounded-[10px] border p-3">
+    <div role="group" aria-label="Recording" className="plate overflow-x-auto p-3">
       <div ref={box} className="w-max" />
     </div>
   )

@@ -7,41 +7,40 @@ import { isIn } from './security-filter'
 import { type Numbers, severities, severityNames, totalOf } from './severity-names'
 import { useScanTargets } from './vulnerabilities'
 
-const looks: Record<Severity, string> = {
-  [Severity.UNSPECIFIED]: 'bg-soft text-muted',
-  [Severity.LOW]: 'bg-soft text-low',
-  [Severity.MEDIUM]: 'bg-soft text-medium',
-  [Severity.HIGH]: 'bg-high-bg text-high',
-  [Severity.CRITICAL]: 'bg-critical text-on-critical',
-}
+/** The worse it is, the higher its bar. */
+const steps = { critical: 14, high: 11, medium: 8, low: 5 }
+
+type Kind = keyof typeof steps
+
+const Bar = ({ kind }: { kind: Kind }) => <span className={`w-1 flex-none rounded-xs ${riskLooks[kind].bg}`} style={{ height: steps[kind] }} />
 
 export function SeverityMark({ severity }: { severity: Severity }) {
-  return <span className={`${looks[severity]} inline-block rounded px-2 py-0.5 text-xs font-semibold`}>{severityNames[severity]}</span>
+  const kind = severities.find(([, value]) => value === severity)?.[0]
+  return (
+    <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+      {kind && <Bar kind={kind} />}
+      {severityNames[severity]}
+    </span>
+  )
 }
 
-/** Numbers of vulnerabilities, the worst first. most is the number that fills the whole bar. */
-export function SeverityBar({ numbers, most }: { numbers: Numbers; most?: number }) {
+/** How many bars somebody can still count with a look. */
+const mostBars = 12
+
+/** Numbers of vulnerabilities, the worst first: one bar for each of a few, or the numbers. */
+export function SeverityBar({ numbers }: { numbers: Numbers }) {
   const total = totalOf(numbers)
   const text = severities.map(([kind]) => `${numbers[kind]} ${kind}`).join(', ')
   return (
-    <span role="img" aria-label={text} title={text} className="flex min-w-36 flex-col gap-1.5">
-      <span className="flex items-center justify-between gap-4">
-        <span className="font-semibold">{number(total)}</span>
-        <span className="flex gap-3 text-xs">
-          {severities.map(([kind]) => (
-            <span key={kind} className={numbers[kind] > 0 ? riskLooks[kind].text : 'text-muted'}>
-              {number(numbers[kind])}
-            </span>
-          ))}
-        </span>
-      </span>
-      <span className="bg-soft block rounded-sm">
-        {total > 0 && (
-          <span className="flex h-2 gap-0.5 overflow-hidden rounded-sm" style={{ width: `${Math.max(3, (100 * total) / (most || total))}%` }}>
-            {severities.map(([kind]) => numbers[kind] > 0 && <span key={kind} className={`min-w-0.5 ${riskLooks[kind].bg}`} style={{ flexGrow: numbers[kind] }} />)}
-          </span>
-        )}
-      </span>
+    <span role="img" aria-label={text} title={text} className="inline-flex min-h-5 items-baseline gap-2.5 whitespace-nowrap">
+      {total > mostBars ? (
+        severities.map(([kind]) => numbers[kind] > 0 && <span key={kind} className={`font-medium ${riskLooks[kind].text}`}>{number(numbers[kind])}</span>)
+      ) : (
+        <>
+          {total > 0 && <span className="flex items-end gap-0.5">{severities.flatMap(([kind]) => Array.from({ length: numbers[kind] }, (_, index) => <Bar key={`${kind} ${index}`} kind={kind} />))}</span>}
+          <span className={total > 0 ? '' : 'text-bone-3'}>{total}</span>
+        </>
+      )}
     </span>
   )
 }
@@ -49,10 +48,10 @@ export function SeverityBar({ numbers, most }: { numbers: Numbers; most?: number
 /** Says which color stands for what. */
 export function Legend({ entries }: { entries: { title: string; bg: string }[] }) {
   return (
-    <span aria-hidden="true" className="text-muted flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    <span aria-hidden="true" className="text-bone-3 flex flex-wrap gap-x-4 gap-y-1 type-small">
       {entries.map(({ title, bg }) => (
         <span key={title} className="flex items-center gap-1.5">
-          <span className={`size-2 rounded-xs ${bg}`} />
+          <span className={`h-2.5 w-1 rounded-xs ${bg}`} />
           {title}
         </span>
       ))}
@@ -68,12 +67,12 @@ export function SeverityLegend() {
 export function PlaceRisk({ name, where, brief }: { name: string; where: string; brief?: boolean }) {
   const targets = useScanTargets().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
   const [first, ...others] = targets
-  if (!first) return <span className="text-muted">Not scanned</span>
+  if (!first) return <span className="text-bone-3">Not scanned</span>
   const link: LinkProps = others.length === 0 ? { to: '/security/place', search: { id: first.id } } : { to: '/security/cves', search: { where } }
   return (
-    <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-center gap-2.5">
+    <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-baseline gap-3">
       <RiskMark risk={Math.max(...targets.map((target) => target.risk))} />
-      <span className={`group-hover:text-primary whitespace-nowrap ${brief ? 'max-md:hidden' : ''}`}>{count(sum(targets.map(totalOf)), 'CVE')}</span>
+      <span className={`text-bone-2 group-hover:text-bone-1 whitespace-nowrap ${brief ? 'max-md:hidden' : ''}`}>{count(sum(targets.map(totalOf)), 'CVE')}</span>
     </Link>
   )
 }

@@ -51,7 +51,7 @@ export function ImagesPage() {
                   cell: (image) => (
                     <>
                       <LongName>{nameOfImage(image)}</LongName>
-                      {image.names.length === 0 && <span className="text-muted block font-sans">A newer one has its name now</span>}
+                      {image.names.length === 0 && <span className="second-line">A newer one has its name now</span>}
                     </>
                   ),
                 },
@@ -61,7 +61,7 @@ export function ImagesPage() {
                     image.containers.length > 0 ? (
                       image.containers.join(', ')
                     ) : (
-                      <span className="text-muted">{image.keptFor.length > 0 ? `kept for ${image.keptFor.join(', ')} to go back` : 'nobody'}</span>
+                      <span className="text-bone-3">{image.keptFor.length > 0 ? `kept for ${image.keptFor.join(', ')} to go back` : 'nobody'}</span>
                     ),
                 },
                 { title: 'Size', cell: (image) => <span className="whitespace-nowrap">{bytes(image.sizeBytes)}</span> },
@@ -89,7 +89,7 @@ export function VolumesPage() {
   const volumes = useVolumes()
   return (
     <DockerPage>
-      <p className="text-muted max-w-[70ch] font-sans">Apps keep their data in volumes. The services of the platform use folders of the node instead, which the page of each of their containers shows.</p>
+      <p className="type-sentence text-bone-2 max-w-[70ch]">Apps keep their data in volumes. The services of the platform use folders of the node instead, which the page of each of their containers shows.</p>
       <Load from={volumes}>
         {({ volumes }) => (
           <Table
@@ -110,7 +110,7 @@ export function VolumesPage() {
                   ),
               },
               { title: 'App', cell: (volume) => volume.app },
-              { title: 'Used by', wide: true, cell: (volume) => volume.containers.join(', ') || <span className="text-muted">nobody</span> },
+              { title: 'Used by', wide: true, cell: (volume) => volume.containers.join(', ') || <span className="text-bone-3">nobody</span> },
               { title: 'Size', cell: (volume) => sizes?.[volume.name] !== undefined && <span className="whitespace-nowrap">{bytes(sizes[volume.name] ?? 0)}</span> },
               {
                 title: '',
@@ -133,7 +133,7 @@ export function UnmanagedPage() {
   const workloads = useWorkloads()
   return (
     <DockerPage>
-      <p className="text-muted max-w-[70ch] font-sans">Somebody has started these without Nodekeep, so nobody updates them or backs them up. Take a container over to make it an app, or remove it.</p>
+      <p className="type-sentence text-bone-2 max-w-[70ch]">Somebody has started these without Nodekeep, so nobody updates them or backs them up. Take a container over to make it an app, or remove it.</p>
       <Load from={workloads}>
         {({ unmanaged }) => (
           <Table

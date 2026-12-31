@@ -55,7 +55,7 @@ function ChooseTag({ app, service, container, found }: { app: string; service: s
   }
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-4">
-      <p className="text-muted font-sans">
+      <p className="type-sentence text-bone-2">
         The newest version comes first. Undo takes the change back.
         {found.database && ' The data of a database may not fit a version with another first number.'}
       </p>

@@ -10,12 +10,12 @@ export function ContainerName({ container }: { container: Container }) {
       <Link to="/containers/$name" params={{ name: container.name }} className="link">
         {container.name}
       </Link>
-      <LongName className="text-muted block">{container.image}</LongName>
+      <LongName className="text-bone-3 block">{container.image}</LongName>
     </>
   )
 }
 
 export function ContainerStatus({ container }: { container: Container }) {
   const state = stateOf(container)
-  return <Status tone={state.tone}>{state.text}</Status>
+  return <Status mark={state.mark}>{state.text}</Status>
 }

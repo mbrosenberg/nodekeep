@@ -1,7 +1,8 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Button, type Word } from './action'
 
-const box = 'border-line bg-log text-ink placeholder:text-muted min-h-9 w-full rounded-md border px-3 py-1.5 font-mono text-[13px] max-md:min-h-11 max-md:text-base'
+// A phone would zoom in on a field with smaller text.
+const box = 'border-edge bg-ground-0 placeholder:text-bone-3 min-h-9 w-full rounded-md border px-2.5 py-1.5 max-md:min-h-11 max-md:text-[16px]'
 
 interface FieldProps {
   title: string
@@ -14,12 +15,12 @@ function Field({ title, hint, children }: FieldProps) {
   const id = useId()
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="font-sans font-medium">
+      <label htmlFor={id} className="type-small text-bone-2 font-semibold">
         {title}
       </label>
       {children({ id, 'aria-describedby': hint ? `${id}-hint` : undefined, className: box })}
       {hint && (
-        <p id={`${id}-hint`} className="text-muted font-sans">
+        <p id={`${id}-hint`} className="type-small text-bone-3">
           {hint}
         </p>
       )}
@@ -100,11 +101,11 @@ export function DaysField({ title, value, onChange }: { title: string; value: nu
     onChange(days.length === 0 ? [day] : days)
   }
   return (
-    <fieldset className="card flex flex-wrap gap-x-5 px-4 py-1.5">
+    <fieldset data-rows className="flex flex-wrap gap-x-5 py-1.5">
       <legend className="sr-only">{title}</legend>
       {[1, 2, 3, 4, 5, 6, 0].map((day) => (
         <label key={day} className="flex min-h-9 cursor-pointer items-center gap-2 max-md:min-h-11">
-          <input type="checkbox" checked={chosen.includes(day)} onChange={() => toggle(day)} className="accent-primary size-4" />
+          <input type="checkbox" checked={chosen.includes(day)} onChange={() => toggle(day)} />
           {dayNames[day]}
         </label>
       ))}
@@ -137,7 +138,7 @@ export function SelectField({ title, value, onChange, options }: { title: string
   return (
     <Field title={title}>
       {(props) => (
-        <select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select {...props} className={`${props.className} pr-8`} value={value} onChange={(event) => onChange(event.target.value)}>
           {options.map(([value, title]) => (
             <option key={value} value={value}>
               {title}
@@ -167,7 +168,7 @@ export function ChoiceField({ title, none, value = '', onChange, groups }: Choic
     </option>
   )
   return (
-    <select aria-label={title} value={value} onChange={(event) => onChange(event.target.value || undefined)} className={`${box} ${value && 'border-primary'}`}>
+    <select aria-label={title} value={value} onChange={(event) => onChange(event.target.value || undefined)} className={`${box} pr-8 ${value && 'border-bone-1'}`}>
       <option value="">{none}</option>
       {groups.map(([title, options]) => (title === '' ? options.map(toOption) : options.length > 0 && <optgroup key={title} label={title}>{options.map(toOption)}</optgroup>))}
     </select>
@@ -187,16 +188,16 @@ export interface Option<T extends string> {
 export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
   const name = useId()
   return (
-    <fieldset className="card [&>label+label]:border-line [&>label+label]:border-t">
+    <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
       <legend className="sr-only">{label}</legend>
       {options.map((option) => (
-        <label key={option.value} className="hover:bg-raised has-checked:bg-raised has-focus-visible:outline-primary has-disabled:text-muted flex cursor-pointer items-center gap-3.5 has-disabled:cursor-not-allowed px-4 py-2.5 has-focus-visible:outline-2">
-          <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} className="accent-primary size-4 flex-none" />
+        <label key={option.value} className="has-disabled:text-bone-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5 has-disabled:cursor-not-allowed">
+          <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
           <span className="min-w-0 flex-1">
-            <span className="block break-words">{option.title}</span>
-            {option.text && <span className="text-muted block font-sans">{option.text}</span>}
+            <span className="block font-medium break-words">{option.title}</span>
+            {option.text && <span className="second-line">{option.text}</span>}
           </span>
-          {option.note && <span className="text-muted text-right font-sans">{option.note}</span>}
+          {option.note && <span className="type-small text-bone-3 text-right">{option.note}</span>}
         </label>
       ))}
     </fieldset>
@@ -223,7 +224,7 @@ export function CheckBox({ label, checked, some = false, onChange }: CheckBoxPro
       }}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
-      className="accent-primary size-4 flex-none max-md:size-5"
+      className="max-md:size-5"
     />
   )
 }
@@ -237,18 +238,18 @@ export function NumberInText({ label, value, onChange }: { label: string; value:
       autoComplete="off"
       value={value}
       onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
-      className="border-line bg-log mx-2 w-16 rounded-md border px-2 py-0.5 text-center max-md:min-h-11 max-md:text-base"
+      className="border-edge bg-ground-0 mx-2 w-16 rounded-md border px-2 py-0.5 text-center max-md:min-h-11 max-md:text-[16px]"
     />
   )
 }
 
 export function Toggle({ title, text, checked, onChange }: { title: ReactNode; text?: ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center gap-3.5 px-4 py-2.5">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="accent-primary size-4 flex-none" />
+    <label data-rows className="flex cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span className="min-w-0 flex-1">
         <span className="block">{title}</span>
-        {text && <span className="text-muted block font-sans">{text}</span>}
+        {text && <span className="second-line">{text}</span>}
       </span>
     </label>
   )
@@ -256,7 +257,7 @@ export function Toggle({ title, text, checked, onChange }: { title: ReactNode; t
 
 /** Fields next to each other, if there is space. */
 export function Fields({ children }: { children: ReactNode }) {
-  return <div className="card grid gap-x-6 gap-y-4 px-4 py-4 md:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">{children}</div>
+  return <div className="grid gap-x-6 gap-y-5 md:grid-cols-[repeat(auto-fit,minmax(220px,1fr))]">{children}</div>
 }
 
 /** A text of many lines with their numbers, such as a Compose file. */
@@ -266,8 +267,8 @@ export function CodeField({ label, value, onChange }: { label: string; value: st
     return { lines: all.length, columns: all.reduce((most, line) => Math.max(most, line.length), 40), numbers: all.map((_, index) => index + 1).join('\n') }
   }, [value])
   return (
-    <div className="border-line bg-log focus-within:outline-primary flex overflow-auto rounded-[10px] border text-[12.5px] leading-5 focus-within:outline-2 max-md:text-base max-md:leading-6">
-      <pre aria-hidden="true" className="text-muted border-line sticky left-0 flex-none border-r bg-inherit px-3 py-2.5 text-right font-mono select-none">
+    <div className="plate type-mono focus-within:outline-ice flex overflow-auto focus-within:outline-2 max-md:text-[16px] max-md:leading-6">
+      <pre aria-hidden="true" className="text-bone-3 sticky left-0 flex-none bg-inherit px-3 py-2.5 text-right font-mono select-none">
         {numbers}
       </pre>
       <textarea
@@ -296,9 +297,9 @@ interface SaveOrCancelProps {
 /** The end of a form. It cannot be sent twice while its change is pending. */
 export function SaveOrCancel({ cancel, disabled = false, pending, word = 'Save' }: SaveOrCancelProps) {
   return (
-    <div className="flex gap-3">
+    <div className="flex gap-2">
+      <Button word={word} submit kind="filled" disabled={disabled || pending} />
       <Button word="Cancel" onClick={cancel} />
-      <Button word={word} submit primary disabled={disabled || pending} />
     </div>
   )
 }

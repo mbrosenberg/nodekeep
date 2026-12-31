@@ -1,12 +1,10 @@
-import { Icon } from '../ui/icons'
+import { Mark } from '../ui/mark'
 
 /** What Nodekeep has to say about a Compose file, for a list of lines. */
 export const Warnings = ({ warnings }: { warnings: string[] }) =>
   warnings.map((warning) => (
-    <p key={warning} className="flex gap-3 px-4 py-2.5 font-sans">
-      <span className="text-medium">
-        <Icon name="alert" />
-      </span>
+    <p key={warning} className="flex items-baseline gap-2.5 py-2.5">
+      <Mark kind="look" />
       {warning}
     </p>
   ))
