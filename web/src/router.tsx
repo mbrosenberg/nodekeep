@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { AddAppPage } from './pages/add-app'
+import { AppEmailPage } from './pages/app-email'
 import { AppConfigurationPage, AppConnectionsPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { JobsPage, PlaybooksPage } from './pages/automation'
 import { BackupFilesPage } from './pages/backup-files'
@@ -14,8 +15,10 @@ import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
 import { DnsPage } from './pages/dns'
 import { DomainPage } from './pages/domain'
+import { EmailPage } from './pages/email'
 import { JobPage } from './pages/job'
 import { readLogFilter } from './pages/log-filter'
+import { MailServerPage } from './pages/mail-server'
 import { MessagesPage } from './pages/messages'
 import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
@@ -161,6 +164,9 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings/email', component: EmailPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings/mail-server', component: MailServerPage }),
+  createRoute({ getParentRoute: () => root, path: '/settings/email/$app', component: AppEmailPage }),
   createRoute({ getParentRoute: () => root, path: '/runs/$id', component: RunPage }),
   createRoute({
     getParentRoute: () => root,
