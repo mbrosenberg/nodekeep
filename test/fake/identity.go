@@ -62,13 +62,18 @@ type code struct {
 	redirect  string
 }
 
-// NewIdentity returns a provider for some accounts.
-func NewIdentity(people *People) *Identity {
+// identityKey signs for all providers. To make one for each test takes a tenth of the time of all.
+var identityKey = sync.OnceValue(func() *rsa.PrivateKey {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
-	return &Identity{People: people, key: key, codes: map[string]code{}}
+	return key
+})
+
+// NewIdentity returns a provider for some accounts.
+func NewIdentity(people *People) *Identity {
+	return &Identity{People: people, key: identityKey(), codes: map[string]code{}}
 }
 
 var choose = template.Must(template.New("").Parse(`<!doctype html>

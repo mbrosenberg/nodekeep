@@ -50,7 +50,8 @@ generate-check: generate ## Check that the generated code matches the contract
 
 .PHONY: test
 test: ## Run Go tests with the race detector
-	go test -race -count=1 -timeout=20m ./...
+	@# The check of pointers in SQLite, which is C translated to Go, takes a fifth of the time of all.
+	go test -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout=20m ./...
 
 # It asks the registries, so it is not a part of verify.
 .PHONY: test-templates
