@@ -121,6 +121,7 @@ func (s *service) lookAtData(ctx context.Context, read bool) (*dataLook, error) 
 	for name := range look.definitions {
 		s.lookAtVolumes(look, name, containers)
 		s.lookAtFolders(look, name)
+		look.addUnused(name)
 	}
 	return look, nil
 }
@@ -227,9 +228,17 @@ func (s *service) lookAtVolumes(look *dataLook, app string, containers []docker.
 			look.add(part)
 		}
 	}
-	for _, volume := range look.volumes { // Such as that of a database before its update.
-		if volume.Project == app && !slices.ContainsFunc(definition.Volumes, func(v apps.Volume) bool { return v.Name == volume.Name }) {
-			look.stay(app, "the volume "+volume.Name, cmp.Or(volume.Device, volume.Folder), "stays, because the app does not use it any more")
+}
+
+// addUnused notes the volumes that an app does not use any more, such as that of a database before its
+// update. They are of interest only if the app has other data.
+func (l *dataLook) addUnused(app string) {
+	if len(l.parts[app])+len(l.stays[app]) == 0 {
+		return
+	}
+	for _, volume := range l.volumes {
+		if volume.Project == app && !slices.ContainsFunc(l.definitions[app].Volumes, func(v apps.Volume) bool { return v.Name == volume.Name }) {
+			l.stay(app, "the volume "+volume.Name, cmp.Or(volume.Device, volume.Folder), "stays, because the app does not use it any more")
 		}
 	}
 }

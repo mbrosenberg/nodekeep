@@ -13,7 +13,7 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await page.getByRole('link', { name: 'Move data from System' }).click()
   const photos = page.getByRole('checkbox', { name: /^Photos/ })
   await photos.check()
-  await expect(page.getByText(/ of database$/)).toBeVisible()
+  await expect(photos).toHaveAccessibleName(/^Photos.* of database/)
   await expect(page.getByRole('radio', { name: /^Media.* free, health is good/ })).toBeChecked()
   await expect(page.getByRole('region', { name: 'Space on Media' })).toContainText(/Now.*After/)
   const steps = page.getByRole('table', { name: 'What happens' })
@@ -129,6 +129,6 @@ test('goes on with the old copy of a disk that is gone', async ({ page }) => {
   }
   expect(await wanted('Go back to the old copy of Photos')).toEqual({ moveData: { back } })
   await page.goto('/nodes/storage')
-  await expect(page.getByRole('row', { name: /^Wiki/ })).toContainText('Nothing else has what Wiki has stored last there.')
+  await expect(page.getByRole('row', { name: /^Wiki .srv.archive/ })).toContainText('Nothing else has what Wiki has stored last there.')
   expect(await wanted('Remove the old data of Wiki')).toEqual({ cleanUp: { oldData: 'one' } })
 })
