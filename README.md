@@ -30,6 +30,7 @@ Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into
 - **Backups that work.** Nodekeep encrypts them, tests them, and brings back a single file, an app, or the whole node.
 - **Automation.** Backups, scans, and checks run by themselves. Your own Ansible playbooks can update several apps in the right order.
 - **It calls you.** A push message or an email says when something does not work, when a disk is about to fail, when there is a patch, or when somebody signs in from a new device.
+- **One mail server for all apps.** You enter it once. Each app that may send emails gets its settings by itself, and never sees the password.
 - **Always a way back.** A change that fails is taken back, and the history shows who did what.
 
 <p align="center">

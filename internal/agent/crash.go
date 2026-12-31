@@ -107,7 +107,7 @@ func (s *service) listen(ctx context.Context, item *crashed, since time.Time) {
 func (c crashed) canGet(variable string, secrets map[string]bool) (missing, hint string) {
 	_, isService := platform.Find(c.Stack)
 	switch {
-	case isService, c.Stack == "", !compose.ValidVariable(variable), platform.ForSignOn(variable), variable == apps.HostVariable:
+	case isService, c.Stack == "", !compose.ValidVariable(variable), platform.ForSignOn(variable), variable == platform.EmailPassword, variable == apps.HostVariable:
 		// Nodekeep itself decides about it.
 		return "", lookAtLines
 	case secrets[variable]:

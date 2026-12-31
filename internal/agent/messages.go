@@ -4,10 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"net"
+	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -46,6 +45,31 @@ type silence struct {
 	Since   time.Time `json:"since"`
 }
 
+// messageSettings are the settings of the messages and of the mail server with their secrets, as a
+// plan has found them.
+type messageSettings struct {
+	messages.Settings
+	secrets map[string]string
+}
+
+func (s *service) loadMessageSettings(ctx context.Context) (m messageSettings, err error) {
+	if m.Settings, err = s.Messages.Settings(ctx); err == nil {
+		m.secrets, err = s.Messages.Secrets(ctx)
+	}
+	return m, err
+}
+
+// sameMessageSettings checks that nobody has changed them since a plan was made.
+func (s *service) sameMessageSettings(before messageSettings) func(context.Context) error {
+	return func(ctx context.Context) error {
+		now, err := s.Messages.Settings(ctx)
+		if err == nil && !reflect.DeepEqual(now, before.Settings) {
+			err = fault.New("The settings have changed in the meantime. Make the change again.")
+		}
+		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), before.secrets))
+	}
+}
+
 func (s *service) registerMessages() {
 	s.Changes.Handle("set_messages", s.planSetMessages)
 	s.Changes.Handle("send_message", s.planSendMessage)
@@ -69,7 +93,7 @@ func (s *service) GetMessages(ctx context.Context, _ *connect.Request[nodekeepv1
 		return nil, err
 	}
 	response := &nodekeepv1.GetMessagesResponse{
-		Settings: messagesToProto(settings), HasPushToken: secrets[messages.PushToken] != "", HasEmailPassword: secrets[messages.EmailPassword] != "",
+		Settings: messagesToProto(settings), HasPushToken: secrets[messages.PushToken] != "", HasMailServer: settings.Email != nil,
 		FreePushAddress: "https://ntfy.sh/nodekeep-" + platform.RandomSecret()[:24],
 	}
 	// A message or a call that was on its way while somebody saved other settings can leave a
@@ -88,30 +112,30 @@ func (s *service) GetMessages(ctx context.Context, _ *connect.Request[nodekeepv1
 
 func messagesToProto(settings messages.Settings) *nodekeepv1.MessageSettings {
 	result := &nodekeepv1.MessageSettings{PushAddress: settings.Push, Muted: settings.Muted, SignOfLifeAddress: settings.SignOfLife}
-	if email := settings.Email; email != nil {
-		result.Email = &nodekeepv1.EmailServer{Host: email.Host, Port: int32(email.Port), User: email.User, From: email.From, To: email.To} //nolint:gosec // A port.
+	if settings.Email != nil {
+		result.EmailTo = settings.Email.To
 	}
 	return result
 }
 
-func messagesFromProto(wanted *nodekeepv1.MessageSettings) messages.Settings {
+// messagesFromProto returns the settings that somebody wants. The mail server is that of before.
+func messagesFromProto(wanted *nodekeepv1.MessageSettings, before *messages.Email) messages.Settings {
 	settings := messages.Settings{Push: strings.TrimSpace(wanted.GetPushAddress()), SignOfLife: strings.TrimSpace(wanted.GetSignOfLifeAddress())}
 	for _, kind := range messageKinds { // In this order, and nothing else.
 		if slices.Contains(wanted.GetMuted(), kind.name) {
 			settings.Muted = append(settings.Muted, kind.name)
 		}
 	}
-	if email := wanted.GetEmail(); email != nil {
-		settings.Email = &messages.Email{
-			Host: strings.TrimSpace(email.GetHost()), Port: int(email.GetPort()), User: strings.TrimSpace(email.GetUser()),
-			From: strings.TrimSpace(email.GetFrom()), To: strings.TrimSpace(email.GetTo()),
-		}
+	if before != nil {
+		email := *before
+		email.To = strings.TrimSpace(wanted.GetEmailTo())
+		settings.Email = &email
 	}
 	return settings
 }
 
 // messageLabels are the parts of the settings that a user sees before and after a change.
-var messageLabels = [...]string{"Push messages", "Email", "Sender", "Mail server", "User", "About"}
+var messageLabels = [...]string{"Push messages", "Email", "About"}
 
 // describeMessages returns the settings in the order of messageLabels.
 func describeMessages(settings messages.Settings) (parts [len(messageLabels)]string) {
@@ -119,8 +143,8 @@ func describeMessages(settings messages.Settings) (parts [len(messageLabels)]str
 		return parts
 	}
 	parts[0] = settings.Push
-	if email := settings.Email; email != nil {
-		parts[1], parts[2], parts[3], parts[4] = email.To, email.From, net.JoinHostPort(email.Host, strconv.Itoa(email.Port)), email.User
+	if settings.Email != nil {
+		parts[1] = settings.Email.To
 	}
 	var kinds []string
 	for _, kind := range messageKinds {
@@ -128,7 +152,7 @@ func describeMessages(settings messages.Settings) (parts [len(messageLabels)]str
 			kinds = append(kinds, kind.title)
 		}
 	}
-	parts[5] = cmp.Or(strings.Join(kinds, ", "), "Only what you send yourself")
+	parts[2] = cmp.Or(strings.Join(kinds, ", "), "Only what you send yourself")
 	return parts
 }
 
@@ -147,47 +171,35 @@ func hideAddress(was, now string) (string, string) {
 
 func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSetMessages()
-	wanted := messagesFromProto(request.GetSettings())
+	before, err := s.loadMessageSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wanted := messagesFromProto(request.GetSettings(), before.Email)
 	if err := wanted.Check(); err != nil {
 		return nil, err
 	}
-	before, err := s.Messages.Settings(ctx)
-	if err != nil {
-		return nil, err
+	if before.Email == nil && request.GetSettings().GetEmailTo() != "" {
+		return nil, fault.New("Enter the mail server first, under Settings, Email.")
 	}
-	old, err := s.Messages.Secrets(ctx)
-	if err != nil {
-		return nil, err
+	secrets := maps.Clone(before.secrets)
+	if secrets == nil {
+		secrets = map[string]string{}
 	}
-	// A secret never goes to another server than the one that it was entered for.
-	secrets := map[string]string{}
-	keep := func(name, entered string, same bool) {
-		if value := strings.TrimSpace(entered); value != "" {
-			secrets[name] = value
-		} else if same && old[name] != "" {
-			secrets[name] = old[name]
-		}
-	}
-	if wanted.Push != "" {
-		keep(messages.PushToken, request.GetPushToken(), wanted.Push == before.Push)
-	}
-	if email := wanted.Email; email != nil && email.User != "" {
-		same := before.Email != nil && before.Email.Host == email.Host && before.Email.User == email.User
-		if keep(messages.EmailPassword, request.GetEmailPassword(), same); secrets[messages.EmailPassword] == "" {
-			return nil, fault.New("Enter the password for the mail server.")
-		}
+	if token := strings.TrimSpace(request.GetPushToken()); wanted.Push != "" && token != "" {
+		secrets[messages.PushToken] = token
+	} else if wanted.Push != before.Push {
+		delete(secrets, messages.PushToken) // It never goes to another service than the one that it was entered for.
 	}
 
 	plan := &change.Plan{Title: "Change the messages", Locks: []string{"settings"}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SETTINGS}}
-	was, now := describeMessages(before), describeMessages(wanted)
+	was, now := describeMessages(before.Settings), describeMessages(wanted)
 	was[0], now[0] = hideAddress(was[0], now[0])
 	for i, label := range messageLabels {
 		plan.Differences = append(plan.Differences, differences([3]string{label, was[i], now[i]})...)
 	}
-	for _, item := range [][2]string{{messages.PushToken, "Token for push messages"}, {messages.EmailPassword, "Password for the mail server"}} {
-		if secrets[item[0]] != "" && secrets[item[0]] != old[item[0]] {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: item[1], After: "A new one"})
-		}
+	if token := secrets[messages.PushToken]; token != "" && token != before.secrets[messages.PushToken] {
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Token for push messages", After: "A new one"})
 	}
 	others, sign := len(plan.Differences) > 0, wanted.SignOfLife != before.SignOfLife
 	if !others && !sign {
@@ -248,14 +260,10 @@ func (s *service) planSetMessages(ctx context.Context, user store.User, c *nodek
 			solved = append(solved, s.Store.RemoveFact(ctx, factSilence, nodeTarget))
 		}
 		return errors.Join(solved...)
-	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Messages.Save(ctx, user.Actor(), before, old) }})
-	plan.Expect(func(ctx context.Context) error {
-		now, err := s.Messages.Settings(ctx)
-		if err == nil && !reflect.DeepEqual(now, before) {
-			err = fault.New("The messages have changed in the meantime. Make the change again.")
-		}
-		return errors.Join(err, s.sameSecrets(ctx, vault.Service(messages.Name), old))
-	})
+	}, Undo: func(ctx context.Context, _ *change.Run) error {
+		return s.Messages.Save(ctx, user.Actor(), before.Settings, before.secrets)
+	}})
+	plan.Expect(s.sameMessageSettings(before))
 	return plan, nil
 }
 

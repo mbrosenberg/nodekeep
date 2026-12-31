@@ -1,0 +1,133 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+// MailServer sends the emails of Nodekeep and of the apps.
+message MailServer {
+  string host = 1;
+  int32 port = 2;
+  // Empty if the server asks for none.
+  string user = 3;
+  // Address from which it sends.
+  string from = 4;
+  // Domain from which each app sends with its own name, such as photos@home.example.dev. Empty if
+  // the server sends from one address only, so that all apps use that one.
+  string app_domain = 5;
+}
+
+// SetAppEmail changes one part of what has to do with email.
+message SetAppEmail {
+  oneof part {
+    SetMailServer server = 1;
+    AppEmail app = 2;
+    EmailLimit limit = 3;
+  }
+}
+
+// SetMailServer replaces the mail server.
+message SetMailServer {
+  // Absent for none.
+  MailServer server = 1;
+  // Empty to keep the one from before, as long as the server and the user are the same.
+  string password = 2 [debug_redact = true];
+}
+
+// AppEmail decides whether an app may send emails.
+message AppEmail {
+  string app = 1;
+  bool on = 2;
+  // What the app gets when it starts. There are none if somebody enters the values in the app.
+  repeated EmailVariable variables = 3;
+}
+
+// EmailVariable is a variable of a service of an app. In its value, ${EMAIL_HOST}, ${EMAIL_PORT},
+// ${EMAIL_USER}, and ${EMAIL_PASSWORD} stand for how the app reaches Nodekeep. ${EMAIL_FROM} is
+// the address from which it sends, and ${EMAIL_BOX} and ${EMAIL_DOMAIN} are its two parts.
+message EmailVariable {
+  string service = 1;
+  string name = 2;
+  string value = 3;
+}
+
+// EmailLimit is how many emails each app may send in a day.
+message EmailLimit {
+  // Zero for any number.
+  int32 emails = 1;
+}
+
+// TestAppEmail sends an email to whoever asks for it.
+message TestAppEmail {
+  // Name of the app that sends it. Empty for Nodekeep itself.
+  string app = 1;
+}
+
+message GetEmailRequest {}
+
+message GetEmailResponse {
+  // Absent if there is none.
+  MailServer server = 1;
+  EmailLimit limit = 2;
+  // The apps that can send emails, or may be able to.
+  repeated EmailApp apps = 3;
+  // Where apps reach Nodekeep, for those in which somebody enters it.
+  string relay_host = 4;
+  int32 relay_port = 5;
+  // Why apps cannot reach it. Empty if they can.
+  string problem = 6;
+}
+
+// EmailApp is an app that can send emails.
+message EmailApp {
+  string app = 1;
+  string title = 2;
+  // What it sends.
+  string about = 3;
+  bool on = 4;
+  // Address from which it sends.
+  string sender = 5;
+  // Those that the app has, or those that Nodekeep proposes if it is off.
+  repeated EmailVariable variables = 6;
+  // Whether Nodekeep knows the app, so that nobody has to look at the variables.
+  bool known = 7;
+  // Where somebody enters the values in the app. Empty if nobody has to, or if nobody knows.
+  string where = 8;
+  // Names of its services.
+  repeated string services = 9;
+  // Absent if there is none.
+  Email last = 10;
+}
+
+enum EmailResult {
+  EMAIL_RESULT_UNSPECIFIED = 0;
+  // It is on its way.
+  EMAIL_RESULT_SENDING = 1;
+  // The mail server has it.
+  EMAIL_RESULT_HANDED_OVER = 2;
+  EMAIL_RESULT_FAILED = 3;
+  // The app had sent as many as it may. Those after the first one of a day are not in the list.
+  EMAIL_RESULT_LIMITED = 4;
+  // The mail server may have it, but has not said so.
+  EMAIL_RESULT_UNKNOWN = 5;
+}
+
+// Email is an email that an app has sent.
+message Email {
+  google.protobuf.Timestamp time = 1;
+  int32 recipients = 2;
+  EmailResult result = 3;
+  // Why nobody has it, or why that is not known. Empty if there is no problem.
+  string problem = 4;
+}
+
+message ListEmailsRequest {
+  string app = 1;
+}
+
+message ListEmailsResponse {
+  // Those of the last 30 days, with the latest first.
+  repeated Email emails = 1;
+}

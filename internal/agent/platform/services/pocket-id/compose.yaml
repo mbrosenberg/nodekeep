@@ -6,8 +6,6 @@ services:
     user: "[[ .UID ]]:[[ .UID ]]"
     environment:
       APP_URL: [[ .Issuer ]]
-      # Nodekeep goes there directly, so that it needs neither DNS nor a certificate.
-      INTERNAL_APP_URL: [[ .PocketID ]]
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       STATIC_API_KEY: ${API_KEY}
       TRUST_PROXY: "true"

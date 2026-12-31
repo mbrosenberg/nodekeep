@@ -45,7 +45,7 @@ var platformSecrets = []platformSecret{
 	{path: vault.Service(apps.GitHub), name: apps.PackagesToken, title: "Access to private images on GitHub", editable: true,
 		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
 	{path: vault.Service(messages.Name), name: messages.PushToken, title: "Access to the service for push messages"},
-	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the server that sends email"},
+	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the mail server"},
 	{path: vault.Service(platform.PocketID), name: platform.PocketIDEncryption, title: "Encrypts the data of Pocket ID"},
 	{path: vault.Service(platform.PocketID), name: platform.PocketIDAccess, title: "Access of Nodekeep to Pocket ID"},
 }
@@ -85,8 +85,8 @@ func addValues(values map[string]string, wanted []*nodekeepv1.SecretValue) error
 type owner struct {
 	title string
 	app   *apps.App // nil for the platform
-	// signOn tells whether only Nodekeep changes the secrets for its single sign-on.
-	signOn bool
+	// managed are the secrets that only Nodekeep changes, and what they are.
+	managed map[string]string
 }
 
 // signOnTitles say what the secrets of a single sign-on are.
@@ -94,6 +94,32 @@ var signOnTitles = map[string]string{
 	platform.SignOnIssuer: "Where the app sends people to sign in",
 	platform.SignOnClient: "The name under which Pocket ID knows the app",
 	platform.SignOnSecret: "The secret of its single sign-on",
+}
+
+// managedSecrets returns the secrets of an app that only Nodekeep changes, and what they are.
+func managedSecrets(signOn, email bool) map[string]string {
+	managed := map[string]string{}
+	if signOn {
+		maps.Copy(managed, signOnTitles)
+	}
+	if email {
+		managed[platform.EmailPassword] = "With it, the app hands its emails to Nodekeep"
+	}
+	return managed
+}
+
+// managedAt is managedSecrets for a path.
+func (s *service) managedAt(ctx context.Context, path string) (map[string]string, error) {
+	name := vault.Name(path)
+	if path != vault.App(name) {
+		return nil, nil
+	}
+	signOn, _, err := s.Platform.SignOn(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	email, _, err := s.Platform.Email(ctx, name)
+	return managedSecrets(signOn != nil, email != nil), err
 }
 
 func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
@@ -109,9 +135,14 @@ func (s *service) secretOwners(ctx context.Context) (map[string]owner, error) {
 	if err != nil {
 		return nil, err
 	}
+	emails, err := s.Platform.Emails(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for name, app := range all {
 		_, signOn := signOns[name]
-		owners[vault.App(name)] = owner{title: app.Title, app: &app, signOn: signOn}
+		_, email := emails[name]
+		owners[vault.App(name)] = owner{title: app.Title, app: &app, managed: managedSecrets(signOn, email)}
 	}
 	return owners, nil
 }
@@ -172,8 +203,8 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 			list = append(list, secret)
 			continue
 		}
-		if of.signOn && platform.ForSignOn(name) {
-			secret.Description, secret.Editable = signOnTitles[name], false
+		if title, managed := of.managed[name]; managed {
+			secret.Description, secret.Editable = title, false
 		}
 		for _, container := range containers {
 			if of.app == nil || container.Stack != vault.Name(path) {
@@ -284,13 +315,14 @@ func (s *service) registerSecrets() {
 				values[name] = old[name]
 				return nil
 			}
-			managed, err := s.hasManagedSecrets(ctx, request.GetPath())
+			managed, err := s.managedAt(ctx, request.GetPath())
 			if err != nil {
 				return err
 			}
-			if managed { // The older ones would not fit what Pocket ID knows.
-				for _, name := range platform.SignOnNames {
-					old[name] = values[name]
+			delete(old, platform.EmailPassword) // It is of no use after somebody has turned off the emails.
+			for name := range managed {         // The older ones would not fit what Nodekeep and Pocket ID know.
+				if value, ok := values[name]; ok {
+					old[name] = value
 				}
 			}
 			differences = olderSecrets(values, old)
@@ -375,12 +407,18 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	if len(changed) == 0 {
 		return nil, change.ErrNothing
 	}
-	if i := slices.IndexFunc(changed, platform.ForSignOn); i >= 0 {
-		if managed, err := s.hasManagedSecrets(ctx, path); err != nil {
-			return nil, err
-		} else if managed {
-			return nil, fault.Newf("%s belongs to the single sign-on, and only Nodekeep changes it.", changed[i])
+	managed, err := s.managedAt(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range changed {
+		if _, ok := managed[name]; !ok {
+			continue
 		}
+		if name == platform.EmailPassword {
+			return nil, fault.Newf("%s belongs to the emails of the app, and only Nodekeep changes it.", name)
+		}
+		return nil, fault.Newf("%s belongs to the single sign-on, and only Nodekeep changes it.", name)
 	}
 	undo := &nodekeepv1.RestoreSecret{Path: path, Version: int32(current.Version.Number)} //nolint:gosec // At most a few.
 	plan := &change.Plan{

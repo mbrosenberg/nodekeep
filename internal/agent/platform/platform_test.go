@@ -237,6 +237,21 @@ func TestStacks(t *testing.T) {
 	if old, err := p.Stack(t.Context(), Traefik); err != nil || strings.Contains(old.Files["compose.yaml"], "gw_priority") {
 		t.Errorf("the stack of Traefik for an old Docker: %v\n%s", err, old.Files["compose.yaml"])
 	}
+
+	people := compose.Stack{Name: PocketID, Files: map[string]string{}}
+	if err := render(people, view{Settings: s, Image: "ghcr.io/pocket-id/pocket-id:v3.5.0", UID: pocketUID, Data: p.data(PocketID), PocketID: InternalPocketID}); err != nil {
+		t.Fatal(err)
+	}
+	if file := people.Files["compose.yaml"]; strings.Contains(file, "INTERNAL_APP_URL") || !strings.Contains(file, "APP_URL: https://id.home.example.dev\n") {
+		t.Errorf("Pocket ID does not publish the public issuer alone:\n%s", file)
+	}
+	web := compose.Stack{Name: Nodekeep, Files: map[string]string{}}
+	if err := render(web, view{Settings: s, UID: ServerUID, GID: ServerUID, Version: p.Version, Socket: p.SocketDir, PocketID: InternalPocketID}); err != nil {
+		t.Fatal(err)
+	}
+	if file := web.Files["compose.yaml"]; !strings.Contains(file, "NODEKEEP_OIDC_ISSUER: https://id.home.example.dev\n") || !strings.Contains(file, "NODEKEEP_OIDC_ADDRESS: "+InternalPocketID+"\n") {
+		t.Errorf("the web interface does not reach Pocket ID directly:\n%s", file)
+	}
 	for name, want := range map[string]string{
 		"photos.home.example.dev": "192.168.1.10:53", "home.example.dev": "192.168.1.10:53", "blog.example.com": "192.168.1.10:53", "nas": "192.168.1.10:53",
 		"example.dev": "", "api.example.com": "",

@@ -320,6 +320,9 @@ container() { # its name, its bridge, the number of the network, and its own
     ip -n "$1" -6 route add default via "fd00:$3::1"
   fi
 }
+ip link add docker0 type bridge
+ip address add 172.17.0.1/16 dev docker0
+ip link set docker0 up
 container photos br-aaaaaaaaaaaa 1 2
 container database br-aaaaaaaaaaaa 1 3
 container wiki br-bbbbbbbbbbbb 2 2
@@ -329,7 +332,7 @@ container new br-dddddddddddd 4 2
 ip netns exec world "$program" as server tcp/:443 tcp/:80 tcp/:53 udp/:53 udp/:443 &
 ip netns exec world "$program" as server tcp/:9000 udp/203.0.113.66:4444 &
 ip netns exec database "$program" as server tcp/:5432 udp/:53 &
-"$program" as server tcp/:443 tcp/:8123 tcp/:8124 tcp/:5380 udp/:5380 &
+"$program" as server tcp/:443 tcp/:8123 tcp/:8124 tcp/:5380 udp/:5380 tcp/172.17.0.1:5587 tcp/172.17.0.1:5588 &
 sleep 0.5
 try() { # what a container gets from an address
   case $3 in [*) six || return 0 ;; esac
@@ -353,7 +356,7 @@ func TestPackets(t *testing.T) {
 	if output, err := run("mount -t tmpfs none /run && mkdir /run/netns && ip netns add test && nft list tables"); err != nil {
 		t.Skipf("no network for a test: %s", output)
 	}
-	limits := Limits{Node: "192.168.1.5", Port: 5380, Networks: []Network{
+	limits := Limits{Node: "192.168.1.5", Port: 5380, Relay: netip.MustParseAddrPort("172.17.0.1:5587"), Networks: []Network{
 		{Interface: "docker0"}, {Interface: "br-aaaaaaaaaaaa", App: "photos-2"}, {Interface: "br-bbbbbbbbbbbb"},
 		{Interface: "br-cccccccccccc", App: "notes", Shared: true, Members: []Member{
 			{MAC: "02:42:ac:14:03:02", Address: netip.MustParseAddr("172.20.3.2"), App: "notes"}, {MAC: "02:42:ac:14:03:03", Address: netip.MustParseAddr("172.20.3.3")},
@@ -413,6 +416,9 @@ echo "- The node itself"
 try photos tcp 192.168.1.5:8123
 try photos udp 172.20.1.1:5380
 try wiki tcp 192.168.1.5:8123
+echo "- The relay for emails"
+for app in photos notes wiki world; do try $app tcp 172.17.0.1:5587; done
+try photos tcp 172.17.0.1:5588
 echo "- A network of several apps"
 try notes tcp 203.0.113.10:443
 try notes tcp 192.168.1.5:443
@@ -468,6 +474,12 @@ photos udp [2001:db8:2::66]:53 open
 photos tcp 192.168.1.5:8123 refused
 photos udp 172.20.1.1:5380 refused
 wiki tcp 192.168.1.5:8123 open
+- The relay for emails
+photos tcp 172.17.0.1:5587 open
+notes tcp 172.17.0.1:5587 open
+wiki tcp 172.17.0.1:5587 open
+world tcp 172.17.0.1:5587 silent
+photos tcp 172.17.0.1:5588 refused
 - A network of several apps
 notes tcp 203.0.113.10:443 refused
 notes tcp 192.168.1.5:443 open

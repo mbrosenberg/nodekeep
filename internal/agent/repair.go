@@ -76,6 +76,26 @@ func (r *repairer) guard(fill func(*nodekeepv1.RepairWorkload)) func(context.Con
 	}
 }
 
+// guardWithSecrets is guard for steps that change the secrets of the app too. The repair brings back
+// those that it had before the first step.
+func (r *repairer) guardWithSecrets(fill func(*nodekeepv1.RepairWorkload)) func(context.Context) (*nodekeepv1.Change, error) {
+	var secrets *int32
+	guard := r.guard(func(repair *nodekeepv1.RepairWorkload) {
+		repair.Secrets = secrets
+		fill(repair)
+	})
+	return func(ctx context.Context) (*nodekeepv1.Change, error) {
+		if secrets == nil {
+			version, err := r.s.secretsVersion(ctx, r.name)
+			if err != nil {
+				return nil, err
+			}
+			secrets = version
+		}
+		return guard(ctx)
+	}
+}
+
 // guardAll gives all steps of a plan the same guard. The change is complete after the last one.
 func guardAll(steps []change.Step, guard func(context.Context) (*nodekeepv1.Change, error)) {
 	for i := range steps {
@@ -208,7 +228,7 @@ func (s *service) registerRepairs() {
 			scope.Locks = append(scope.Locks, volumeLock(part))
 		}
 		// Without anything to go back to, the repair only starts it, and others can do that too.
-		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || repair.GetNewVolume() != "" || len(repair.GetDatabases()) > 0
+		scope.Holds = scope.Unsafe || repair.Secrets != nil || repair.SignOn != nil || repair.Release != nil || repair.Access != nil || repair.Outgoing != nil || repair.Email != nil || repair.GetNewVolume() != "" || len(repair.GetDatabases()) > 0
 		return scope
 	})
 }
@@ -347,10 +367,20 @@ func (s *service) planBringBack(ctx context.Context, user store.User, plan *chan
 			return errors.Join(s.Platform.SaveOutgoing(ctx, user.Actor(), name, limit), s.HoldFirewall(ctx))
 		}, Guard: leave(func() { left.Data, left.StartedWith, left.Secrets, left.SignOn = nil, "", nil, nil })})
 	}
+	if repair.Email != nil {
+		sends, err := oldVersion[platform.Email](ctx, s, platform.KindEmail, name, int(repair.GetEmail()))
+		if err != nil {
+			return err
+		}
+		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SETTINGS)
+		plan.Steps = append(plan.Steps, change.Step{Title: "Bring back how it sends emails", Do: func(ctx context.Context, _ *change.Run) error {
+			return s.saveEmail(ctx, user, name, sends)
+		}, Guard: leave(func() { left.Data, left.StartedWith, left.Secrets, left.SignOn, left.Outgoing = nil, "", nil, nil, nil })})
+	}
 	if repair.GetCreate() || len(repair.GetRunning()) > 0 {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Start " + app.Title + ", and test it", Guard: leave(func() {
 			// Its data gets newer as soon as it runs.
-			left.Data, left.StartedWith, left.Secrets, left.SignOn, left.Outgoing = nil, "", nil, nil, nil
+			left.Data, left.StartedWith, left.Secrets, left.SignOn, left.Outgoing, left.Email = nil, "", nil, nil, nil, nil
 		}), Do: func(ctx context.Context, run *change.Run) error {
 			return s.startOld(ctx, user, run, repair)
 		}})
@@ -680,7 +710,7 @@ func (s *service) planRemoveHalf(user store.User, plan *change.Plan, repair *nod
 				return err
 			}
 		}
-		if err := s.forgetOutgoing(ctx, user, name); err != nil {
+		if err := errors.Join(s.forgetOutgoing(ctx, user, name), s.saveEmail(ctx, user, name, nil), s.Store.ForgetEmails(ctx, name)); err != nil {
 			return err
 		}
 		if err := s.Platform.EndAccess(ctx, user.Actor(), name); err != nil || repair.Secrets == nil {

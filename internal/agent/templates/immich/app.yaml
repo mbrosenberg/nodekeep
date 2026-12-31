@@ -7,3 +7,6 @@ where: In Immich, turn on OAuth under Administration, Settings, OAuth. After tha
 limits: It needs about 2 GB of memory, and more while it looks through many new photos.
 first: Open it now, because the first one who does it makes the account of the administrator. What the app on a phone needs is under Configuration.
 postgres: 19
+email:
+  text: News about shared albums, and the first password of a new person.
+  where: In Immich, enter them under Administration, Settings, Notification Settings, Email.

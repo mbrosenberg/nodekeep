@@ -4,23 +4,18 @@ package messages
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"errors"
-	"fmt"
 	"maps"
-	"mime"
-	"mime/quotedprintable"
 	"net"
 	"net/http"
-	"net/mail"
-	"net/smtp"
 	"net/url"
 	"path"
-	"strconv"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/email"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/rest"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -41,8 +36,6 @@ const (
 	dialTimeout = 10 * time.Second
 	// maxText bounds a message. A service for push messages makes a file of longer ones.
 	maxText = 3000
-	// tlsPort is where a server expects TLS from the first byte on.
-	tlsPort = 465
 )
 
 // ErrNowhere means that the user has not said where messages go.
@@ -60,17 +53,43 @@ type Settings struct {
 	SignOfLife string `json:"sign_of_life,omitempty"`
 }
 
-// Email is the server that sends messages, and who gets them.
+// Email is the mail server, and who uses it.
 type Email struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
-	User string `json:"user,omitempty"`
-	From string `json:"from"`
-	To   string `json:"to"`
+	email.Server
+	// To gets the messages. It is empty if they do not go by email.
+	To string `json:"to,omitempty"`
+	// AppDomain is the domain from which each app sends with its own name. Without one, all apps
+	// send from the address of the server.
+	AppDomain string `json:"app_domain,omitempty"`
+	// AppLimit is how many emails an app may send in a day, and 0 for any number. Without one, it
+	// is DefaultAppLimit.
+	AppLimit *int `json:"app_limit,omitempty"`
 }
 
+// DefaultAppLimit is how many emails an app may send in a day if nobody has said anything else.
+const DefaultAppLimit = 100
+
+// Limit returns how many emails an app may send in a day, or 0 for any number.
+func (e *Email) Limit() int {
+	if e.AppLimit == nil {
+		return DefaultAppLimit
+	}
+	return *e.AppLimit
+}
+
+// Sender returns the address from which an app sends.
+func (e *Email) Sender(app string) string {
+	if e.AppDomain == "" {
+		return e.From
+	}
+	return app + "@" + e.AppDomain
+}
+
+// ByEmail reports whether messages go by email.
+func (s Settings) ByEmail() bool { return s.Email != nil && s.Email.To != "" }
+
 // Anywhere reports whether messages go anywhere.
-func (s Settings) Anywhere() bool { return s.Push != "" || s.Email != nil }
+func (s Settings) Anywhere() bool { return s.Push != "" || s.ByEmail() }
 
 // Check says what is wrong with the settings.
 func (s Settings) Check() error {
@@ -89,19 +108,26 @@ func (s Settings) Check() error {
 	if s.Email == nil {
 		return nil
 	}
-	if s.Email.Host == "" || strings.ContainsAny(s.Email.Host, "/ :\r\n") && net.ParseIP(s.Email.Host) == nil {
-		return fault.New("Enter the name of the server that sends your email, such as smtp.example.com.")
+	if err := s.Email.Server.Check(); err != nil {
+		return err
 	}
-	if s.Email.Port < 1 || s.Email.Port > 65535 {
-		return fault.New("Enter the port of the server. It is mostly 465 or 587.")
+	if s.Email.To != "" && !text.ValidEmail(s.Email.To) {
+		return fault.Newf("%q is not an email address.", s.Email.To)
 	}
-	for _, address := range []string{s.Email.From, s.Email.To} {
-		if !text.ValidEmail(address) {
-			return fault.Newf("%q is not an email address.", address)
-		}
+	if domain := s.Email.AppDomain; domain != "" && !appDomain.MatchString(domain) {
+		return fault.Newf("%q is not a domain such as example.com.", domain)
+	}
+	if limit := s.Email.Limit(); limit < 0 || limit > maxAppLimit {
+		return fault.Newf("The limit is a number from 1 to %d.", maxAppLimit)
 	}
 	return nil
 }
+
+// appDomain is what can follow the @ in the address of an app.
+var appDomain = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])$`)
+
+// maxAppLimit is how many emails an app may send in a day at most, if it has a limit.
+const maxAppLimit = 10_000
 
 // Message is what the user gets.
 type Message struct {
@@ -118,10 +144,7 @@ type Messenger struct {
 	Store *store.Store
 	Vault *vault.Client
 	HTTP  *http.Client
-	// Dial connects with the server for email, and TLS has the authorities that may vouch for
-	// it. TLS may be nil.
-	Dial rest.Dial
-	TLS  *tls.Config
+	Mail  email.Sender
 
 	mu sync.Mutex
 	// remembered are the secrets as OpenBao had them last. It is nil until then.
@@ -137,7 +160,7 @@ func New(db *store.Store, secrets *vault.Client, lookUp func(ctx context.Context
 	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse // The message would get lost on the way, and nobody would notice.
 	}}
-	return &Messenger{Store: db, Vault: secrets, HTTP: client, Dial: dial}
+	return &Messenger{Store: db, Vault: secrets, HTTP: client, Mail: email.Sender{Dial: dial}}
 }
 
 // Settings returns the settings. They are empty if there are none.
@@ -195,6 +218,22 @@ func (m *Messenger) Save(ctx context.Context, actor string, settings Settings, s
 	return store.Save(ctx, m.Store, actor, Name, Name, settings)
 }
 
+// Server returns the mail server with its password. There is none if the settings have none. If
+// OpenBao does not answer, it takes the password that it knows.
+func (m *Messenger) Server(ctx context.Context) (*Email, string, error) {
+	settings, err := m.Settings(ctx)
+	if err != nil || settings.Email == nil || settings.Email.User == "" {
+		return settings.Email, "", err
+	}
+	secrets, err := m.Secrets(ctx)
+	if err != nil {
+		if secrets = m.last(); ctx.Err() != nil || secrets[EmailPassword] == "" {
+			return nil, "", err
+		}
+	}
+	return settings.Email, secrets[EmailPassword], nil
+}
+
 // Send sends a message everywhere. It returns how many services have taken it, and what is
 // wrong with the others.
 func (m *Messenger) Send(ctx context.Context, message Message) (int, error) {
@@ -213,7 +252,7 @@ func (m *Messenger) Send(ctx context.Context, message Message) (int, error) {
 		// This can be the news itself: without Docker, nobody reaches OpenBao. Most topics need
 		// no token, but a mail server with a user needs the password.
 		secrets = m.last()
-		if settings.Email != nil && settings.Email.User != "" && secrets[EmailPassword] == "" {
+		if settings.ByEmail() && settings.Email.User != "" && secrets[EmailPassword] == "" {
 			settings.Email = nil
 		}
 		if !settings.Anywhere() {
@@ -239,8 +278,12 @@ func (m *Messenger) SendTo(ctx context.Context, settings Settings, secrets map[s
 	if settings.Push != "" {
 		count(m.push(ctx, settings.Push, secrets[PushToken], message))
 	}
-	if settings.Email != nil {
-		count(m.email(ctx, *settings.Email, secrets[EmailPassword], message))
+	if settings.ByEmail() {
+		body := message.Text
+		if message.Link != "" {
+			body += "\n\n" + message.Link
+		}
+		count(m.Mail.Send(ctx, settings.Email.Server, secrets[EmailPassword], settings.Email.To, message.Title, body))
 	}
 	return sent, errors.Join(problems...)
 }
@@ -281,105 +324,4 @@ func (m *Messenger) push(ctx context.Context, address, token string, message Mes
 		return fault.Newf("%s has refused the message, with the code %d.", topic.Host, status)
 	}
 	return nil
-}
-
-// email sends a message over a connection that is always encrypted.
-func (m *Messenger) email(ctx context.Context, server Email, password string, message Message) error {
-	conn, err := m.Dial(ctx, "tcp", net.JoinHostPort(server.Host, strconv.Itoa(server.Port)))
-	if err != nil {
-		return fault.Newf("The mail server %s does not answer.", server.Host)
-	}
-	defer conn.Close()
-	if end, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(end)
-	}
-	config := &tls.Config{MinVersion: tls.VersionTLS12}
-	if m.TLS != nil {
-		config = m.TLS.Clone()
-	}
-	config.ServerName = server.Host
-	if server.Port == tlsPort {
-		conn = tls.Client(conn, config)
-	}
-	if err := deliver(conn, config, server, password, message); err != nil {
-		return explain(server.Host, err)
-	}
-	return nil
-}
-
-func deliver(conn net.Conn, config *tls.Config, server Email, password string, message Message) error {
-	client, err := smtp.NewClient(conn, server.Host)
-	if err != nil {
-		return err
-	}
-	defer client.Close()
-	if server.Port != tlsPort {
-		if ok, _ := client.Extension("STARTTLS"); !ok {
-			return fault.Newf("The mail server %s offers no encryption at port %d.", server.Host, server.Port)
-		}
-		if err := client.StartTLS(config); err != nil {
-			return err
-		}
-	}
-	if server.User != "" {
-		if err := client.Auth(smtp.PlainAuth("", server.User, password, server.Host)); err != nil {
-			return fault.Newf("The mail server %s does not accept the user and the password.", server.Host)
-		}
-	}
-	if err := client.Mail(server.From); err != nil {
-		return err
-	}
-	if err := client.Rcpt(server.To); err != nil {
-		return err
-	}
-	body, err := client.Data()
-	if err != nil {
-		return err
-	}
-	if _, err := body.Write(compose(server, message, time.Now())); err != nil {
-		return err
-	}
-	if err := body.Close(); err != nil {
-		return err
-	}
-	// The server has the message, whatever it says to that.
-	_ = client.Quit()
-	return nil
-}
-
-// compose returns an email.
-func compose(server Email, message Message, at time.Time) []byte {
-	var out strings.Builder
-	host := server.From[strings.LastIndex(server.From, "@")+1:]
-	for _, header := range [][2]string{
-		{"From", (&mail.Address{Name: "Nodekeep", Address: server.From}).String()}, {"To", (&mail.Address{Address: server.To}).String()},
-		{"Subject", mime.QEncoding.Encode("utf-8", message.Title)}, {"Date", at.Format(time.RFC1123Z)},
-		{"Message-ID", fmt.Sprintf("<%d@%s>", at.UnixNano(), host)},
-		{"MIME-Version", "1.0"}, {"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"},
-		{"Auto-Submitted", "auto-generated"},
-	} {
-		out.WriteString(header[0] + ": " + header[1] + "\r\n")
-	}
-	out.WriteString("\r\n")
-	body := message.Text
-	if message.Link != "" {
-		body += "\n\n" + message.Link
-	}
-	writer := quotedprintable.NewWriter(&out)
-	_, _ = writer.Write([]byte(strings.TrimSpace(body) + "\n"))
-	_ = writer.Close()
-	return []byte(out.String())
-}
-
-// explain makes an error of a mail server fit for the user.
-func explain(host string, err error) error {
-	var known *fault.Error
-	if errors.As(err, &known) {
-		return err
-	}
-	var certificate *tls.CertificateVerificationError
-	if errors.As(err, &certificate) {
-		return fault.Newf("The certificate of the mail server %s is not valid.", host)
-	}
-	return fault.Newf("The mail server %s has refused the message: %s.", host, strings.TrimRight(oneLine(err.Error()), "."))
 }

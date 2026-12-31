@@ -46,6 +46,22 @@ type Template struct {
 	// Postgres is the first number of the newest version of PostgreSQL that the app supports, or
 	// zero if it does not say that, or uses none.
 	Postgres int
+	// Email is missing if the app never sends emails.
+	Email *Email
+}
+
+// Email is how an app sends emails.
+type Email struct {
+	// Text says in a sentence what it sends.
+	Text string
+	// Variables are what each service needs, with the placeholders of [platform.EmailAccess].
+	Variables map[string]map[string]string
+	// Off are what each service needs after somebody has turned its emails off. There are none unless
+	// the app keeps the variables of before in its data.
+	Off map[string]map[string]string
+	// Where says in a sentence where somebody enters the values in the app, if they cannot be
+	// variables.
+	Where string
 }
 
 // All returns the templates by title.
