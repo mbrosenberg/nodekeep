@@ -1,6 +1,6 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { type NodeService, ServiceState } from '../gen/nodekeep/v1/node_pb'
-import { Actions, ChangeButton } from '../ui/action'
+import { Actions } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
@@ -8,7 +8,7 @@ import { Load, Page, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useShow } from '../ui/way-back'
 import { NodeFrame } from './node'
-import { powerOfService } from './offers'
+import { ServicePower } from './service-power'
 import { useServices } from './use-node'
 
 const states: Record<ServiceState, { tone: Tone; text: string }> = {
@@ -22,10 +22,6 @@ const states: Record<ServiceState, { tone: Tone; text: string }> = {
 function ServiceStateOf({ service }: { service: NodeService }) {
   const { tone, text } = states[service.state]
   return <Status tone={tone}>{text}</Status>
-}
-
-function ServicePower({ service, compact }: { service: NodeService; compact?: boolean }) {
-  return powerOfService(service).map(({ word, change }) => <ChangeButton key={word} compact={compact} word={word} subject={service.name} change={change} />)
 }
 
 export function ServicesPage() {

@@ -203,7 +203,7 @@ func (s *service) SignIn(ctx context.Context, req *connect.Request[nodekeepv1.Si
 	if device, err = s.Store.CreateSession(ctx, session, device, now); err != nil {
 		return nil, err
 	}
-	title, detail := "Signed in", describe(device)+"."
+	title, detail := "Signed in", describeDevice(device)+"."
 	if host != "" {
 		title += " to " + host
 	}
@@ -302,7 +302,7 @@ func (s *service) GetLoad(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 		MemoryUsedBytes:  status.Memory.Total - status.Memory.Available,
 		MemoryTotalBytes: status.Memory.Total,
 		DiskUsedBytes:    status.Root.Total - status.Root.Available, DiskTotalBytes: status.Root.Total,
-		TemperatureCelsius: status.Temperature,
+		TemperatureCelsius: s.System.Temperature(),
 		NearlyFull:         nearlyFull,
 	}), nil
 }

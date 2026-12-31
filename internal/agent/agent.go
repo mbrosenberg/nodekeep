@@ -83,6 +83,8 @@ type Options struct {
 	Trial time.Duration
 	// HoldTime is how long a problem has to last, or to be over, until the user gets a message.
 	HoldTime time.Duration
+	// StrainTime is how long the node has to be too hot, or short of memory, until that counts.
+	StrainTime time.Duration
 }
 
 type service struct {
@@ -118,6 +120,9 @@ type service struct {
 	watch    watch
 	// strangers gets something when somebody has signed in from a new device.
 	strangers chan struct{}
+	health    health
+	// disksRead is locked while the agent asks the disks how they are.
+	disksRead sync.Mutex
 	answers   answers
 }
 
@@ -148,6 +153,8 @@ type Server struct {
 	WatchNode func(context.Context) error
 	// FollowStrangers sends a message as soon as somebody signs in from a new device.
 	FollowStrangers func(context.Context) error
+	// WatchDisks asks the disks how they are.
+	WatchDisks func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 }
@@ -192,7 +199,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.SignOfLife}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowStrangers, s.WatchDisks, s.SignOfLife}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

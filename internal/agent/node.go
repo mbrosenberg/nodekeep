@@ -708,10 +708,11 @@ func (s *service) planControlService(ctx context.Context, _ store.User, c *nodek
 
 func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.GetStorageRequest]) (*connect.Response[nodekeepv1.GetStorageResponse], error) {
 	var disks []system.Disk
+	var known []knownDisk
 	var images, own uint64
 	var diskErr, imageErr error
 	var jobs sync.WaitGroup // Each of them takes a while on a small computer.
-	jobs.Go(func() { disks, diskErr = s.System.Disks(ctx) })
+	jobs.Go(func() { disks, known, diskErr = s.readDisks(ctx, true) })
 	jobs.Go(func() { images, imageErr = s.Docker.LayersSize(ctx) })
 	jobs.Go(func() { own = system.SizeOf(s.Platform.Dir) })
 	use, err := s.usage(ctx)
@@ -720,18 +721,8 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	response := &nodekeepv1.GetStorageResponse{}
-	for _, disk := range disks {
-		item := &nodekeepv1.Disk{Title: disk.Title, Model: disk.Model, SizeBytes: disk.Size, WornPercent: small(disk.Worn), TemperatureCelsius: small(disk.Temperature)}
-		if disk.Healthy != nil {
-			item.Health = nodekeepv1.DiskHealth_DISK_HEALTH_FAILING
-			if *disk.Healthy {
-				item.Health = nodekeepv1.DiskHealth_DISK_HEALTH_GOOD
-			}
-		}
-		for _, mount := range disk.Mounts {
-			item.Mounts = append(item.Mounts, &nodekeepv1.DiskMount{Path: mount.Path, UsedBytes: mount.Used, TotalBytes: mount.Total})
-		}
-		response.Disks = append(response.Disks, item)
+	for i, disk := range disks {
+		response.Disks = append(response.Disks, diskToProto(disk, known[i]))
 	}
 	for _, rest := range s.rests(use) {
 		response.Removable = append(response.Removable, &nodekeepv1.StorageUse{Title: rest.title, SizeBytes: rest.size})

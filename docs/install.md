@@ -104,7 +104,7 @@ If you want nobody who breaks into the node to be able to delete the backups, us
 
 ## Get messages
 
-Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind.
+Under Settings, choose whether Nodekeep reaches you on the phone, by email, or both. For the phone, install the app [ntfy](https://ntfy.sh), and subscribe to the address that Nodekeep shows. `Test` sends a message. The page lists what Nodekeep tells you about, and you can turn off each kind. Leave `Hardware` on: a disk often says that it fails some days before it does.
 
 If a message says that somebody has signed in from a new device, open it. The page of the person shows all devices that are signed in:
 
@@ -175,7 +175,7 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says when the disk is nearly full. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, make a backup first, and then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
 
 ## If something does not work
 

@@ -485,7 +485,7 @@ func TestRepairVPN(t *testing.T) {
 // TestEndOfVPNIsNews checks that the user hears once that the node has to sign in again.
 func TestEndOfVPNIsNews(t *testing.T) {
 	s, b := withVPN(t)
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release", "jobs"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "hardware", "release", "jobs"}}, ""))
 	s.Engine.Settle()
 	s.Internet.Messages()
 	check := func(want ...string) {

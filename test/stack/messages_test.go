@@ -59,15 +59,15 @@ func TestMessages(t *testing.T) {
 
 	// Nothing is saved that does not work.
 	s.Internet.Silent = true
-	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "token") {
+	if run, _ := b.apply(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware"}}, "secret-token")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !strings.Contains(run.GetSummary(), "token") {
 		t.Fatalf("run = %v", run)
 	}
 	if b.messages().GetSettings().GetPushAddress() != "" || b.messages().GetHasPushToken() {
 		t.Error("the settings are there although nobody can be reached")
 	}
 	s.Internet.Silent = false
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}}, "secret-token"))
-	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 6 {
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware"}}, "secret-token"))
+	if got := b.messages(); got.GetSettings().GetPushAddress() != topic || !got.GetHasPushToken() || len(got.GetKinds()) != 7 {
 		t.Errorf("messages = %v", got)
 	}
 	if run, _ := b.apply(send); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
@@ -293,7 +293,7 @@ func TestFailedJobIsNews(t *testing.T) {
 	s.Host.BrokenBackups = true
 	s.overdue(t, 25*time.Hour, "backup")
 	s.tick(b, "backup")
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "patches", "release"}}, ""))
 	s.Engine.Settle()
 	s.Internet.Messages()
 	if got := s.told(b); len(got) != 0 {
@@ -312,7 +312,7 @@ func TestFailedJobIsNews(t *testing.T) {
 func TestOldBackups(t *testing.T) {
 	s, b, _ := withBackups(t)
 	b.must(backUp())
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"hardware", "patches", "release"}}, ""))
 	s.Engine.Settle()
 	s.told(b)
 	database, err := sql.Open("sqlite", filepath.Join(s.dir, "nodekeep.db"))

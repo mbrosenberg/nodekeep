@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/node.proto.
  */
 export const file_nodekeep_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChZub2Rla2VlcC92MS9ub2RlLnByb3RvEgtub2Rla2VlcC52MSIQCg5HZXROb2RlUmVxdWVzdCLfAgoPR2V0Tm9kZVJlc3BvbnNlEhEKCWhvc3RfbmFtZRgBIAEoCRINCgVtb2RlbBgCIAEoCRIYChBvcGVyYXRpbmdfc3lzdGVtGAMgASgJEg4KBmtlcm5lbBgEIAEoCRIUCgxhcmNoaXRlY3R1cmUYBSABKAkSEQoJY3B1X2NvdW50GAYgASgFEhQKDG1lbW9yeV9ieXRlcxgHIAEoBBItCglib290X3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRpbWVfem9uZRgJIAEoCRITCgtyZXN0YXJ0X2ZvchgKIAMoCRIZChFyZXN0YXJ0X2Zvcl9ydWxlcxgLIAMoCRIpCgduZXR3b3JrGAwgASgLMhgubm9kZWtlZXAudjEuTm9kZU5ldHdvcmsSJAoFdXNlcnMYDSADKAsyFS5ub2Rla2VlcC52MS5Ob2RlVXNlciKGAQoLTm9kZU5ldHdvcmsSEQoJaW50ZXJmYWNlGAEgASgJEigKA25vdxgCIAEoCzIbLm5vZGVrZWVwLnYxLk5vZGVBZGRyZXNzaW5nEikKBG5leHQYAyABKAsyGy5ub2Rla2VlcC52MS5Ob2RlQWRkcmVzc2luZxIPCgdibG9ja2VkGAQgASgJIkQKDk5vZGVBZGRyZXNzaW5nEhEKCWF1dG9tYXRpYxgBIAEoCBIPCgdhZGRyZXNzGAIgASgJEg4KBnJvdXRlchgDIAEoCSJeCghOb2RlVXNlchIMCgRuYW1lGAEgASgJEg0KBWFkbWluGAIgASgIEiEKBGtleXMYAyADKAsyEy5ub2Rla2VlcC52MS5Tc2hLZXkSEgoKdW5yZWFkYWJsZRgEIAEoCCI8CgZTc2hLZXkSEwoLZmluZ2VycHJpbnQYASABKAkSDAoEdHlwZRgCIAEoCRIPCgdjb21tZW50GAMgASgJIhUKE0xpc3RTZXJ2aWNlc1JlcXVlc3QiQgoUTGlzdFNlcnZpY2VzUmVzcG9uc2USKgoIc2VydmljZXMYASADKAsyGC5ub2Rla2VlcC52MS5Ob2RlU2VydmljZSLCAQoLTm9kZVNlcnZpY2USDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIoCgVzdGF0ZRgDIAEoDjIZLm5vZGVrZWVwLnYxLlNlcnZpY2VTdGF0ZRIUCgxtZW1vcnlfYnl0ZXMYBCABKAQSKQoFc2luY2UYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2Nhbl9yZXN0YXJ0GAYgASgIEhAKCGNhbl9zdG9wGAcgASgIIhMKEUdldFN0b3JhZ2VSZXF1ZXN0IokBChJHZXRTdG9yYWdlUmVzcG9uc2USIAoFZGlza3MYASADKAsyES5ub2Rla2VlcC52MS5EaXNrEiUKBHVzZXMYAiADKAsyFy5ub2Rla2VlcC52MS5TdG9yYWdlVXNlEioKCXJlbW92YWJsZRgDIAMoCzIXLm5vZGVrZWVwLnYxLlN0b3JhZ2VVc2Ui7wEKBERpc2sSDQoFdGl0bGUYASABKAkSDQoFbW9kZWwYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBImCgZtb3VudHMYBCADKAsyFi5ub2Rla2VlcC52MS5EaXNrTW91bnQSJwoGaGVhbHRoGAUgASgOMhcubm9kZWtlZXAudjEuRGlza0hlYWx0aBIZCgx3b3JuX3BlcmNlbnQYBiABKAVIAIgBARIgChN0ZW1wZXJhdHVyZV9jZWxzaXVzGAcgASgFSAGIAQFCDwoNX3dvcm5fcGVyY2VudEIWChRfdGVtcGVyYXR1cmVfY2Vsc2l1cyJCCglEaXNrTW91bnQSDAoEcGF0aBgBIAEoCRISCgp1c2VkX2J5dGVzGAIgASgEEhMKC3RvdGFsX2J5dGVzGAMgASgEIi8KClN0b3JhZ2VVc2USDQoFdGl0bGUYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBCINCgtSZXN0YXJ0Tm9kZSIOCgxTaHV0RG93bk5vZGUiMgoKQ2hhbmdlTm9kZRIRCglob3N0X25hbWUYASABKAkSEQoJdGltZV96b25lGAIgASgJIkQKEUNoYW5nZU5vZGVBZGRyZXNzEi8KCmFkZHJlc3NpbmcYASABKAsyGy5ub2Rla2VlcC52MS5Ob2RlQWRkcmVzc2luZyItCglBZGRTc2hLZXkSDAoEdXNlchgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJIjEKDFJlbW92ZVNzaEtleRIMCgR1c2VyGAEgASgJEhMKC2ZpbmdlcnByaW50GAIgASgJIkoKDkNvbnRyb2xTZXJ2aWNlEgwKBG5hbWUYASABKAkSKgoGYWN0aW9uGAIgASgOMhoubm9kZWtlZXAudjEuU2VydmljZUFjdGlvbiIeCgdDbGVhblVwEhMKC29ubHlfaW1hZ2VzGAEgASgIKpkBCgxTZXJ2aWNlU3RhdGUSHQoZU0VSVklDRV9TVEFURV9VTlNQRUNJRklFRBAAEhkKFVNFUlZJQ0VfU1RBVEVfUlVOTklORxABEhkKFVNFUlZJQ0VfU1RBVEVfU1RPUFBFRBACEhoKFlNFUlZJQ0VfU1RBVEVfU1RBUlRJTkcQAxIYChRTRVJWSUNFX1NUQVRFX0ZBSUxFRBAEKlgKCkRpc2tIZWFsdGgSGwoXRElTS19IRUFMVEhfVU5TUEVDSUZJRUQQABIUChBESVNLX0hFQUxUSF9HT09EEAESFwoTRElTS19IRUFMVEhfRkFJTElORxACKn4KDVNlcnZpY2VBY3Rpb24SHgoaU0VSVklDRV9BQ1RJT05fVU5TUEVDSUZJRUQQABIaChZTRVJWSUNFX0FDVElPTl9SRVNUQVJUEAESFwoTU0VSVklDRV9BQ1RJT05fU1RPUBACEhgKFFNFUlZJQ0VfQUNUSU9OX1NUQVJUEANCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChZub2Rla2VlcC92MS9ub2RlLnByb3RvEgtub2Rla2VlcC52MSIQCg5HZXROb2RlUmVxdWVzdCLfAgoPR2V0Tm9kZVJlc3BvbnNlEhEKCWhvc3RfbmFtZRgBIAEoCRINCgVtb2RlbBgCIAEoCRIYChBvcGVyYXRpbmdfc3lzdGVtGAMgASgJEg4KBmtlcm5lbBgEIAEoCRIUCgxhcmNoaXRlY3R1cmUYBSABKAkSEQoJY3B1X2NvdW50GAYgASgFEhQKDG1lbW9yeV9ieXRlcxgHIAEoBBItCglib290X3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXRpbWVfem9uZRgJIAEoCRITCgtyZXN0YXJ0X2ZvchgKIAMoCRIZChFyZXN0YXJ0X2Zvcl9ydWxlcxgLIAMoCRIpCgduZXR3b3JrGAwgASgLMhgubm9kZWtlZXAudjEuTm9kZU5ldHdvcmsSJAoFdXNlcnMYDSADKAsyFS5ub2Rla2VlcC52MS5Ob2RlVXNlciKGAQoLTm9kZU5ldHdvcmsSEQoJaW50ZXJmYWNlGAEgASgJEigKA25vdxgCIAEoCzIbLm5vZGVrZWVwLnYxLk5vZGVBZGRyZXNzaW5nEikKBG5leHQYAyABKAsyGy5ub2Rla2VlcC52MS5Ob2RlQWRkcmVzc2luZxIPCgdibG9ja2VkGAQgASgJIkQKDk5vZGVBZGRyZXNzaW5nEhEKCWF1dG9tYXRpYxgBIAEoCBIPCgdhZGRyZXNzGAIgASgJEg4KBnJvdXRlchgDIAEoCSJeCghOb2RlVXNlchIMCgRuYW1lGAEgASgJEg0KBWFkbWluGAIgASgIEiEKBGtleXMYAyADKAsyEy5ub2Rla2VlcC52MS5Tc2hLZXkSEgoKdW5yZWFkYWJsZRgEIAEoCCI8CgZTc2hLZXkSEwoLZmluZ2VycHJpbnQYASABKAkSDAoEdHlwZRgCIAEoCRIPCgdjb21tZW50GAMgASgJIhUKE0xpc3RTZXJ2aWNlc1JlcXVlc3QiQgoUTGlzdFNlcnZpY2VzUmVzcG9uc2USKgoIc2VydmljZXMYASADKAsyGC5ub2Rla2VlcC52MS5Ob2RlU2VydmljZSLCAQoLTm9kZVNlcnZpY2USDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIoCgVzdGF0ZRgDIAEoDjIZLm5vZGVrZWVwLnYxLlNlcnZpY2VTdGF0ZRIUCgxtZW1vcnlfYnl0ZXMYBCABKAQSKQoFc2luY2UYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhMKC2Nhbl9yZXN0YXJ0GAYgASgIEhAKCGNhbl9zdG9wGAcgASgIIhIKEEdldEhlYWx0aFJlcXVlc3QiQQoRR2V0SGVhbHRoUmVzcG9uc2USLAoIcHJvYmxlbXMYASADKAsyGi5ub2Rla2VlcC52MS5IZWFsdGhQcm9ibGVtImwKDUhlYWx0aFByb2JsZW0SLAoEa2luZBgBIAEoDjIeLm5vZGVrZWVwLnYxLkhlYWx0aFByb2JsZW1LaW5kEg0KBXRpdGxlGAIgASgJEgwKBHRleHQYAyABKAkSEAoIc3ViamVjdHMYBCADKAkiEwoRR2V0U3RvcmFnZVJlcXVlc3QiiQEKEkdldFN0b3JhZ2VSZXNwb25zZRIgCgVkaXNrcxgBIAMoCzIRLm5vZGVrZWVwLnYxLkRpc2sSJQoEdXNlcxgCIAMoCzIXLm5vZGVrZWVwLnYxLlN0b3JhZ2VVc2USKgoJcmVtb3ZhYmxlGAMgAygLMhcubm9kZWtlZXAudjEuU3RvcmFnZVVzZSL6AgoERGlzaxINCgV0aXRsZRgBIAEoCRINCgVtb2RlbBgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEEiYKBm1vdW50cxgEIAMoCzIWLm5vZGVrZWVwLnYxLkRpc2tNb3VudBInCgZoZWFsdGgYBSABKA4yFy5ub2Rla2VlcC52MS5EaXNrSGVhbHRoEhkKDHdvcm5fcGVyY2VudBgGIAEoBUgAiAEBEiAKE3RlbXBlcmF0dXJlX2NlbHNpdXMYByABKAVIAYgBARIcCg9kYW1hZ2VkX3NlY3RvcnMYCCABKARIAogBARIPCgdwcm9ibGVtGAkgASgJEi8KC2hlYWx0aF90aW1lGAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1zZXJpYWxfbnVtYmVyGAsgASgJQg8KDV93b3JuX3BlcmNlbnRCFgoUX3RlbXBlcmF0dXJlX2NlbHNpdXNCEgoQX2RhbWFnZWRfc2VjdG9ycyJCCglEaXNrTW91bnQSDAoEcGF0aBgBIAEoCRISCgp1c2VkX2J5dGVzGAIgASgEEhMKC3RvdGFsX2J5dGVzGAMgASgEIi8KClN0b3JhZ2VVc2USDQoFdGl0bGUYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBCINCgtSZXN0YXJ0Tm9kZSIOCgxTaHV0RG93bk5vZGUiMgoKQ2hhbmdlTm9kZRIRCglob3N0X25hbWUYASABKAkSEQoJdGltZV96b25lGAIgASgJIkQKEUNoYW5nZU5vZGVBZGRyZXNzEi8KCmFkZHJlc3NpbmcYASABKAsyGy5ub2Rla2VlcC52MS5Ob2RlQWRkcmVzc2luZyItCglBZGRTc2hLZXkSDAoEdXNlchgBIAEoCRISCgpwdWJsaWNfa2V5GAIgASgJIjEKDFJlbW92ZVNzaEtleRIMCgR1c2VyGAEgASgJEhMKC2ZpbmdlcnByaW50GAIgASgJIkoKDkNvbnRyb2xTZXJ2aWNlEgwKBG5hbWUYASABKAkSKgoGYWN0aW9uGAIgASgOMhoubm9kZWtlZXAudjEuU2VydmljZUFjdGlvbiIeCgdDbGVhblVwEhMKC29ubHlfaW1hZ2VzGAEgASgIKpkBCgxTZXJ2aWNlU3RhdGUSHQoZU0VSVklDRV9TVEFURV9VTlNQRUNJRklFRBAAEhkKFVNFUlZJQ0VfU1RBVEVfUlVOTklORxABEhkKFVNFUlZJQ0VfU1RBVEVfU1RPUFBFRBACEhoKFlNFUlZJQ0VfU1RBVEVfU1RBUlRJTkcQAxIYChRTRVJWSUNFX1NUQVRFX0ZBSUxFRBAEKqECChFIZWFsdGhQcm9ibGVtS2luZBIjCh9IRUFMVEhfUFJPQkxFTV9LSU5EX1VOU1BFQ0lGSUVEEAASIgoeSEVBTFRIX1BST0JMRU1fS0lORF9ESVNLX0ZBSUxTEAESIQodSEVBTFRIX1BST0JMRU1fS0lORF9ESVNLX1dFQUsQAhIhCh1IRUFMVEhfUFJPQkxFTV9LSU5EX0RJU0tfRlVMTBADEh4KGkhFQUxUSF9QUk9CTEVNX0tJTkRfTUVNT1JZEAQSHAoYSEVBTFRIX1BST0JMRU1fS0lORF9IRUFUEAUSHQoZSEVBTFRIX1BST0JMRU1fS0lORF9QT1dFUhAGEiAKHEhFQUxUSF9QUk9CTEVNX0tJTkRfU0VSVklDRVMQBypuCgpEaXNrSGVhbHRoEhsKF0RJU0tfSEVBTFRIX1VOU1BFQ0lGSUVEEAASFAoQRElTS19IRUFMVEhfR09PRBABEhcKE0RJU0tfSEVBTFRIX0ZBSUxJTkcQAhIUChBESVNLX0hFQUxUSF9XRUFLEAMqfgoNU2VydmljZUFjdGlvbhIeChpTRVJWSUNFX0FDVElPTl9VTlNQRUNJRklFRBAAEhoKFlNFUlZJQ0VfQUNUSU9OX1JFU1RBUlQQARIXChNTRVJWSUNFX0FDVElPTl9TVE9QEAISGAoUU0VSVklDRV9BQ1RJT05fU1RBUlQQA0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetNodeRequest
@@ -344,6 +344,76 @@ export const NodeServiceSchema: GenMessage<NodeService> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_node, 8);
 
 /**
+ * @generated from message nodekeep.v1.GetHealthRequest
+ */
+export type GetHealthRequest = Message<"nodekeep.v1.GetHealthRequest"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.GetHealthRequest.
+ * Use `create(GetHealthRequestSchema)` to create a new message.
+ */
+export const GetHealthRequestSchema: GenMessage<GetHealthRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_node, 9);
+
+/**
+ * @generated from message nodekeep.v1.GetHealthResponse
+ */
+export type GetHealthResponse = Message<"nodekeep.v1.GetHealthResponse"> & {
+  /**
+   * The worst ones first.
+   *
+   * @generated from field: repeated nodekeep.v1.HealthProblem problems = 1;
+   */
+  problems: HealthProblem[];
+};
+
+/**
+ * Describes the message nodekeep.v1.GetHealthResponse.
+ * Use `create(GetHealthResponseSchema)` to create a new message.
+ */
+export const GetHealthResponseSchema: GenMessage<GetHealthResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_node, 10);
+
+/**
+ * HealthProblem is something that is wrong with the node itself for as long as it is there.
+ *
+ * @generated from message nodekeep.v1.HealthProblem
+ */
+export type HealthProblem = Message<"nodekeep.v1.HealthProblem"> & {
+  /**
+   * @generated from field: nodekeep.v1.HealthProblemKind kind = 1;
+   */
+  kind: HealthProblemKind;
+
+  /**
+   * Such as "The disk “Media” is about to fail".
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+
+  /**
+   * What it is about: the services, or the path of the file system. Empty for the others.
+   *
+   * @generated from field: repeated string subjects = 4;
+   */
+  subjects: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.HealthProblem.
+ * Use `create(HealthProblemSchema)` to create a new message.
+ */
+export const HealthProblemSchema: GenMessage<HealthProblem> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_node, 11);
+
+/**
  * @generated from message nodekeep.v1.GetStorageRequest
  */
 export type GetStorageRequest = Message<"nodekeep.v1.GetStorageRequest"> & {
@@ -354,7 +424,7 @@ export type GetStorageRequest = Message<"nodekeep.v1.GetStorageRequest"> & {
  * Use `create(GetStorageRequestSchema)` to create a new message.
  */
 export const GetStorageRequestSchema: GenMessage<GetStorageRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 9);
+  messageDesc(file_nodekeep_v1_node, 12);
 
 /**
  * @generated from message nodekeep.v1.GetStorageResponse
@@ -385,7 +455,7 @@ export type GetStorageResponse = Message<"nodekeep.v1.GetStorageResponse"> & {
  * Use `create(GetStorageResponseSchema)` to create a new message.
  */
 export const GetStorageResponseSchema: GenMessage<GetStorageResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 10);
+  messageDesc(file_nodekeep_v1_node, 13);
 
 /**
  * @generated from message nodekeep.v1.Disk
@@ -429,6 +499,34 @@ export type Disk = Message<"nodekeep.v1.Disk"> & {
    * @generated from field: optional int32 temperature_celsius = 7;
    */
   temperatureCelsius?: number | undefined;
+
+  /**
+   * How many sectors cannot be read any more, or were replaced. Absent if the disk does not say it.
+   *
+   * @generated from field: optional uint64 damaged_sectors = 8;
+   */
+  damagedSectors?: bigint | undefined;
+
+  /**
+   * Why somebody should replace it. Empty if there is no reason.
+   *
+   * @generated from field: string problem = 9;
+   */
+  problem: string;
+
+  /**
+   * When the disk has said how it is. A disk that sleeps is not asked.
+   *
+   * @generated from field: google.protobuf.Timestamp health_time = 10;
+   */
+  healthTime?: Timestamp | undefined;
+
+  /**
+   * The number that is printed on it. Empty if nobody knows it.
+   *
+   * @generated from field: string serial_number = 11;
+   */
+  serialNumber: string;
 };
 
 /**
@@ -436,7 +534,7 @@ export type Disk = Message<"nodekeep.v1.Disk"> & {
  * Use `create(DiskSchema)` to create a new message.
  */
 export const DiskSchema: GenMessage<Disk> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 11);
+  messageDesc(file_nodekeep_v1_node, 14);
 
 /**
  * @generated from message nodekeep.v1.DiskMount
@@ -463,7 +561,7 @@ export type DiskMount = Message<"nodekeep.v1.DiskMount"> & {
  * Use `create(DiskMountSchema)` to create a new message.
  */
 export const DiskMountSchema: GenMessage<DiskMount> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 12);
+  messageDesc(file_nodekeep_v1_node, 15);
 
 /**
  * @generated from message nodekeep.v1.StorageUse
@@ -485,7 +583,7 @@ export type StorageUse = Message<"nodekeep.v1.StorageUse"> & {
  * Use `create(StorageUseSchema)` to create a new message.
  */
 export const StorageUseSchema: GenMessage<StorageUse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 13);
+  messageDesc(file_nodekeep_v1_node, 16);
 
 /**
  * RestartNode restarts the computer. The run goes on afterwards.
@@ -500,7 +598,7 @@ export type RestartNode = Message<"nodekeep.v1.RestartNode"> & {
  * Use `create(RestartNodeSchema)` to create a new message.
  */
 export const RestartNodeSchema: GenMessage<RestartNode> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 14);
+  messageDesc(file_nodekeep_v1_node, 17);
 
 /**
  * ShutDownNode turns the computer off.
@@ -515,7 +613,7 @@ export type ShutDownNode = Message<"nodekeep.v1.ShutDownNode"> & {
  * Use `create(ShutDownNodeSchema)` to create a new message.
  */
 export const ShutDownNodeSchema: GenMessage<ShutDownNode> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 15);
+  messageDesc(file_nodekeep_v1_node, 18);
 
 /**
  * @generated from message nodekeep.v1.ChangeNode
@@ -537,7 +635,7 @@ export type ChangeNode = Message<"nodekeep.v1.ChangeNode"> & {
  * Use `create(ChangeNodeSchema)` to create a new message.
  */
 export const ChangeNodeSchema: GenMessage<ChangeNode> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 16);
+  messageDesc(file_nodekeep_v1_node, 19);
 
 /**
  * ChangeNodeAddress gives the node another address at home. The old one works too until the
@@ -557,7 +655,7 @@ export type ChangeNodeAddress = Message<"nodekeep.v1.ChangeNodeAddress"> & {
  * Use `create(ChangeNodeAddressSchema)` to create a new message.
  */
 export const ChangeNodeAddressSchema: GenMessage<ChangeNodeAddress> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 17);
+  messageDesc(file_nodekeep_v1_node, 20);
 
 /**
  * @generated from message nodekeep.v1.AddSshKey
@@ -581,7 +679,7 @@ export type AddSshKey = Message<"nodekeep.v1.AddSshKey"> & {
  * Use `create(AddSshKeySchema)` to create a new message.
  */
 export const AddSshKeySchema: GenMessage<AddSshKey> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 18);
+  messageDesc(file_nodekeep_v1_node, 21);
 
 /**
  * @generated from message nodekeep.v1.RemoveSshKey
@@ -603,7 +701,7 @@ export type RemoveSshKey = Message<"nodekeep.v1.RemoveSshKey"> & {
  * Use `create(RemoveSshKeySchema)` to create a new message.
  */
 export const RemoveSshKeySchema: GenMessage<RemoveSshKey> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 19);
+  messageDesc(file_nodekeep_v1_node, 22);
 
 /**
  * @generated from message nodekeep.v1.ControlService
@@ -625,7 +723,7 @@ export type ControlService = Message<"nodekeep.v1.ControlService"> & {
  * Use `create(ControlServiceSchema)` to create a new message.
  */
 export const ControlServiceSchema: GenMessage<ControlService> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 20);
+  messageDesc(file_nodekeep_v1_node, 23);
 
 /**
  * CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
@@ -647,7 +745,7 @@ export type CleanUp = Message<"nodekeep.v1.CleanUp"> & {
  * Use `create(CleanUpSchema)` to create a new message.
  */
 export const CleanUpSchema: GenMessage<CleanUp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_node, 21);
+  messageDesc(file_nodekeep_v1_node, 24);
 
 /**
  * @generated from enum nodekeep.v1.ServiceState
@@ -686,6 +784,59 @@ export const ServiceStateSchema: GenEnum<ServiceState> = /*@__PURE__*/
   enumDesc(file_nodekeep_v1_node, 0);
 
 /**
+ * @generated from enum nodekeep.v1.HealthProblemKind
+ */
+export enum HealthProblemKind {
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_DISK_FAILS = 1;
+   */
+  DISK_FAILS = 1,
+
+  /**
+   * It has new damaged sectors, or is nearly worn out.
+   *
+   * @generated from enum value: HEALTH_PROBLEM_KIND_DISK_WEAK = 2;
+   */
+  DISK_WEAK = 2,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_DISK_FULL = 3;
+   */
+  DISK_FULL = 3,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_MEMORY = 4;
+   */
+  MEMORY = 4,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_HEAT = 5;
+   */
+  HEAT = 5,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_POWER = 6;
+   */
+  POWER = 6,
+
+  /**
+   * @generated from enum value: HEALTH_PROBLEM_KIND_SERVICES = 7;
+   */
+  SERVICES = 7,
+}
+
+/**
+ * Describes the enum nodekeep.v1.HealthProblemKind.
+ */
+export const HealthProblemKindSchema: GenEnum<HealthProblemKind> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_node, 1);
+
+/**
  * @generated from enum nodekeep.v1.DiskHealth
  */
 export enum DiskHealth {
@@ -707,13 +858,20 @@ export enum DiskHealth {
    * @generated from enum value: DISK_HEALTH_FAILING = 2;
    */
   FAILING = 2,
+
+  /**
+   * It still works, but has new damaged sectors, or is nearly worn out.
+   *
+   * @generated from enum value: DISK_HEALTH_WEAK = 3;
+   */
+  WEAK = 3,
 }
 
 /**
  * Describes the enum nodekeep.v1.DiskHealth.
  */
 export const DiskHealthSchema: GenEnum<DiskHealth> = /*@__PURE__*/
-  enumDesc(file_nodekeep_v1_node, 1);
+  enumDesc(file_nodekeep_v1_node, 2);
 
 /**
  * @generated from enum nodekeep.v1.ServiceAction
@@ -746,5 +904,5 @@ export enum ServiceAction {
  * Describes the enum nodekeep.v1.ServiceAction.
  */
 export const ServiceActionSchema: GenEnum<ServiceAction> = /*@__PURE__*/
-  enumDesc(file_nodekeep_v1_node, 2);
+  enumDesc(file_nodekeep_v1_node, 3);
 

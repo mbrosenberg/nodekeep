@@ -89,6 +89,9 @@ const (
 	jobInterval = 30 * time.Second
 	// watchInterval is how often the agent looks whether there is something to tell the user.
 	watchInterval = time.Minute
+	// disksInterval is how often the agent looks whether there are other disks, or whether it is
+	// time to ask one how it is.
+	disksInterval = time.Hour
 	// signInterval is how often a service hears that the node lives. The page names it too.
 	signInterval = 5 * time.Minute
 	// releaseInterval is how often the agent looks for a new version of Nodekeep.
@@ -205,7 +208,7 @@ func run(ctx context.Context, cfg config) error {
 	srv := agent.NewServer(agent.Options{
 		Version: version.Get(), Allowlist: allowlist,
 		Store: db, Events: bus, Changes: changes, Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups,
-		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute,
+		Messages: messages.New(db, services.Vault, services.FindName), HoldTime: 3 * time.Minute, StrainTime: 10 * time.Minute,
 		Updater: updater,
 		Scanner: scanner, Signed: &signature.Checker{Registry: hosted.Registry, Verifier: sigstore}, Packages: packages, Hardening: &hardening.Node{Runner: runner, Packages: packages}, Trial: 3 * time.Minute,
 		Firewall: &firewall.Firewall{File: filepath.Join(stateDir, "firewall.nft"), Runner: runner, Bridges: engine.Bridges, Networks: homenet.Own},
@@ -256,6 +259,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, releaseInterval, "cannot look for a new version of Nodekeep", srv.FindRelease)
 	go every(ctx, watchInterval, "cannot look for something to tell", srv.WatchNode)
 	go every(ctx, watchInterval, "cannot tell who has signed in", srv.FollowStrangers)
+	go every(ctx, disksInterval, "cannot ask the disks how they are", srv.WatchDisks)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {
 		return err

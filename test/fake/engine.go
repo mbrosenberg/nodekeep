@@ -153,6 +153,8 @@ func (c *Container) start() {
 
 // Engine answers like the API of Docker.
 type Engine struct {
+	// Starting tells that it does not answer yet.
+	Starting atomic.Bool
 	// pruned tells that nothing remains of builds.
 	pruned     bool
 	broken     string
@@ -458,6 +460,10 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if e.Starting.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1.44")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	for len(parts) < 3 {

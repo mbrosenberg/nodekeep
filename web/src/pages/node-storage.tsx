@@ -1,8 +1,10 @@
+import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { type Disk, DiskHealth, type StorageUse } from '../gen/nodekeep/v1/node_pb'
-import { bytes, count, sum } from '../ui/format'
+import { bytes, count, sum, when } from '../ui/format'
 import { Columns, Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
-import { CleanUpNode } from './disk-note'
+import { useNow } from '../ui/use-now'
+import { CleanUpNode } from './health-notes'
 import { NodeFrame } from './node'
 import { useStorage } from './use-storage'
 import { useVolumeSizes } from './use-volume-sizes'
@@ -28,6 +30,7 @@ export function StoragePage() {
 const conditions: Record<DiskHealth, { tone: Tone; text: string }> = {
   [DiskHealth.UNSPECIFIED]: { tone: 'muted', text: 'Does not say it' },
   [DiskHealth.GOOD]: { tone: 'good', text: 'Good' },
+  [DiskHealth.WEAK]: { tone: 'high', text: 'Weak, replace it soon' },
   [DiskHealth.FAILING]: { tone: 'critical', text: 'Failing, replace it' },
 }
 
@@ -46,6 +49,7 @@ function Disks({ disks }: { disks: Disk[] }) {
               <>
                 {disk.title}, {bytes(disk.sizeBytes)}
                 <span className="text-muted block font-sans">{disk.model}</span>
+                {disk.serialNumber && <span className="text-muted block font-sans break-all">Serial number {disk.serialNumber}</span>}
               </>
             ),
           },
@@ -66,12 +70,27 @@ function Disks({ disks }: { disks: Disk[] }) {
                 <span className="text-muted">nothing</span>
               ),
           },
-          { title: 'Health', cell: ({ disk }) => <Status tone={conditions[disk.health].tone}>{conditions[disk.health].text}</Status> },
+          { title: 'Health', cell: ({ disk }) => <Health disk={disk} /> },
           { title: 'Life used', wide: true, cell: ({ disk }) => disk.wornPercent !== undefined && `${disk.wornPercent} %` },
           { title: 'Temperature', wide: true, cell: ({ disk }) => disk.temperatureCelsius !== undefined && `${disk.temperatureCelsius} °C` },
         ]}
       />
     </Section>
+  )
+}
+
+/** How old the answer of a disk is before somebody should know its age. One that sleeps gives no new one. */
+const oldAnswer = 3_600_000
+
+function Health({ disk: { health, problem, damagedSectors = 0n, healthTime } }: { disk: Disk }) {
+  const now = useNow(true)
+  const { tone, text } = conditions[health]
+  return (
+    <>
+      <Status tone={tone}>{text}</Status>
+      {(problem || damagedSectors > 0n) && <span className="text-muted block font-sans md:max-w-72">{problem || count(Number(damagedSectors), 'damaged sector')}</span>}
+      {healthTime && now - timestampMs(healthTime) > oldAnswer && <span className="text-muted block font-sans">This is from {when(healthTime)}.</span>}
+    </>
   )
 }
 

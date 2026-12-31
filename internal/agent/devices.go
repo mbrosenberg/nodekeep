@@ -87,8 +87,8 @@ func (s *service) device(ctx context.Context, req *nodekeepv1.SignInRequest, pro
 	return device, nil
 }
 
-// describe says which device it is, and from where it has signed in.
-func describe(device store.Device) string {
+// describeDevice says which device it is, and from where it has signed in.
+func describeDevice(device store.Device) string {
 	text := nameOfDevice(device)
 	if device.Address != "" {
 		text += ", from " + device.Address + " " + originTexts[device.Origin]
