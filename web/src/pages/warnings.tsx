@@ -1,10 +1,9 @@
-import { Mark } from '../ui/mark'
+import { Line } from '../ui/parts'
 
 /** What Nodekeep has to say about a Compose file, for a list of lines. */
 export const Warnings = ({ warnings }: { warnings: string[] }) =>
   warnings.map((warning) => (
-    <p key={warning} className="flex items-baseline gap-2.5 py-2.5">
-      <Mark kind="look" />
+    <Line key={warning} mark="look" className="py-2.5">
       {warning}
-    </p>
+    </Line>
   ))

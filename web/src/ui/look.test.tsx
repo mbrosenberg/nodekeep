@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
+import { RiskMark } from '../pages/risk'
 import { Button } from './action'
 import { Status } from './parts'
 import { RowContext } from './row-context'
@@ -35,6 +36,18 @@ test('the outline of a control can be seen', () => {
   for (const ground of grounds) expect(contrast('edge', ground), ground).toBeGreaterThanOrEqual(3)
 })
 
+test('every class with a color names one that is there', () => {
+  // Tailwind makes nothing of a color that it does not know, and says nothing.
+  const others = /^(transparent|left|right|center|nowrap|balance|ellipsis|collapse|none|no-repeat|inherit|dashed|[trblxy](-\d+)?|\d+)$/
+  const root = new URL('..', import.meta.url).pathname
+  const unknown = globSync('**/*.{ts,tsx,css}', { cwd: root, exclude: (name) => name === 'gen' || name.includes('.test.') }).flatMap((file) =>
+    [...readFileSync(`${root}/${file}`, 'utf8').matchAll(/(?<=[\s'"`:])(?:bg|text|border(?:-[trblxy])?|fill|stroke|decoration|outline|accent|caret)-([a-z][a-z0-9-]*)(?=[\s'"`!/;])/g)]
+      .filter(([, name = '']) => !colors.has(name) && !others.test(name))
+      .map(([name]) => `${file}: ${name}`),
+  )
+  expect(unknown).toEqual([])
+})
+
 test('only a button outside of a row is filled', () => {
   const button = <Button word="Add app" />
   expect(renderToStaticMarkup(button)).toContain('bg-bone-1')
@@ -45,4 +58,9 @@ test('a state has a sign that only shows, and a word', () => {
   const html = renderToStaticMarkup(<Status mark="wrong">failed</Status>)
   expect(html).toContain('<svg aria-hidden="true"')
   expect(html).toContain('>failed</span>')
+})
+
+test('nothing is no low risk', () => {
+  expect(renderToStaticMarkup(<RiskMark risk={0} />)).toMatch(/>None<\/span><\/span>$/)
+  expect(renderToStaticMarkup(<RiskMark risk={12} />)).toMatch(/>12<\/span><span [^>]*>Low</)
 })

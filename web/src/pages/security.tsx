@@ -4,7 +4,7 @@ import { Actions, Button, ChangeButton } from '../ui/action'
 import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Load, Note, Page, Status, Table, Tabs } from '../ui/parts'
+import { Line, Load, Note, Page, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { usePropose } from '../ui/propose'
 import { isOpen } from './hardening-filter'
@@ -143,7 +143,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                 },
                 { title: 'Where', wide: true, cell: (patch) => <Places ids={[patch.target]} targets={targets} /> },
                 { title: 'Risk before and after', cell: (patch) => <Effect patch={patch} /> },
-                { title: 'Closes', cell: (patch) => totalOf(patch) > 0 && <SeverityBar numbers={patch} /> },
+                { title: 'Closes', cell: (patch) => <SeverityBar numbers={patch} /> },
                 {
                   title: '',
                   cell: (patch) => (
@@ -174,7 +174,17 @@ function Effect({ patch }: { patch: Patch }) {
           <RiskMark risk={patch.remainingRisk} />
         </span>
       )}
-      {(patch.doubt || patch.major) && <span className="second-line">{patch.doubt ? 'It may be from somebody else' : <VersionNote patch={patch} />}</span>}
+      {patch.doubt ? (
+        <Line mark="wrong" className="mt-0.5">
+          It may be from somebody else
+        </Line>
+      ) : (
+        patch.major && (
+          <span className="second-line">
+            <VersionNote patch={patch} />
+          </span>
+        )
+      )}
     </>
   )
 }
@@ -251,7 +261,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
                 </>
               ),
             },
-            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <Status mark="look">known already</Status> : likelihood(worst)) },
+            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <Status mark="wrong">known already</Status> : likelihood(worst)) },
             {
               title: '',
               cell: ({ id, patches }) => (

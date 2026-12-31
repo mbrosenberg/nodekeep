@@ -7,8 +7,6 @@ const bandOf = (risk: number): Band => (risk >= 75 ? 'critical' : risk >= 50 ? '
 
 interface Look {
   title: string
-  /** Where on the scale the band begins. */
-  from: number
   /** The color of the number. */
   text: string
   /** The color of a bar. */
@@ -16,13 +14,14 @@ interface Look {
 }
 
 export const riskLooks: Record<Band, Look> = {
-  critical: { title: 'Critical', from: 75, text: 'text-red', bg: 'bg-red' },
-  high: { title: 'High', from: 50, text: 'text-orange', bg: 'bg-orange' },
-  medium: { title: 'Medium', from: 25, text: 'text-yellow', bg: 'bg-yellow' },
-  low: { title: 'Low', from: 0, text: 'text-bone-2', bg: 'bg-ash' },
+  critical: { title: 'Critical', text: 'text-red', bg: 'bg-red' },
+  high: { title: 'High', text: 'text-orange', bg: 'bg-orange' },
+  medium: { title: 'Medium', text: 'text-yellow', bg: 'bg-yellow' },
+  low: { title: 'Low', text: 'text-bone-2', bg: 'bg-ash' },
 }
 
-export const lookOfRisk = (risk: number) => riskLooks[bandOf(risk)]
+/** How a risk looks. Nothing at all is not a low one. */
+export const lookOfRisk = (risk: number): Look => (risk === 0 ? { title: 'None', text: 'text-bone-3', bg: 'bg-ash' } : riskLooks[bandOf(risk)])
 
 /** The sign of a risk where most things have none. A low one is nothing special. */
 export function markOfRisk(risk: number): MarkKind | undefined {

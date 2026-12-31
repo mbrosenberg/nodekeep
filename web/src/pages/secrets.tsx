@@ -173,7 +173,7 @@ export function SecretReadsPage() {
                 { title: 'What', cell: (read) => <span className="type-mono break-all">{read.target}</span> },
                 { title: 'When', cell: (read) => read.time && <span className="whitespace-nowrap">{when(read.time)}</span> },
                 { title: 'From', wide: true, cell: (read) => <span className="type-mono">{read.address}</span> },
-                { title: 'Result', cell: (read) => (read.refused ? <Status mark="wrong">refused</Status> : <Status mark="good">done</Status>) },
+                { title: 'Result', cell: (read) => (read.refused ? <Status mark="wrong">refused</Status> : <Status mark="done">done</Status>) },
               ]}
             />
           </Section>

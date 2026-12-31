@@ -29,7 +29,7 @@ export function PeoplePage() {
 }
 
 function StateOf({ person }: { person: Person }) {
-  if (person.blocked) return <Status mark="wrong">blocked</Status>
+  if (person.blocked) return <Status mark="off">blocked</Status>
   return person.passkeys.length > 0 ? <Status mark="good">active</Status> : <Status mark="look">no passkey yet</Status>
 }
 

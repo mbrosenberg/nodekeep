@@ -5,7 +5,7 @@ import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automat
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
-import { Empty, Item, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Empty, Item, Line, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { runStatuses } from './run-status'
 import { Took } from './took'
@@ -120,7 +120,7 @@ function JobTable({ jobs }: { jobs: Job[] }) {
                 <Link to="/automation/job" search={{ name: job.name }} className="link">
                   {job.settings?.title}
                 </Link>
-                {job.problem && <span className="mt-1 block max-w-72"><Status mark="look">{job.problem}</Status></span>}
+                {job.problem && <Line mark="look" className="mt-1 max-w-72">{job.problem}</Line>}
               </>
             ),
           },

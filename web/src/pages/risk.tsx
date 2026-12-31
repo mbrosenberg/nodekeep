@@ -2,13 +2,13 @@ import type { ReactNode } from 'react'
 import { Icon } from '../ui/icons'
 import { lookOfRisk, riskLooks } from './risk-look'
 
-/** A risk from 0 to 100, with the word for it. */
+/** A risk from 0 to 100, with the word for it, or only the word if there is none. */
 export function RiskMark({ risk }: { risk: number }) {
   const { text, title } = lookOfRisk(risk)
   return (
     <span role="img" aria-label={`Risk ${risk} of 100`} className="inline-flex flex-none items-baseline gap-2 whitespace-nowrap">
-      <span className={`type-figure-small leading-5 ${text}`}>{risk}</span>
-      <span className="type-small text-bone-2">{title}</span>
+      {risk > 0 && <span className={`type-figure-small leading-5 ${text}`}>{risk}</span>}
+      <span className={risk > 0 ? 'type-small text-bone-2' : text}>{title}</span>
     </span>
   )
 }

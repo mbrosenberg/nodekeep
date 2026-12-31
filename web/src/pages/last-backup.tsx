@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { BackupItem } from '../gen/nodekeep/v1/backup_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { when } from '../ui/format'
-import { Empty, Facts, Section, Status } from '../ui/parts'
+import { Empty, Facts, Line, Section, Status } from '../ui/parts'
 import { testedOf, testOf, useBackups } from './use-backups'
 
 /** When something was backed up, and why there is nothing newer. */
@@ -68,7 +68,7 @@ export function LastBackup({ name, title }: { name: string; title: string }) {
       <Facts
         facts={[
           ['When', <BackupTime key="when" item={item} />],
-          ...(tested ? [['Test', tested.testProblem ? <Status key="test" mark="wrong">{testOf(tested)}</Status> : testOf(tested)] satisfies [string, ReactNode]] : []),
+          ...(tested ? [['Test', tested.testProblem ? <Line key="test" mark="wrong">{testOf(tested)}</Line> : testOf(tested)] satisfies [string, ReactNode]] : []),
         ]}
       />
     </Section>

@@ -82,6 +82,16 @@ const main = navigation.flatMap((group) => group.entries).filter((entry) => entr
 /** The name is always next to it. */
 export const Logo = ({ size = 24 }: { size?: number }) => <img src={logo} alt="" width={size} height={size} className="flex-none" />
 
+const Name = ({ className }: { className: string }) => (
+  <span className={`flex items-center gap-1.5 text-[15px] font-semibold [font-stretch:112%] ${className}`}>
+    <Logo />
+    Nodekeep
+  </span>
+)
+
+/** What is in the bar of a phone. */
+const barEntry = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-[14px] font-medium'
+
 function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
   return (
     <Link
@@ -99,10 +109,7 @@ function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
 function Navigation({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-3">
-      <div className="flex items-center gap-1.5 px-1.5 text-[15px] font-semibold [font-stretch:112%]">
-        <Logo />
-        Nodekeep
-      </div>
+      <Name className="px-1.5" />
       {navigation.map((group) => (
         <div key={group.title ?? ''} className="flex flex-col gap-px">
           {group.title && <h2 className="type-small text-bone-3 px-2.5 pb-1">{group.title}</h2>}
@@ -218,9 +225,8 @@ function Newer() {
 export function VisitorShell({ children }: { children: ReactNode }) {
   return (
     <>
-      <header className="border-rule-1 flex min-h-12 items-center gap-1.5 border-b px-4 py-2 md:px-8">
-        <Logo />
-        <span className="flex-1 text-[15px] font-semibold [font-stretch:112%]">Nodekeep</span>
+      <header className="border-rule-1 flex min-h-12 items-center border-b px-4 py-2 md:px-8">
+        <Name className="flex-1" />
         <SignOut />
       </header>
       <main id="content" className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 md:px-8">
@@ -282,7 +288,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
             key={entry.title}
             to={entry.to}
             onClick={() => setMenu(false)}
-            className="text-bone-3 flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-[14px] font-medium"
+            className={`${barEntry} text-bone-3`}
             activeProps={{ className: 'text-bone-1!' }}
           >
             <Icon name={entry.icon} size={20} />
@@ -293,7 +299,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
           type="button"
           aria-expanded={menu}
           onClick={() => setMenu(!menu)}
-          className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-[14px] font-medium ${menu ? 'text-bone-1' : 'text-bone-3'}`}
+          className={`${barEntry} ${menu ? 'text-bone-1' : 'text-bone-3'}`}
         >
           <Icon name={menu ? 'close' : 'more'} size={20} />
           More

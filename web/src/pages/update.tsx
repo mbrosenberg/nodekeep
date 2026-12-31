@@ -1,6 +1,6 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
-import { Status } from '../ui/parts'
+import { Line } from '../ui/parts'
 import { updatable } from './offers'
 import { newest } from './patches'
 import { VersionNote } from './release-notes'
@@ -14,10 +14,9 @@ export function NewestVersion({ workload, container }: { workload: string; conta
   if (!known) return null
   const { update } = target
   const noted = update && (update.doubt || update.major || update.notesUrl)
-  const mark = update?.doubt ? 'wrong' : known.unknown || update?.major ? 'look' : update ? 'better' : 'good'
   return (
     <span className="block">
-      <Status mark={mark}>{known.title}</Status>
+      <Line mark={known.mark}>{known.title}</Line>
       <span className="second-line">
         {known.text}
         {noted && (

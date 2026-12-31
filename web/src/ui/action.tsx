@@ -1,7 +1,8 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { type ReactNode, use } from 'react'
+import { type ReactNode, type Ref, use } from 'react'
 import type { Change } from '../api'
 import { number } from './format'
+import { IconButton } from './icon-button'
 import { Icon, type IconName } from './icons'
 import { usePropose } from './propose'
 import { RowContext } from './row-context'
@@ -159,11 +160,12 @@ interface ButtonProps {
   /** Another look than the word has elsewhere. */
   kind?: Kind
   className?: string
+  ref?: Ref<HTMLButtonElement>
 }
 
-export function Button({ word, submit, label, onClick, disabled, pressed, kind, className = '' }: ButtonProps) {
+export function Button({ ref, word, submit, label, onClick, disabled, pressed, kind, className = '' }: ButtonProps) {
   return (
-    <button type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button ref={ref} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -211,20 +213,9 @@ interface ChangeButtonProps {
 export function ChangeButton({ word, change, subject, compact, kind, then }: ChangeButtonProps) {
   const propose = usePropose(then)
   const sign = compact && signs[word]
-  const props = { label: `${word} ${subject}`, disabled: propose.isPending, onClick: () => propose.mutate(change) }
-  if (!sign) return <Button word={word} kind={kind} {...props} />
-  return (
-    <button
-      type="button"
-      aria-label={props.label}
-      title={word}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      className="text-bone-2 not-disabled:hover:bg-ground-3 not-disabled:active:bg-ground-2 disabled:text-bone-4 inline-flex size-7 flex-none items-center justify-center rounded-md max-md:size-10"
-    >
-      <Icon name={sign} />
-    </button>
-  )
+  const label = `${word} ${subject}`
+  const props = { disabled: propose.isPending, onClick: () => propose.mutate(change) }
+  return sign ? <IconButton icon={sign} title={word} aria-label={label} {...props} /> : <Button word={word} label={label} kind={kind} {...props} />
 }
 
 export function Actions({ children }: { children: ReactNode }) {

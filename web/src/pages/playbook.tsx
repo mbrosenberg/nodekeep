@@ -7,8 +7,7 @@ import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, CodeField, Fields, SelectField, TextField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { Mark } from '../ui/mark'
-import { Columns, Facts, Rows, Load, Note, Page, Section } from '../ui/parts'
+import { Columns, Facts, Line, Load, Note, Page, Rows, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
@@ -252,10 +251,9 @@ function Reading({ reading: { tasks, problem, warnings } }: { reading: ReadPlayb
         <Section title="What to know">
           <Rows>
             {!problem && (
-              <p className="flex items-baseline gap-2.5 py-2.5">
-                <Mark kind="good" />
+              <Line mark="good" className="py-2.5">
                 The playbook can run.
-              </p>
+              </Line>
             )}
             <Warnings warnings={warnings} />
           </Rows>

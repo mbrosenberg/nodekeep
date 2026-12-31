@@ -93,7 +93,7 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
           },
           { title: 'Ports', cell: (rule) => <span className="type-mono">{`${rule.ports || 'all'}${rule.protocol ? ` ${protocols[rule.protocol]}` : ''}`}</span> },
           { title: 'Who', cell: (rule) => <span className="break-all">{whoOf(rule)}</span> },
-          { title: 'State', cell: (rule) => (rule.block ? <Status mark="wrong">blocked</Status> : <Status mark="good">allowed</Status>) },
+          { title: 'State', cell: (rule) => (rule.block ? <Status mark="off">blocked</Status> : <Status mark="good">allowed</Status>) },
           { title: 'Connections', wide: true, cell: (rule) => (rule.block ? '' : String(rule.connections)) },
           {
             title: '',

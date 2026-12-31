@@ -9,9 +9,9 @@ import { CopyText } from '../ui/copy-text'
 import { LazyTerminal } from '../ui/lazy-terminal'
 import { LastLines, Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
-import { Rows, Loading, Note, Page, Section, Status } from '../ui/parts'
+import { Line, Loading, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { useRetry } from '../ui/propose'
-import { Mark, type MarkKind } from '../ui/mark'
+import type { MarkKind } from '../ui/mark'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { useWayBack } from '../ui/way-back'
@@ -225,12 +225,11 @@ export function RunPage() {
               {run.steps.map((step, index) => {
                 const { mark, text } = lookOf(step, running)
                 return (
-                  <li key={index} className="flex items-baseline gap-2.5 py-2.5">
-                    <Mark kind={mark} turning={mark === 'running'} />
-                    <span>
+                  <li key={index} className="py-2.5">
+                    <Line mark={mark} turning={mark === 'running'}>
                       <span className={mark === 'waits' ? 'text-bone-3' : mark === 'done' ? 'text-bone-2' : 'font-medium'}>{step.title}</span>
                       <span className="second-line">{step.took ? `${text}, ${duration(durationMs(step.took))}` : text}</span>
-                    </span>
+                    </Line>
                   </li>
                 )
               })}

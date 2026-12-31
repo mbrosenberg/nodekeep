@@ -6,6 +6,7 @@ import { Button, ButtonLink } from '../ui/action'
 import { count, roughly, when } from '../ui/format'
 import { LazyTerminal } from '../ui/lazy-terminal'
 import { Empty, Item, Load, Loading, Section, Status, Table } from '../ui/parts'
+import { withScreenFont } from '../ui/screen-font'
 import { useNow } from '../ui/use-now'
 import { NodeFrame } from './node'
 import { Length } from './recording-length'
@@ -101,7 +102,7 @@ function Recordings({ recordings }: { recordings: Recording[] }) {
   )
 }
 
-const Player = lazy(() => import('./recording-player'))
+const Player = lazy(() => withScreenFont(import('./recording-player')))
 
 /** What somebody has seen in the terminal. */
 export function RecordingPage() {

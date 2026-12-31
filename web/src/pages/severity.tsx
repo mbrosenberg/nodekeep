@@ -30,6 +30,7 @@ const mostBars = 12
 /** Numbers of vulnerabilities, the worst first: one bar for each of a few, or the numbers. */
 export function SeverityBar({ numbers }: { numbers: Numbers }) {
   const total = totalOf(numbers)
+  if (total === 0) return null
   const text = severities.map(([kind]) => `${numbers[kind]} ${kind}`).join(', ')
   return (
     <span role="img" aria-label={text} title={text} className="inline-flex min-h-5 items-baseline gap-2.5 whitespace-nowrap">
@@ -37,8 +38,8 @@ export function SeverityBar({ numbers }: { numbers: Numbers }) {
         severities.map(([kind]) => numbers[kind] > 0 && <span key={kind} className={`font-medium ${riskLooks[kind].text}`}>{number(numbers[kind])}</span>)
       ) : (
         <>
-          {total > 0 && <span className="flex items-end gap-0.5">{severities.flatMap(([kind]) => Array.from({ length: numbers[kind] }, (_, index) => <Bar key={`${kind} ${index}`} kind={kind} />))}</span>}
-          <span className={total > 0 ? '' : 'text-bone-3'}>{total}</span>
+          <span className="flex items-end gap-0.5">{severities.flatMap(([kind]) => Array.from({ length: numbers[kind] }, (_, index) => <Bar key={`${kind} ${index}`} kind={kind} />))}</span>
+          <span>{total}</span>
         </>
       )}
     </span>
@@ -69,10 +70,11 @@ export function PlaceRisk({ name, where, brief }: { name: string; where: string;
   const [first, ...others] = targets
   if (!first) return <span className="text-bone-3">Not scanned</span>
   const link: LinkProps = others.length === 0 ? { to: '/security/place', search: { id: first.id } } : { to: '/security/cves', search: { where } }
+  const total = sum(targets.map(totalOf))
   return (
     <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-baseline gap-3">
       <RiskMark risk={Math.max(...targets.map((target) => target.risk))} />
-      <span className={`text-bone-2 group-hover:text-bone-1 whitespace-nowrap ${brief ? 'max-md:hidden' : ''}`}>{count(sum(targets.map(totalOf)), 'CVE')}</span>
+      {total > 0 && <span className={`text-bone-2 group-hover:text-bone-1 whitespace-nowrap ${brief ? 'max-md:hidden' : ''}`}>{count(total, 'CVE')}</span>}
     </Link>
   )
 }

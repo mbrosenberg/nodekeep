@@ -4,8 +4,8 @@ import { type HardeningRule, HardeningState, type ListHardeningResponse } from '
 import { Button, ButtonLink, ChangeButton, Filters, Fold } from '../ui/action'
 import { CheckBox, SearchField, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Difference, Empty, Load, Rows, Status } from '../ui/parts'
-import { Mark, type MarkKind } from '../ui/mark'
+import { Difference, Empty, Line, Load, Rows, Status } from '../ui/parts'
+import type { MarkKind } from '../ui/mark'
 import { usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
@@ -276,10 +276,9 @@ function Details({ id, rule }: { id: string; rule: HardeningRule }) {
   return (
     <div id={id} className="flex flex-col gap-3 pt-1 pb-4 pl-9">
       {rule.problems.map((problem) => (
-        <p key={problem} className="flex items-baseline gap-2 wrap-anywhere">
-          <Mark kind="better" />
+        <Line key={problem} mark="better">
           {problem}
-        </p>
+        </Line>
       ))}
       {rule.effects.length > 0 && <p>{rule.effects.join(' ')}</p>}
       {rule.lines.length > 0 && <Difference lines={rule.lines} />}

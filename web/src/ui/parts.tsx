@@ -201,6 +201,16 @@ export function Status({ mark, children }: { mark: MarkKind; children: ReactNode
   )
 }
 
+/** A sentence with the sign of what it says. It wraps, unlike a state. */
+export function Line({ mark, turning, className = '', children }: { mark: MarkKind; turning?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <span className={`flex items-baseline gap-2.5 ${className}`}>
+      <Mark kind={mark} turning={turning} />
+      <span className={`min-w-0 break-words ${calm.includes(mark) ? 'text-bone-2' : ''}`}>{children}</span>
+    </span>
+  )
+}
+
 /** How much of a limit is used, from 0 to 1. A mere share of something is never too much. A wide one takes the space that there is. */
 export function Meter({ value, label, share, wide }: { value: number; label: string; share?: boolean; wide?: boolean }) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
@@ -270,7 +280,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
           <thead className="max-md:hidden">
             <tr className="type-small text-bone-3 border-rule-1 border-b text-left">
               {columns.map((column) => (
-                <th key={column.title} scope="col" className={`py-2 pr-6 font-normal last:pr-0 ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
+                <th key={column.title} scope="col" className={`py-2 pr-4 font-normal last:pr-0 xl:pr-6 ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
                   {column.title || <span className="sr-only">Actions</span>}
                 </th>
               ))}
@@ -286,7 +296,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
                       data-buttons={column.title === '' || undefined}
-                      className={`text-left font-normal md:pr-6 md:last:pr-0 ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left font-normal md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

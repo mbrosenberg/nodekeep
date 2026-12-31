@@ -6,7 +6,7 @@ import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/ac
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
 import { dayOf, when } from '../ui/format'
-import { Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Line, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
@@ -59,7 +59,7 @@ export function AddressesPage() {
               {
                 title: 'Address',
                 cell: ({ route, certificate }) => (
-                  <span className="block md:min-w-48">
+                  <span className="block xl:min-w-48">
                     <LongName>{route?.host ?? ''}</LongName>
                     <span className="second-line max-md:hidden">
                       {certificate?.endTime ? `Certificate until ${dayOf(certificate.endTime)}` : 'No certificate yet'}
@@ -91,8 +91,8 @@ export function AddressesPage() {
                     <>
                       {accessOf(route, groups.data?.groups)}
                       <span className="text-bone-3 block">{route.internet ? 'Internet' : 'Home only'}</span>
-                      {tunnelTime && <Status mark="look">Refused a tunnel {when(tunnelTime)}</Status>}
-                      {containerTime && <Status mark="look">Refused a container {when(containerTime)}</Status>}
+                      {tunnelTime && <Line mark="look">Refused a tunnel {when(tunnelTime)}</Line>}
+                      {containerTime && <Line mark="look">Refused a container {when(containerTime)}</Line>}
                     </>
                   ),
               },

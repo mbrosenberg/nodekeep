@@ -4,9 +4,8 @@ import { api, Topic, useCall } from '../api'
 import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
-import { Mark } from '../ui/mark'
 import { LiveLog } from '../ui/live-log'
-import { Facts, Rows, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Facts, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
 import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
@@ -134,10 +133,9 @@ function Overview({ shown }: { shown: Shown }) {
         >
           <Rows>
             {isolation.map((check) => (
-              <p key={check.title} className="flex items-baseline gap-2.5 py-2.5">
-                <Mark kind={check.passed ? 'good' : 'better'} />
+              <Line key={check.title} mark={check.passed ? 'good' : 'better'} className="py-2.5">
                 {check.title}
-              </p>
+              </Line>
             ))}
           </Rows>
         </Section>

@@ -97,7 +97,7 @@ function Summary({ backups: { items, problem, second } }: { backups: GetBackupsR
   if (!newest?.createTime) return <Note mark="look" title="There is no backup yet" action={action} />
   if (missing.length > 0) return <Note mark="look" title={`There is no backup of ${missing.map((item) => item.title).join(', ')} yet`} action={action} />
   return (
-    <Note mark="none" title={tested ? 'Your backups work' : 'Everything has a backup'} action={action}>
+    <Note mark="good" title={tested ? 'Your backups work' : 'Everything has a backup'} action={action}>
       The last one is from {when(newest.createTime)}.{tested?.testTime && ` Nodekeep restored ${tested.title} for a test ${when(tested.testTime)}, and compared all files.`}
     </Note>
   )
