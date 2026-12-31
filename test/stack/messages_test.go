@@ -286,7 +286,7 @@ func TestFailedJobIsNews(t *testing.T) {
 	s.Host.BrokenBackups = true
 	s.overdue(t, 25*time.Hour, "backup")
 	s.tick(b, "backup")
-	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release"}}, ""))
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"patches", "disk", "release", "updates"}}, ""))
 	s.Engine.Settle()
 	s.Internet.Messages()
 	if got := s.told(b); len(got) != 0 {
