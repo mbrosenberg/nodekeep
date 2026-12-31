@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/session.proto.
  */
 export const file_nodekeep_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSJDCg1TaWduSW5SZXF1ZXN0EhUKCGlkX3Rva2VuGAEgASgJQgOAAQESDQoFbm9uY2UYAiABKAkSDAoEaG9zdBgDIAEoCSJdCg5TaWduSW5SZXNwb25zZRIaCg1zZXNzaW9uX3Rva2VuGAEgASgJQgOAAQESLwoLZXhwaXJlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhAKDlNpZ25PdXRSZXF1ZXN0IhEKD1NpZ25PdXRSZXNwb25zZSI4CgxWaXNpdFJlcXVlc3QSDAoEaG9zdBgBIAEoCRIaCg1zZXNzaW9uX3Rva2VuGAIgASgJQgOAAQEiYAoNVmlzaXRSZXNwb25zZRIQCghhZG1pdHRlZBgBIAEoCBIQCgh1c2VybmFtZRgCIAEoCRIMCgRuYW1lGAMgASgJEg0KBWVtYWlsGAQgASgJEg4KBmdyb3VwcxgFIAMoCSITChFHZXRTZXNzaW9uUmVxdWVzdCKVAQoSR2V0U2Vzc2lvblJlc3BvbnNlEh8KBHVzZXIYASABKAsyES5ub2Rla2VlcC52MS5Vc2VyEh8KBG5vZGUYAiABKAsyES5ub2Rla2VlcC52MS5Ob2RlEg8KB3ZlcnNpb24YAyABKAkSLAoLd2FpdGluZ19ydW4YBCABKAsyFy5ub2Rla2VlcC52MS5XYWl0aW5nUnVuIicKCldhaXRpbmdSdW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkiMgoEVXNlchIMCgRuYW1lGAEgASgJEg0KBWVtYWlsGAIgASgJEg0KBWFkbWluGAMgASgIIi4KBE5vZGUSDAoEbmFtZRgBIAEoCRIYChBvcGVyYXRpbmdfc3lzdGVtGAIgASgJIhAKDkdldExvYWRSZXF1ZXN0It8BCg9HZXRMb2FkUmVzcG9uc2USEwoLY3B1X3BlcmNlbnQYASABKAESGQoRbWVtb3J5X3VzZWRfYnl0ZXMYAiABKAQSGgoSbWVtb3J5X3RvdGFsX2J5dGVzGAMgASgEEhcKD2Rpc2tfdXNlZF9ieXRlcxgEIAEoBBIYChBkaXNrX3RvdGFsX2J5dGVzGAUgASgEEiAKE3RlbXBlcmF0dXJlX2NlbHNpdXMYBiABKAFIAIgBARITCgtuZWFybHlfZnVsbBgHIAEoAUIWChRfdGVtcGVyYXR1cmVfY2Vsc2l1c0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSKTAQoNU2lnbkluUmVxdWVzdBIVCghpZF90b2tlbhgBIAEoCUIDgAEBEg0KBW5vbmNlGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHYWRkcmVzcxgEIAEoCRIOCgZ0dW5uZWwYBSABKAgSEgoKdXNlcl9hZ2VudBgGIAEoCRIZCgxkZXZpY2VfdG9rZW4YByABKAlCA4ABASJdCg5TaWduSW5SZXNwb25zZRIaCg1zZXNzaW9uX3Rva2VuGAEgASgJQgOAAQESLwoLZXhwaXJlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhAKDlNpZ25PdXRSZXF1ZXN0IhEKD1NpZ25PdXRSZXNwb25zZSI4CgxWaXNpdFJlcXVlc3QSDAoEaG9zdBgBIAEoCRIaCg1zZXNzaW9uX3Rva2VuGAIgASgJQgOAAQEiYAoNVmlzaXRSZXNwb25zZRIQCghhZG1pdHRlZBgBIAEoCBIQCgh1c2VybmFtZRgCIAEoCRIMCgRuYW1lGAMgASgJEg0KBWVtYWlsGAQgASgJEg4KBmdyb3VwcxgFIAMoCSITChFHZXRTZXNzaW9uUmVxdWVzdCKVAQoSR2V0U2Vzc2lvblJlc3BvbnNlEh8KBHVzZXIYASABKAsyES5ub2Rla2VlcC52MS5Vc2VyEh8KBG5vZGUYAiABKAsyES5ub2Rla2VlcC52MS5Ob2RlEg8KB3ZlcnNpb24YAyABKAkSLAoLd2FpdGluZ19ydW4YBCABKAsyFy5ub2Rla2VlcC52MS5XYWl0aW5nUnVuIicKCldhaXRpbmdSdW4SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkiMgoEVXNlchIMCgRuYW1lGAEgASgJEg0KBWVtYWlsGAIgASgJEg0KBWFkbWluGAMgASgIIi4KBE5vZGUSDAoEbmFtZRgBIAEoCRIYChBvcGVyYXRpbmdfc3lzdGVtGAIgASgJIhAKDkdldExvYWRSZXF1ZXN0It8BCg9HZXRMb2FkUmVzcG9uc2USEwoLY3B1X3BlcmNlbnQYASABKAESGQoRbWVtb3J5X3VzZWRfYnl0ZXMYAiABKAQSGgoSbWVtb3J5X3RvdGFsX2J5dGVzGAMgASgEEhcKD2Rpc2tfdXNlZF9ieXRlcxgEIAEoBBIYChBkaXNrX3RvdGFsX2J5dGVzGAUgASgEEiAKE3RlbXBlcmF0dXJlX2NlbHNpdXMYBiABKAFIAIgBARITCgtuZWFybHlfZnVsbBgHIAEoAUIWChRfdGVtcGVyYXR1cmVfY2Vsc2l1c0JFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.SignInRequest
@@ -38,6 +38,34 @@ export type SignInRequest = Message<"nodekeep.v1.SignInRequest"> & {
    * @generated from field: string host = 3;
    */
   host: string;
+
+  /**
+   * From where the browser has come, as Traefik has seen it.
+   *
+   * @generated from field: string address = 4;
+   */
+  address: string;
+
+  /**
+   * Whether the request says that it has come through a tunnel, such as that of Cloudflare.
+   *
+   * @generated from field: bool tunnel = 5;
+   */
+  tunnel: boolean;
+
+  /**
+   * What the browser says about itself.
+   *
+   * @generated from field: string user_agent = 6;
+   */
+  userAgent: string;
+
+  /**
+   * By which Nodekeep recognizes the browser. It stays the same for a long time.
+   *
+   * @generated from field: string device_token = 7;
+   */
+  deviceToken: string;
 };
 
 /**

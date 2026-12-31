@@ -83,7 +83,7 @@ func TestOlderAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.Exec(`DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
+	if _, err := store.db.Exec(`DROP TABLE devices; ALTER TABLE sessions DROP COLUMN device; DELETE FROM schema_migrations WHERE version >= 2`); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -104,9 +104,11 @@ func TestSessions(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
 	want := Session{ID: "hash", Host: "photos.example.dev", User: User{Subject: "user-1", Name: "Alex", Username: "alex", Email: "alex@example.com", Groups: []string{"family"}}, IdleAt: start.Add(time.Second), ExpiresAt: start.Add(time.Hour)}
-	if err := store.CreateSession(ctx, want, start); err != nil {
+	device, err := store.CreateSession(ctx, want, Device{Token: "browser"}, start)
+	if err != nil {
 		t.Fatal(err)
 	}
+	want.Device = device.ID
 	if got, err := store.Session(ctx, "hash"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Session() = %+v, %v; want %+v", got, err, want)
 	}
@@ -138,7 +140,7 @@ func TestCreateSessionPrunes(t *testing.T) {
 	add := func(id, subject, host string, idle, expires time.Duration) {
 		t.Helper()
 		session := Session{ID: id, Host: host, User: User{Subject: subject}, IdleAt: start.Add(idle), ExpiresAt: start.Add(expires)}
-		if err := store.CreateSession(t.Context(), session, start); err != nil {
+		if _, err := store.CreateSession(t.Context(), session, Device{Token: "browser"}, start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -154,8 +156,8 @@ func TestCreateSessionPrunes(t *testing.T) {
 			t.Errorf("session %s: %v, want it to exist: %t", id, err, exists)
 		}
 	}
-	if err := store.DeleteSessionsOf(t.Context(), "user-1"); err != nil {
-		t.Fatal(err)
+	if ids, err := store.DeleteSessionsOf(t.Context(), "user-1"); err != nil || len(ids) != maxSessionsPerUser+1 {
+		t.Fatalf("DeleteSessionsOf() = %q, %v", ids, err)
 	}
 	if _, err := store.Session(t.Context(), "session-11"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Session() after the user was signed out everywhere = %v", err)
@@ -413,10 +415,10 @@ func TestImport(t *testing.T) {
 	if _, err := store.db.Exec(`DELETE FROM audit_events`); err == nil {
 		t.Error("the history is not protected any more")
 	}
-	// Import names every table of the database, except for facts and sessions, which begin anew.
+	// Import names every table of the database, except for facts, sessions, and devices, which begin anew.
 	tables, err := query(ctx, store.db, func(scan func(...any) error) (name string, err error) { return name, scan(&name) },
 		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
-	if want := []string{"audit_events", "documents", "facts", "run_lines", "runs", "schema_migrations", "sessions", "users"}; err != nil || !slices.Equal(tables, want) {
+	if want := []string{"audit_events", "devices", "documents", "facts", "run_lines", "runs", "schema_migrations", "sessions", "users"}; err != nil || !slices.Equal(tables, want) {
 		t.Errorf("tables = %q, %v; does Import() bring them all?", tables, err)
 	}
 	if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {

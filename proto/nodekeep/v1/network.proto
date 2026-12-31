@@ -42,6 +42,11 @@ message Address {
   bool running = 4;
   // Why the container does not answer although it runs. Empty if it does.
   string problem = 5;
+  // When a visitor was last refused who came through a tunnel, although the address is for home
+  // only. Absent if that was more than a day ago.
+  google.protobuf.Timestamp tunnel_time = 6;
+  // The same for an app or another container of this node.
+  google.protobuf.Timestamp container_time = 7;
 }
 
 // ServedCertificate is the one that a browser gets.

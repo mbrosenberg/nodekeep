@@ -2,8 +2,8 @@
 // @generated from file nodekeep/v1/people.proto (package nodekeep.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/people.proto.
  */
 export const file_nodekeep_v1_people: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9wZW9wbGUucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RQZW9wbGVSZXF1ZXN0Il0KEkxpc3RQZW9wbGVSZXNwb25zZRIjCgZwZW9wbGUYASADKAsyEy5ub2Rla2VlcC52MS5QZXJzb24SIgoGZ3JvdXBzGAIgAygLMhIubm9kZWtlZXAudjEuR3JvdXAiEwoRTGlzdEdyb3Vwc1JlcXVlc3QiOAoSTGlzdEdyb3Vwc1Jlc3BvbnNlEiIKBmdyb3VwcxgBIAMoCzISLm5vZGVrZWVwLnYxLkdyb3VwIowBCgZQZXJzb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCgh1c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIOCgZncm91cHMYBSADKAkSDwoHYmxvY2tlZBgGIAEoCBImCghwYXNza2V5cxgHIAMoCzIULm5vZGVrZWVwLnYxLlBhc3NrZXkiVAoHUGFzc2tleRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEi8KC2NyZWF0ZV90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJDCgVHcm91cBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBmFkbWlucxgDIAEoCBINCgVob3N0cxgEIAMoCSIxCgpTYXZlUGVyc29uEiMKBnBlcnNvbhgBIAEoCzITLm5vZGVrZWVwLnYxLlBlcnNvbiIaCgxSZW1vdmVQZXJzb24SCgoCaWQYASABKAkiIQoPTWFrZVBhc3NrZXlMaW5rEg4KBnBlcnNvbhgBIAEoCSI2Cg1SZW1vdmVQYXNza2V5EhEKCXBlcnNvbl9pZBgBIAEoCRISCgpwYXNza2V5X2lkGAIgASgJIhsKDVNpZ25PdXRQZXJzb24SCgoCaWQYASABKAkiGQoIQWRkR3JvdXASDQoFdGl0bGUYASABKAkiGwoLUmVtb3ZlR3JvdXASDAoEbmFtZRgBIAEoCSITChFMaXN0TXlBcHBzUmVxdWVzdCI2ChJMaXN0TXlBcHBzUmVzcG9uc2USIAoEYXBwcxgBIAMoCzISLm5vZGVrZWVwLnYxLk15QXBwIiQKBU15QXBwEg0KBXRpdGxlGAEgASgJEgwKBGhvc3QYAiABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chhub2Rla2VlcC92MS9wZW9wbGUucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RQZW9wbGVSZXF1ZXN0Il0KEkxpc3RQZW9wbGVSZXNwb25zZRIjCgZwZW9wbGUYASADKAsyEy5ub2Rla2VlcC52MS5QZXJzb24SIgoGZ3JvdXBzGAIgAygLMhIubm9kZWtlZXAudjEuR3JvdXAiEwoRTGlzdEdyb3Vwc1JlcXVlc3QiOAoSTGlzdEdyb3Vwc1Jlc3BvbnNlEiIKBmdyb3VwcxgBIAMoCzISLm5vZGVrZWVwLnYxLkdyb3VwIrIBCgZQZXJzb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCgh1c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIOCgZncm91cHMYBSADKAkSDwoHYmxvY2tlZBgGIAEoCBImCghwYXNza2V5cxgHIAMoCzIULm5vZGVrZWVwLnYxLlBhc3NrZXkSJAoHZGV2aWNlcxgIIAMoCzITLm5vZGVrZWVwLnYxLkRldmljZSJUCgdQYXNza2V5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSLwoLY3JlYXRlX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIswCCgZEZXZpY2USCgoCaWQYASABKAkSDwoHYnJvd3NlchgCIAEoCRIPCgdhZGRyZXNzGAMgASgJEiMKBm9yaWdpbhgEIAEoDjITLm5vZGVrZWVwLnYxLk9yaWdpbhIwCgxzaWduX2luX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmZpcnN0X3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXNpZ25lZF9pbhgHIAEoCBIuCgpzaW5jZV90aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCgh1c2VfdGltZRgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHdW5rbm93bhgKIAEoCBILCgNvd24YCyABKAgiQwoFR3JvdXASDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZhZG1pbnMYAyABKAgSDQoFaG9zdHMYBCADKAkiMQoKU2F2ZVBlcnNvbhIjCgZwZXJzb24YASABKAsyEy5ub2Rla2VlcC52MS5QZXJzb24iGgoMUmVtb3ZlUGVyc29uEgoKAmlkGAEgASgJIiEKD01ha2VQYXNza2V5TGluaxIOCgZwZXJzb24YASABKAkiNgoNUmVtb3ZlUGFzc2tleRIRCglwZXJzb25faWQYASABKAkSEgoKcGFzc2tleV9pZBgCIAEoCSIbCg1TaWduT3V0UGVyc29uEgoKAmlkGAEgASgJIjYKDlNpZ25PdXRTZXNzaW9uEhEKCXBlcnNvbl9pZBgBIAEoCRIRCglkZXZpY2VfaWQYAiABKAkiRQoMQWNjZXB0RGV2aWNlEhEKCXBlcnNvbl9pZBgBIAEoCRIRCglkZXZpY2VfaWQYAiABKAkSDwoHdW5rbm93bhgDIAEoCCIZCghBZGRHcm91cBINCgV0aXRsZRgBIAEoCSIbCgtSZW1vdmVHcm91cBIMCgRuYW1lGAEgASgJIhMKEUxpc3RNeUFwcHNSZXF1ZXN0IjYKEkxpc3RNeUFwcHNSZXNwb25zZRIgCgRhcHBzGAEgAygLMhIubm9kZWtlZXAudjEuTXlBcHAiJAoFTXlBcHASDQoFdGl0bGUYASABKAkSDAoEaG9zdBgCIAEoCSppCgZPcmlnaW4SFgoST1JJR0lOX1VOU1BFQ0lGSUVEEAASDwoLT1JJR0lOX0hPTUUQARIOCgpPUklHSU5fVlBOEAISEwoPT1JJR0lOX0lOVEVSTkVUEAMSEQoNT1JJR0lOX1RVTk5FTBAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListPeopleRequest
@@ -127,6 +127,13 @@ export type Person = Message<"nodekeep.v1.Person"> & {
    * @generated from field: repeated nodekeep.v1.Passkey passkeys = 7;
    */
   passkeys: Passkey[];
+
+  /**
+   * Those that are signed in, and those that nobody knows yet. The last sign-in comes first.
+   *
+   * @generated from field: repeated nodekeep.v1.Device devices = 8;
+   */
+  devices: Device[];
 };
 
 /**
@@ -162,6 +169,89 @@ export type Passkey = Message<"nodekeep.v1.Passkey"> & {
  */
 export const PasskeySchema: GenMessage<Passkey> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_people, 5);
+
+/**
+ * Device is a browser with which somebody has signed in. Nodekeep recognizes it by a cookie.
+ *
+ * @generated from message nodekeep.v1.Device
+ */
+export type Device = Message<"nodekeep.v1.Device"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Such as "Firefox on Windows". Empty if the browser has not said it.
+   *
+   * @generated from field: string browser = 2;
+   */
+  browser: string;
+
+  /**
+   * From where it has signed in the last time.
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+
+  /**
+   * @generated from field: nodekeep.v1.Origin origin = 4;
+   */
+  origin: Origin;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp sign_in_time = 5;
+   */
+  signInTime?: Timestamp | undefined;
+
+  /**
+   * Since when Nodekeep recognizes it. Absent if it was signed in before Nodekeep could do that.
+   *
+   * @generated from field: google.protobuf.Timestamp first_time = 6;
+   */
+  firstTime?: Timestamp | undefined;
+
+  /**
+   * Whether it is signed in now. since_time is when the oldest of its sessions began.
+   *
+   * @generated from field: bool signed_in = 7;
+   */
+  signedIn: boolean;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp since_time = 8;
+   */
+  sinceTime?: Timestamp | undefined;
+
+  /**
+   * When it was last used, to some minutes or, for apps, to some hours.
+   *
+   * @generated from field: google.protobuf.Timestamp use_time = 9;
+   */
+  useTime?: Timestamp | undefined;
+
+  /**
+   * Whether somebody still has to say that it was no stranger.
+   *
+   * @generated from field: bool unknown = 10;
+   */
+  unknown: boolean;
+
+  /**
+   * Whether it is the one that asks.
+   *
+   * @generated from field: bool own = 11;
+   */
+  own: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.Device.
+ * Use `create(DeviceSchema)` to create a new message.
+ */
+export const DeviceSchema: GenMessage<Device> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_people, 6);
 
 /**
  * Group is a set of people who can open the same apps.
@@ -201,7 +291,7 @@ export type Group = Message<"nodekeep.v1.Group"> & {
  * Use `create(GroupSchema)` to create a new message.
  */
 export const GroupSchema: GenMessage<Group> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 6);
+  messageDesc(file_nodekeep_v1_people, 7);
 
 /**
  * SavePerson adds somebody, or changes them.
@@ -222,7 +312,7 @@ export type SavePerson = Message<"nodekeep.v1.SavePerson"> & {
  * Use `create(SavePersonSchema)` to create a new message.
  */
 export const SavePersonSchema: GenMessage<SavePerson> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 7);
+  messageDesc(file_nodekeep_v1_people, 8);
 
 /**
  * RemovePerson removes somebody with their passkeys.
@@ -241,7 +331,7 @@ export type RemovePerson = Message<"nodekeep.v1.RemovePerson"> & {
  * Use `create(RemovePersonSchema)` to create a new message.
  */
 export const RemovePersonSchema: GenMessage<RemovePerson> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 8);
+  messageDesc(file_nodekeep_v1_people, 9);
 
 /**
  * MakePasskeyLink makes a link with which somebody adds a passkey. It works once.
@@ -262,7 +352,7 @@ export type MakePasskeyLink = Message<"nodekeep.v1.MakePasskeyLink"> & {
  * Use `create(MakePasskeyLinkSchema)` to create a new message.
  */
 export const MakePasskeyLinkSchema: GenMessage<MakePasskeyLink> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 9);
+  messageDesc(file_nodekeep_v1_people, 10);
 
 /**
  * @generated from message nodekeep.v1.RemovePasskey
@@ -284,7 +374,7 @@ export type RemovePasskey = Message<"nodekeep.v1.RemovePasskey"> & {
  * Use `create(RemovePasskeySchema)` to create a new message.
  */
 export const RemovePasskeySchema: GenMessage<RemovePasskey> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 10);
+  messageDesc(file_nodekeep_v1_people, 11);
 
 /**
  * SignOutPerson ends all sessions of somebody, on every device.
@@ -303,7 +393,63 @@ export type SignOutPerson = Message<"nodekeep.v1.SignOutPerson"> & {
  * Use `create(SignOutPersonSchema)` to create a new message.
  */
 export const SignOutPersonSchema: GenMessage<SignOutPerson> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 11);
+  messageDesc(file_nodekeep_v1_people, 12);
+
+/**
+ * SignOutSession ends all sessions of somebody on one device, also those for apps. A device that
+ * nobody has accepted stays unknown.
+ *
+ * @generated from message nodekeep.v1.SignOutSession
+ */
+export type SignOutSession = Message<"nodekeep.v1.SignOutSession"> & {
+  /**
+   * @generated from field: string person_id = 1;
+   */
+  personId: string;
+
+  /**
+   * @generated from field: string device_id = 2;
+   */
+  deviceId: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.SignOutSession.
+ * Use `create(SignOutSessionSchema)` to create a new message.
+ */
+export const SignOutSessionSchema: GenMessage<SignOutSession> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_people, 13);
+
+/**
+ * AcceptDevice says that a device belongs to the person who has signed in with it.
+ *
+ * @generated from message nodekeep.v1.AcceptDevice
+ */
+export type AcceptDevice = Message<"nodekeep.v1.AcceptDevice"> & {
+  /**
+   * @generated from field: string person_id = 1;
+   */
+  personId: string;
+
+  /**
+   * @generated from field: string device_id = 2;
+   */
+  deviceId: string;
+
+  /**
+   * Takes that back.
+   *
+   * @generated from field: bool unknown = 3;
+   */
+  unknown: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.AcceptDevice.
+ * Use `create(AcceptDeviceSchema)` to create a new message.
+ */
+export const AcceptDeviceSchema: GenMessage<AcceptDevice> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_people, 14);
 
 /**
  * @generated from message nodekeep.v1.AddGroup
@@ -322,7 +468,7 @@ export type AddGroup = Message<"nodekeep.v1.AddGroup"> & {
  * Use `create(AddGroupSchema)` to create a new message.
  */
 export const AddGroupSchema: GenMessage<AddGroup> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 12);
+  messageDesc(file_nodekeep_v1_people, 15);
 
 /**
  * @generated from message nodekeep.v1.RemoveGroup
@@ -339,7 +485,7 @@ export type RemoveGroup = Message<"nodekeep.v1.RemoveGroup"> & {
  * Use `create(RemoveGroupSchema)` to create a new message.
  */
 export const RemoveGroupSchema: GenMessage<RemoveGroup> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 13);
+  messageDesc(file_nodekeep_v1_people, 16);
 
 /**
  * @generated from message nodekeep.v1.ListMyAppsRequest
@@ -352,7 +498,7 @@ export type ListMyAppsRequest = Message<"nodekeep.v1.ListMyAppsRequest"> & {
  * Use `create(ListMyAppsRequestSchema)` to create a new message.
  */
 export const ListMyAppsRequestSchema: GenMessage<ListMyAppsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 14);
+  messageDesc(file_nodekeep_v1_people, 17);
 
 /**
  * @generated from message nodekeep.v1.ListMyAppsResponse
@@ -369,7 +515,7 @@ export type ListMyAppsResponse = Message<"nodekeep.v1.ListMyAppsResponse"> & {
  * Use `create(ListMyAppsResponseSchema)` to create a new message.
  */
 export const ListMyAppsResponseSchema: GenMessage<ListMyAppsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 15);
+  messageDesc(file_nodekeep_v1_people, 18);
 
 /**
  * MyApp is an app that the user can open.
@@ -393,5 +539,45 @@ export type MyApp = Message<"nodekeep.v1.MyApp"> & {
  * Use `create(MyAppSchema)` to create a new message.
  */
 export const MyAppSchema: GenMessage<MyApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 16);
+  messageDesc(file_nodekeep_v1_people, 19);
+
+/**
+ * Origin is from where somebody reaches the node.
+ *
+ * @generated from enum nodekeep.v1.Origin
+ */
+export enum Origin {
+  /**
+   * @generated from enum value: ORIGIN_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ORIGIN_HOME = 1;
+   */
+  HOME = 1,
+
+  /**
+   * @generated from enum value: ORIGIN_VPN = 2;
+   */
+  VPN = 2,
+
+  /**
+   * @generated from enum value: ORIGIN_INTERNET = 3;
+   */
+  INTERNET = 3,
+
+  /**
+   * Through a container or another program that passes on what others send, such as cloudflared.
+   *
+   * @generated from enum value: ORIGIN_TUNNEL = 4;
+   */
+  TUNNEL = 4,
+}
+
+/**
+ * Describes the enum nodekeep.v1.Origin.
+ */
+export const OriginSchema: GenEnum<Origin> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_people, 0);
 
