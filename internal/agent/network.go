@@ -195,7 +195,7 @@ func (s *service) certificateProblem(ctx context.Context, known lasting) (*probl
 	if reason := s.Platform.CertificateProblem(ctx); reason != "" {
 		lines = append(lines, "Traefik says: "+reason)
 	}
-	return &problem{lasting{aboutProblems, "The certificates are renewed", old}, messages.Message{
+	return &problem{lasting{Kind: aboutProblems, Over: "The certificates are renewed", Of: old}, messages.Message{
 		Title: "A certificate has not been renewed", Text: strings.Join(lines, "\n"), Link: "/routing/domain",
 	}}, ends, nil
 }

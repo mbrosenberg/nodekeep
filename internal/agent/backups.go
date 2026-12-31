@@ -183,7 +183,7 @@ func (s *service) backupProblem(ctx context.Context, known lasting) (*problem, m
 	if len(old) == 0 {
 		return nil, last, nil
 	}
-	return &problem{lasting{aboutProblems, "The backups are up to date again", old}, messages.Message{
+	return &problem{lasting{Kind: aboutProblems, Over: "The backups are up to date again", Of: old}, messages.Message{
 		Title: "The backups are too old", Text: strings.Join(lines, "\n"), Link: "/backups",
 	}}, last, nil
 }

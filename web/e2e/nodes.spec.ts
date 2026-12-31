@@ -43,7 +43,11 @@ test('adds a key for SSH, and removes it', async ({ page }) => {
 })
 
 test('looks why a service has failed, and restarts it', async ({ page }) => {
-  await signIn(page, '/nodes/services')
+  await signIn(page)
+  // Another service can have failed as well.
+  const note = page.getByText(/^(The service fancontrol has failed|fancontrol and smbd\. Their logs say why\.)$/)
+  await expect(note).toBeVisible()
+  await page.goto('/nodes/services')
   await expect(page.getByRole('button', { name: 'Stop docker' })).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Find a service' }).fill('fan speed')
   await page.getByRole('link', { name: 'fancontrol' }).click()
@@ -54,6 +58,19 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   await ok(page)
   await expect(page.getByRole('searchbox', { name: 'Find a service' })).toHaveValue('fan speed')
   await expect(page.getByRole('row', { name: /fancontrol/ })).toContainText('Runs')
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: /^Hardware/ })).toContainText(/Good|1 service fails/)
+  await expect(note).toHaveCount(0)
+})
+
+test('restarts a service that has failed on the overview', async ({ page }) => {
+  const problems = [{ kind: 'HEALTH_PROBLEM_KIND_SERVICES', title: 'The service fancontrol has failed', text: 'Its log says why.', subjects: ['fancontrol'] }]
+  await page.route('**/GetHealth', (route) => route.fulfill({ json: { problems } }))
+  await signIn(page)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('link', { name: 'Show fancontrol' })).toHaveAttribute('href', '/nodes/services/fancontrol')
+  await main.getByRole('button', { name: 'Restart fancontrol' }).click()
+  await ended(page, 'Restart fancontrol')
 })
 
 test('shows the disks, and cleans up', async ({ page }) => {
