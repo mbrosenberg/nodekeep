@@ -212,8 +212,14 @@ func (e *Engine) owes(change *nodekeepv1.Change) bool {
 // waits returns an error if a plan is about something that waits for its repair. The caller
 // holds e.mu.
 func (e *Engine) waits(plan *Plan) error {
-	if plan.Repairs != nil && !slices.ContainsFunc(e.owed, func(item *owed) bool { return item.Change == plan.Repairs.Change }) {
-		return ErrNothing
+	if plan.Repairs != nil {
+		i := slices.IndexFunc(e.owed, func(item *owed) bool { return item.Run == plan.Repairs.Run })
+		if i < 0 {
+			return ErrNothing
+		}
+		if e.owed[i].Change != plan.Repairs.Change { // Another attempt has done a part of it.
+			return errMoved
+		}
 	}
 	if plan.Replaces {
 		return nil

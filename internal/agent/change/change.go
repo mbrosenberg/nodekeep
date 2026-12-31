@@ -52,6 +52,7 @@ var (
 	ErrNothing  = Nothing("nothing would change")
 	ErrNoUndo   = fault.New("this run cannot be undone")
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
+	errMoved    = fault.Of(connect.CodeAborted, "the repair has gone on meanwhile; try again")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
 	errFinal    = fault.New("Nothing can take this back, so somebody has to agree to it. Load the page again.")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")

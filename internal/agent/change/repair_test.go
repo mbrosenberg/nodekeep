@@ -357,3 +357,20 @@ func TestStoreThatFails(t *testing.T) {
 		t.Errorf("run = %+v, %v", run, err)
 	}
 }
+
+// TestPlanOfOldRepair has a plan for a repair of which another attempt has done a part since then.
+func TestPlanOfOldRepair(t *testing.T) {
+	engine, _ := interrupted(t, repairOf("photos", true))
+	handleRepair(engine, func(*nodekeepv1.RepairWorkload) (*Plan, error) { return nil, ErrNothing })
+	if err := engine.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	now := engine.Owed()[0]
+	old := now
+	old.Change = repairOf("photos", true)
+	for repairs, want := range map[*Owed]error{&now: nil, &old: errMoved, {Run: "wiki"}: ErrNothing} {
+		if err := engine.waits(&Plan{Repairs: repairs, Locks: []string{"photos"}}); !errors.Is(err, want) {
+			t.Errorf("waits(%v) = %v, want %v", repairs, err, want)
+		}
+	}
+}

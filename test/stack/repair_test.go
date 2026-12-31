@@ -144,7 +144,9 @@ func (b *browser) between(change *nodekeepv1.Change) (plan *nodekeepv1.Plan, run
 	b.Helper()
 	b.eventually("the change can be made", func() bool {
 		planned, err := b.api.PlanChange(b.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change}))
-		if err != nil {
+		if connect.CodeOf(err) == connect.CodeAborted {
+			return false
+		} else if err != nil {
 			b.Fatal(err)
 		}
 		plan = planned.Msg.GetPlan()
