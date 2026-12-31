@@ -1,22 +1,25 @@
-import { timestampMs } from '@bufbuild/protobuf/wkt'
+import { durationMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, follow, messageOf, queries } from '../api'
-import { LogLevel, type Run, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
+import { type CrashReport, LogLevel, type Run, type RunLogLine, type RunStep, RunStatus, StepStatus, type Trial } from '../gen/nodekeep/v1/change_pb'
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
 import { Icon, type IconName } from '../ui/icons'
-import { Log, type LogLine } from '../ui/log'
+import { LastLines, Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
 import { Lines, Note, Page, Section, Status } from '../ui/parts'
+import { useRetry } from '../ui/propose'
 import type { Tone } from '../ui/tone'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { useWayBack } from '../ui/way-back'
+import { reasonOf } from './run-reason'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { resultKey, useRunResult } from './use-run-result'
+import { useSecrets } from './use-secrets'
 import { Warnings } from './warnings'
 
 // Few people ever open one, and it is as large as everything else together.
@@ -24,21 +27,24 @@ const Terminal = lazy(() => import('../ui/terminal'))
 
 const levels: Partial<Record<LogLevel, LogLine['level']>> = { [LogLevel.WARNING]: 'warning', [LogLevel.ERROR]: 'problem' }
 
+const linesOf = (lines: RunLogLine[], first = 0) => lines.map((line, index): LogLine => ({ key: first + index, time: line.time, text: line.text, level: levels[line.level] }))
+
 /** Follows a run until its end, also after the connection was lost. */
 function useRun(id: string) {
-  const [state, setState] = useState<{ run?: Run; lines: LogLine[]; error?: unknown }>({ lines: [] })
+  const [state, setState] = useState<{ run?: Run; lines: LogLine[]; crashes: CrashReport[]; error?: unknown }>({ lines: [], crashes: [] })
   useEffect(() => {
     const abort = new AbortController()
     // The server may restart, as a part of this very run. Then the page asks again.
     void follow(abort.signal, async () => {
       let lines: LogLine[] = []
       let run: Run | undefined
+      let crashes: CrashReport[] = []
       try {
         for await (const response of api.streamRun({ runId: id }, { signal: abort.signal })) {
           run = response.run ?? run
-          const count = lines.length
-          lines = [...lines, ...response.lines.map((line, index): LogLine => ({ key: count + index, time: line.time, text: line.text, level: levels[line.level] }))]
-          setState({ run, lines })
+          lines = [...lines, ...linesOf(response.lines, lines.length)]
+          if (response.crashes.length > 0) crashes = response.crashes
+          setState({ run, lines, crashes })
           // A run may replace its result, such as a link that is too old.
           if (run?.hasResult) void queries.invalidateQueries({ queryKey: resultKey(id) })
         }
@@ -60,6 +66,45 @@ const steps: Record<StepStatus, { icon: IconName; text: string; className: strin
   [StepStatus.DONE]: { icon: 'check', text: 'done', className: 'text-good' },
   [StepStatus.FAILED]: { icon: 'close', text: 'failed', className: 'text-critical' },
   [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
+}
+
+/** A step that takes the others back is no part of the change. */
+const lookOf = (step: RunStep) => (step.goesBack && step.status === StepStatus.DONE ? { ...steps[step.status], icon: 'undo' as const, className: 'text-muted' } : steps[step.status])
+
+const wentBack = (run: Run) => run.steps.some((step) => step.goesBack && step.status === StepStatus.DONE)
+
+/** Adds the variable that an app has missed. An app that has it already only needs another try. */
+function AddMissing({ crash }: { crash: CrashReport }) {
+  const secrets = useSecrets()
+  const path = `apps/${crash.workload}`
+  if (!secrets.data?.owners.some((owner) => owner.path === path) || secrets.data.secrets.some((secret) => secret.path === path && secret.name === crash.missingVariable)) return null
+  return <ButtonLink word="Add secret" to="/secrets/add" search={{ path, name: crash.missingVariable }} />
+}
+
+function TryAgain({ run }: { run: string }) {
+  const retry = useRetry()
+  return <Button word="Try again" disabled={retry.isPending} onClick={() => retry.mutate(run)} />
+}
+
+/** Why a run has failed, and what to do about it. */
+function Reason({ run, crashes }: { run: Run; crashes: CrashReport[] }) {
+  const { title, text } = reasonOf(run.summary, crashes)
+  const missing = crashes.find((crash) => crash.missingVariable)
+  return (
+    <Note
+      title={title}
+      action={
+        (missing || run.canRetry) && (
+          <>
+            {missing && <AddMissing crash={missing} />}
+            {run.canRetry && <TryAgain run={run.id} />}
+          </>
+        )
+      }
+    >
+      {text}
+    </Note>
+  )
 }
 
 /** Asks whether everything still works, before the change goes back by itself. */
@@ -115,7 +160,7 @@ function RunLog({ name, lines, live }: { name: string; lines: LogLine[]; live: b
 
 export function RunPage() {
   const { id } = useParams({ from: '/runs/$id' })
-  const { run, lines, error } = useRun(id)
+  const { run, lines, crashes, error } = useRun(id)
   const notice = useNotice()
   const leave = useWayBack()
   const running = run?.status === RunStatus.RUNNING
@@ -128,6 +173,8 @@ export function RunPage() {
       </Page>
     )
   }
+  const failed = run.status === RunStatus.FAILED
+  const back = failed && wentBack(run)
   const status: { tone: Tone; text: string } = runStatuses[run.status]
   // The log begins with what the user should know.
   const others = lines.findIndex((line) => line.level !== 'warning')
@@ -137,7 +184,7 @@ export function RunPage() {
     <Page
       title={run.title}
       path={path}
-      status={<Status tone={status.tone}>{status.text}</Status>}
+      status={<Status tone={status.tone}>{back ? `${status.text}, went back` : status.text}</Status>}
       actions={
         <>
           {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(succeeded)} />}
@@ -146,7 +193,6 @@ export function RunPage() {
       }
     >
       {run.trial && <Question run={id} trial={run.trial} />}
-      {run.status === RunStatus.FAILED && <Note title="This did not work">{run.summary}</Note>}
       {run.hasResult && <Result run={id} running={running} />}
       {warnings.length > 0 && (
         <Lines>
@@ -169,8 +215,10 @@ export function RunPage() {
         <Fact name="Took">
           <Took run={run} />
         </Fact>
-        <Fact name="Result">{!running ? run.summary : run.trial ? 'Not known yet' : 'Not known yet. It goes on if you leave this page.'}</Fact>
+        {back && <Fact name="Now">As it was before</Fact>}
+        {!failed && <Fact name="Result">{!running ? run.summary : run.trial ? 'Not known yet' : 'Not known yet. It goes on if you leave this page.'}</Fact>}
       </dl>
+      {failed && <Reason run={run} crashes={crashes} />}
       {run.terminal && (
         <Suspense fallback={<p role="status">Loading</p>}>
           <Terminal run={id} />
@@ -181,7 +229,7 @@ export function RunPage() {
           <Section title="Steps">
             <ol aria-live="polite" className="card flex flex-col gap-3 px-4 py-4">
               {run.steps.map((step, index) => {
-                const { icon, text, className } = steps[step.status]
+                const { icon, text, className } = lookOf(step)
                 return (
                   <li key={index} className="flex gap-3">
                     <span className={`flex size-6 flex-none items-center justify-center rounded-full border-[1.5px] ${className}`}>
@@ -189,7 +237,7 @@ export function RunPage() {
                     </span>
                     <span>
                       <span className="font-semibold">{step.title}</span>
-                      <span className="text-muted block">{text}</span>
+                      <span className="text-muted block">{step.took ? `${text}, ${duration(durationMs(step.took))}` : text}</span>
                     </span>
                   </li>
                 )
@@ -199,7 +247,8 @@ export function RunPage() {
         </div>
         {/* The log of a terminal repeats what the terminal shows. */}
         {!run.terminal && (
-          <div className="min-w-0 flex-[3_1_480px] max-md:basis-full">
+          <div className="flex min-w-0 flex-[3_1_480px] flex-col gap-6 max-md:basis-full">
+            {crashes.map((crash) => crash.lines.length > 0 && <LastLines key={crash.container} name={crash.container} lines={linesOf(crash.lines)} />)}
             <RunLog lines={lines.slice(warnings.length)} live={running} name={run.title} />
           </div>
         )}

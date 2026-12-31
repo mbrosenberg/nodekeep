@@ -195,6 +195,11 @@ const paths = {
       <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />
     </>
   ),
+  undo: (
+    <>
+      <path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />
+    </>
+  ),
   users: (
     <>
       <circle cx="9" cy="8" r="3" />
