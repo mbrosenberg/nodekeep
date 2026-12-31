@@ -353,8 +353,8 @@ func (r smartReport) condition() Condition {
 	var reasons []string
 	if result.Damaged != nil && *result.Damaged > 0 {
 		number := math.MaxInt32
-		if *result.Damaged < math.MaxInt32 {
-			number = int(*result.Damaged)
+		if damaged := *result.Damaged; damaged <= math.MaxInt32 {
+			number = int(damaged)
 		}
 		reasons = append(reasons, "It reports "+text.Count(number, "damaged sector", "damaged sectors")+".")
 	}
