@@ -70,5 +70,5 @@ test('says that a disk is missing', async ({ page }) => {
   await signIn(page)
   await expect(page.getByText('The disk media is missing')).toBeVisible()
   await page.getByRole('link', { name: 'Show the disks' }).click()
-  await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/Photos.*Missing.*It is not connected\./)
+  await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
 })

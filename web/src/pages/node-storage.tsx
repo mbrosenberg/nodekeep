@@ -68,10 +68,10 @@ function Disks({ disks }: { disks: Disk[] }) {
   )
 }
 
-const Below = ({ children }: { children: string }) => <span className="text-muted block font-sans">{children}</span>
+const Below = ({ children }: { children: string }) => <span className="text-muted block font-sans md:whitespace-nowrap">{children}</span>
 
-function Used({ disk: { mounts, name, blocked } }: { disk: Disk }) {
-  if (mounts.length === 0) return !name && <span className="text-muted">{blocked || 'Nobody uses it'}</span>
+function Used({ disk: { mounts, blocked } }: { disk: Disk }) {
+  if (mounts.length === 0) return <span className="text-muted">{blocked || 'Nobody uses it'}</span>
   return mounts.map(({ path, usedBytes, totalBytes }) => (
     <div key={path} className="flex items-center gap-3 whitespace-nowrap">
       <div className="w-24">
@@ -85,12 +85,11 @@ function Used({ disk: { mounts, name, blocked } }: { disk: Disk }) {
 
 function Health({ disk: { name, blocked, missing, health, wornPercent, temperatureCelsius } }: { disk: Disk }) {
   const { tone, text } = name && blocked ? { tone: 'critical' as const, text: missing ? 'Missing' : 'Does not work' } : conditions[health]
-  const facts = [wornPercent !== undefined && `${wornPercent} % worn`, temperatureCelsius !== undefined && `${temperatureCelsius} °C`]
-  const below = (name && blocked) || facts.filter(Boolean).join(', ')
+  const facts = [wornPercent !== undefined && `${wornPercent} % worn`, temperatureCelsius !== undefined && `${temperatureCelsius} °C`].filter(Boolean).join(', ')
   return (
     <>
       <Status tone={tone}>{text}</Status>
-      {below && <Below>{below}</Below>}
+      {facts && <Below>{facts}</Below>}
     </>
   )
 }
