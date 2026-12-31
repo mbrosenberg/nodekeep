@@ -108,3 +108,27 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
   await expect(page.getByText('There is no new backup of Photos before')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
 })
+
+test('goes on with the old copy of a disk that is gone', async ({ page }) => {
+  const back = [{ app: 'photos', volume: 'photos_data' }]
+  await page.route('**/GetStorage*', (route) =>
+    route.fulfill({
+      json: {
+        disks: [{ title: 'USB disk', name: 'media', displayName: 'Media', uses: ['Photos'], missing: true, blocked: 'It is not connected.', hasData: true, waysBack: [{ title: 'Photos', time: '2026-01-04T10:00:00Z', back }] }],
+        oldData: [{ key: 'one', title: 'Wiki', path: '/srv/archive/nodekeep-volumes/wiki_data', sizeBytes: String(3 * 2 ** 30), time: '2026-01-02T10:00:00Z', reason: 'Nothing else has what Wiki has stored last there.' }],
+      },
+    }),
+  )
+  await signIn(page, '/nodes/storage')
+  const media = page.getByRole('row', { name: /^Media/ })
+  await expect(media).toContainText('Nodekeep has an old copy of Photos from 4 January')
+  await expect(media.getByRole('button', { name: 'Remove Media' })).toHaveCount(0)
+  const wanted = async (name: string) => {
+    const [request] = await Promise.all([page.waitForRequest('**/PlanChange'), page.getByRole('button', { name }).click()])
+    return (request.postDataJSON() as { change: unknown }).change
+  }
+  expect(await wanted('Go back to the old copy of Photos')).toEqual({ moveData: { back } })
+  await page.goto('/nodes/storage')
+  await expect(page.getByRole('row', { name: /^Wiki/ })).toContainText('Nothing else has what Wiki has stored last there.')
+  expect(await wanted('Remove the old data of Wiki')).toEqual({ cleanUp: { oldData: 'one' } })
+})
