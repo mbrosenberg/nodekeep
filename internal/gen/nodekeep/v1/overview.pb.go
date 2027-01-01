@@ -1490,7 +1490,7 @@ var File_nodekeep_v1_overview_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/overview.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19nodekeep/v1/network.proto\x1a\x16nodekeep/v1/node.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\x14\n" +
+	"\x1anodekeep/v1/overview.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16nodekeep/v1/node.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\x14\n" +
 	"\x12GetOverviewRequest\"\xbf\x04\n" +
 	"\x13GetOverviewResponse\x129\n" +
 	"\n" +
@@ -1716,7 +1716,6 @@ func file_nodekeep_v1_overview_proto_init() {
 	if File_nodekeep_v1_overview_proto != nil {
 		return
 	}
-	file_nodekeep_v1_network_proto_init()
 	file_nodekeep_v1_node_proto_init()
 	file_nodekeep_v1_security_proto_init()
 	file_nodekeep_v1_settings_proto_init()

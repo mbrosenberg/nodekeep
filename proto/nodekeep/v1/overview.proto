@@ -3,7 +3,6 @@ syntax = "proto3";
 package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
-import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
