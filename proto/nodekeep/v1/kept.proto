@@ -26,6 +26,8 @@ message ListKeptResponse {
 // removed app has left behind, and the undo of UpgradeDatabase the newer data. Such an item has no
 // run, and only RestoreKept brings it back.
 //
+// A removed service of the node is not among these things. It stays for 30 days, see RemoveService.
+//
 // All other changes that remove something either have an exact undo without a time, or the plan is
 // final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
 // come back either, because the registry still has them.

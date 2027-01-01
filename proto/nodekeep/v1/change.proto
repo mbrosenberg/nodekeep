@@ -134,6 +134,8 @@ message Change {
     SetNodeTerminal set_node_terminal = 101;
     SetAppEmail set_app_email = 102;
     TestAppEmail test_app_email = 103;
+    RemoveService remove_service = 104;
+    RestoreService restore_service = 105;
     RestoreKept restore_kept = 106;
     RemoveKept remove_kept = 107;
   }

@@ -231,7 +231,7 @@ func TestServices(t *testing.T) {
 	}
 	for name, can := range map[string][2]bool{
 		"ssh": {true, true}, "docker": {true, false}, "nodekeep-agent": {false, false}, "nodekeep-firewall": {false, false},
-		"systemd-timesyncd": {true, false}, "systemd-journald": {false, false}, "getty@tty1": {false, false}, "dhcpcd": {true, false}, "netplan-wpa-wlan0": {true, false},
+		"systemd-timesyncd": {true, false}, "systemd-journald": {false, false}, "getty@tty1": {false, false}, "dhcpcd": {true, false}, "chrony": {true, false}, "mdmonitor": {true, false}, "tailscaled": {true, false}, "netplan-wpa-wlan0": {true, false},
 	} {
 		if service := (Service{Name: name}); service.CanRestart() != can[0] || service.CanStop() != can[1] {
 			t.Errorf("%s: %t, %t", name, service.CanRestart(), service.CanStop())

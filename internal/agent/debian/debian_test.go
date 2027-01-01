@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 )
@@ -79,7 +80,7 @@ func TestUpgrades(t *testing.T) {
 }
 
 func TestKeepAndRestore(t *testing.T) {
-	run, dir := &runner{}, filepath.Join(t.TempDir(), "kept")
+	run, dir := &runner{answers: map[string]string{"dpkg-query": "installed linux-image-arm64 arm64 linux\n"}}, filepath.Join(t.TempDir(), "kept")
 	p := Packages{Runner: run}
 	log := func(string) {}
 	if err := p.Restore(t.Context(), dir, log); !errors.Is(err, ErrNothingKept) {
@@ -99,9 +100,63 @@ func TestKeepAndRestore(t *testing.T) {
 	if err := p.Restore(t.Context(), dir, log); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.ran) != 4 || !strings.HasSuffix(run.ran[0], "--configure --pending") || !strings.HasSuffix(run.ran[1], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[3], "remove --yes linux-image-2") {
+	if len(run.ran) != 5 || !strings.HasSuffix(run.ran[1], "--configure --pending") || !strings.HasSuffix(run.ran[2], "--allow-downgrades --reinstall "+deb) || !strings.HasSuffix(run.ran[4], "remove --yes linux-image-2") {
 		t.Errorf("ran %q", run.ran)
 	}
+}
+
+// TestRestoreLeavesRemovedPackagesAway goes back after somebody has removed a package, whose
+// vulnerabilities must not come back.
+func TestRestoreLeavesRemovedPackagesAway(t *testing.T) {
+	run, dir := &runner{answers: map[string]string{"dpkg-query": "config-files samba arm64 samba\nhalf-installed attr arm64 attr\n"}}, t.TempDir()
+	p := Packages{Runner: run}
+	// telnet has gone by this very change.
+	upgrades := []Upgrade{{Package: "samba", From: "1", To: "2"}, {Package: "attr", From: "1", To: "2"}, {Package: "telnet", From: "1"}}
+	if err := p.Keep(t.Context(), dir, upgrades, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"samba", "attr", "telnet"} {
+		if err := os.WriteFile(filepath.Join(dir, name+"_1_arm64.deb"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.Restore(t.Context(), dir, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if last := run.ran[len(run.ran)-1]; strings.Contains(last, "samba_") || !strings.Contains(last, "attr_") || !strings.Contains(last, "telnet_") {
+		t.Errorf("ran %q", last)
+	}
+}
+
+// busy is a dpkg that waits for another one.
+type busy struct {
+	command.Runner
+	times int
+}
+
+func (b *busy) Stream(_ context.Context, _ command.Command, yield func(string)) error {
+	if b.times--; b.times < 0 {
+		return nil
+	}
+	lines := []string{
+		"dpkg: error: dpkg frontend lock was locked by another process with pid 12", "Note: removing the lock file is always wrong, can damage the locked area",
+		"and the entire system. See <https://wiki.debian.org/Teams/Dpkg/FAQ#db-lock>.",
+	}
+	for _, line := range lines {
+		yield(line)
+	}
+	return errors.New(lines[2]) // As the runner of the node does it.
+}
+
+func TestWaitForTheLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		if err := (Packages{Runner: &busy{times: 3}}).Drop(t.Context(), func(string) {}, []string{"samba"}); err != nil {
+			t.Errorf("Drop() = %v", err)
+		}
+		if err := (Packages{Runner: &busy{times: 1000}}).Drop(t.Context(), func(string) {}, []string{"samba"}); err == nil || !strings.Contains(err.Error(), "another process with pid 12") {
+			t.Errorf("Drop() = %v", err)
+		}
+	})
 }
 
 // needs says what apt would remove together with some packages.

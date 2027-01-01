@@ -394,7 +394,7 @@ export const NodekeepService: GenService<{
     output: typeof GetNodeResponseSchema;
   },
   /**
-   * ListServices returns the programs that systemd keeps running.
+   * ListServices returns the programs that systemd keeps running, and who needs them.
    *
    * @generated from rpc nodekeep.v1.NodekeepService.ListServices
    */

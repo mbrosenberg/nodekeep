@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/checksum"
 )
 
 const mark = "\x1b]133;C\a"
@@ -31,7 +33,7 @@ func end(t *testing.T, r *Recorder, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if now, err := Checksum(path); err != nil || now != sum {
+	if now, err := checksum.Of(path); err != nil || now != sum {
 		t.Errorf("Close() = %s, and the file has %s, %v", sum, now, err)
 	}
 }
@@ -162,15 +164,5 @@ func TestDiskFull(t *testing.T) {
 	}
 	if _, err := Create("/dev/full/none", 80, 24); err == nil {
 		t.Error("Create() works without a folder")
-	}
-}
-
-func TestChecksum(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if sum, err := Checksum(path); err != nil || sum != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
-		t.Errorf("Checksum() = %q, %v", sum, err)
 	}
 }

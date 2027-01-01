@@ -26,6 +26,9 @@ var (
 	toolPackages = []string{"ansible-core", "ca-certificates", "dpkg-repack", "git", "needrestart", "nftables", "openssh-client", "restic", "smartmontools"}
 )
 
+// NodePackages returns the packages of the node that Nodekeep and the apps need.
+func NodePackages() []string { return slices.Concat(toolPackages, dockerPackages) }
+
 // ChoosesGateway reports whether Docker lets a container choose the network through which it
 // connects to the outside. Without that, Traefik could do so through the network of an app
 // with a limit.
