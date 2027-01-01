@@ -181,6 +181,22 @@ func TestPatchTheNode(t *testing.T) {
 	if s.Host.Package("openssl") != "3.5.1-1" || !slices.Contains(b.found("@node"), "CVE-2099-0201") {
 		t.Error("the undo did not bring the old packages back")
 	}
+
+	// What somebody has removed since stays away.
+	run = b.must(applyPatches("node/openssl"))
+	s.Host.SetPackage("openssl", "")
+	if plan := b.plan(undo(run)); len(plan.GetDifferences()) != 1 || !slices.ContainsFunc(plan.GetWarnings(), func(text string) bool { return strings.Contains(text, "not brought back: openssl.") }) {
+		t.Errorf("plan = %v", plan)
+	}
+	b.undo(run)
+	if s.Host.Package("openssl") != "" || s.Host.Package("libssl3t64") != "3.5.1-1" {
+		t.Error("the undo brought back a removed package, or nothing at all")
+	}
+	run = b.must(applyPatches("node/sudo"))
+	s.Host.SetPackage("sudo", "")
+	if _, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: undo(run)})); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Errorf("PlanChange() = %v", err)
+	}
 }
 
 func TestPatchAnApp(t *testing.T) {

@@ -97,7 +97,8 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
 
   await page.goto('https://home.example.test/nodes/system')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
-  await page.getByRole('combobox', { name: 'Time zone' }).selectOption('Europe/Lisbon')
+  // It is not night there, so no job begins in the middle of the test.
+  await page.getByRole('combobox', { name: 'Time zone' }).selectOption(new Date().getUTCHours() < 12 ? 'Asia/Tokyo' : 'Europe/Lisbon')
   await page.getByRole('button', { name: 'Save name and time' }).click()
   await ended(page, 'Change the node')
   await page.goto('https://home.example.test/nodes/system')

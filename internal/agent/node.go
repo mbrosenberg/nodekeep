@@ -65,7 +65,6 @@ func (s *service) registerNode() {
 	s.Changes.Handle("change_node_address", s.planChangeNodeAddress)
 	s.Changes.Handle("add_ssh_key", s.planAddSSHKey)
 	s.Changes.Handle("remove_ssh_key", s.planRemoveSSHKey)
-	s.Changes.Handle("control_service", s.planControlService)
 	s.Changes.Handle("clean_up", s.planCleanUp)
 }
 
@@ -644,25 +643,6 @@ var serviceStates = map[system.State]nodekeepv1.ServiceState{
 	system.Starting: nodekeepv1.ServiceState_SERVICE_STATE_STARTING,
 	system.Running:  nodekeepv1.ServiceState_SERVICE_STATE_RUNNING,
 	system.Stopped:  nodekeepv1.ServiceState_SERVICE_STATE_STOPPED,
-}
-
-func (s *service) ListServices(ctx context.Context, _ *connect.Request[nodekeepv1.ListServicesRequest]) (*connect.Response[nodekeepv1.ListServicesResponse], error) {
-	services, err := s.System.Services(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response := &nodekeepv1.ListServicesResponse{}
-	for _, service := range services {
-		item := &nodekeepv1.NodeService{
-			Name: service.Name, Description: service.Description, State: serviceStates[service.State], MemoryBytes: service.Memory,
-			CanRestart: service.CanRestart(), CanStop: service.CanStop(),
-		}
-		if !service.Since.IsZero() {
-			item.Since = timestamppb.New(service.Since)
-		}
-		response.Services = append(response.Services, item)
-	}
-	return connect.NewResponse(response), nil
 }
 
 func (s *service) planControlService(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

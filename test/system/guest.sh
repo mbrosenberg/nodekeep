@@ -78,7 +78,7 @@ health() { timeout 20 docker inspect --format '{{if .State.Health}}{{.State.Heal
 
 # What a host has before the installation, such as somebody who administers it over SSH.
 prepare() {
-  local file content
+  local file content zone=Europe/London
   if [[ -e /.dockerenv ]]; then
     # Docker mounts these files, and nobody can replace them until they are ordinary ones.
     for file in /etc/hostname /etc/hosts /etc/resolv.conf; do
@@ -91,6 +91,9 @@ prepare() {
     cp "$files/proxy.crt" /usr/local/share/ca-certificates/
     update-ca-certificates >/dev/null 2>&1
   fi
+  # It is never night here during the test. The jobs of the night would hold what the test needs.
+  if ((10#$(date -u +%H) < 12)); then zone=Asia/Seoul; fi
+  ln -sf "/usr/share/zoneinfo/$zone" /etc/localtime
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cron curl dnsutils iproute2 openssh-server openssl python3 sudo telnet >/dev/null
   useradd --create-home --shell /bin/bash --groups sudo alex
@@ -190,7 +193,7 @@ restarted() {
     expect "The node keeps its new name" prints cellar hostname
     expect "The node finds itself" getent hosts cellar
   fi
-  expect "The node keeps its time zone" prints Europe/Lisbon timedatectl show --property Timezone --value
+  expect "The node keeps its time zone" bash -c 'timedatectl show --property Timezone --value | grep -qxE "Europe/Lisbon|Asia/Tokyo"'
   # The network of a container is not its own business.
   if [[ -e /etc/systemd/network/00-nodekeep.network ]]; then
     expect "The address is a fixed one" prints 0 bash -c 'ip -4 address show scope global dynamic | wc -l'

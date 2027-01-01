@@ -99,8 +99,20 @@ func (h *Host) Rules() string {
 	return h.rules
 }
 
-// listeners answers like "ss" about programs of the node.
-const listeners = `udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("avahi-daemon",pid=412,fd=12))
+// listeners answers like "ss" about programs of the node that are still installed.
+func (h *Host) listeners() []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var lines strings.Builder
+	for line := range strings.Lines(sockets) {
+		if h.installed()["samba"] != "" || !strings.Contains(line, "smbd") {
+			lines.WriteString(line)
+		}
+	}
+	return []byte(lines.String())
+}
+
+const sockets = `udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("avahi-daemon",pid=412,fd=12))
 tcp LISTEN 0 50 0.0.0.0:445 0.0.0.0:* users:(("smbd",pid=530,fd=28))
 tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=611,fd=3))
 tcp LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=611,fd=4))

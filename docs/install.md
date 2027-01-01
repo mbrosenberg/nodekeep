@@ -181,6 +181,16 @@ The Overview says what is wrong with the node: a disk that is about to fail or n
 
 Storage, Disks shows the health of the disks, and makes space. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
 
+### Remove a service that you do not need
+
+Debian comes with programs that may have nothing to do on your node, such as one for printers. Each of them can have vulnerabilities, and some wait for other devices in your network. Nodekeep looks who needs each service: an app, a shared folder, a printer, a paired device, a task, or another service.
+
+- **Not needed here** means that Nodekeep has looked everywhere, and nobody uses it. `Remove` removes its package with those that only it needs.
+- **Unknown** means that Nodekeep cannot find out. You can stop such a service, and see whether something is missing.
+- **In use** and **Needed** services stay.
+
+Nodekeep keeps the packages and settings of a removed service for 30 days. Until then, `Undo` brings it back as it was, also without the internet. If a part of Debian that it needs has got a patch since and the node is offline, that part goes back to the older version too. The run then tells you to apply the patch again.
+
 ### Terminal
 
 For what no page does, `Turn on` under **Nodes → Terminal** opens a shell of root in the browser. You can change and delete everything there, also Nodekeep itself, and there is no `Undo`.

@@ -15,11 +15,16 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 	"github.com/mbrosenberg/nodekeep/test/stack"
@@ -49,7 +54,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), addRemoved(ctx, running), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -92,6 +97,18 @@ func addFiles(running *stack.Stack) error {
 	}
 	running.Engine.Mount("photos-web", "/srv/library/films")
 	return nil
+}
+
+// removeService removes a service that the node does not need, so that somebody can bring it back.
+func removeService(ctx context.Context, running *stack.Stack, copies string) error {
+	node := &daemons.Daemons{System: &system.System{Runner: running.Host, Root: running.Host.Root, Statfs: running.Host.Statfs}, Packages: debian.Packages{Runner: running.Host}}
+	list, err := node.List(ctx, daemons.Around{})
+	if err != nil {
+		return err
+	}
+	service := list[slices.IndexFunc(list, func(d daemons.Daemon) bool { return d.Name == "ModemManager" })]
+	dir, log := filepath.Join(copies, change.NewID()), func(string) {}
+	return errors.Join(node.Keep(ctx, dir, service, log), node.Remove(ctx, dir, log))
 }
 
 // addRemoved removes a file and a group, which can come back for a few more days.

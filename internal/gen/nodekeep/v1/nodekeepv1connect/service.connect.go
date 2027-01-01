@@ -338,7 +338,7 @@ type NodekeepServiceClient interface {
 	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// GetNode describes the computer itself.
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
-	// ListServices returns the programs that systemd keeps running.
+	// ListServices returns the programs that systemd keeps running, and who needs them.
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
@@ -1502,7 +1502,7 @@ type NodekeepServiceHandler interface {
 	CancelUpload(context.Context, *connect.Request[v1.CancelUploadRequest]) (*connect.Response[v1.CancelUploadResponse], error)
 	// GetNode describes the computer itself.
 	GetNode(context.Context, *connect.Request[v1.GetNodeRequest]) (*connect.Response[v1.GetNodeResponse], error)
-	// ListServices returns the programs that systemd keeps running.
+	// ListServices returns the programs that systemd keeps running, and who needs them.
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)

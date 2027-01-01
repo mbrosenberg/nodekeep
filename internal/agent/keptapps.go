@@ -33,6 +33,8 @@ type keptVolume struct {
 	Placed string `json:"placed,omitempty"`
 	// Files are missing for a volume that only shows files of somebody else, such as those of a server.
 	Files *keptMove `json:"files,omitempty"`
+	// Remote tells that the files are on another computer, and that NFS offers them.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // keptApp is what makes an app again.
@@ -112,7 +114,7 @@ func (s *service) keepVolumes(ctx context.Context, id string, thing *keptThing, 
 
 // keepVolume returns how a volume goes aside. options are what only OpenBao may know about it.
 func (s *service) keepVolume(ctx context.Context, id string, volume docker.Volume) (kept keptVolume, options map[string]string, err error) {
-	kept = keptVolume{Name: volume.Name, App: volume.Project, Labels: volume.Labels}
+	kept = keptVolume{Name: volume.Name, App: volume.Project, Labels: volume.Labels, Remote: volume.Remote()}
 	placement, err := s.Apps.Placement(ctx, volume.Project)
 	if err != nil {
 		return kept, nil, err
