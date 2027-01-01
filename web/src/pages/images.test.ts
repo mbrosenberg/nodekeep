@@ -30,6 +30,7 @@ test('each image says why it stays, or what its removal means', () => {
   expect(meaningOf(image('a', ImageRole.IN_USE, { keptFor: ['Photos'] }))).toBe('Photos needs it to start, so it stays.')
   expect(meaningOf(image('a', ImageRole.ONE_BACK, { keptFor: ['Photos'] }))).toBe('Undo of Photos needs it, so it stays.')
   expect(meaningOf(image('a', ImageRole.ONE_BACK, { keptFor: ['Photos'], keepUntil: made(7) }))).toBe('Undo can bring back Photos until 7 November, so it stays.')
+  expect(meaningOf(image('a', ImageRole.ONE_BACK, { owner: 'Traefik' }))).toBe('Nodekeep goes back to it if an update fails, so it stays.')
   expect(meaningOf(image('a', ImageRole.OLD, { owner: 'Photos' }))).toBe('Restore of an older version of Photos would download it again, 1.41 GB.')
   expect(meaningOf(image('a', ImageRole.OLD, { owner: 'Photos', patched: true }))).toMatch(/^Nodekeep has made it/)
 })

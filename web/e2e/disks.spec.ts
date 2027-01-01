@@ -74,6 +74,27 @@ test('says that a disk is missing', async ({ page }) => {
   await expect(page.getByText('It takes the place of the missing disk media.')).toBeVisible()
 })
 
+test('a disk for backups that is full or weak leads to what helps', async ({ page }) => {
+  let health = 'DISK_HEALTH_GOOD'
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    const storage = await response.json()
+    storage.disks.push({ title: 'USB disk', model: 'Example Safe', sizeBytes: '1000000000000', displayName: 'Safe', name: 'safe', uses: ['Backups'], health, mounts: [{ path: '/srv/safe', usedBytes: '920000000000', totalBytes: '1000000000000' }] })
+    await route.fulfill({ response, json: storage })
+  })
+  await signIn(page, '/storage')
+  // A clean-up does not help this disk.
+  await expect(page.getByText(/Safe is 92 % full: .*Clean up frees .* on System\./)).toBeVisible()
+  const safe = page.getByRole('row', { name: /^(Details of )?Safe/ })
+  await expect(safe).toContainText('Nearly full')
+  await safe.getByRole('link', { name: 'Show the backups on Safe' }).click()
+  await expect(page).toHaveURL(/\/backups$/)
+  health = 'DISK_HEALTH_WEAK'
+  await page.goto('/storage')
+  await expect(safe).toContainText('Weak, replace it soon')
+  await expect(safe.getByRole('link', { name: 'Show the backups on Safe' })).toBeVisible()
+})
+
 test('fixes a disk that the node cannot mount', async ({ page }) => {
   await signIn(page)
   await page.route('**/GetStorage', async (route) => {

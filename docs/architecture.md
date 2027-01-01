@@ -456,12 +456,14 @@ The agent changes the settings of Debian through the programs that keep them, an
 | Role | What it means | Clean-up |
 | --- | --- | --- |
 | In use | A container uses it, also one that is stopped or that Nodekeep does not manage, or an app or a service starts with it. | stays |
-| One back | `Undo` of the last change needs it, or a removed app that can still come back. | stays |
+| One back | `Undo` of the last change needs it, or a removed app that can still come back. Of the services, it is the image that Nodekeep came with before, for an update that fails. | stays |
 | Old version | An app or a service has used it before that. | goes |
 | Not used | It belongs to nothing. | goes |
 | Built here | It was built on the node, and no registry has it. | stays, until somebody removes it |
 
-The versions of the apps and services say which images they need. An image of the same repository that none of them names is an old version. Right before the agent removes an image, it looks once more whether something needs it by now, and it leaves those of an app that is changing in that moment. Once an hour, the agent writes down which images are in use, so that it knows later when that was the last time.
+The versions of the apps and services say which images they need. If the name of an image has variables, the secrets of the app and the defaults in its file tell what they stand for. While nobody knows that, such as when OpenBao does not answer, each image that could be meant stays. Where no version says which image came before, because Nodekeep or a secret has changed it, the one that was used last stays. An image of the same repository that nothing names is an old version.
+
+Right before the agent removes an image, it looks once more whether something needs it by now. While an app or a service changes, no old image goes at all, because the app may have just downloaded it. Once an hour, the agent writes down which images are in use, so that it knows later when that was the last time.
 
 Images share layers, so their sizes add up to more than they take. The agent therefore counts layers: a clean-up frees those that only the images have that go. This is the number that the page shows before, and after it the run says what was freed.
 
@@ -532,7 +534,7 @@ How much space an app takes is what is in its volumes and folders. A folder that
 
 **A place** is a disk in use, `/srv` without the disks in it, a volume, or a folder that an app has and that is not a part of the system. Each call looks again whether the place is allowed, and whether its disk is there. Only while files arrive, the agent asks Docker at most every three seconds. Folders of a database that runs, of the backups, and of an app whose data is on its way to another disk cannot be changed. The last ones stay as they are until an interrupted move is repaired, also between two attempts. In the other direction, no data moves while a run or an unfinished upload brings files to its folder. An unfinished upload to a volume goes on in the new place. An undo that would bring a file back to a folder from which an app has moved with its data is refused, and names the new place. The agent compares where the data of each app was at the time of the change with where it is now. The folder `nodekeep-volumes` of a disk is not a part of it: each volume in it is a place of its own, with the same address as before the move.
 
-**The size of a folder** needs a look at all files in it. The agent counts the folders of a list for at most 10 seconds, leaves out those that it has not finished, and remembers the answer for a minute.
+**The size of a folder** needs a look at all files in it. The agent answers after 5 seconds at the latest with the folders that it has counted, and the page asks again for the others. It completes the folder that it has begun also if nobody waits any more. It remembers each size for a minute, and for longer if it took long to count.
 
 **Adding a file** needs many requests, because one has at most 4 MB. `StartUpload` returns how much is there already, from the same file at the same folder, with the same size and time. `WriteUpload` appends one piece, which has to begin where the file ends. `FinishUpload` reads the file from the disk again, and compares its SHA-256 with that of the browser. Browsers cannot hash a large file as a whole, so it is the hash of the hashes of all pieces. Until then, the file has a hidden name in the folder where it belongs, and only its last step gives it its own. The agent notes this name before, so it knows after a power failure whether the file is there. A page that asks again, because an answer has not arrived, gets the same one, and never makes a second file. The agent removes what is not complete a day after the last piece, or later if the disk is away.
 

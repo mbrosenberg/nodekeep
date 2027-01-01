@@ -7,7 +7,7 @@ import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse, ty
 import { Actions, Button, ButtonLink, ChangeButton, LinkButton, Slot } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
-import { bytes, count, dayInText, number, sum, when } from '../ui/format'
+import { bytes, count, dayInText, sum, when } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { Menu } from '../ui/menu'
 import { useNotice } from '../ui/notice-context'
@@ -18,6 +18,7 @@ import { SlotContext } from '../ui/receipts'
 import { RowContext } from '../ui/row-context'
 import { openAddress } from '../ui/save-file'
 import { Table } from '../ui/table'
+import { Chosen } from '../ui/table-parts'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
 import { waitFor } from '../watch-run'
@@ -254,7 +255,7 @@ function FolderView({ at, places, order, bar }: FolderProps & { bar: string }) {
           <RowContext value={chosen.length > 0}>
             <Slot id={bar} className="flex flex-wrap items-center gap-2 max-sm:w-full md:[&_input]:min-h-8 md:[&_input]:py-1 md:[&_select]:min-h-8 md:[&_select]:py-1 [&_[data-search]]:sm:w-55 [&_[data-search]]:max-sm:flex-1 [&_select]:w-auto">
               {chosen.length > 0 ? (
-                <Chosen names={chosen} doings={doings} onClear={() => change({ chosen: [] })} busy={remove.isPending || download.isPending} />
+                <ChosenFiles names={chosen} doings={doings} onClear={() => change({ chosen: [] })} busy={remove.isPending || download.isPending} />
               ) : (
                 (total > 0 || typed !== '') && (
                   <>
@@ -365,15 +366,13 @@ interface Doings {
 }
 
 /** The files that somebody has chosen, with what they can do with them. */
-function Chosen({ names, doings: { free, move, download, remove }, busy, onClear }: { names: string[]; doings: Doings; busy: boolean; onClear: () => void }) {
+function ChosenFiles({ names, doings: { free, move, download, remove }, busy, onClear }: { names: string[]; doings: Doings; busy: boolean; onClear: () => void }) {
   return (
-    <>
-      <span className="type-sentence text-bone-2 mr-1">{number(names.length)} chosen</span>
+    <Chosen count={names.length} onClear={onClear}>
       {free && <Button word="Move" onClick={() => move(names)} />}
       <Button word="Download" kind="plain" disabled={busy} onClick={() => download(names)} />
       {free && <Button word="Remove" kind="plain" disabled={busy} onClick={() => remove(names)} />}
-      <Button word="Clear" onClick={onClear} />
-    </>
+    </Chosen>
   )
 }
 

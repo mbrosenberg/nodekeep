@@ -11,7 +11,6 @@ import { SpacePlate } from '../ui/space-plate'
 import { type Column, type Group, Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
-import { nameOfImage } from './docker-names'
 import { goes, groupsOf, type Images, meaningOf, type RoleName, roles, roleTitle } from './images'
 import { finds, wordsOf } from './security-filter'
 import { useImages } from './use-docker'
@@ -116,7 +115,7 @@ function List({ of: { images, groups, sizeBytes, oldBytes, unusedBytes } }: { of
         compact
         empty={isFiltered ? 'No image fits.' : 'There is no image on this node.'}
         columns={columns}
-        detail={{ of: (image) => <Details of={image} />, label: (image) => `Details of ${nameOfImage(image)}` }}
+        detail={{ of: (image) => <Details of={image} />, label: (image) => `Details of ${image.title}` }}
       />
     </>
   )
@@ -146,21 +145,13 @@ function Rest({ groups, onShow }: { groups: Images[]; onShow: () => void }) {
 /** What stays is quieter than what a clean-up takes. */
 const Quiet = ({ of, className = '', children }: { of: Image; className?: string; children: ReactNode }) => <span className={`whitespace-nowrap ${goes(of) ? '' : 'text-bone-3'} ${className}`}>{children}</span>
 
-const meanings = [
-  ['In use', 'A container uses it. It stays.'],
-  ['One back', 'The version before, so that Undo needs no download. It stays.'],
-  ['Old version', 'Older than that. It goes.'],
-  ['Not used', 'It belongs to nothing. It goes.'],
-  ['Built here', 'No registry has it. It stays until you remove it.'],
-]
-
 const columns: Column<Image>[] = [
   {
     title: 'Image',
     width: 420,
     cell: (image) => (
       <>
-        <LongName className={goes(image) ? '' : 'text-bone-3'}>{nameOfImage(image)}</LongName>
+        <LongName className={goes(image) ? '' : 'text-bone-3'}>{image.title}</LongName>
         {image.patched && <span className="type-small text-bone-3 ml-2">with newer packages</span>}
       </>
     ),
@@ -170,10 +161,10 @@ const columns: Column<Image>[] = [
     width: 170,
     hint: (
       <span className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        {meanings.map(([role, text]) => (
-          <span key={role} className="contents">
-            <span className="text-bone-1 whitespace-nowrap">{role}</span>
-            <span>{text}</span>
+        {Object.values(roles).map(({ title, meaning }) => (
+          <span key={title} className="contents">
+            <span className="text-bone-1 whitespace-nowrap">{title}</span>
+            <span>{meaning}</span>
           </span>
         ))}
       </span>
@@ -202,11 +193,11 @@ const columns: Column<Image>[] = [
     width: 90,
     keep: true,
     cell: (image) => {
-      const remove = <ChangeButton word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImage', value: { id: image.id } }} />
+      const remove = <ChangeButton word="Remove" subject={image.title} change={{ case: 'removeImage', value: { id: image.id } }} />
       const builtHere = image.role === ImageRole.BUILT_HERE
       return (
         (goes(image) || builtHere) && (
-          <Actions about={{ kind: SubjectKind.IMAGE, name: image.id }} of={nameOfImage(image)} more={builtHere && remove}>
+          <Actions about={{ kind: SubjectKind.IMAGE, name: image.id }} of={image.title} more={builtHere && remove}>
             {goes(image) && remove}
           </Actions>
         )

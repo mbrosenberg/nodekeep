@@ -21,9 +21,9 @@ export function FilterRow({ text, children, chosen }: FilterRowProps) {
       {some ? (
         <RowContext value>
           <Slot className="mr-auto flex flex-wrap items-center gap-2">
-            <span className="type-sentence mr-2 font-medium">{number(chosen.count)} chosen</span>
-            {chosen.actions}
-            <Button word="Clear" onClick={chosen.onClear} />
+            <Chosen count={chosen.count} onClear={chosen.onClear}>
+              {chosen.actions}
+            </Chosen>
           </Slot>
         </RowContext>
       ) : (
@@ -31,6 +31,17 @@ export function FilterRow({ text, children, chosen }: FilterRowProps) {
       )}
       {children}
     </div>
+  )
+}
+
+/** How many rows somebody has chosen, and what they can do with all of them. */
+export function Chosen({ count, onClear, children }: { count: number; onClear: () => void; children: ReactNode }) {
+  return (
+    <>
+      <span className="type-sentence text-bone-2 mr-1">{number(count)} chosen</span>
+      {children}
+      <Button word="Clear" onClick={onClear} />
+    </>
   )
 }
 

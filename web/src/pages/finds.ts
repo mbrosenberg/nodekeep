@@ -12,7 +12,7 @@ import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workloa
 import type { Word } from '../ui/words'
 import { count } from '../ui/format'
 import type { IconName } from '../ui/icons'
-import { nameOfImage, shortName } from './docker-names'
+import { shortName } from './docker-names'
 import { type Offer, powerOf, powerOfService, updatable } from './offers'
 import { newest, targetsOf } from './patches'
 import { keyOfSecret } from './secret-texts'
@@ -197,7 +197,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...(volumes?.volumes ?? []).map(({ name, app, hasFiles }) =>
       place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/storage/files', search: { volume: name } } : { to: '/storage/volumes' } }, name),
     ),
-    ...(images?.images ?? []).map((image) => place({ title: nameOfImage(image), kind: 'Image', link: { to: '/storage/images', search: { text: nameOfImage(image) } } }, ...image.names)),
+    ...(images?.images ?? []).map((image) => place({ title: image.title, kind: 'Image', link: { to: '/storage/images', search: { text: image.title } } }, ...image.names)),
     ...(security ? vulnerabilitiesIn(security) : []),
     ...logsIn(known),
   ]

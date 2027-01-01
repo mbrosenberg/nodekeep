@@ -35,7 +35,8 @@ function Help({ problem: { kind, title, subjects } }: { problem: HealthProblem }
   )
 }
 
-function BackUp() {
+/** Saves everything, or finds a place for that. */
+export function BackUp() {
   const backups = useBackups().data
   if (!backups) return null
   if (!backups.target) return <ButtonLink word="Add place" label="Add a place for backups" to="/backups" />

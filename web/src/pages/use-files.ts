@@ -32,6 +32,7 @@ export const useFolderSizes = (at: At, names: string[]) =>
     queryFn: ({ signal }) => api.getFolderSizes({ folder: toPath(at), names }, { signal }),
     enabled: names.length > 0,
     staleTime: 60_000,
+    refetchInterval: ({ state }) => state.data?.counting && 1000,
     // The sizes that are known stay while somebody adds or removes one of the folders.
     placeholderData: (before, query) => (query?.queryKey[1] === at.volume && query?.queryKey[2] === at.folder && query?.queryKey[3] === at.path ? before : undefined),
   })

@@ -12,7 +12,7 @@ import { Table } from '../ui/table'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
 import { placeOfApp } from './file-places'
-import { CleanUpNode } from './health-notes'
+import { BackUp, CleanUpNode } from './health-notes'
 import { useAppSizes } from './use-app-sizes'
 import { UseDisk } from './use-disk'
 import { useFilePlaces } from './use-files'
@@ -57,14 +57,18 @@ export function StoragePage() {
   )
 }
 
+const isSystem = ({ mounts }: Disk) => mounts.some(({ path }) => path === '/')
+
 const systemMount = (disks: Disk[]) => disks.flatMap(({ mounts }) => mounts).find(({ path }) => path === '/')
 
 /** The worst of the disks, and what a clean-up does about it. */
-function Summary({ of: { disks, removable } }: { of: GetStorageResponse }) {
-  const problems = disks.flatMap(problemOf).toSorted((a, b) => Number(b.mark === 'wrong') - Number(a.mark === 'wrong'))
+function Summary({ of: { disks, removable, removableOnSystemBytes } }: { of: GetStorageResponse }) {
+  const problems = disks.flatMap((disk) => problemOf(disk).map((problem) => ({ ...problem, disk }))).toSorted((a, b) => Number(b.mark === 'wrong') - Number(a.mark === 'wrong'))
   const system = systemMount(disks)
   const [worst] = problems
   const freed = sum(removable.map(({ sizeBytes }) => Number(sizeBytes)))
+  // Next to the problem of another disk, it has to be clear that this is no help for it.
+  const frees = worst && !isSystem(worst.disk) && removableOnSystemBytes > 0n ? `${exactBytes(removableOnSystemBytes)} on System` : exactBytes(freed)
   return (
     <>
       {worst ? (
@@ -75,7 +79,7 @@ function Summary({ of: { disks, removable } }: { of: GetStorageResponse }) {
       ) : (
         system && `System uses ${part(system.usedBytes, system.totalBytes)}.`
       )}
-      {problems.length > 1 && ` ${count(problems.length - 1, 'other disk')} ${problems.length === 2 ? 'needs' : 'need'} a look too.`} {removable.length > 0 ? `Clean up frees ${exactBytes(freed)}.` : 'There is nothing to clean up.'}
+      {problems.length > 1 && ` ${count(problems.length - 1, 'other disk')} ${problems.length === 2 ? 'needs' : 'need'} a look too.`} {removable.length > 0 ? `Clean up frees ${frees}.` : 'There is nothing to clean up.'}
     </>
   )
 }
@@ -85,6 +89,8 @@ const full = 0.9
 
 const fullest = ({ mounts }: Disk) => mounts.map(({ usedBytes, totalBytes }) => ({ usedBytes, totalBytes, share: Number(usedBytes) / Number(totalBytes || 1n) })).toSorted((a, b) => b.share - a.share)[0]
 
+const isFull = (most: ReturnType<typeof fullest>): most is NonNullable<typeof most> => most !== undefined && most.share >= full
+
 /** What is wrong with a disk, if something is. */
 function problemOf(disk: Disk): { mark: MarkKind; text: string }[] {
   const about = (text: string) => `${disk.displayName}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
@@ -93,7 +99,7 @@ function problemOf(disk: Disk): { mark: MarkKind; text: string }[] {
   const { mark, text } = conditions[disk.health]
   if (mark === 'wrong' || mark === 'look') return [{ mark, text: about(text) }]
   const most = fullest(disk)
-  return most && most.share >= full ? [{ mark: 'look', text: `${disk.displayName} is ${Math.floor(most.share * 100)} % full: ${part(most.usedBytes, most.totalBytes)}` }] : []
+  return isFull(most) ? [{ mark: 'look', text: `${disk.displayName} is ${Math.floor(most.share * 100)} % full: ${part(most.usedBytes, most.totalBytes)}` }] : []
 }
 
 /** How full the disk of Debian is, where a clean-up frees most. */
@@ -175,6 +181,7 @@ function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
           <Meter value={Number(usedBytes) / Number(totalBytes || 1n)} label={path ? `Used at ${path}` : 'Used'} />
         </div>
         {part(usedBytes, totalBytes)}
+        {totalBytes > 0n && Number(usedBytes) >= full * Number(totalBytes) && <Status mark="look">Nearly full</Status>}
         {mounts.length > 1 && <span className="text-bone-3">{path}</span>}
       </div>
     )
@@ -235,10 +242,16 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
       {disk.waysBack.length > 0 && (
         <ChangeButton word="Go back" subject={`to the old copy of ${listOf(disk.waysBack.map(({ title }) => title))}`} change={{ case: 'moveData', value: { back: disk.waysBack.flatMap(({ back }) => back) } }} />
       )}
-      {isUrgent && moveData}
+      {isUrgent && (moveData || (!disk.blocked && <WayOut disk={disk} title={title} />))}
       {!disk.name && !canMove && key && <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/storage" search={{ disk: key }} resetScroll={false} />}
     </Actions>
   )
+}
+
+/** What helps with a disk whose data cannot move. Clean up, which is above the disks, makes space on that of the system. */
+function WayOut({ disk, title }: { disk: Disk; title: string }) {
+  if (!isSystem(disk)) return disk.uses.includes('Backups') && <ButtonLink word="Show" label={`Show the backups on ${title}`} to="/backups" />
+  return disk.health !== DiskHealth.GOOD && <BackUp />
 }
 
 /** Something that takes space, such as an app. */

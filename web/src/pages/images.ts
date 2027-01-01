@@ -1,13 +1,13 @@
 import { type Image, type ImageGroup, ImageRole } from '../gen/nodekeep/v1/docker_pb'
 import { exactBytes, listOf, nearDay } from '../ui/format'
 
-/** The roles of images by their word in the address, in the order of the choice. */
+/** The roles of images by their word in the address, in the order of the choice, with what they mean. */
 export const roles = {
-  'in-use': { title: 'In use', role: ImageRole.IN_USE },
-  'one-back': { title: 'One back', role: ImageRole.ONE_BACK },
-  old: { title: 'Old version', role: ImageRole.OLD },
-  unused: { title: 'Not used', role: ImageRole.UNUSED },
-  'built-here': { title: 'Built here', role: ImageRole.BUILT_HERE },
+  'in-use': { title: 'In use', role: ImageRole.IN_USE, meaning: 'A container uses it. It stays.' },
+  'one-back': { title: 'One back', role: ImageRole.ONE_BACK, meaning: 'The version before, so that Undo needs no download. It stays.' },
+  old: { title: 'Old version', role: ImageRole.OLD, meaning: 'Older than that. It goes.' },
+  unused: { title: 'Not used', role: ImageRole.UNUSED, meaning: 'It belongs to nothing. It goes.' },
+  'built-here': { title: 'Built here', role: ImageRole.BUILT_HERE, meaning: 'No registry has it. It stays until you remove it.' },
 } as const
 
 export type RoleName = keyof typeof roles
@@ -46,7 +46,7 @@ const repositoryOf = ({ title }: Image) => title.replace(/(@|:[^/]*$).*/, '')
 const time = (image: Image) => Number(image.createTime?.seconds ?? 0n)
 
 /** The versions of the same image stand next to each other, with the newest first. What is in use comes before all of them. */
-const rank = ({ role }: Image) => [ImageRole.IN_USE, ImageRole.ONE_BACK].indexOf(role as ImageRole.IN_USE) + 3 * Number(goes({ role }) || role === ImageRole.BUILT_HERE)
+const rank = ({ role }: Image) => (role === ImageRole.IN_USE ? 0 : role === ImageRole.ONE_BACK ? 1 : 2)
 const newestFirst = (a: Image, b: Image) => repositoryOf(a).localeCompare(repositoryOf(b)) || rank(a) - rank(b) || time(b) - time(a)
 
 /** Says why an image stays, or what its removal means. */
@@ -57,6 +57,7 @@ export function meaningOf(image: Image): string {
     case ImageRole.IN_USE:
       return image.containers.length > 0 ? 'It is in use, so it stays.' : `${apps || 'An app'} needs it to start, so it stays.`
     case ImageRole.ONE_BACK:
+      if (!apps) return 'Nodekeep goes back to it if an update fails, so it stays.'
       return image.keepUntil ? `Undo can bring back ${apps} until ${nearDay(image.keepUntil)}, so it stays.` : `Undo of ${apps} needs it, so it stays.`
     case ImageRole.OLD:
       if (image.patched) return 'Nodekeep has made it with newer packages. Nobody can download it again, but only the one without them.'
