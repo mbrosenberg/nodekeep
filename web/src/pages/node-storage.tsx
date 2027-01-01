@@ -285,7 +285,16 @@ function Removed() {
             ),
           },
           { title: 'Size', cell: ({ sizeBytes, disks }) => (sizeBytes === undefined ? disks.length > 0 && `On ${listOf(disks)}` : `${bytes(sizeBytes)} on ${listOf(disks)}`) },
-          { title: 'Kept until', cell: ({ endTime }) => endTime && nearDay(endTime) },
+          {
+            title: 'Kept until',
+            cell: ({ endTime }) =>
+              endTime && (
+                <>
+                  <span className="text-muted md:hidden">until </span>
+                  {nearDay(endTime)}
+                </>
+              ),
+          },
           {
             title: '',
             cell: ({ id, title, blocked }) => (

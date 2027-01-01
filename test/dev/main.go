@@ -97,7 +97,7 @@ func addRemoved(ctx context.Context, running *stack.Stack) error {
 	const file = "trailer.mkv"
 	now := time.Now()
 	removed := func(kind nodekeepv1.KeptKind, title string, ago time.Duration, rest map[string]any) map[string]any {
-		maps.Copy(rest, map[string]any{"kind": kind, "title": title, "actor": "Alex Example", "at": now.Add(-ago), "until": now.Add(7*24*time.Hour - ago), "size": 3 << 20, "counted": true})
+		maps.Copy(rest, map[string]any{"kind": kind, "title": title, "actor": "Alex Example", "at": now.Add(-ago), "until": now.Add(7*24*time.Hour - ago), "counted": true})
 		return rest
 	}
 	sum := sha256.Sum256([]byte(file))
@@ -106,8 +106,8 @@ func addRemoved(ctx context.Context, running *stack.Stack) error {
 	return errors.Join(
 		os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, hex.EncodeToString(sum[:16])), make([]byte, 3<<20), 0o600),
 		running.Store.SaveFact(ctx, "kept", "example-file", removed(nodekeepv1.KeptKind_KEPT_KIND_FILES, file, 26*time.Hour, map[string]any{
-			"place": "System/library/films",
-			"files": map[string]any{"from": map[string]any{"path": "library/films"}, "names": []string{file}, "folder": "/srv/library/films", "top": "/srv", "to": "/" + waits},
+			"place": "System/library/films", "size": 3 << 20,
+			"files": map[string]any{"from": map[string]any{"folder": "/srv", "path": "library/films"}, "names": []string{file}, "folder": "/srv/library/films", "top": "/srv", "to": "/" + waits},
 		})),
 		running.Store.SaveFact(ctx, "kept", "example-group", removed(nodekeepv1.KeptKind_KEPT_KIND_GROUP, "Neighbors", 50*time.Hour, map[string]any{
 			"key": "neighbors", "group": map[string]any{"name": "neighbors", "title": "Neighbors"},
