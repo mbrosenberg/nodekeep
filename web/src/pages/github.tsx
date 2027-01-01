@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { useState } from 'react'
-import { api, messageOf, Topic, useCall } from '../api'
+import { messageOf } from '../api'
 import type { ListRepositoriesResponse, Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
@@ -9,8 +9,7 @@ import { count, when } from '../ui/format'
 import { Item, Load, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { keyOfSecret } from './secret-texts'
-
-const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
+import { useRepositories } from './use-github'
 
 /** What a token of GitHub is for. */
 export type TokenKind = 'repositories' | 'images'
@@ -126,14 +125,21 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
     setAsked(false)
     change(nothing)
   }
+  const connect = () => {
+    // What is typed in keeps the fields open until it is saved.
+    setAsked(false)
+    propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
+  }
+  const isReady = values.length > 0 && !propose.isPending
   return (
-    <form
+    // It is also in the middle of other forms, and the browser knows no form within a form.
+    <div
+      role="form"
       aria-label="Connect GitHub"
-      onSubmit={(event) => {
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return
         event.preventDefault()
-        // What is typed in keeps the form open until it is saved.
-        setAsked(false)
-        propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
+        if (isReady) connect()
       }}
       className="flex flex-col gap-4"
     >
@@ -157,10 +163,10 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
         ))}
       </Fields>
       <div className="flex gap-2">
-        <Button word="Connect GitHub" submit disabled={values.length === 0 || propose.isPending} />
+        <Button word="Connect GitHub" onClick={connect} disabled={!isReady} />
         {!open && <Button word="Cancel" onClick={cancel} />}
       </div>
-    </form>
+    </div>
   )
 }
 

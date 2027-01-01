@@ -46,6 +46,9 @@ export function newPlaceOf(pathname: string, search: Record<string, unknown>): P
   // A vulnerability opens in the list of all of them, where somebody can accept it too.
   const [, cve, accept] = /^\/security\/cves\/([^/]+)(\/accept)?\/?$/.exec(pathname) ?? []
   if (cve && (accept || cve !== 'accept')) return accept ? { to: '/security/cves/accept', search: { ids: [decodeURIComponent(cve)] } } : { to: '/security/cves', search: { open: decodeURIComponent(cve) } }
+  // A new job and a new playbook have pages of their own.
+  if (pathname === '/automation/job' && !search.name) return { to: '/automation/add-job' }
+  if (pathname === '/automation/playbook' && !search.name) return { to: '/automation/add-playbook' }
   // A run is in the panel, over the history that has it too. Messages have such links.
   const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
   if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }

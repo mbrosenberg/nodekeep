@@ -70,7 +70,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'required' | 'autoFocus'>) {
+export function LinesField({ title, value, onChange, hint, placeholder, required }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'autoFocus'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -78,6 +78,7 @@ export function LinesField({ title, value, onChange, hint, placeholder }: Omit<T
           {...props}
           autoCapitalize="off"
           spellCheck={false}
+          required={required}
           placeholder={placeholder}
           rows={Math.max(2, value.split('\n').length)}
           value={value}
@@ -92,8 +93,8 @@ export function DateField({ title, value, onChange, min, max }: { title: string;
   return <Field title={title}>{(props) => <input {...props} type="date" required min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }
 
-export function TimeField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
-  return <Field title={title}>{(props) => <input {...props} type="time" required value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
+export function TimeField({ title, value, onChange, hint }: { title: string; value: string; onChange: (value: string) => void; hint?: ReactNode }) {
+  return <Field title={title} hint={hint}>{(props) => <input {...props} type="time" required value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }
 
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -142,11 +143,22 @@ export function SearchField({ title, value, onChange }: { title: string; value: 
   )
 }
 
-export function SelectField({ title, value, onChange, options }: { title: string; value: string; onChange: (value: string) => void; options: [string, string][] }) {
+interface SelectFieldProps {
+  title: string
+  value: string
+  onChange: (value: string) => void
+  /** Each with its value and what it is called. */
+  options: [string, string][]
+  hint?: ReactNode
+  /** Whether the one without a value is no answer. */
+  required?: boolean
+}
+
+export function SelectField({ title, value, onChange, options, hint, required }: SelectFieldProps) {
   return (
-    <Field title={title}>
+    <Field title={title} hint={hint}>
       {(props) => (
-        <select {...props} className={`${props.className} pr-8`} value={value} onChange={(event) => onChange(event.target.value)}>
+        <select {...props} required={required} className={`${props.className} pr-8`} value={value} onChange={(event) => onChange(event.target.value)}>
           {options.map(([value, title]) => (
             <option key={value} value={value}>
               {title}
@@ -190,24 +202,58 @@ export interface Option<T extends string> {
   note?: ReactNode
   /** Nobody can choose it now. The text says why. */
   disabled?: boolean
+  /** What else there is to say once it is chosen, below it. */
+  more?: ReactNode
 }
 
 /** One of several answers, each with its explanation. */
 export function Choice<T extends string>({ label, titled, options, value, onChange }: { label: string; /** Whether the label is above them, as that of a field. */ titled?: boolean; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
   const name = useId()
   return (
-    <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
+    <fieldset data-rows className="[&>div+div]:border-rule-1 [&>div+div]:border-t">
       <legend className={titled ? 'type-small text-bone-2 font-semibold' : 'sr-only'}>{label}</legend>
       {options.map((option) => (
-        <label key={option.value} className="has-disabled:text-bone-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5 has-disabled:cursor-not-allowed">
-          <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium break-words">{option.title}</span>
-            {option.text && <span className="second-line">{option.text}</span>}
-          </span>
-          {option.note && <span className="type-small text-bone-3 text-right">{option.note}</span>}
-        </label>
+        <div key={option.value}>
+          <label className="has-disabled:text-bone-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5 has-disabled:cursor-not-allowed">
+            <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium break-words">{option.title}</span>
+              {option.text && <span className="second-line">{option.text}</span>}
+            </span>
+            {option.note && <span className="type-small text-bone-3 text-right">{option.note}</span>}
+          </label>
+          {option.more && option.value === value && <div className="flex flex-col gap-5 pt-1.5 pb-6 pl-[26px] max-md:pl-0">{option.more}</div>}
+        </div>
       ))}
+    </fieldset>
+  )
+}
+
+interface PickFieldProps {
+  title: string
+  /** One line each: what it is, and at the right a few words about it. */
+  options: { value: string; note?: ReactNode; disabled?: boolean }[]
+  value: string
+  onChange: (value: string) => void
+  hint?: ReactNode
+}
+
+/** One of several things that a machine reads, such as the files of a repository. */
+export function PickField({ title, options, value, onChange, hint }: PickFieldProps) {
+  const name = useId()
+  return (
+    <fieldset className="min-w-0">
+      <legend className="type-small text-bone-2 mb-1.5 font-semibold">{title}</legend>
+      <div className="border-edge bg-ground-0 divide-rule-1 max-h-[370px] divide-y overflow-y-auto rounded-md border">
+        {options.map((option) => (
+          <label key={option.value} className="has-checked:bg-ground-3 has-disabled:text-bone-3 flex min-h-9 cursor-pointer flex-wrap items-center gap-x-3 px-3 py-1.5 has-disabled:cursor-not-allowed max-md:min-h-11">
+            <input type="radio" name={name} required disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />
+            <span className="type-mono min-w-0 flex-1 basis-40 break-all">{option.value}</span>
+            {option.note && <span className="type-small text-bone-3 max-md:basis-full max-md:pl-7 max-md:pb-1">{option.note}</span>}
+          </label>
+        ))}
+      </div>
+      {hint && <p className="type-small text-bone-3 mt-1.5">{hint}</p>}
     </fieldset>
   )
 }

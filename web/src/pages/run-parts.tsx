@@ -1,5 +1,5 @@
 import { durationMs } from '@bufbuild/protobuf/wkt'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { type Difference, type Run, type RunStep, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
 import { Button } from '../ui/action'
 import { clockWithSeconds, duration } from '../ui/format'
@@ -56,7 +56,7 @@ function RunLog({ name, lines, live }: { name: string; lines: LogLine[]; live: b
 }
 
 /** The last lines of the log, and the whole log for whoever wants it. */
-export function RunOutput({ name, lines, crashes, live, tail }: { name: string; lines: LogLine[]; crashes: Crash[]; live: boolean; tail?: boolean }) {
+export function RunOutput({ name, lines, crashes, live, tail, more }: { name: string; lines: LogLine[]; crashes: Crash[]; live: boolean; tail?: boolean; /** Another way to see more, next to the button for the log. */ more?: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -72,8 +72,9 @@ export function RunOutput({ name, lines, crashes, live, tail }: { name: string; 
         </div>
       )}
       {open && <RunLog name={name} lines={lines} live={live} />}
-      <div>
+      <div className="flex items-baseline gap-4">
         <Button word={open ? 'Hide log' : 'Show log'} onClick={() => setOpen(!open)} />
+        {more}
       </div>
     </>
   )

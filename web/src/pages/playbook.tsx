@@ -1,42 +1,38 @@
-import { useMutation } from '@tanstack/react-query'
-import { useSearch } from '@tanstack/react-router'
-import { api, messageOf } from '../api'
+import { Outlet, useSearch } from '@tanstack/react-router'
+import { useState } from 'react'
+import { type Change } from '../api'
+import type { GetPlaybookResponse, Job, NewerPlaybook, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
-import type { GetPlaybookResponse, ReadPlaybookResponse } from '../gen/nodekeep/v1/automation_pb'
-import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
+import { scheduler } from '../runs'
+import { Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
+import { CodeView } from '../ui/code-view'
 import { useDraft } from '../ui/draft'
-import { Choice, CodeField, Fields, SelectField, TextField } from '../ui/form'
-import { count, nameOf, when } from '../ui/format'
-import { Columns, Facts, Line, Load, Note, Page, Rows, Section } from '../ui/parts'
+import { FactLine } from '../ui/fact-line'
+import { count, dayInText, lately, listOf, nameOf, nearDay } from '../ui/format'
+import { Halves } from '../ui/halves'
+import { RunLink } from '../ui/live'
+import { Mark } from '../ui/mark'
+import { Menu } from '../ui/menu'
+import { type NodeTime, nodeTime } from '../ui/node-time'
+import { InPanel } from '../ui/panel-form'
+import { Facts, Line, Load, Note, Page, Rows, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
-import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
 import { useLeave } from '../ui/way-back'
-import { LastRun, PlaybookState } from './automation'
-import { GitHubAccess, Repositories } from './github'
-import { isOfGitHub, savedText, textOf, type Text } from './playbook-text'
-import { useReading } from './use-automation'
+import type { Kind } from '../ui/words'
+import { nameOfPlaybook } from './automation-texts'
+import { linesOf, newerLines } from './playbook-lines'
+import { PlaybookText } from './playbook-sources'
+import { isOfGitHub, savedText, type Text, textOf } from './playbook-text'
+import { useValuesFor } from './playbook-values'
+import { outcomeOf } from './run-end'
+import { RunResults } from './run-results'
+import { shownRuns, useHistoryOfPlaybook, useJobs, useReading } from './use-automation'
 import { usePlaybook } from './use-playbook'
+import { useWorkloads } from './use-workloads'
 import { VariableFields } from './variable-fields'
-import { Warnings } from './warnings'
-
-const start = `- name: Say in a few words what this is for
-  hosts: localhost
-  gather_facts: false
-  tasks:
-`
-
-/** Tasks to begin with. The first line of each has the indentation of a list of tasks. */
-const snippets: [string, string][] = [
-  ['', 'Choose one'],
-  ['    - name: Back up the shop\n      nodekeep.core.backup:\n        app: shop\n', 'Back up an app'],
-  ['    - name: Update the shop\n      nodekeep.core.app:\n        name: shop\n        version: newest\n', 'Update an app'],
-  ['    - name: Restart the shop\n      nodekeep.core.app:\n        name: shop\n        state: restarted\n', 'Start, stop, or restart an app'],
-  ['    - name: Wait until the shop answers\n      ansible.builtin.uri:\n        url: https://shop.home.example.dev/health\n      register: answer\n      until: answer.status == 200\n      retries: 20\n      delay: 3\n', 'Wait until an address answers'],
-  ['    - name: Call the shop with a secret\n      ansible.builtin.uri:\n        url: https://shop.home.example.dev/release\n        headers:\n          Authorization: "Bearer {{ lookup(\'nodekeep.core.secret\', \'apps/shop/TOKEN\') }}"\n', 'Use a secret'],
-  ['    - name: Say that it is done\n      nodekeep.core.message:\n        title: The shop is up to date\n', 'Send a message'],
-  ['    - name: Write a file\n      ansible.builtin.copy:\n        dest: /etc/example.conf\n        content: |\n          key = value\n        mode: "0644"\n', 'Write a file on the node'],
-]
+import { WhatItDoes } from './what-it-does'
 
 const path = [{ title: 'Automation', link: { to: '/automation' } }, { title: 'Playbooks', link: { to: '/automation/playbooks' } }] as const
 
@@ -44,249 +40,269 @@ export function PlaybookPage() {
   const { name = '', version = 0 } = useSearch({ from: '/automation/playbook' })
   // A run of the playbook must not take the text away while someone edits it.
   const stored = usePlaybook(name, version)
-  if (!name) return <NewPlaybook />
-  return <Load from={stored}>{(data) => <Existing key={`${name} ${version || data.playbook?.version}`} data={data} />}</Load>
-}
-
-function NewPlaybook() {
-  const { draft, change, savedBy } = useDraft('playbook', { name: '', from: 'here' as 'here' | 'github', text: { content: start, path: '' } as Text, repository: '', file: '' })
-  const { name, from, text, repository, file } = draft
-  const cancel = useLeave({ to: '/automation/playbooks' })
-  const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } }, savedBy)
-  const ready = name !== '' && (from === 'here' || text.source !== undefined)
-  return (
-    <Page
-      title="Add playbook"
-      path={[...path]}
-      actions={
-        <>
-          <Button word="Save" disabled={!ready || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, new: true, ...savedText(text) } })} />
-          <Button word="Cancel" onClick={cancel} />
-        </>
-      }
-    >
-      <Fields>
-        <TextField title="Name" value={name} onChange={(name) => change({ name: name.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} placeholder="update-shop" required />
-      </Fields>
-      <Choice
-        label="Where the playbook is from"
-        value={from}
-        onChange={(from) => change({ from, text: { content: from === 'here' ? start : '', path: '' } })}
-        options={[
-          { value: 'here', title: 'Write it here' },
-          { value: 'github', title: 'Take it from GitHub', text: 'Nodekeep keeps a copy, and gets a newer one when you say so.' },
-        ]}
-      />
-      {from === 'github' && <Repository repository={repository} file={file} onChange={change} onOpen={(text) => change({ text })} />}
-      {text.content !== '' && <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} />}
-    </Page>
-  )
-}
-
-interface FileOnGitHub {
-  repository: string
-  /** Without one, it is the main branch. */
-  ref?: string
-  path: string
-}
-
-/** Gets a playbook from GitHub. */
-function useFetch(onOpen: (text: Text) => void) {
-  const { mutate, isPending, error } = useMutation({
-    mutationFn: ({ repository, ref, path }: FileOnGitHub) => api.readPlaybook({ source: { repository, ref }, path }),
-  })
-  // Nobody waits for the answer any more after leaving the page.
-  return {
-    isPending,
-    error,
-    fetch: (file: FileOnGitHub, onError?: (error: unknown) => void) =>
-      mutate(file, { onSuccess: ({ content, source, commit, secrets }) => onOpen({ content, source, path: file.path, file: { content, commit, secrets } }), onError }),
-  }
-}
-
-interface RepositoryProps {
-  repository: string
-  /** The path of the playbook in the repository. */
-  file: string
-  onChange: (fields: { repository?: string; file?: string }) => void
-  onOpen: (text: Text) => void
-}
-
-function Repository({ repository, file, onChange, onOpen }: RepositoryProps) {
-  const { fetch, isPending, error } = useFetch(onOpen)
   return (
     <>
-      <form
-        className="flex flex-col gap-5"
-        onSubmit={(event) => {
-          event.preventDefault()
-          fetch({ repository, path: file })
-        }}
-      >
-        <Repositories value={repository} onChange={(repository) => onChange({ repository })} />
-        <Fields>
-          <TextField title="File" required value={file} onChange={(file) => onChange({ file })} placeholder="deploy/release.yml" />
-          <Button word="Open" submit label="Open the playbook" className="self-end justify-self-start" disabled={!repository.trim() || isPending} />
-        </Fields>
-      </form>
-      <GitHubAccess needs={['repositories']} error={error} />
+      <Load from={stored}>{(data) => data.playbook && <PlaybookView key={`${name} ${data.playbook.version}`} data={data} playbook={data.playbook} />}</Load>
+      <Outlet />
     </>
   )
 }
 
-function Existing({ data: { playbook, content, versions } }: { data: GetPlaybookResponse }) {
+/** What the page is for now: the next step on the way from a new text to one that runs. */
+function stepFor({ changed, older, check, newer }: { changed: boolean; older: boolean; check: Playbook['check']; newer: boolean }) {
+  if (changed || older) return 'Save'
+  if (newer) return 'Update'
+  if (!check) return 'Check'
+  return check.inPlace || check.changeCount === 0 ? undefined : 'Run'
+}
+
+/** What somebody should know about the newest version, in a line. */
+function State({ playbook: { check, origin }, newer, time }: { playbook: Playbook; newer?: NewerPlaybook; time: NodeTime }) {
+  if (newer) {
+    return (
+      <Line mark="better">
+        <span className="text-bone-1 font-medium">Newer in the repository.</span>{' '}
+        <span className="text-bone-2">
+          {origin?.commitTime && `This copy is of ${nearDay(origin.commitTime)}. `}
+          {newer.commitTime && `The file changed ${dayInText(newer.commitTime).replace(/^\d/, (day) => `on ${day}`)}.`}
+        </span>
+      </Line>
+    )
+  }
+  if (!check) return <Line mark="none">Not checked yet. Check finds out what it would change, and it runs only after that.</Line>
+  const checked = check.time ? ` Checked ${time.when(check.time)}.` : ''
+  if (check.inPlace || check.changeCount === 0) return <Line mark="good">Everything is in place.{checked}</Line>
+  return <Line mark="look">{`${count(check.changeCount, 'task')} would change something.${checked}`}</Line>
+}
+
+function PlaybookView({ data: { content, versions, newer }, playbook }: { data: GetPlaybookResponse; playbook: Playbook }) {
   const { version: shown = 0 } = useSearch({ from: '/automation/playbook' })
+  const { name, version, source, check, origin } = playbook
   // A text belongs to the version that it was written for.
-  const { draft, change, savedBy } = useDraft(`text of version ${playbook?.version}`, { text: textOf(playbook, content) })
-  const { text } = draft
+  const { draft: { text }, change, savedBy } = useDraft(`text of version ${version}`, { text: textOf(playbook, content) })
+  const [isEdited, setEdited] = useState(false)
   // Whoever has checked a playbook with other values runs it with the same.
-  const { draft: { values }, change: changeValues } = useDraft(`values of version ${playbook?.version}`, { values: {} as Record<string, string> })
+  const [values] = useValuesFor(name, version)
   // Saving makes a new version, also of an older one. This address may stay with the one that it shows.
-  const propose = usePropose({ to: { to: '/automation/playbook', search: { name: playbook?.name } } }, savedBy)
-  const notice = useNotice()
-  const { fetch, isPending } = useFetch((text) => change({ text }))
-  if (!playbook) return null
-  const { name, source } = playbook
-  const newest = versions[0]?.number ?? 0
-  const older = shown !== 0 && shown !== newest
-  // Nodekeep does not know the commit of an old copy, so it can come again with the same text.
-  const changed = text.content !== content || (text.file !== undefined && text.file.commit !== playbook.origin?.commit)
+  const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } }, savedBy)
+  const reading = useReading(useSettled(text.content))
+  const jobs = useJobs().data
+  const apps = useWorkloads().data?.apps ?? []
+  const time = nodeTime(jobs?.timeZone ?? '')
+  const older = shown !== 0 && shown !== versions[0]?.number
+  const changed = text.content !== content
+  const isWritten = !older && (!source || isEdited || changed)
+  const title = nameOfPlaybook(playbook)
+  const step = stepFor({ changed, older, check, newer: newer !== undefined && newer.problem === '' })
+  const kindOf = (word: string): Kind => (word === step ? 'filled' : 'outlined')
+  const start = (change: Change) => propose.mutate(change)
+  const edit = (content: string) => change({ text: { ...text, content } })
   return (
     <Page
-      title={name}
+      title={title}
       path={[...path]}
-      text={playbook.description}
-      about={{ kind: SubjectKind.PLAYBOOK, name: name }}
-      status={!older && <PlaybookState playbook={playbook} />}
+      about={{ kind: SubjectKind.PLAYBOOK, name }}
+      state={older ? <Line mark="look">This is version {shown}. Save it to use it again.</Line> : changed ? <Line mark="none">This is not saved yet.</Line> : <State playbook={playbook} newer={newer} time={time} />}
       actions={
         <>
-          <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
-          {source && <Button word="Update" label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch({ ...source, path: playbook.path }, (error) => notice(messageOf(error)))} />}
-          {!changed && !older && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
-          {!changed && !older && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}
-          <Button word="Save" disabled={(!changed && !older) || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: changed ? { name, ...savedText(text) } : { name, version: shown } })} />
+          {step === 'Save' ? (
+            <>
+              {changed && <Button word="Discard" onClick={() => change({ text: textOf(playbook, content) })} />}
+              {older && <ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}
+              <Button word="Save" disabled={propose.isPending || (changed && reading.data?.problem !== '')} onClick={() => start({ case: 'savePlaybook', value: changed ? { name, ...savedText(text) } : { name, version: shown } })} />
+            </>
+          ) : (
+            <>
+              <Button word="Check" kind={kindOf('Check')} disabled={propose.isPending} onClick={() => start({ case: 'checkPlaybook', value: { name, variables: values } })} />
+              {check && <Button word="Run" kind={kindOf('Run')} disabled={propose.isPending} onClick={() => start({ case: 'runPlaybook', value: { name, variables: values } })} />}
+              {newer && newer.problem === '' && <Button word="Update" label={`Update ${title} from GitHub`} kind={kindOf('Update')} disabled={propose.isPending} onClick={() => start({ case: 'updatePlaybook', value: { name, commit: newer.commit, secrets: newer.newSecrets } })} />}
+            </>
+          )}
+          <Menu label={title}>
+            <ButtonLink word="Add job" label={`Add job: ${title}`} to="/automation/add-job" search={{ playbook: name }} />
+            <ChangeButton word="Remove" subject={title} change={{ case: 'removePlaybook', value: { name } }} then={{ leave: { to: '/automation/playbooks' } }} />
+          </Menu>
         </>
       }
     >
-      {older && <Note mark="look" title={`This is version ${shown}`} action={<ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}>Save it to use it again.</Note>}
-      {!changed && !older && !playbook.check && <Note mark="none" title="See first what it would change">Press Check. Nodekeep runs a playbook only after a check of the same version.</Note>}
-      <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} values={values} onValues={(values) => changeValues({ values })}>
-        <Section title="About">
-          <Facts
-            facts={[
-              ['From', source ? `${source.repository}, ${playbook.path} in ${source.ref}` : 'Written here'],
-              ['Checked', playbook.check?.time ? when(playbook.check.time) : 'Not this version'],
-              ['Last run', <LastRun key="run" run={playbook.lastRun} />],
-              ['Runs with', playbook.jobs.join(', ') || 'No job'],
-            ]}
+      {newer && newer.newSecrets.length > 0 && <Note mark="look" title={`The newer file also reads ${listOf(newer.newSecrets)}`}>Update lets it do that.</Note>}
+      {newer?.problem && <Note mark="look" title="The newer file cannot run here">{newer.problem}</Note>}
+      {!older && origin?.problem && (
+        <Note mark="look" title="Nodekeep does not know whether there is something newer" action={<LookNow />}>
+          {origin.problem}
+        </Note>
+      )}
+      <PlaybookFacts playbook={playbook} jobs={jobs?.jobs ?? []} time={time} />
+      <Halves
+        kind="tool"
+        side={
+          <FileSection
+            playbook={playbook}
+            content={content}
+            text={text}
+            newer={older ? undefined : newer}
+            isWritten={isWritten}
+            onEdit={edit}
+            time={time}
+            onWrite={() => setEdited(true)}
           />
-        </Section>
+        }
+      >
+        <Load from={reading}>{(reading) => <WhatItDoes reading={reading} limited={isOfGitHub(text)} brief={!changed} />}</Load>
+        {playbook.variables.length > 0 && !older && (
+          <Section title="Values" note={Object.keys(values).length > 0 ? 'For the next check and run' : undefined} actions={<ButtonLink word="Change" kind="link" label="Change the values" to="/automation/playbook/values" search={{ name }} resetScroll={false} />}>
+            <Facts
+              facts={playbook.variables.map(({ name, title, value }) => [
+                title,
+                <span key={name} className="type-mono whitespace-pre-wrap">
+                  {values[name] || value || <span className="text-bone-3">none</span>}
+                </span>,
+              ])}
+            />
+          </Section>
+        )}
         {versions.length > 1 && (
           <Section title="Versions">
-            <Rows>
-              {versions.map((version) => (
-                <div key={version.number} className="flex items-center gap-4 py-2">
-                  <span className="min-w-0 flex-1">
-                    {version.number}
-                    <span className="text-bone-3">{`, ${version.createTime ? when(version.createTime) : ''} by ${nameOf(version.actor)}`}</span>
-                  </span>
-                  {version.number !== (shown || newest) && <ButtonLink word="Show" label={`Show version ${version.number}`} to="/automation/playbook" search={{ name, version: version.number }} />}
-                </div>
+            <Rows label="Versions">
+              {versions.map(({ number, createTime, actor }) => (
+                <li key={number} className="flex items-baseline gap-3 py-2">
+                  <span className="type-mono text-bone-3 w-4">{number}</span>
+                  <span className="text-bone-2 min-w-0 flex-1">{`${createTime ? lately(createTime) : ''} by ${nameOf(actor)}`}</span>
+                  {number === version ? <span className="text-bone-3">shown</span> : <ButtonLink word="Show" label={`Show version ${number}`} to="/automation/playbook" search={{ name, version: number }} />}
+                </li>
               ))}
             </Rows>
           </Section>
         )}
-      </Editor>
+      </Halves>
+      <Results name={name} jobs={jobs?.jobs ?? []} apps={apps} time={time} />
     </Page>
   )
 }
 
-interface EditorProps {
-  text: Text
-  onChange: (content: string) => void
-  values?: Record<string, string>
-  onValues?: (values: Record<string, string>) => void
-  children?: React.ReactNode
-}
+/** Looks for a newer file at once. The job does that each hour, for versions of everything. */
+const LookNow = () => <ChangeButton word="Look now" subject="for a newer file" change={{ case: 'runJob', value: { name: 'versions' } }} />
 
-function Editor({ text, onChange, values, onValues, children }: EditorProps) {
-  const { content } = text
-  const reading = useReading(useSettled(content))
+function PlaybookFacts({ playbook, jobs, time }: { playbook: Playbook; jobs: Job[]; time: NodeTime }) {
+  const { name, source, path, origin, template, lastRun, secrets, computesSecrets } = playbook
+  const users = jobs.filter(({ settings }) => settings?.playbook === name)
+  const [user] = users
+  const outcome = lastRun && outcomeOf(lastRun)
   return (
-    <Columns
-      side={
-        <>
-          <Load from={reading}>{(reading) => <Reading reading={reading} limited={isOfGitHub(text)} />}</Load>
-          {values && onValues && reading.data && reading.data.variables.length > 0 && (
-            <Section title="Other values" note="For one check or run">
-              <VariableFields variables={reading.data.variables} values={values} onChange={onValues} />
-            </Section>
-          )}
-          {children}
-        </>
-      }
-    >
-      <div className="max-w-80">
-        <SelectField title="Insert a task" value="" options={snippets} onChange={(snippet) => onChange(`${content.replace(/\s*$/, '')}\n${snippet}`)} />
-      </div>
-      <CodeField label="Playbook" value={content} onChange={onChange} />
-    </Columns>
+    <FactLine
+      label={`About ${nameOfPlaybook(playbook)}`}
+      facts={[
+        source
+          ? { label: 'Source', value: <span className="font-mono text-[13px]">{source.repository}</span>, more: <span className="font-mono">{`${path}, ${source.ref}`}</span>, href: origin?.url }
+          : { label: 'Source', value: template ? 'A template' : 'Written here', more: template || <span className="font-mono">{name}</span> },
+        user
+          ? { label: 'Used by', value: count(users.length, 'job'), more: users.length === 1 ? user.scheduleText : listOf(users.map(({ settings }) => settings?.title ?? '')), link: users.length === 1 ? { to: '/automation/job', search: { name: user.name } } : { to: '/automation' } }
+          : { label: 'Used by', value: 'No job', more: 'It runs when you press Run' },
+        {
+          label: 'Last run',
+          value:
+            lastRun?.startTime && outcome ? (
+              <RunLink id={lastRun.id} className="inline-flex items-baseline gap-2 underline-offset-3 hover:underline">
+                <Mark kind={outcome.mark} />
+                {`${outcome.mark === 'wrong' ? 'Failed ' : ''}${time.when(lastRun.startTime)}`.replace(/^./, (letter) => letter.toUpperCase())}
+              </RunLink>
+            ) : (
+              'Never'
+            ),
+          more: outcome && (outcome.mark === 'wrong' ? outcome.title.replace(/^Failed a?/, 'A') : outcome.title),
+        },
+        { label: 'Reads', value: secrets.length > 0 ? count(secrets.length, 'secret') : computesSecrets ? 'Some secret' : 'No secret', more: secrets.length > 0 && <span className="font-mono">{secrets.join(', ')}</span>, link: secrets.length > 0 ? { to: '/secrets' } : undefined },
+      ]}
+    />
   )
 }
 
-interface ReadingProps {
-  reading: ReadPlaybookResponse
-  /** Whether it gets only the secrets that it names. */
-  limited: boolean
+interface FileSectionProps {
+  playbook: Playbook
+  content: string
+  text: Text
+  newer?: NewerPlaybook
+  /** Whether somebody writes it here now. */
+  isWritten: boolean
+  onEdit: (content: string) => void
+  onWrite: () => void
+  time: NodeTime
 }
 
-function Reading({ reading: { tasks, problem, warnings, secrets, computesSecrets }, limited }: ReadingProps) {
+/** The text of a playbook: to read for a copy from GitHub, and to write for all others. */
+function FileSection({ playbook: { source, path, origin }, content, text, newer, isWritten, onEdit, onWrite, time }: FileSectionProps) {
+  const [isNewer, setNewer] = useState(false)
+  const shown = isNewer && !isWritten ? newer : undefined
+  const lines = shown ? newerLines(shown.lines) : linesOf(content)
+  const length = count(linesOf(content).length, 'line')
+  const dayOfCopy = origin?.commitTime && nearDay(origin.commitTime)
   return (
-    <>
-      {problem && <Note title="This cannot run">{problem}</Note>}
-      {tasks.length > 0 && (
-        <Section title="Order" note={count(tasks.length, 'task')}>
-          <ol className="px-4 py-2">
-            {tasks.map((task, index) => (
-              <li key={index} className="flex items-baseline gap-2 py-2.5">
-                <span className="type-mono text-bone-3 w-5">{index + 1}</span>
-                <span className="min-w-0">
-                  {task.title}
-                  {task.title !== task.module && <span className="type-mono-small text-bone-3 block break-all">{task.module}</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </Section>
+    <Section
+      title="The file"
+      note={source ? 'A copy. Nodekeep gets a newer one when you say so.' : undefined}
+      actions={newer && !isWritten ? <Filters label="Which file" filters={[{ title: 'Copy here' }, { title: 'What is newer' }]} chosen={shown ? 1 : 0} onChoose={(index) => setNewer(index === 1)} /> : undefined}
+    >
+      {isWritten ? (
+        <PlaybookText content={text.content} onChange={onEdit} />
+      ) : (
+        <CodeView
+          title={path || 'playbook.yml'}
+          note={shown ? `In the repository since ${shown.commitTime ? dayInText(shown.commitTime) : 'a while'}, ${count(shown.changeCount, 'line differs', 'lines differ')}` : dayOfCopy ? `The copy of ${dayOfCopy}, ${length}` : length}
+          lines={lines}
+          foot={shown && 'Update gets this file. Until then the jobs run the copy.'}
+          action={
+            <>
+              {source && !shown && <Button word="Change" kind="link" label="Change the copy" onClick={onWrite} />}
+              {origin?.url && (
+                <a href={origin.url} target="_blank" rel="noreferrer" className="link">
+                  Open on GitHub
+                </a>
+              )}
+            </>
+          }
+        />
       )}
-      {(secrets.length > 0 || computesSecrets) && (
-        <Section title="Secrets that it reads">
-          <Rows>
-            {secrets.map((secret) => (
-              <p key={secret} className="type-mono-small py-2.5 break-all">
-                {secret}
-              </p>
-            ))}
-            {computesSecrets && (
-              <Line mark="look" className="py-2.5">
-                {limited ? 'It works out the name of another one while it runs, and does not get that one.' : 'It works out the name of another one while it runs.'}
-              </Line>
-            )}
-          </Rows>
-        </Section>
+      {source && !newer && !isWritten && origin?.lookTime && !origin.problem && (
+        <p className="type-small text-bone-3">
+          {origin.commit ? 'This is the newest one' : 'Somebody has changed the copy here. The file is the same as then'}, as of {time.when(origin.lookTime)}. <LookNow />
+        </p>
       )}
-      {(!problem || warnings.length > 0) && (
-        <Section title="What to know">
-          <Rows>
-            {!problem && (
-              <Line mark="good" className="py-2.5">
-                The playbook can run.
-              </Line>
-            )}
-            <Warnings warnings={warnings} />
-          </Rows>
-        </Section>
-      )}
-    </>
+    </Section>
+  )
+}
+
+const kinds = ['run_playbook', 'check_playbook']
+
+/** How the playbook has ended lately, whoever has started it. */
+function Results({ name, jobs, apps, time }: { name: string; jobs: Job[]; apps: { name: string; title: string }[]; time: NodeTime }) {
+  const history = useHistoryOfPlaybook(name)
+  const startedBy = ({ actor, run }: HistoryEntry) => {
+    if (actor !== scheduler) return nameOf(actor)
+    const settings = jobs.find((job) => job.name === run?.job)?.settings
+    const when = settings?.schedule?.when
+    return when?.case === 'newVersionOf' ? `A new version of ${apps.find((app) => app.name === when.value)?.title ?? when.value}` : `Job ${settings?.title ?? run?.job}`
+  }
+  return (
+    <Section title="Results" note={`The last ${shownRuns} runs and checks`}>
+      <Load from={history} waiting={<RunResults runs={undefined} time={time} startedBy={startedBy} />}>
+        {({ entries }) => <RunResults runs={entries.filter(({ run }) => run && kinds.includes(run.change)).slice(0, shownRuns)} time={time} startedBy={startedBy} />}
+      </Load>
+    </Section>
+  )
+}
+
+/** Other values for the next check and run, next to the page of the playbook. */
+export function PlaybookValues() {
+  const { name = '' } = useSearch({ from: '/automation/playbook/values' })
+  const playbook = usePlaybook(name, 0).data?.playbook
+  const [values, setValues] = useValuesFor(name, playbook?.version ?? 0)
+  const apps = useWorkloads().data?.apps ?? []
+  const leave = useLeave({ to: '/automation/playbook', search: { name } })
+  if (!playbook) return null
+  return (
+    <InPanel title="Values" leave={leave} foot={<Button word="Close" className="ml-auto" onClick={leave} />}>
+      <p className="text-bone-2">They are for the next check and the next run from this page. A job has its own.</p>
+      <VariableFields variables={playbook.variables} values={values} onChange={setValues} apps={apps} />
+    </InPanel>
   )
 }

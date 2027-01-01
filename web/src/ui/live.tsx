@@ -20,7 +20,7 @@ export const RunLink = ({ id, className = 'link', ...link }: RunLinkProps) => <L
 export function LiveLine({ run }: { run: Run }) {
   const at = stepText(run)
   return (
-    <RunLink id={run.id} aria-label={`${doingOf(run)}${at && `, ${at}`}. Show the run`} className="type-sentence text-bone-2 inline-flex min-h-7 items-center gap-2 whitespace-nowrap">
+    <RunLink id={run.id} aria-label={`${doingOf(run)}${at && `, ${at}`}. Show the run`} className="type-sentence text-bone-2 inline-flex items-center gap-2 whitespace-nowrap">
       <Mark kind="running" />
       <span className="text-bone-1 font-medium">{doingOf(run)}</span>
       {at}

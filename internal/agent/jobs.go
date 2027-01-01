@@ -442,9 +442,6 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 				plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: key, After: cmp.Or(map[bool]string{true: "A new value"}[now != ""], "Empty")})
 			}
 		}
-		if wanted.On && !wanted.ByHand {
-			plan.Warnings = append(plan.Warnings, "From now on, the playbook runs without asking anybody, and may change this node.")
-		}
 	}
 	if len(plan.Differences) == 0 {
 		return nil, change.ErrNothing

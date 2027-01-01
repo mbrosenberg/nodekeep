@@ -616,7 +616,7 @@ func (s *service) runPlaybook(ctx context.Context, run *change.Run, name string,
 	case len(changed) == 0:
 		run.SetNothingNew(name + " had nothing to change.")
 	default:
-		run.SetSummary(count + " of " + name + " changed something.")
+		run.SetSummary(count + " changed something.")
 	}
 	return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), result)
 }

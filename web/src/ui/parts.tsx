@@ -55,6 +55,8 @@ export interface PageProps {
   /** The pages above this one. */
   path?: Step[]
   status?: ReactNode
+  /** How it is, in a line of its own below the title. A run that changes it comes before that. */
+  state?: ReactNode
   /** What the page shows. Its header says what a run does with that. */
   about?: About
   actions?: ReactNode
@@ -63,7 +65,7 @@ export interface PageProps {
   children: ReactNode
 }
 
-export function Page({ title, tab, text, name, path, status, about, actions, more, children }: PageProps) {
+export function Page({ title, tab, text, name, path, status, state, about, actions, more, children }: PageProps) {
   const run = useRunAbout(about)
   const line = use(PhoneLine)
   const above = path?.at(-1)
@@ -80,12 +82,18 @@ export function Page({ title, tab, text, name, path, status, about, actions, mor
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <h1 className="type-title text-balance">{title}</h1>
-            {run ? <LiveLine run={run} /> : status}
+            {state === undefined && (run ? <LiveLine run={run} /> : status)}
           </div>
+          {state !== undefined && (
+            <div className="type-sentence text-bone-2 flex min-h-5 flex-wrap items-baseline gap-x-4 gap-y-0.5 max-md:mt-0.5">
+              {run && <LiveLine run={run} />}
+              {state}
+            </div>
+          )}
           {text && <p className="type-sentence text-bone-2 mt-1">{text}</p>}
         </div>
         <LiveContext value={run !== undefined}>
-          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative max-md:w-full' : ''}`}>
+          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative' : ''} ${more || state !== undefined ? 'max-md:w-full' : ''}`}>
             <LostDoings />
             {actions}
             {more && <More label={`More for ${title}`}>{more}</More>}
