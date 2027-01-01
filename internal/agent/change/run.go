@@ -53,6 +53,10 @@ type Run struct {
 	retries *failed
 	// first is the step with which the run begins, or goes on.
 	first int
+	// part is the one of the step in progress that goes on.
+	part int
+	// idle tells that there was nothing to take back.
+	idle bool
 	// complete tells that only extra steps are left. Nothing takes the change back any more.
 	complete bool
 	ctx      context.Context
@@ -82,6 +86,8 @@ type Run struct {
 	childless bool
 	// recorded tells that the store has the run. The mutex of the engine guards it.
 	recorded bool
+	// restored says what works again once a child is taken back, by the ID of that.
+	restored map[string]string
 	// secrets are what children have shown to this run, and redactor hides them.
 	secrets  []string
 	redactor command.Redactor
@@ -110,7 +116,7 @@ func (r *Run) Once(thing string) bool {
 }
 
 // TakeBackChildren takes back what the runs have done that this one has started, the last
-// one first.
+// one first. The run says then what works again.
 func (r *Run) TakeBackChildren(ctx context.Context) error {
 	// One may have begun just now, and is not in the store yet.
 	for _, id := range r.engine.lastChildren(r) {
@@ -121,36 +127,58 @@ func (r *Run) TakeBackChildren(ctx context.Context) error {
 	}
 	children, err := r.engine.store.Children(ctx, r.state.ID)
 	problems := []error{err}
+	var restored []string
 	for _, child := range slices.Backward(children) {
-		problems = append(problems, r.takeBackChild(ctx, child))
+		if !CanUndo(child) {
+			continue
+		}
+		undo, err := r.takeBackChild(ctx, child)
+		problems = append(problems, err)
+		if err == nil {
+			r.mu.Lock()
+			restored = appendNew(restored, cmp.Or(r.restored[child.ID], undo.Summary))
+			r.mu.Unlock()
+		}
 	}
-	return errors.Join(problems...)
+	err = errors.Join(problems...)
+	r.idle = err == nil && len(restored) == 0
+	r.plan.Restored = strings.Join(restored, " ")
+	return err
 }
 
-func (r *Run) takeBackChild(ctx context.Context, child store.Run) error {
-	if !CanUndo(child) {
-		return nil
-	}
+// takeBackChild returns the run that has taken another one back. It is empty if there was nothing
+// left to do.
+func (r *Run) takeBackChild(ctx context.Context, child store.Run) (store.Run, error) {
 	r.Log("Take back: " + child.Title)
 	change := &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: child.ID}}}
 	// Nobody waits for a question, such as whether something still works.
 	undo, err := r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	for errors.Is(err, ErrBusy) { // For example, a backup is in progress.
 		if wait.For(ctx, time.Second) != nil {
-			return err
+			return undo, err
 		}
 		undo, err = r.engine.perform(ctx, Recoverer, change, false, child.ID, true)
 	}
 	if isNothing(err) {
-		return nil
+		return undo, nil
 	}
 	if err != nil {
-		return err
+		return undo, err
 	}
 	if undo, err = r.engine.Wait(ctx, undo.ID); err == nil && undo.Status != store.RunSucceeded {
 		err = errors.New(undo.Summary)
 	}
-	return err
+	return undo, err
+}
+
+// learnRestored keeps what a child says about the time after it is taken back.
+func (r *Run) learnRestored(child, text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.restored == nil {
+		r.restored = map[string]string{}
+	}
+	r.restored[child] = text
 }
 
 // conceal keeps a secret out of all that the run stores from now on.
@@ -399,7 +427,7 @@ func (r *Run) storeLines() {
 func (r *Run) SetSummary(summary string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.state.Summary = r.clean(summary)
+	r.state.Summary, r.state.NothingNew = r.clean(summary), false
 }
 
 // SetNothingNew is SetSummary for a run that has looked for something, and has found nothing new.
@@ -446,9 +474,51 @@ func (r *Run) DropResult() {
 // the way how it was before.
 func (r *Run) SetUndo(undo *nodekeepv1.Change) { r.plan.Undo = undo }
 
+// place returns where a step of the plan, or the first of its parts, is among those of the run.
+func (r *Run) place(index int) int {
+	place := 0
+	for _, step := range r.plan.Steps[:min(index, len(r.plan.Steps))] {
+		place += max(1, len(step.Parts))
+	}
+	return place
+}
+
+// setStep changes the state of a step of the plan. If it has parts, that is the one that goes on.
 func (r *Run) setStep(index int, status string) {
+	place, parts := r.place(index), r.plan.Steps[index].Parts
+	if len(parts) == 0 {
+		r.mark(place, status)
+		return
+	}
+	if status != store.StepUndone {
+		r.mark(place+r.part, status)
+		return
+	}
 	r.update(func(state *store.Run) {
-		step := &state.Steps[index]
+		for i, part := range parts {
+			if step := &state.Steps[place+i]; step.Status == store.StepDone && !part.Lasts {
+				step.Status = store.StepUndone
+			}
+		}
+	})
+}
+
+// Part begins with a part of the step in progress. What came before it is done.
+func (r *Run) Part(index int) {
+	step := slices.IndexFunc(r.plan.Steps, func(step Step) bool { return len(step.Parts) > 0 })
+	if step < 0 || index <= r.part {
+		return
+	}
+	place := r.place(step)
+	r.mark(place+r.part, store.StepDone)
+	r.part = index
+	r.mark(place+index, store.StepRunning)
+}
+
+// mark changes the state of one of the steps that the run shows.
+func (r *Run) mark(place int, status string) {
+	r.update(func(state *store.Run) {
+		step := &state.Steps[place]
 		switch now := r.engine.now(); status {
 		case store.StepRunning:
 			step.Started = now.UTC()
@@ -487,6 +557,9 @@ func (r *Run) perform() {
 	undo, recovery := "", ""
 	if err == nil {
 		undo = r.undo()
+		if r.parent != nil {
+			r.parent.learnRestored(r.state.ID, r.plan.Restored)
+		}
 	} else {
 		status, summary = store.RunFailed, text.Sentence(err.Error())
 		r.DropResult()
@@ -575,7 +648,9 @@ func (r *Run) steps() (int, error) {
 			return i - 1, err
 		}
 		r.setStep(i, store.StepRunning)
-		r.Log(step.Title)
+		if len(step.Parts) == 0 { // Otherwise, each of them says itself what it does.
+			r.Log(step.Title)
+		}
 		if step.Disconnects {
 			select {
 			case <-r.watched:
@@ -680,7 +755,7 @@ func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 			r.update(func(state *store.Run) {
 				state.Steps = append(state.Steps, store.Step{Title: cmp.Or(r.plan.Back, "Go back"), GoesBack: true})
 			})
-			r.setStep(back, store.StepRunning)
+			r.mark(back, store.StepRunning)
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.ctx), cmp.Or(step.UndoTimeout, UndoTimeout))
 		recovery, err := step.recovery(ctx)
@@ -700,15 +775,18 @@ func (r *Run) takeBack(last int) (left *nodekeepv1.Change, err error) {
 			if left == nil && r.engine.about(recovery).Unsafe {
 				left = recovery
 			}
-		} else if i != last || r.State().Steps[i].Status != store.StepFailed {
+		} else if i != last || len(step.Parts) > 0 || r.State().Steps[r.place(i)].Status != store.StepFailed {
 			r.setStep(i, store.StepUndone)
 		}
 	}
-	if len(problems) > 0 {
-		r.setStep(back, store.StepFailed)
-	} else if back >= 0 {
+	switch {
+	case len(problems) > 0:
+		r.mark(back, store.StepFailed)
+	case r.idle:
+		r.update(func(state *store.Run) { state.Steps = state.Steps[:back] })
+	case back >= 0:
 		r.update(func(state *store.Run) { state.Steps[back].Result = r.plan.Restored })
-		r.setStep(back, store.StepDone)
+		r.mark(back, store.StepDone)
 	}
 	return left, errors.Join(problems...)
 }
