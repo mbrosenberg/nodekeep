@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -353,7 +352,7 @@ func (s *service) registerApps() {
 		if err != nil {
 			return nil, err
 		}
-		return plan, s.planOldDatabase(ctx, user, request.GetName(), before, after, plan)
+		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
 	})
 }
 
@@ -940,102 +939,4 @@ func (s *service) freeName(ctx context.Context, name string) error {
 		return fault.Newf("There are containers of another %s already. Take them over, remove them, or choose another name.", name)
 	}
 	return nil
-}
-
-func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	name, data := c.GetRemoveApp().GetName(), c.GetRemoveApp().GetDeleteData()
-	app, _, err := s.loadApp(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	unused := func(ctx context.Context) error {
-		return s.noJob(ctx, func(j job) bool { return j.NewVersionOf == name })
-	}
-	if err := unused(ctx); err != nil {
-		return nil, err
-	}
-	routes, err := s.Platform.RoutesOf(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	plan := &change.Plan{
-		Title: "Remove " + app.Title, Final: true, Replaces: true, Locks: []string{workloadLock(name)},
-		Topics:   []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SECRETS},
-		Downtime: app.Title + " is gone.",
-		Warnings: []string{"Its compose.yaml and its addresses are gone. Its volumes and secrets stay, and an app with the same name uses them again."},
-		Summary:  app.Title + " is removed.",
-	}
-	if data {
-		plan.Warnings = []string{"All data and secrets of " + app.Title + " are deleted. Only a backup can bring them back."}
-		if file, err := apps.Parse(app.Compose); err == nil {
-			if external := file.ExternalVolumes(); len(external) > 0 {
-				plan.Warnings = []string{
-					"The secrets of " + app.Title + " and the volumes that it has made are deleted. Only a backup can bring them back.",
-					"These volumes are older than the app, and stay: " + strings.Join(external, ", ") + ". Remove them under Docker.",
-				}
-			}
-		}
-	}
-	if len(routes) > 0 {
-		plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
-	}
-	for _, route := range routes {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remove " + route.Host, Do: func(ctx context.Context, _ *change.Run) error {
-			return store.Remove(ctx, s.Store, user.Actor(), platform.KindRoute, route.Host)
-		}})
-	}
-	if signOn, _, err := s.Platform.SignOn(ctx, name); err != nil {
-		return nil, err
-	} else if signOn != nil {
-		plan.Steps = append(plan.Steps, change.Step{Title: "End its single sign-on", Do: func(ctx context.Context, _ *change.Run) error {
-			values, err := s.Apps.Values(ctx, name)
-			if err != nil {
-				return err
-			}
-			return s.saveSignOn(ctx, user, name, nil, platform.WithoutSignOn(values))
-		}})
-	}
-	if sends, _, err := s.Platform.Email(ctx, name); err != nil {
-		return nil, err
-	} else if sends != nil {
-		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SETTINGS)
-		plan.Steps = append(plan.Steps, change.Step{Title: "Turn off its emails", Do: func(ctx context.Context, _ *change.Run) error {
-			values, err := s.Apps.Values(ctx, name)
-			if err != nil {
-				return err
-			}
-			delete(values, platform.EmailPassword)
-			return errors.Join(s.saveEmail(ctx, user, name, nil), s.replaceAppSecrets(ctx, name, values))
-		}})
-	}
-	plan.Steps = append(plan.Steps, s.refreshStep(), change.Step{Title: "Remove the containers", Do: func(ctx context.Context, run *change.Run) error {
-		if err := s.Apps.Remove(ctx, name, data, run.Log); err != nil || !data {
-			return err
-		}
-		return s.deleteMoved(ctx, user.Actor(), name, run)
-	}}, change.Step{Title: "End its access to OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
-		if data {
-			if err := s.Platform.Vault.Delete(ctx, vault.App(name)); err != nil {
-				return err
-			}
-		}
-		return s.Platform.EndAccess(ctx, user.Actor(), name)
-	}}, change.Step{Title: "Forget what it has sent and connects to", Do: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(s.forgetOutgoing(ctx, user, name), s.Store.ForgetEmails(ctx, name))
-	}}, change.Step{Title: "Remove the app from the list", Do: func(ctx context.Context, _ *change.Run) error {
-		if data {
-			if err := errors.Join(s.Backups.Forget(ctx, user.Actor(), name), s.forgetDatabases(ctx, name)); err != nil {
-				return err
-			}
-		}
-		return store.Remove(ctx, s.Store, user.Actor(), platform.KindApp, name)
-	}})
-	plan.Expect(func(ctx context.Context) error {
-		now, err := s.Platform.RoutesOf(ctx, name)
-		if err == nil && !reflect.DeepEqual(now, routes) {
-			err = errNetworkChanged
-		}
-		return errors.Join(err, unused(ctx))
-	})
-	return plan, nil
 }

@@ -34,7 +34,7 @@ func (s *service) registerServices() {
 	s.Changes.HandleRepair("restore_service", s.planRestoreService, func(c *nodekeepv1.Change) change.Scope {
 		// Nobody waits for it, because the rest of the node works. But it must not be forgotten: the
 		// packages may be half there.
-		return change.Scope{Locks: []string{"kept/" + c.GetRestoreService().GetKeptId()}, Unsafe: true}
+		return change.Scope{Locks: []string{keptLock(c.GetRestoreService().GetKeptId())}, Unsafe: true}
 	})
 }
 
@@ -71,10 +71,22 @@ func (s *service) aroundServices(ctx context.Context) (daemons.Around, error) {
 		around.Containers = append(around.Containers, daemons.Container{Title: title, Folders: slices.Concat(container.Folders, container.ReadFolders)})
 	}
 	for _, volume := range volumes {
-		if volume.Remote {
+		if volume.Remote() {
 			around.RemoteVolumes = append(around.RemoteVolumes, volume.Name)
 		}
 	}
+	aside, err := s.kept(ctx)
+	if err != nil {
+		return around, err
+	}
+	for _, thing := range aside { // An undo makes its volumes again.
+		for _, volume := range thing.Volumes {
+			if volume.Remote {
+				around.RemoteVolumes = append(around.RemoteVolumes, volume.Name+", which can still come back")
+			}
+		}
+	}
+	slices.Sort(around.RemoteVolumes)
 	playbooks, err := s.Store.Documents(ctx, kindPlaybook)
 	if err != nil {
 		return around, err
@@ -139,6 +151,15 @@ func (s *service) ListServices(ctx context.Context, _ *connect.Request[nodekeepv
 		response.Removed = append(response.Removed, entry)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// serviceKeptUntil returns until when a removed service can come back, or nil.
+func (s *service) serviceKeptUntil(id string) *timestamppb.Timestamp {
+	kept, err := daemons.Load(filepath.Join(s.copies(), id))
+	if err != nil || kept.Back || !kept.Begun {
+		return nil
+	}
+	return timestamppb.New(kept.At.Add(copyLifetime))
 }
 
 func serviceToProto(daemon daemons.Daemon, state firewallState, report scan.Report) *nodekeepv1.NodeService {

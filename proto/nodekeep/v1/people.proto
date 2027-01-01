@@ -34,6 +34,11 @@ message Person {
   repeated Passkey passkeys = 7;
   // Those that are signed in, and those that nobody knows yet. The last sign-in comes first.
   repeated Device devices = 8;
+  // Until when Nodekeep keeps somebody who was removed, and what RestoreKept and RemoveKept need. Both
+  // are empty for everyone else. Whoever was removed cannot sign in, and all other changes refuse
+  // them.
+  google.protobuf.Timestamp kept_until = 9;
+  string kept_id = 10;
 }
 
 message Passkey {
@@ -91,7 +96,8 @@ message SavePerson {
   Person person = 1;
 }
 
-// RemovePerson removes somebody with their passkeys.
+// RemovePerson removes somebody with their passkeys. For 7 days, their account stays without a name
+// and without any right, so that apps know them again after an undo.
 message RemovePerson {
   string id = 1;
 }
@@ -102,6 +108,7 @@ message MakePasskeyLink {
   string person = 1;
 }
 
+// RemovePasskey removes a passkey for good: only the device itself can make it again.
 message RemovePasskey {
   string person_id = 1;
   string passkey_id = 2;
@@ -132,6 +139,7 @@ message AddGroup {
   string title = 1;
 }
 
+// RemoveGroup removes a group, and keeps for 7 days who was in it.
 message RemoveGroup {
   string name = 1;
 }

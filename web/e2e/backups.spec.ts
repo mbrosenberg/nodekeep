@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -31,9 +31,8 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await expect(page.getByRole('row', { name: /^Photos/ })).toHaveCount(2)
 
   await page.goto('/apps/photos-restored/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: /^Remove Photos/ }).click()
-  await agree(page, /^Remove Photos/)
   await ended(page, /^Remove Photos/)
 })
 

@@ -6,9 +6,12 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -22,6 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 	"github.com/mbrosenberg/nodekeep/test/stack"
 	"github.com/mbrosenberg/nodekeep/web"
@@ -50,7 +54,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -105,6 +109,29 @@ func removeService(ctx context.Context, running *stack.Stack, copies string) err
 	service := list[slices.IndexFunc(list, func(d daemons.Daemon) bool { return d.Name == "ModemManager" })]
 	dir, log := filepath.Join(copies, change.NewID()), func(string) {}
 	return errors.Join(node.Keep(ctx, dir, service, log), node.Remove(ctx, dir, log))
+}
+
+// addRemoved removes a file and a group, which can come back for a few more days.
+func addRemoved(ctx context.Context, running *stack.Stack) error {
+	const file = "trailer.mkv"
+	now := time.Now()
+	removed := func(kind nodekeepv1.KeptKind, title string, ago time.Duration, rest map[string]any) map[string]any {
+		maps.Copy(rest, map[string]any{"kind": kind, "title": title, "actor": "Alex Example", "at": now.Add(-ago), "until": now.Add(7*24*time.Hour - ago), "counted": true})
+		return rest
+	}
+	sum := sha256.Sum256([]byte(file))
+	waits := filepath.Join("srv", "nodekeep-volumes", ".removed", "example-file")
+	at := filepath.Join(running.Host.Root, waits)
+	return errors.Join(
+		os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, hex.EncodeToString(sum[:16])), make([]byte, 3<<20), 0o600),
+		running.Store.SaveFact(ctx, "kept", "example-file", removed(nodekeepv1.KeptKind_KEPT_KIND_FILES, file, 26*time.Hour, map[string]any{
+			"place": "System/library/films", "size": 3 << 20,
+			"files": map[string]any{"from": map[string]any{"folder": "/srv", "path": "library/films"}, "names": []string{file}, "folder": "/srv/library/films", "top": "/srv", "to": "/" + waits},
+		})),
+		running.Store.SaveFact(ctx, "kept", "example-group", removed(nodekeepv1.KeptKind_KEPT_KIND_GROUP, "Neighbors", 50*time.Hour, map[string]any{
+			"key": "neighbors", "group": map[string]any{"name": "neighbors", "title": "Neighbors"},
+		})),
+	)
 }
 
 // addSudoer lets somebody use sudo without a password, which only the user can take back.

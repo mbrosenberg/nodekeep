@@ -124,7 +124,7 @@ func TestActivityOfAnOpenPage(t *testing.T) {
 	// news returns what the page hears, by the ID of the run.
 	news := func(page *activity) map[string]*nodekeepv1.Run {
 		t.Helper()
-		runs, err := page.next()
+		runs, err := page.next(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,7 +196,7 @@ func TestActivityOfAnOpenPage(t *testing.T) {
 
 	// It has slept for so long that nobody knows any more what has become of a run.
 	page.known["lost"] = &nodekeepv1.Run{Id: "lost", Status: nodekeepv1.RunStatus_RUN_STATUS_RUNNING}
-	if runs, err := page.next(); !errors.Is(err, errBehind) {
+	if runs, err := page.next(t.Context()); !errors.Is(err, errBehind) {
 		t.Errorf("next() = %v, %v", runs, err)
 	}
 }

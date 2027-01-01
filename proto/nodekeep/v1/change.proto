@@ -13,6 +13,7 @@ import "nodekeep/v1/file.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/job.proto";
+import "nodekeep/v1/kept.proto";
 import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
@@ -135,6 +136,8 @@ message Change {
     TestAppEmail test_app_email = 103;
     RemoveService remove_service = 104;
     RestoreService restore_service = 105;
+    RestoreKept restore_kept = 106;
+    RemoveKept remove_kept = 107;
   }
 }
 
@@ -257,6 +260,9 @@ message Run {
   bool can_cancel = 20;
   // What is different after the run, such as the version of an app. Empty if nobody knows.
   repeated Difference differences = 21;
+  // Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
+  // if nothing is kept, or not any more.
+  google.protobuf.Timestamp kept_until = 22;
 }
 
 // RunSubject is one thing that a run is about, so that its page finds the run.

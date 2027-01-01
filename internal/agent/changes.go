@@ -92,7 +92,7 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 			return err
 		}
 		sent += len(lines)
-		response := &nodekeepv1.StreamRunResponse{Run: s.liveRun(run, running)}
+		response := &nodekeepv1.StreamRunResponse{Run: s.liveRun(ctx, run, running)}
 		_, missing := s.Changes.Result(callerFrom(ctx).User, id)
 		response.Run.HasResult = missing == nil
 		if _, err := store.Fact[recorded](ctx, s.Store, factRecorded, id); err == nil {
@@ -135,7 +135,7 @@ func (s *service) WatchEvents(ctx context.Context, _ *connect.Request[nodekeepv1
 	for {
 		// The topics come first: what changes after this line wakes the loop again.
 		topics := listener.Take()
-		news, err := runs.next()
+		news, err := runs.next(ctx)
 		if err != nil {
 			return err
 		}
@@ -207,6 +207,7 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 		}
 		if run, ok := runs[entry.RunID]; ok {
 			item.Run = runToProto(run)
+			item.Run.KeptUntil = s.keptUntil(ctx, run)
 		}
 		response.Entries = append(response.Entries, item)
 	}

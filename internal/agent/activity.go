@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -162,9 +163,9 @@ func differencesToProto(differences []store.Difference) []*nodekeepv1.Difference
 
 // liveRun is runToProto with what only the agent knows that performs the run, or has performed it.
 // running is nil after the end.
-func (s *service) liveRun(run store.Run, running *change.Run) *nodekeepv1.Run {
+func (s *service) liveRun(ctx context.Context, run store.Run, running *change.Run) *nodekeepv1.Run {
 	view := runToProto(run)
-	view.CanRetry = s.Changes.CanRetry(run.ID)
+	view.CanRetry, view.KeptUntil = s.Changes.CanRetry(run.ID), s.keptUntil(ctx, run)
 	if running == nil {
 		return view
 	}
@@ -183,7 +184,7 @@ type activity struct {
 }
 
 // next returns the runs that are new to the watcher, or different. The first time, these are all.
-func (a *activity) next() ([]*nodekeepv1.Run, error) {
+func (a *activity) next(ctx context.Context) ([]*nodekeepv1.Run, error) {
 	if a.known == nil {
 		a.known = map[string]*nodekeepv1.Run{}
 	}
@@ -201,7 +202,7 @@ func (a *activity) next() ([]*nodekeepv1.Run, error) {
 			continue // It has its result, but still keeps others from the same thing.
 		}
 		if !item.Late || a.known[item.ID] != nil {
-			add(a.liveRun(item.Run, item.Running))
+			add(a.liveRun(ctx, item.Run, item.Running))
 		}
 	}
 	for id, before := range a.known {

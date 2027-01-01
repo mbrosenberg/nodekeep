@@ -707,8 +707,9 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 	jobs.Go(func() { own, ownErr = s.ownSize(ctx) })
 	use, err := s.usage(ctx)
 	old, oldErr := s.oldAlone(ctx)
+	kept, keptErr := s.keptOnSystem(ctx)
 	jobs.Wait()
-	if err := errors.Join(err, diskErr, imageErr, ownErr, oldErr); err != nil {
+	if err := errors.Join(err, diskErr, imageErr, ownErr, oldErr, keptErr); err != nil {
 		return nil, err
 	}
 	response.OldData = old
@@ -719,6 +720,7 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 		{Title: "Images of the containers", SizeBytes: images},
 		{Title: "Nodekeep and its services", SizeBytes: own},
 		{Title: "Log of the node", SizeBytes: use.log},
+		{Title: "Removed, and kept for 7 days", SizeBytes: kept},
 	} {
 		if item.GetSizeBytes() > 0 {
 			response.Uses = append(response.Uses, item)
@@ -782,9 +784,9 @@ func (s *service) rests(use storageUse) []rest {
 	}, func(r rest) bool { return r.size == 0 })...)
 }
 
-func (s *service) planCleanUp(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planCleanUp(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	if key := c.GetCleanUp().GetOldData(); key != "" {
-		return s.planRemoveOld(ctx, key)
+		return s.planRemoveOld(ctx, user, key)
 	}
 	use, err := s.usage(ctx)
 	if err != nil {

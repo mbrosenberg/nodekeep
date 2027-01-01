@@ -296,7 +296,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
                       data-buttons={column.title === '' || undefined}
-                      className={`text-left font-normal md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left font-normal max-md:empty:hidden md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>

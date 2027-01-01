@@ -3385,7 +3385,7 @@ type CleanUp struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Leaves everything but the images as it is.
 	OnlyImages bool `protobuf:"varint,1,opt,name=only_images,json=onlyImages,proto3" json:"only_images,omitempty"`
-	// The key of an OldData. Leaves everything else as it is.
+	// The key of an OldData, which is then kept for 7 days. Leaves everything else as it is.
 	OldData       string `protobuf:"bytes,2,opt,name=old_data,json=oldData,proto3" json:"old_data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3531,6 +3531,7 @@ func (*UseDisk_Erase) isUseDisk_Content() {}
 
 func (*UseDisk_Keep) isUseDisk_Content() {}
 
+// EraseDisk deletes everything on a disk. Nobody can take that back.
 type EraseDisk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// From Disk.id.

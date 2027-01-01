@@ -431,7 +431,8 @@ func (x *GetVolumeSizesResponse) GetSizes() map[string]uint64 {
 	return nil
 }
 
-// RemoveImage removes an image that no container uses.
+// RemoveImage removes an image that no container uses. It is not kept: that would free no space, and
+// the registry still has it.
 type RemoveImage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -476,7 +477,8 @@ func (x *RemoveImage) GetId() string {
 	return ""
 }
 
-// RemoveVolume deletes a volume with its data.
+// RemoveVolume removes a volume, and keeps its data for 7 days. A volume of another driver than the one
+// of Docker itself is deleted for good.
 type RemoveVolume struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -521,7 +523,8 @@ func (x *RemoveVolume) GetName() string {
 	return ""
 }
 
-// RemoveContainer removes a container that Nodekeep does not manage.
+// RemoveContainer removes a container that Nodekeep does not manage. Its volumes stay, but nothing
+// brings back the container itself.
 type RemoveContainer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`

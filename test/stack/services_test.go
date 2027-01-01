@@ -124,6 +124,9 @@ func TestRemoveService(t *testing.T) {
 	if !run.GetCanUndo() || s.Host.Package("samba") != "" || s.Host.Package("samba-libs") != "" || s.Host.Package("libpopt0") == "" {
 		t.Errorf("run = %v", run)
 	}
+	if until := run.GetKeptUntil(); until == nil || until.AsTime().Before(time.Now().Add(29*24*time.Hour)) {
+		t.Errorf("the service stays until %v", until)
+	}
 	about := []string{"SERVICE smbd", "NODE"}
 	if got := aboutOf(run); !slices.Equal(got, about) {
 		t.Errorf("subjects = %q", got)
@@ -342,6 +345,30 @@ func TestRestoreServiceOffline(t *testing.T) {
 			t.Errorf("samba-libs = %s", s.Host.Package("samba-libs"))
 		}
 	})
+}
+
+// TestServiceOfRemovedVolume has a volume on another computer. As long as it can come back, something
+// needs NFS.
+func TestServiceOfRemovedVolume(t *testing.T) {
+	s, b := admin(t)
+	if err := s.Engine.CreateVolume("films"); err != nil {
+		t.Fatal(err)
+	}
+	s.Engine.Bind("films", ":/films")
+	needs := func(want ...string) {
+		t.Helper()
+		if item := b.service("rpcbind"); !slices.Equal(item.GetNeededBy(), want) || (item.GetRemoval() != nil) != (len(want) == 0) {
+			t.Errorf("rpcbind = %v", item)
+		}
+	}
+	needs("The volume films")
+	run := b.must(removeVolume("films"))
+	needs("The volume films, which can still come back")
+	b.undo(run)
+	needs("The volume films")
+	b.must(removeVolume("films"))
+	b.must(removeKept(b.onlyKept().GetId()))
+	needs()
 }
 
 // TestLearnServices asks apt ahead, so that nobody waits for it.

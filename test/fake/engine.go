@@ -168,8 +168,10 @@ type Engine struct {
 	awaited  string
 	// lost reports whether a folder is on a missing disk. devices are what volumes show, by their
 	// name.
-	lost       func(folder string) bool
-	devices    map[string]string
+	lost    func(folder string) bool
+	devices map[string]string
+	// labels are those of the volumes that a program has created with some, by their name.
+	labels     map[string]map[string]string
 	mu         sync.Mutex
 	Containers []*Container
 	// Images are the names of images that no container has to use.
@@ -232,7 +234,7 @@ func NewEngine(volumes string) *Engine {
 		c.start()
 		return c
 	}
-	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, execs: map[string]program{}, databases: databases{rows: map[string]int{}, refusals: map[string]string{}, bytes: 640 << 20}, failures: map[string]Failure{
+	e := &Engine{networks: map[string]bool{"nodekeep": false, "nodekeep-secrets": true, "photos-web": false, "recipes-web": false}, drivers: map[string]string{}, devices: map[string]string{}, labels: map[string]map[string]string{}, execs: map[string]program{}, databases: databases{rows: map[string]int{}, refusals: map[string]string{}, bytes: 640 << 20}, failures: map[string]Failure{
 		"ghcr.io/example/photos:2.6.0": {
 			Needs: "PHOTOS_SECRET_KEY",
 			Says:  []string{"photos 2.6.0 starts", "database: connected to photos-db:5432", "database: 3 changes applied", "error: environment variable PHOTOS_SECRET_KEY is missing", "    at loadConfig (/app/config.js:41)"},
@@ -353,7 +355,8 @@ func (e *Engine) Attach(container, volume string) {
 	c.Volumes = append(c.Volumes, volume)
 }
 
-// Bind lets a volume show a folder of the node, as its option "device" does.
+// Bind lets a volume show a folder of the node, as its option "device" does. With one such as ":/films", the
+// folder is on another computer.
 func (e *Engine) Bind(volume, device string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -388,6 +391,13 @@ func (e *Engine) ensure(volume, device string) error {
 		e.devices[volume] = device
 	}
 	return os.MkdirAll(e.Folder(volume), 0o750)
+}
+
+// CreateVolume does what somebody does with "docker volume create".
+func (e *Engine) CreateVolume(name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.ensure(name, "")
 }
 
 func (e *Engine) find(name string) *Container {
@@ -522,6 +532,7 @@ func (e *Engine) down(project string, volumes bool, log func(string)) {
 		if projectOf(entry.Name()) == project {
 			_ = os.RemoveAll(filepath.Join(e.Volumes, entry.Name()))
 			delete(e.devices, entry.Name())
+			delete(e.labels, entry.Name())
 		}
 	}
 }
@@ -731,24 +742,33 @@ func projectOf(volume string) string {
 func (e *Engine) describe(volume string) map[string]any {
 	options := map[string]string{}
 	if device := e.devices[volume]; device != "" {
-		options = map[string]string{"type": "none", "o": "bind", "device": device}
+		if options = map[string]string{"type": "none", "o": "bind", "device": device}; strings.HasPrefix(device, ":") {
+			options = map[string]string{"type": "nfs", "o": "addr=192.0.2.10", "device": device}
+		}
+	}
+	labels := e.labels[volume]
+	if labels == nil {
+		labels = map[string]string{"com.docker.compose.project": projectOf(volume)}
 	}
 	return map[string]any{
 		"Options": options,
 		"Name":    volume, "Driver": "local", "Mountpoint": e.Folder(volume), "CreatedAt": time.Unix(1790000000, 0),
-		"Labels": map[string]string{"com.docker.compose.project": projectOf(volume)},
+		"Labels": labels,
 	}
 }
 
 func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 	if name == "create" {
 		var body struct {
-			Name       string
-			DriverOpts map[string]string
+			Name               string
+			DriverOpts, Labels map[string]string
 		}
 		err := json.NewDecoder(r.Body).Decode(&body)
 		if err == nil {
-			err = e.ensure(body.Name, body.DriverOpts["device"])
+			_, exists := e.labels[body.Name]
+			if err = e.ensure(body.Name, body.DriverOpts["device"]); err == nil && !exists && len(body.Labels) > 0 {
+				e.labels[body.Name] = body.Labels
+			}
 		}
 		if err != nil {
 			respond(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
@@ -779,6 +799,7 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 		}
 		_ = os.RemoveAll(filepath.Join(e.Volumes, entries[i].Name()))
 		delete(e.devices, name)
+		delete(e.labels, name)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

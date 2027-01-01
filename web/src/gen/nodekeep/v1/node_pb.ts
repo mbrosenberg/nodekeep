@@ -1664,7 +1664,7 @@ export type CleanUp = Message<"nodekeep.v1.CleanUp"> & {
   onlyImages: boolean;
 
   /**
-   * The key of an OldData. Leaves everything else as it is.
+   * The key of an OldData, which is then kept for 7 days. Leaves everything else as it is.
    *
    * @generated from field: string old_data = 2;
    */
@@ -1723,6 +1723,8 @@ export const UseDiskSchema: GenMessage<UseDisk> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_node, 46);
 
 /**
+ * EraseDisk deletes everything on a disk. Nobody can take that back.
+ *
  * @generated from message nodekeep.v1.EraseDisk
  */
 export type EraseDisk = Message<"nodekeep.v1.EraseDisk"> & {

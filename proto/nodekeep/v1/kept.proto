@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/file.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message ListKeptRequest {}
+
+message ListKeptResponse {
+  // The newest first.
+  repeated Kept kept = 1;
+}
+
+// Kept is something that somebody has removed, and that Nodekeep has set aside for 7 days. Its name
+// is free at once. Files stay on their disk, where they still take space, and secrets stay in
+// OpenBao. Backups leave out the files.
+//
+// These changes set aside what they remove: RemoveVolume, RemoveApp, RemoveFiles, ChangeFile for
+// files above 100 MB, RemoveSecret, RemovePerson, RemoveGroup, SetBackupTarget without a target, and
+// CleanUp for one OldData. The run of each has Run.kept_until, and UndoRun brings everything back.
+//
+// Some changes set data aside that they only replace: an upload the older file, RestoreApp what a
+// removed app has left behind, and the undo of UpgradeDatabase the newer data. Such an item has no
+// run, and only RestoreKept brings it back.
+//
+// A removed service of the node is not among these things. It stays for 30 days, see RemoveService.
+//
+// All other changes that remove something either have an exact undo without a time, or the plan is
+// final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
+// come back either, because the registry still has them.
+message Kept {
+  // For RestoreKept and RemoveKept.
+  string id = 1;
+  KeptKind kind = 2;
+  // What it was called, such as "photos_data", "Photos", "holiday.mkv", or "3 files and folders".
+  string title = 3;
+  // Where it was, such as "Archive/films", or the app of a volume or a secret. It can be empty.
+  string place = 4;
+  // Who has removed it, and when.
+  string actor = 5;
+  google.protobuf.Timestamp remove_time = 6;
+  // When it is gone for good.
+  google.protobuf.Timestamp end_time = 7;
+  // How much space it takes. Absent if it takes none, or as long as nobody has counted.
+  optional uint64 size_bytes = 8;
+  // The names of the disks that it is on, such as "System" or "Media". Empty if it has no files.
+  repeated string disks = 9;
+  // The run that has removed it. Empty for what was only replaced.
+  string run_id = 10;
+  // What the contract knew it by: the name of the volume, the app, or the group, the path of the
+  // secret, or the ID of the person. Empty for all others.
+  string key = 11;
+  // The folder in which the files were, and their names. Only files have them.
+  FilePath folder = 12;
+  repeated string names = 13;
+  // Why it cannot come back right now, such as because its disk is missing or its name is taken.
+  // Empty if it can.
+  string blocked = 14;
+}
+
+enum KeptKind {
+  KEPT_KIND_UNSPECIFIED = 0;
+  KEPT_KIND_VOLUME = 1;
+  // An app with its addresses and settings, and its data if that was removed too.
+  KEPT_KIND_APP = 2;
+  KEPT_KIND_FILES = 3;
+  KEPT_KIND_SECRET = 4;
+  KEPT_KIND_PERSON = 5;
+  KEPT_KIND_GROUP = 6;
+  KEPT_KIND_BACKUP_PLACE = 7;
+  // A copy that a move of data has left behind.
+  KEPT_KIND_OLD_DATA = 8;
+}
+
+// RestoreKept brings something back that was removed. If something else has its name by now, it is
+// refused, and stays set aside. UndoRun for the run that has removed it does the same.
+message RestoreKept {
+  // From Kept.
+  string id = 1;
+}
+
+// RemoveKept deletes something for good that was removed, for example because its disk is full.
+// Nothing can take that back. The plan is not final, because removing it was the first step. Of a
+// secret, the older versions of its path that have the value go too, with the other values in them.
+message RemoveKept {
+  // From Kept.
+  string id = 1;
+}

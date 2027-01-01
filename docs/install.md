@@ -215,7 +215,7 @@ If the node cannot mount a disk although it is connected, its file system is dam
 
 **To replace a disk** that is gone for good, connect a new one, choose `Use disk`, and give it the name of the missing one. The apps stay stopped, so that none of them takes its files for deleted. Restore their backups. If you have copied the files to the new disk yourself, start the apps instead. If Nodekeep still has [an old copy](#move-data-to-another-disk) of the data of an app, the list offers `Go back` as well.
 
-`Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it. Remove a disk before you disconnect it.
+`Remove` takes a disk out of use, once no app and no backup needs it. Until then, the list offers `Move data`. Its files stay on it, also what Nodekeep keeps there after you have removed it from an app. Remove a disk before you disconnect it.
 
 If a USB disk does not appear at all, look under **Security → Hardening** for `No USB disks`. This rule keeps them out.
 
@@ -231,7 +231,7 @@ All volumes of an app move, and the folders below `/srv` that only this app uses
 4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
 5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place, with what they have written meanwhile.
 
-The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier. Neither of them touches a copy that can be the only one, for example because the disk with the data is missing. Under **Old data of apps**, the page Storage lists what never goes by itself, each with the reason and with `Remove`.
+The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier. Neither of them touches a copy that can be the only one, for example because the disk with the data is missing. Under **Old data of apps**, the page Storage lists what never goes by itself, each with the reason and with `Remove`. Below that are the things that you have removed in the last 7 days, with `Undo` and `Remove now`.
 
 **`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied.
 

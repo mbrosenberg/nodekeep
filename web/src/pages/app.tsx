@@ -279,7 +279,7 @@ function RemoveApp({ app }: { app: App }) {
     <Section title="Remove the app">
       <div data-rows className="flex flex-wrap items-center gap-x-6 gap-y-2 py-1.5">
         <div className="flex-1 basis-72">
-          <Toggle title="Delete its data and secrets too" text="Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
+          <Toggle title="Remove its data and secrets too" text="Nodekeep keeps them for 7 days, then they are gone. Otherwise they stay, and an app with the same name uses them again." checked={data} onChange={setData} />
         </div>
         <ChangeButton word="Remove" subject={app.title} change={{ case: 'removeApp', value: { name: app.name, deleteData: data } }} then={{ to: { to: '/apps' } }} />
       </div>

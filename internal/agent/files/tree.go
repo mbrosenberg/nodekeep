@@ -304,6 +304,31 @@ func (p Place) Move(ctx context.Context, name string, to Place, target string, o
 	return given, errors.Join(err, into.Sync(), from.Sync())
 }
 
+// Link gives a file a second name in another folder on the same file system. If that does not know such
+// names, the file moves there.
+func (p Place) Link(name string, to Place, target string) error {
+	from, base, err := p.parent(name)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	into, wanted, err := to.parent(target)
+	if err != nil {
+		return err
+	}
+	defer into.Close()
+	file, _, err := regular(from, base, unix.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	err = unix.Linkat(int(from.Fd()), base, int(into.Fd()), wanted, 0)
+	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EMLINK) {
+		return explain(rename(from, base, into, wanted))
+	}
+	return explain(errors.Join(failed("link", wanted, err), into.Sync()))
+}
+
 // rename never replaces anything. Some file systems cannot promise that, so it looks before then.
 func rename(from *os.File, name string, to *os.File, target string) error {
 	err := unix.Renameat2(int(from.Fd()), name, int(to.Fd()), target, unix.RENAME_NOREPLACE)
