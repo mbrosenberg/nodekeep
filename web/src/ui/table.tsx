@@ -389,7 +389,8 @@ function Detail({ open, span, indent, children }: { open: boolean; span: number;
     <tr className="@max-[640px]:block">
       <td colSpan={span} className="bg-ground-2 border-rule-2 border-b shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)] @max-[640px]:block">
         <div onTransitionEnd={({ target, currentTarget }) => target === currentTarget && !open && setThere(false)} className={`grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'grid-rows-[1fr] starting:grid-rows-[0fr]' : 'grid-rows-[0fr]'}`}>
-          <div className="border-rule-1 min-h-0 overflow-hidden border-t" inert={!open}>
+          {/* Nothing can scroll it while it opens, so that what is in it stays where somebody clicks. */}
+          <div className="border-rule-1 min-h-0 overflow-clip border-t" inert={!open}>
             <div className="flex flex-col gap-5 pr-6 pb-6 [--label:120px] @max-[640px]:pr-0" style={{ paddingLeft: indent }}>{children()}</div>
           </div>
         </div>
