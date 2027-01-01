@@ -96,11 +96,11 @@ func (c *Client) Versions(ctx context.Context, path string) ([]Version, error) {
 	}
 	var versions []Version
 	for number, version := range data.Versions {
-		n, err := strconv.Atoi(number)
+		n, err := strconv.ParseInt(number, 10, 32) // The contract has no room for more.
 		if err != nil {
 			return nil, ErrAnswer
 		}
-		versions = append(versions, Version{Number: n, Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
+		versions = append(versions, Version{Number: int(n), Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
 	}
 	slices.SortFunc(versions, func(a, b Version) int { return b.Number - a.Number })
 	return versions, nil
