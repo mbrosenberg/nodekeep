@@ -4,6 +4,8 @@ package homenet
 import (
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -130,6 +132,35 @@ var ofDocker = regexp.MustCompile(`^(docker.*|br-[0-9a-f]{12}|veth.*)$`)
 // own.
 func Local(bridges []string) []netip.Prefix {
 	return networksOf(func(device string) bool { return ofDocker.MatchString(device) || slices.Contains(bridges, device) })
+}
+
+// Around returns the network in which the node has an address, or an invalid one.
+func Around(address string, local []netip.Prefix) netip.Prefix {
+	for _, network := range local {
+		if network.Addr().String() == address {
+			return network.Masked()
+		}
+	}
+	return netip.Prefix{}
+}
+
+// Neighbours returns how many devices of a network the node has spoken to lately. root is in front of
+// the file of the kernel, and empty except in tests. Nothing is there for IPv6.
+func Neighbours(root string, network netip.Prefix) int {
+	data, _ := os.ReadFile(filepath.Join(root, "/proc/net/arp"))
+	devices := map[string]bool{}
+	for line := range strings.Lines(string(data)) {
+		// Such as "192.168.1.31 0x1 0x2 02:00:00:00:00:31 * eth0". One that has not answered has
+		// 0x0 in the third place.
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[2] == "0x0" {
+			continue
+		}
+		if address, err := netip.ParseAddr(fields[0]); err == nil && network.Contains(address) {
+			devices[fields[3]] = true
+		}
+	}
+	return len(devices)
 }
 
 // networksOf returns the networks of all interfaces that are not left out, with the address of each.

@@ -20,6 +20,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/messages"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
@@ -77,6 +78,9 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if !platform.HasAddress(settings.Address) {
 		response.Address, _ = platform.HomeAddress() // Without a network, there is none.
 	}
+	if network := homenet.Around(response.Address, homenet.Local(nil)); network.IsValid() {
+		response.HomeNetwork, response.HomeDevices = network.String(), int32(homenet.Neighbours(s.Firewall.Root, network)) //nolint:gosec // The kernel knows a few thousand at most.
+	}
 	if settings.PublicRecord {
 		record, err := s.Platform.PublicRecord(ctx)
 		if err != nil {
@@ -96,9 +100,13 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	add := func(route platform.Route, title string) {
+		answer := s.answers.of(route)
 		address := &nodekeepv1.Address{
-			Route: routeToProto(route), Title: title, Problem: s.answers.of(route),
+			Route: routeToProto(route), Title: title, Problem: answer.lasting(),
 			Running: route.Device != nil || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Name == route.Container && runs(c) }),
+		}
+		if answer.took > 0 {
+			address.AnswerTime = durationpb.New(answer.took)
 		}
 		if route.Device != nil && route.Device.Certificate != nil {
 			address.DeviceCertificate = certificateToProto(*route.Device.Certificate)

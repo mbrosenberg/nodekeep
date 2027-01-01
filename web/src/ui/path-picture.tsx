@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { listOf } from './format'
 import { type PathColumn, placeStops, type Step, type Stop } from './path-layout'
+import { Strip } from './strip'
 
 /** From one row to the next. A stop has 44 of it. */
 const pitch = 56
@@ -61,11 +62,10 @@ interface PathPictureProps {
 }
 
 /** Who gets to what, and through what. Without much space, it is a list of what is in the middle. */
-export function PathPicture({ label, columns, into, out, facts = [], note }: PathPictureProps) {
+export function PathPicture({ label, columns, into, out, facts, note }: PathPictureProps) {
   const [left, middle, right] = columns
   const { rows, height } = placeStops(columns, into, out)
   const titles = (stops: Stop[], steps: readonly Step[], side: 0 | 1, key: string) => listOf(stops.filter((stop) => steps.some((step) => step[side] === stop.key && step[1 - side] === key)).map(({ title }) => title)) || 'nothing'
-  const shown = facts.filter(Boolean)
   return (
     <div role="group" aria-label={label} className="plate @container p-4 md:px-8 md:pt-8 md:pb-0">
       <div aria-hidden="true" className="@max-[640px]:hidden">
@@ -98,16 +98,7 @@ export function PathPicture({ label, columns, into, out, facts = [], note }: Pat
           </li>
         ))}
       </ul>
-      {(shown.length > 0 || note) && (
-        <div className="border-rule-1 text-bone-2 flex min-h-[50px] flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t py-3.5 @min-[640px]:mt-6">
-          <ul className="divide-rule-2 flex flex-wrap gap-y-1 @max-[640px]:flex-col @min-[640px]:divide-x @min-[640px]:[&>li]:pr-3.5 @min-[640px]:[&>li+li]:pl-3.5">
-            {shown.map((fact, index) => (
-              <li key={index}>{fact}</li>
-            ))}
-          </ul>
-          {note && <p className="min-w-0">{note}</p>}
-        </div>
-      )}
+      <Strip facts={facts} note={note} />
     </div>
   )
 }

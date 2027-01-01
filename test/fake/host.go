@@ -65,6 +65,8 @@ type Host struct {
 	connections []Connection
 	// attackers are why nftables keeps somebody out, by address.
 	attackers map[string]string
+	// packets is what each counter of nftables says.
+	packets int
 	// held are the packages that apt leaves alone, broken those that are only half there, and left the
 	// versions of those of which only the settings are left.
 	held, broken []string

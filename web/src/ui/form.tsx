@@ -40,16 +40,19 @@ interface TextFieldProps {
   secret?: boolean
   required?: boolean
   numeric?: boolean
+  /** Shows it as what a machine reads, such as an IP address. */
+  mono?: boolean
   /** Whether somebody can type at once, for a field that comes after a click. */
   autoFocus?: boolean
 }
 
-export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, autoFocus }: TextFieldProps) {
+export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, mono, autoFocus }: TextFieldProps) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
         <input
           {...props}
+          className={`${props.className} ${mono ? 'font-mono md:text-[13px]' : ''}`}
           type={secret ? 'password' : 'text'}
           inputMode={numeric ? 'numeric' : undefined}
           autoComplete={secret ? 'new-password' : 'off'}
@@ -67,7 +70,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required' | 'autoFocus'>) {
+export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'required' | 'autoFocus'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -190,11 +193,11 @@ export interface Option<T extends string> {
 }
 
 /** One of several answers, each with its explanation. */
-export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
+export function Choice<T extends string>({ label, titled, options, value, onChange }: { label: string; /** Whether the label is above them, as that of a field. */ titled?: boolean; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
   const name = useId()
   return (
     <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
-      <legend className="sr-only">{label}</legend>
+      <legend className={titled ? 'type-small text-bone-2 font-semibold' : 'sr-only'}>{label}</legend>
       {options.map((option) => (
         <label key={option.value} className="has-disabled:text-bone-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5 has-disabled:cursor-not-allowed">
           <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />

@@ -2,6 +2,8 @@ package homenet
 
 import (
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -72,5 +74,38 @@ func TestWithoutNode(t *testing.T) {
 	// Somebody can give Docker a whole range, or even more than that.
 	if got := WithoutNode(prefixes("172.0.0.0/8"), nil); In(netip.MustParseAddr("172.16.0.1"), got) {
 		t.Errorf("WithoutNode(172.0.0.0/8) = %v", got)
+	}
+}
+
+func TestAround(t *testing.T) {
+	local := []netip.Prefix{netip.MustParsePrefix("10.8.0.2/24"), netip.MustParsePrefix("192.168.1.20/24")}
+	if got := Around("192.168.1.20", local).String(); got != "192.168.1.0/24" {
+		t.Errorf("network = %s", got)
+	}
+	if got := Around("192.168.1.21", local); got.IsValid() {
+		t.Errorf("the node is in %s with an address that it does not have", got)
+	}
+}
+
+func TestNeighbours(t *testing.T) {
+	root, network := t.TempDir(), netip.MustParsePrefix("192.168.1.0/24")
+	if got := Neighbours(root, network); got != 0 {
+		t.Errorf("without the file, there are %d", got)
+	}
+	const table = `IP address       HW type     Flags       HW address            Mask     Device
+192.168.1.1      0x1         0x2         02:00:00:00:00:01     *        eth0
+192.168.1.31     0x1         0x2         02:00:00:00:00:31     *        eth0
+192.168.1.32     0x1         0x2         02:00:00:00:00:31     *        eth0
+192.168.1.40     0x1         0x0         00:00:00:00:00:00     *        eth0
+172.18.0.2       0x1         0x2         02:42:ac:12:00:02     *        br-0123456789ab
+`
+	if err := os.MkdirAll(filepath.Join(root, "proc/net"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "proc/net/arp"), []byte(table), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Neighbours(root, network); got != 2 {
+		t.Errorf("there are %d devices, want the two that have answered", got)
 	}
 }

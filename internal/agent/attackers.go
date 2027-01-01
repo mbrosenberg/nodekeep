@@ -7,13 +7,17 @@ import (
 	"log/slog"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/attack"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
+	"github.com/mbrosenberg/nodekeep/internal/agent/homenet"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -77,21 +81,12 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error {
 	s.firewallChange.Lock() // Otherwise, the user could turn this off in between.
 	defer s.firewallChange.Unlock()
-	state, err := s.firewallState(ctx)
-	if err != nil || !state.On || state.SparesAttackers || state.trusts(found.Address) {
+	if spared, err := s.whySpared(ctx, found.Address); err != nil || spared != "" {
 		return err
 	}
-	// Devices at home can seem to come from the router if they use its address on the internet.
-	if router, err := s.Platform.PublicRecord(ctx); err != nil || router.Address == found.Address.String() {
-		return err
-	}
-	reason := found.Kind
-	if _, err := s.Platform.Route(ctx, found.Host); err == nil {
-		reason += " " + found.Host
-	} else {
-		found.Host = "" // Somebody can ask for any text.
-	}
-	if err := s.Firewall.Block(ctx, found.Address, reason); err != nil {
+	reason := s.blockReason(ctx, found.Kind, found.Host)
+	_, found.Host, _ = strings.Cut(reason, " ")
+	if err := s.Firewall.Block(ctx, found.Address, reason, firewall.BlockTime); err != nil {
 		return err
 	}
 	if err := s.noteBlocked(ctx, found); err != nil {
@@ -100,6 +95,41 @@ func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error 
 	slog.Info("blocked an attacker", "address", found.Address, "reason", reason)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_FIREWALL)
 	return nil
+}
+
+// whySpared says why nobody may keep an address out as an attacker. It is empty if they may.
+func (s *service) whySpared(ctx context.Context, address netip.Addr) (string, error) {
+	state, err := s.firewallState(ctx)
+	if err != nil {
+		return "", err
+	}
+	// Devices at home can seem to come from the router if they use its address on the internet.
+	router, err := s.Platform.PublicRecord(ctx)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !state.On:
+		return "The firewall is off.", nil
+	case state.SparesAttackers:
+		return "The blocking of attackers is off.", nil
+	case !address.Is4() || homenet.Contains(address):
+		return fmt.Sprintf("%s is not on the internet. Add a rule to keep it out.", address), nil
+	case router.Address == address.String():
+		return fmt.Sprintf("%s is the address of your router. Your own devices can come from there.", address), nil
+	case state.trusts(address):
+		return fmt.Sprintf("A rule of yours allows %s.", address), nil
+	}
+	return "", nil
+}
+
+// blockReason returns what the firewall remembers about an attack. Somebody can ask for any text, so
+// only a host that is an address of this node is in it.
+func (s *service) blockReason(ctx context.Context, kind, host string) string {
+	if _, err := s.Platform.Route(ctx, host); err != nil {
+		return kind
+	}
+	return kind + " " + host
 }
 
 // noteBlocked remembers for the message who was blocked, also if the user lets them in again or the
@@ -175,10 +205,63 @@ func (s *service) planUnblockAttacker(ctx context.Context, _ store.User, c *node
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(seen.Attackers, func(attacker firewall.Attacker) bool { return attacker.Address == address }) {
+	i := slices.IndexFunc(seen.Attackers, func(attacker firewall.Attacker) bool { return attacker.Address == address })
+	if i < 0 {
 		return nil, fault.Missing("%s is not blocked any more.", address)
 	}
+	kind, host, _ := strings.Cut(seen.Attackers[i].Reason, " ")
 	plan := &change.Plan{Title: fmt.Sprintf("Unblock %s", address), Summary: fmt.Sprintf("%s gets in again. If it attacks again, it is blocked again.", address), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FIREWALL}}
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_BlockAttacker{BlockAttacker: &nodekeepv1.BlockAttacker{
+		Address: address.String(), Kind: attackKinds[kind], Host: host, EndTime: timestamppb.New(seen.Attackers[i].Until),
+	}}}
 	plan.Steps = []change.Step{{Title: "Let it in", Do: func(ctx context.Context, _ *change.Run) error { return s.Firewall.Unblock(ctx, address) }}}
+	return plan, nil
+}
+
+func (s *service) planBlockAttacker(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	wanted := c.GetBlockAttacker()
+	address, err := netip.ParseAddr(wanted.GetAddress())
+	if err != nil {
+		return nil, fault.New("This is not an address.")
+	}
+	kind := ""
+	for name, known := range attackKinds {
+		if known == wanted.GetKind() {
+			kind = name
+		}
+	}
+	if kind == "" {
+		return nil, fault.New("Say what the attacker has done.")
+	}
+	// allowed says why nobody may block the address now. The state can change until the run begins.
+	allowed := func(ctx context.Context) error {
+		spared, err := s.whySpared(ctx, address)
+		if err != nil {
+			return err
+		}
+		left := time.Until(wanted.GetEndTime().AsTime())
+		switch {
+		case spared != "":
+			return fault.New(spared)
+		case left <= 0:
+			return fault.Newf("The time of %s is over.", address)
+		case left > firewall.BlockTime:
+			return fault.New("An attacker stays out for a day at most.")
+		}
+		return nil
+	}
+	if err := allowed(ctx); err != nil {
+		return nil, err
+	}
+	plan := &change.Plan{Title: fmt.Sprintf("Block %s", address), Summary: fmt.Sprintf("%s reaches nothing on this node again.", address), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_FIREWALL}}
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_UnblockAttacker{UnblockAttacker: &nodekeepv1.UnblockAttacker{Address: address.String()}}}
+	plan.Steps = []change.Step{{Title: "Keep it out", Do: func(ctx context.Context, _ *change.Run) error {
+		s.firewallChange.Lock()
+		defer s.firewallChange.Unlock()
+		if err := allowed(ctx); err != nil {
+			return err
+		}
+		return s.Firewall.Block(ctx, address, s.blockReason(ctx, kind, wanted.GetHost()), time.Until(wanted.GetEndTime().AsTime()))
+	}}}
 	return plan, nil
 }

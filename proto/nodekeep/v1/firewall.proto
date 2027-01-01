@@ -22,6 +22,16 @@ message GetFirewallResponse {
   bool blocks_attackers = 6;
   // Those who are kept out now, with the latest first.
   repeated Attacker attackers = 7;
+  // How much no rule has allowed in each of the last 24 hours, with the oldest first. Hours in
+  // which nobody has counted yet are missing.
+  repeated BlockedHour blocked_hours = 8;
+  // The same since midnight on the clock of the node.
+  uint64 blocked_today = 9;
+}
+
+message BlockedHour {
+  google.protobuf.Timestamp start_time = 1;
+  uint64 connections = 2;
 }
 
 // Attacker is a visitor from the internet who reaches nothing on the node for a while.
@@ -46,6 +56,8 @@ enum AttackKind {
 }
 
 message FirewallRule {
+  reserved 11;
+  reserved "connections";
   // Empty for a new one.
   string id = 1;
   string title = 2;
@@ -63,8 +75,8 @@ message FirewallRule {
   google.protobuf.Timestamp end_time = 9;
   // Whether Nodekeep needs the rule. Nobody can change it.
   bool own = 10;
-  // How many connections it has let in.
-  uint64 connections = 11;
+  // How many connections it has let in, or kept out, since midnight on the clock of the node.
+  uint64 connections_today = 12;
 }
 
 enum PortProtocol {
@@ -129,6 +141,16 @@ message SetAttackerBlocking {
 // UnblockAttacker lets an attacker in again.
 message UnblockAttacker {
   string address = 1;
+}
+
+// BlockAttacker keeps somebody out again who was let in by mistake.
+message BlockAttacker {
+  string address = 1;
+  AttackKind kind = 2;
+  // Where it was, if that is an address of this node.
+  string host = 3;
+  // A day from now at most.
+  google.protobuf.Timestamp end_time = 4;
 }
 
 // Outgoing is what the containers of an app may connect to outside of the app.

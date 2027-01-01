@@ -42,7 +42,7 @@ test('gives a device at home an address, tests it, and removes it', async ({ pag
   await expect(page.getByRole('link', { name: /NAS/ })).toHaveAttribute('href', 'https://nas.home.example.dev')
 
   await page.goto('/network/addresses')
-  await row.getByRole('link', { name: 'Change nas.home.example.dev' }).click()
+  await choose(row, 'nas.home.example.dev', 'Change nas.home.example.dev')
   await expect(page.getByRole('radio', { name: /^An app/ })).toHaveCount(0)
   await testButton.click()
   await expect(way).toContainText('Nodekeep knows the certificate of the device')
@@ -54,7 +54,7 @@ test('gives a device at home an address, tests it, and removes it', async ({ pag
 test('shows a device with another certificate, and accepts it', async ({ page }) => {
   await signIn(page, '/network/addresses')
   const row = page.getByRole('row', { name: /^doorbell/ })
-  await expect(row).toContainText('another certificate')
+  await expect(row).toContainText('other certificate')
   // What to do about it can be seen on a small screen too.
   await page.setViewportSize({ width: 1024, height: 768 })
   // Only the width is in question. The first cell brings the row up, without moving the table to the side.
@@ -68,7 +68,7 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   await undo(page)
   await ended(page, 'Undo: Change doorbell.home.example.dev')
   await page.goto('/network/addresses')
-  await expect(row).toContainText('another certificate')
+  await expect(row).toContainText('other certificate')
 })
 
 test('keeps apart what is about apps, about devices, and about Nodekeep itself', async ({ page }) => {

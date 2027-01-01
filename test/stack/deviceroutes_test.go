@@ -231,9 +231,15 @@ func TestDeviceProblems(t *testing.T) {
 	if problem := b.address("nas.home.example.dev").GetProblem(); problem != "" || asked != 1 {
 		t.Errorf("problem = %q, and the device had to make a page %d times", problem, asked)
 	}
+	if took := b.address("nas.home.example.dev").GetAnswerTime(); took.AsDuration() <= 0 {
+		t.Errorf("nobody knows how long the page took: %v", took)
+	}
 	// What one device has answered says nothing about another one, nor about another port.
 	s.Home.Put("192.168.1.31:8123", fake.HomeDevice{Page: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }})
 	b.must(setRoute("nas.home.example.dev", route(func(r *nodekeepv1.Route) { r.Device.Address, r.Port = "192.168.1.31", 8123 })))
+	if took := b.address("nas.home.example.dev").GetAnswerTime(); took != nil {
+		t.Errorf("a device that nobody has asked has taken %v", took.AsDuration())
+	}
 	s.told(b)
 	s.told(b)
 	if problem := b.address("nas.home.example.dev").GetProblem(); !strings.Contains(problem, "trusted proxies") {
