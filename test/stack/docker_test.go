@@ -255,6 +255,20 @@ func TestCleanUpKeepsImagesOfVariables(t *testing.T) {
 	}
 }
 
+func TestTwoCleanUps(t *testing.T) {
+	s, b := admin(t)
+	plan, second := b.plan(cleanUp()), b.plan(cleanUp())
+	s.Slow(2 * time.Second)
+	id := b.begin(plan)
+	if first := b.inTheWay(second); first.GetRunId() != id {
+		t.Errorf("the second clean-up waits for %v", first)
+	}
+	s.Slow(0)
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || b.roles(toolsImage)[0] != roleGone {
+		t.Errorf("run = %v", run)
+	}
+}
+
 // After a power failure in the middle, the next clean-up removes the rest.
 func TestCleanUpIsInterrupted(t *testing.T) {
 	_, b := admin(t)
