@@ -110,14 +110,11 @@ test('hears of a sign-in from a new device, which has a sign until somebody acce
   // The line must be that of the new device, and not of one from a test before.
   await pretend(page, ({ people }) => ({ people: { ...people, newDevices: (people as { newDevices?: { device?: { browser?: string } }[] }).newDevices?.filter(({ device }) => device?.browser === 'Chrome on Android') } }))
   const userAgent = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36'
-  const changes = page.getByRole('region', { name: 'What changed' })
-  await expect(changes.getByRole('listitem').first()).toBeVisible()
   for (const [address, action] of [['203.0.113.25', 'link'], ['192.168.1.37', 'button']] as const) {
     const other = await browser.newContext({ userAgent, extraHTTPHeaders: { 'X-Forwarded-For': address } })
     await signIn(await other.newPage(), '/people')
     const people = line(page, 'People')
     await expect(people).toContainText(`You have signed in from a new device: Chrome on Android, from ${address}`)
-    await expect(changes).toContainText(`from ${address}`)
     await expect(menu(page, /^People \(have a look\)$/)).toBeVisible()
     if (action === 'link') {
       // The page of the person can also sign it out, which is what helps against a stranger.
@@ -134,6 +131,16 @@ test('hears of a sign-in from a new device, which has a sign until somebody acce
     }
     await other.close()
   }
+})
+
+test('shows a sign-in while the page is open', async ({ page, browser }) => {
+  await signIn(page)
+  const changes = page.getByRole('region', { name: 'What changed' })
+  await expect(changes.getByRole('listitem').first()).toBeVisible()
+  const other = await browser.newContext({ extraHTTPHeaders: { 'X-Forwarded-For': '192.168.1.38' } })
+  await signIn(await other.newPage(), '/', 'Sam Example')
+  await expect(changes.getByRole('listitem').filter({ hasText: 'Sam Example, from 192.168.1.38' })).toBeVisible()
+  await other.close()
 })
 
 test('a button of a line says itself how it goes on', async ({ page }) => {

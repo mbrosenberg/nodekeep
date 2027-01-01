@@ -44,11 +44,11 @@ A state is something that is not as it should be, or could be better. It has one
 
 The line says only the worst state. While a run ends that one, the line says what the run does. What somebody has decided, such as to stop an app, is no state.
 
-The facts come from one call, `GetOverview`, which every open page makes each minute, and when something changes. So it has to be cheap: the agent keeps what it knows about an area until one of its topics changes or its time is over, see [`overview.go`](../internal/agent/overview.go). An area that the agent cannot look at is absent, and the others are there.
+The facts come from one call, `GetOverview`, which every open page makes each minute, and when something changes. So it has to be cheap: the agent keeps what it knows about an area until one of its topics changes or its time is over, see [`overview.go`](../internal/agent/overview.go). An area that the agent cannot look at is absent, and the others are there. A fact that the agent cannot find out, or not in time, must not take the rest of its area with it: without Docker, the line of Nodes still says what is wrong with the node.
 
 To add a state to an area:
 
-1. Add the fact to the message of the area in [`overview.proto`](../proto/nodekeep/v1/overview.proto), and fill it in where the agent looks at the area. Only give what the sentence needs. If it depends on something new, add its topic to the area.
+1. Add the fact to the message of the area in [`overview.proto`](../proto/nodekeep/v1/overview.proto), and fill it in where the agent looks at the area. Only give what the sentence needs. What several areas need, such as the containers, comes from `pass`, which finds it out once for all of them. If it depends on something new, add its topic to the area.
 2. Add the state to `look` of the area, with `tab` if it is not the first tab that shows it, and with `about` if a run can be about it.
 3. Add its sentence to [`areas.test.ts`](../web/src/areas/areas.test.ts).
 
