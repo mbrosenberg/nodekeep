@@ -179,13 +179,13 @@ Under Nodes, you change its name, time zone, and address, add keys for SSH, rest
 
 ### Remove a service that you do not need
 
-Debian comes with programs that may have nothing to do on your node, such as one for printers. Each of them can have vulnerabilities, and some wait for other devices in your network. Nodekeep looks who needs each service: an app, a shared folder, a printer, a disk, or another service.
+Debian comes with programs that may have nothing to do on your node, such as one for printers. Each of them can have vulnerabilities, and some wait for other devices in your network. Nodekeep looks who needs each service: an app, a shared folder, a printer, a paired device, a task, or another service.
 
 - **Not needed here** means that Nodekeep has looked everywhere, and nobody uses it. `Remove` removes its package with those that only it needs.
 - **Unknown** means that Nodekeep cannot find out. You can stop such a service, and see whether something is missing.
 - **In use** and **Needed** services stay.
 
-Nodekeep keeps the packages and settings of a removed service for 30 days. Until then, `Undo` brings it back as it was, also without the internet.
+Nodekeep keeps the packages and settings of a removed service for 30 days. Until then, `Undo` brings it back as it was, also without the internet. If a part of Debian that it needs has got a patch since and the node is offline, that part goes back to the older version too. The run then tells you to apply the patch again.
 
 ### Terminal
 
