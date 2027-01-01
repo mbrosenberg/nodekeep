@@ -17,7 +17,7 @@ const path = [{ title: 'People', link: { to: '/people' } as const }]
 function PeopleFrame({ tab, text, actions, children }: { tab: string; text: string; actions?: ReactNode; children: (data: ListPeopleResponse) => ReactNode }) {
   const people = usePeople()
   return (
-    <EntryPage entry="people" tab={tab} text={text} actions={actions} counts={{ People: people.data?.people.length, Groups: people.data?.groups.length }}>
+    <EntryPage entry="people" tab={tab} text={text} actions={actions} counts={{ People: people.data?.people.filter(({ keptUntil }) => !keptUntil).length, Groups: people.data?.groups.length }}>
       <Load from={people}>{children}</Load>
     </EntryPage>
   )
