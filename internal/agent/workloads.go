@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
@@ -34,6 +35,24 @@ type workload struct {
 	silent string
 	// owed is the repair that it waits for, or nil.
 	owed *change.Owed
+	// stopped is when somebody has stopped it, or zero.
+	stopped time.Time
+}
+
+// stoppedAt returns when somebody has stopped the last of some containers, from what is known about each
+// of them by its name. It is zero if one of them runs, or has ended by itself.
+func stoppedAt(containers []docker.Container, known map[string]time.Time) time.Time {
+	var last time.Time
+	for _, container := range containers {
+		at, ok := known[container.Name]
+		if !ok || container.State != "exited" || container.Failed {
+			return time.Time{}
+		}
+		if at.After(last) {
+			last = at
+		}
+	}
+	return last
 }
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
@@ -122,10 +141,10 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	for i := range platform.Services {
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
-		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name)})
+		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name), stopped: stoppedAt(projects[service.Name], stopped)})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, template: app.Template, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
+		apps = append(apps, workload{name: name, title: app.Title, template: app.Template, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name), stopped: stoppedAt(projects[name], stopped)})
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil
@@ -173,11 +192,40 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 	for _, service := range services {
 		response.Platform = append(response.Platform, workloadToProto(service, crashes))
 	}
+	if err := s.addStoppers(ctx, slices.Concat(response.GetApps(), response.GetPlatform())); err != nil {
+		return nil, err
+	}
 	return connect.NewResponse(response), nil
+}
+
+// maxStops is among how many of the last stops ListWorkloads looks for who has stopped something.
+const maxStops = 200
+
+// addStoppers fills in who has stopped the workloads that do not run.
+func (s *service) addStoppers(ctx context.Context, workloads []*nodekeepv1.Workload) error {
+	if !slices.ContainsFunc(workloads, func(w *nodekeepv1.Workload) bool { return w.GetStopTime() != nil }) {
+		return nil
+	}
+	stops, err := s.Store.RunsOf(ctx, change.Kind("stop"), maxStops)
+	if err != nil {
+		return err
+	}
+	for _, item := range workloads {
+		i := slices.IndexFunc(stops, func(run store.Run) bool {
+			return run.Status == store.RunSucceeded && slices.Contains(run.About, change.Subject(aboutWorkload, item.GetName()))
+		})
+		if item.GetStopTime() != nil && i >= 0 {
+			item.StoppedBy, item.StoppedByUser = stops[i].Actor, stops[i].Actor == callerFrom(ctx).Actor()
+		}
+	}
+	return nil
 }
 
 func workloadToProto(w workload, crashes map[string]string) *nodekeepv1.Workload {
 	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed), WaitsForDisk: slices.ContainsFunc(w.containers, waitsForDisk)}
+	if !w.stopped.IsZero() {
+		result.StopTime = timestamppb.New(w.stopped)
+	}
 	if w.service != nil {
 		result.Description = w.service.Description
 	}

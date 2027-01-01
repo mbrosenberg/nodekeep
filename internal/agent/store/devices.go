@@ -165,6 +165,22 @@ func (s *Store) Devices(ctx context.Context, now time.Time) ([]Device, error) {
 	return devices, nil
 }
 
+// LastSignIns returns when each user has signed in the last time, by their subjects.
+func (s *Store) LastSignIns(ctx context.Context) (map[string]time.Time, error) {
+	type signIn struct {
+		subject string
+		at      int64
+	}
+	list, err := query(ctx, s.db, func(scan func(...any) error) (item signIn, err error) {
+		return item, scan(&item.subject, &item.at)
+	}, `SELECT subject, MAX(last_at) FROM devices GROUP BY subject`)
+	last := make(map[string]time.Time, len(list))
+	for _, item := range list {
+		last[item.subject] = fromMicros(item.at)
+	}
+	return last, err
+}
+
 // Device returns a device of a user, also one that is not signed in, or ErrNotFound.
 func (s *Store) Device(ctx context.Context, subject, id string) (Device, error) {
 	device := Device{ID: id, Subject: subject}

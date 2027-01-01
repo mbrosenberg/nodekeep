@@ -2,8 +2,8 @@
 // @generated from file nodekeep/v1/history.proto (package nodekeep.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Run, RunSubject } from "./change_pb";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/history.proto.
  */
 export const file_nodekeep_v1_history: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9oaXN0b3J5LnByb3RvEgtub2Rla2VlcC52MSJ0ChJMaXN0SGlzdG9yeVJlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkSDQoFcXVlcnkYAyABKAkSKAoHc3ViamVjdBgEIAEoCzIXLm5vZGVrZWVwLnYxLlJ1blN1YmplY3QidQoTTGlzdEhpc3RvcnlSZXNwb25zZRIqCgdlbnRyaWVzGAEgAygLMhkubm9kZWtlZXAudjEuSGlzdG9yeUVudHJ5EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCRIZChFpbnRlZ3JpdHlfcHJvYmxlbRgDIAEoCSKVAQoMSGlzdG9yeUVudHJ5EigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg0KBXRpdGxlGAMgASgJEg4KBmRldGFpbBgEIAEoCRIOCgZkZW5pZWQYBSABKAgSHQoDcnVuGAYgASgLMhAubm9kZWtlZXAudjEuUnVuQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_change]);
+  fileDesc("Chlub2Rla2VlcC92MS9oaXN0b3J5LnByb3RvEgtub2Rla2VlcC52MSLbAQoSTGlzdEhpc3RvcnlSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJEg0KBXF1ZXJ5GAMgASgJEigKB3N1YmplY3QYBCABKAsyFy5ub2Rla2VlcC52MS5SdW5TdWJqZWN0EiYKBGtpbmQYBSABKA4yGC5ub2Rla2VlcC52MS5IaXN0b3J5S2luZBINCgVhY3RvchgGIAEoCRIuCgpzaW5jZV90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJ1ChNMaXN0SGlzdG9yeVJlc3BvbnNlEioKB2VudHJpZXMYASADKAsyGS5ub2Rla2VlcC52MS5IaXN0b3J5RW50cnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhkKEWludGVncml0eV9wcm9ibGVtGAMgASgJItIBCgxIaXN0b3J5RW50cnkSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAiABKAkSDQoFdGl0bGUYAyABKAkSDgoGZGV0YWlsGAQgASgJEg4KBmRlbmllZBgFIAEoCBIdCgNydW4YBiABKAsyEC5ub2Rla2VlcC52MS5SdW4SJgoEa2luZBgHIAEoDjIYLm5vZGVrZWVwLnYxLkhpc3RvcnlLaW5kEhMKC25vdGhpbmdfbmV3GAggASgIIikKGUdldEhpc3RvcnlPdmVydmlld1JlcXVlc3QSDAoEZGF5cxgBIAEoDSJVChpHZXRIaXN0b3J5T3ZlcnZpZXdSZXNwb25zZRInCgVtYXJrcxgBIAMoCzIYLm5vZGVrZWVwLnYxLkhpc3RvcnlNYXJrEg4KBmFjdG9ycxgCIAMoCSKcAQoLSGlzdG9yeU1hcmsSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJgoEa2luZBgCIAEoDjIYLm5vZGVrZWVwLnYxLkhpc3RvcnlLaW5kEiwKB291dGNvbWUYAyABKA4yGy5ub2Rla2VlcC52MS5IaXN0b3J5T3V0Y29tZRINCgVjb3VudBgEIAEoBSqtAQoLSGlzdG9yeUtpbmQSHAoYSElTVE9SWV9LSU5EX1VOU1BFQ0lGSUVEEAASFwoTSElTVE9SWV9LSU5EX0NIQU5HRRABEhQKEEhJU1RPUllfS0lORF9KT0IQAhIYChRISVNUT1JZX0tJTkRfU0lHTl9JThADEhwKGEhJU1RPUllfS0lORF9TRUNSRVRfUkVBRBAEEhkKFUhJU1RPUllfS0lORF9URVJNSU5BTBAFKqUBCg5IaXN0b3J5T3V0Y29tZRIfChtISVNUT1JZX09VVENPTUVfVU5TUEVDSUZJRUQQABIYChRISVNUT1JZX09VVENPTUVfRE9ORRABEh8KG0hJU1RPUllfT1VUQ09NRV9OT1RISU5HX05FVxACEhoKFkhJU1RPUllfT1VUQ09NRV9GQUlMRUQQAxIbChdISVNUT1JZX09VVENPTUVfUlVOTklORxAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_change]);
 
 /**
  * @generated from message nodekeep.v1.ListHistoryRequest
@@ -47,6 +47,27 @@ export type ListHistoryRequest = Message<"nodekeep.v1.ListHistoryRequest"> & {
    * @generated from field: nodekeep.v1.RunSubject subject = 4;
    */
   subject?: RunSubject | undefined;
+
+  /**
+   * Only entries of this kind. Unspecified for all.
+   *
+   * @generated from field: nodekeep.v1.HistoryKind kind = 5;
+   */
+  kind: HistoryKind;
+
+  /**
+   * Only what this actor did, as an entry names them. Empty for everybody.
+   *
+   * @generated from field: string actor = 6;
+   */
+  actor: string;
+
+  /**
+   * Only what happened since then. Absent for everything.
+   *
+   * @generated from field: google.protobuf.Timestamp since_time = 7;
+   */
+  sinceTime?: Timestamp | undefined;
 };
 
 /**
@@ -128,6 +149,18 @@ export type HistoryEntry = Message<"nodekeep.v1.HistoryEntry"> & {
    * @generated from field: nodekeep.v1.Run run = 6;
    */
   run?: Run | undefined;
+
+  /**
+   * @generated from field: nodekeep.v1.HistoryKind kind = 7;
+   */
+  kind: HistoryKind;
+
+  /**
+   * Whether it is a run that a schedule has started, and that has found nothing new.
+   *
+   * @generated from field: bool nothing_new = 8;
+   */
+  nothingNew: boolean;
 };
 
 /**
@@ -136,4 +169,174 @@ export type HistoryEntry = Message<"nodekeep.v1.HistoryEntry"> & {
  */
 export const HistoryEntrySchema: GenMessage<HistoryEntry> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_history, 2);
+
+/**
+ * @generated from message nodekeep.v1.GetHistoryOverviewRequest
+ */
+export type GetHistoryOverviewRequest = Message<"nodekeep.v1.GetHistoryOverviewRequest"> & {
+  /**
+   * How many days to look back. At most 30. Zero means 7.
+   *
+   * @generated from field: uint32 days = 1;
+   */
+  days: number;
+};
+
+/**
+ * Describes the message nodekeep.v1.GetHistoryOverviewRequest.
+ * Use `create(GetHistoryOverviewRequestSchema)` to create a new message.
+ */
+export const GetHistoryOverviewRequestSchema: GenMessage<GetHistoryOverviewRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_history, 3);
+
+/**
+ * @generated from message nodekeep.v1.GetHistoryOverviewResponse
+ */
+export type GetHistoryOverviewResponse = Message<"nodekeep.v1.GetHistoryOverviewResponse"> & {
+  /**
+   * What happened, the oldest first. Those of one kind and outcome that are close together are one mark.
+   *
+   * @generated from field: repeated nodekeep.v1.HistoryMark marks = 1;
+   */
+  marks: HistoryMark[];
+
+  /**
+   * Everybody who stands in the history, by name.
+   *
+   * @generated from field: repeated string actors = 2;
+   */
+  actors: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.GetHistoryOverviewResponse.
+ * Use `create(GetHistoryOverviewResponseSchema)` to create a new message.
+ */
+export const GetHistoryOverviewResponseSchema: GenMessage<GetHistoryOverviewResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_history, 4);
+
+/**
+ * HistoryMark stands for one or more entries of the history.
+ *
+ * @generated from message nodekeep.v1.HistoryMark
+ */
+export type HistoryMark = Message<"nodekeep.v1.HistoryMark"> & {
+  /**
+   * @generated from field: google.protobuf.Timestamp time = 1;
+   */
+  time?: Timestamp | undefined;
+
+  /**
+   * @generated from field: nodekeep.v1.HistoryKind kind = 2;
+   */
+  kind: HistoryKind;
+
+  /**
+   * @generated from field: nodekeep.v1.HistoryOutcome outcome = 3;
+   */
+  outcome: HistoryOutcome;
+
+  /**
+   * How many entries it stands for.
+   *
+   * @generated from field: int32 count = 4;
+   */
+  count: number;
+};
+
+/**
+ * Describes the message nodekeep.v1.HistoryMark.
+ * Use `create(HistoryMarkSchema)` to create a new message.
+ */
+export const HistoryMarkSchema: GenMessage<HistoryMark> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_history, 5);
+
+/**
+ * @generated from enum nodekeep.v1.HistoryKind
+ */
+export enum HistoryKind {
+  /**
+   * @generated from enum value: HISTORY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Whatever none of the others has.
+   *
+   * @generated from enum value: HISTORY_KIND_CHANGE = 1;
+   */
+  CHANGE = 1,
+
+  /**
+   * A run of a job.
+   *
+   * @generated from enum value: HISTORY_KIND_JOB = 2;
+   */
+  JOB = 2,
+
+  /**
+   * Somebody has signed in or out, or was refused.
+   *
+   * @generated from enum value: HISTORY_KIND_SIGN_IN = 3;
+   */
+  SIGN_IN = 3,
+
+  /**
+   * Somebody has looked at a secret. ListSecretReads also has the requests of apps.
+   *
+   * @generated from enum value: HISTORY_KIND_SECRET_READ = 4;
+   */
+  SECRET_READ = 4,
+
+  /**
+   * @generated from enum value: HISTORY_KIND_TERMINAL = 5;
+   */
+  TERMINAL = 5,
+}
+
+/**
+ * Describes the enum nodekeep.v1.HistoryKind.
+ */
+export const HistoryKindSchema: GenEnum<HistoryKind> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_history, 0);
+
+/**
+ * @generated from enum nodekeep.v1.HistoryOutcome
+ */
+export enum HistoryOutcome {
+  /**
+   * @generated from enum value: HISTORY_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HISTORY_OUTCOME_DONE = 1;
+   */
+  DONE = 1,
+
+  /**
+   * A schedule has started it, and it has found nothing new.
+   *
+   * @generated from enum value: HISTORY_OUTCOME_NOTHING_NEW = 2;
+   */
+  NOTHING_NEW = 2,
+
+  /**
+   * It has failed, or was refused.
+   *
+   * @generated from enum value: HISTORY_OUTCOME_FAILED = 3;
+   */
+  FAILED = 3,
+
+  /**
+   * @generated from enum value: HISTORY_OUTCOME_RUNNING = 4;
+   */
+  RUNNING = 4,
+}
+
+/**
+ * Describes the enum nodekeep.v1.HistoryOutcome.
+ */
+export const HistoryOutcomeSchema: GenEnum<HistoryOutcome> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_history, 1);
 

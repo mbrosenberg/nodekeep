@@ -767,6 +767,30 @@ func TestWhoReadWhat(t *testing.T) {
 		t.Errorf("reads = %q, want %q", got, want)
 	}
 
+	secret, err := b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: "DB_PASSWORD"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request of the log is from long ago, so that the creation of the containers is the last read.
+	if got := secret.Msg; got.GetAsks() || got.GetReads() != 0 || got.GetReadStartTime() == nil || got.GetSecret().GetReadBy() != "Photos" {
+		t.Errorf("secret = %v", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "apps/recipes", Values: []*nodekeepv1.SecretValue{{Name: "TOKEN", Value: "new"}}}}})
+	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/recipes", Name: "TOKEN"})); err != nil || !strings.HasPrefix(secret.Msg.GetVersions()[0].GetActor(), fake.Alex.Name) {
+		t.Errorf("versions = %v, %v; want that Alex has saved it", secret, err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0); err != nil {
+		t.Fatal(err)
+	} else if _, err := file.WriteString(strings.NewReplacer("2026-01-02T03:04:05Z", now).Replace(line("05", "read", "secret/data/apps/photos", "permission denied"))); errors.Join(err, file.Close()) != nil {
+		t.Fatal(err)
+	}
+	list, err := b.api.ListSecrets(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
+	if err != nil || list.Msg.GetRefusedReads() != 1 {
+		t.Errorf("refused reads = %d, %v; want one", list.Msg.GetRefusedReads(), err)
+	}
+
 	accessOf := func(app string) *nodekeepv1.SecretAccess {
 		t.Helper()
 		response, err := b.api.GetSecretAccess(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretAccessRequest{App: app}))

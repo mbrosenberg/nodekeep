@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -160,7 +161,12 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListSecretsResponse{}
+	now := time.Now()
+	reads, err := s.secretReads(ctx, now.Add(-7*24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.ListSecretsResponse{RefusedReads: int32(reads.refused)} //nolint:gosec // The log has an end.
 	for _, path := range paths {
 		values, err := s.Platform.Vault.Read(ctx, path, 0)
 		if errors.Is(err, vault.ErrNotFound) {
@@ -169,7 +175,7 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 		if err != nil {
 			return nil, err
 		}
-		response.Secrets = append(response.Secrets, describeSecrets(path, values, owners[path], containers)...)
+		response.Secrets = append(response.Secrets, describeSecrets(path, values, owners[path], containers, reads)...)
 	}
 	for path, owner := range owners {
 		if owner.app != nil {
@@ -191,15 +197,17 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	return connect.NewResponse(response), nil
 }
 
-func describeSecrets(path string, values vault.Values, of owner, containers []docker.Container) []*nodekeepv1.Secret {
+func describeSecrets(path string, values vault.Values, of owner, containers []docker.Container, reads secretReads) []*nodekeepv1.Secret {
 	var list []*nodekeepv1.Secret
 	for _, name := range slices.Sorted(maps.Keys(values.Data)) {
 		secret := &nodekeepv1.Secret{Path: path, Name: name, Owner: cmp.Or(of.title, titleOf(vault.Name(path))), Editable: true, ChangeTime: timestamppb.New(values.Version.Created)}
+		last := newer(reads.asked[path], reads.shown[path+"/"+name])
 		if strings.HasPrefix(path, vault.ScopePlatform) {
 			secret.Editable = false
 			if known := findPlatformSecret(path, name); known != nil {
 				secret.Description, secret.Editable = known.title, known.editable
 			}
+			last.addTo(secret)
 			list = append(list, secret)
 			continue
 		}
@@ -212,11 +220,13 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 			}
 			if hash, ok := container.Secrets[name]; ok {
 				secret.Containers = append(secret.Containers, container.Name)
+				last = newer(last, secretRead{container.Created, secret.Owner})
 				if hash != apps.Hash(values.Data[name]) {
 					secret.OutdatedContainers = append(secret.OutdatedContainers, container.Name)
 				}
 			}
 		}
+		last.addTo(secret)
 		list = append(list, secret)
 	}
 	return list
@@ -239,8 +249,27 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetSecretResponse{}
-	newer := ""
+	now := time.Now()
+	reads, err := s.secretReads(ctx, now.Add(-30*24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	authors, err := s.Store.RunsAbout(ctx, change.Subject(aboutSecrets, path), maxReads)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetSecretResponse{Reads: int32(reads.count[path]), RefusedReads: int32(reads.refusedAt[path])} //nolint:gosec // The log has an end.
+	if !reads.start.IsZero() {
+		response.ReadStartTime = timestamppb.New(reads.start)
+	}
+	if path == vault.App(vault.Name(path)) {
+		access, _, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, vault.Name(path))
+		if err != nil {
+			return nil, err
+		}
+		response.Asks = len(access.Services) > 0
+	}
+	newest := ""
 	for _, version := range versions {
 		if version.Deleted {
 			continue
@@ -254,7 +283,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 			if !ok {
 				return nil, fault.Missing("There is no such secret.")
 			}
-			for _, secret := range describeSecrets(path, values, owners[path], containers) {
+			for _, secret := range describeSecrets(path, values, owners[path], containers, reads) {
 				if secret.GetName() == name {
 					response.Secret = secret
 				}
@@ -264,10 +293,10 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 			break
 		}
 		// Of versions with the same value, the oldest one tells when it was saved.
-		if entry := (&nodekeepv1.SecretVersion{Version: int32(version.Number), CreateTime: timestamppb.New(version.Created)}); value == newer && len(response.Versions) > 0 { //nolint:gosec // At most a few.
+		if entry := (&nodekeepv1.SecretVersion{Version: int32(version.Number), CreateTime: timestamppb.New(version.Created), Actor: authorOf(version.Created, authors)}); value == newest && len(response.Versions) > 0 { //nolint:gosec // At most a few.
 			response.Versions[len(response.Versions)-1] = entry
 		} else {
-			response.Versions, newer = append(response.Versions, entry), value
+			response.Versions, newest = append(response.Versions, entry), value
 		}
 	}
 	if response.Secret == nil {
@@ -275,6 +304,16 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 	}
 	response.Secret.ChangeTime = response.Versions[0].GetCreateTime()
 	return connect.NewResponse(response), nil
+}
+
+// authorOf returns who has started the run during which something was saved, or nothing if no run has.
+func authorOf(saved time.Time, runs []store.Run) string {
+	for _, run := range runs {
+		if !saved.Before(run.StartedAt) && (run.FinishedAt == nil || !saved.After(*run.FinishedAt)) {
+			return run.Actor
+		}
+	}
+	return ""
 }
 
 func (s *service) registerSecrets() {

@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/secret.proto.
  */
 export const file_nodekeep_v1_secret: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCJlChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSKAoGb3duZXJzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0T3duZXIiOAoLU2VjcmV0T3duZXISDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRvbmx5GAMgASgJIrwBCgZTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBW93bmVyGAMgASgJEhIKCmNvbnRhaW5lcnMYBCADKAkSGwoTb3V0ZGF0ZWRfY29udGFpbmVycxgFIAMoCRIvCgtjaGFuZ2VfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZGVzY3JpcHRpb24YByABKAkSEAoIZWRpdGFibGUYCCABKAgiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiZgoRR2V0U2VjcmV0UmVzcG9uc2USIwoGc2VjcmV0GAEgASgLMhMubm9kZWtlZXAudjEuU2VjcmV0EiwKCHZlcnNpb25zGAIgAygLMhoubm9kZWtlZXAudjEuU2VjcmV0VmVyc2lvbiJRCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiUKFkdldFNlY3JldEFjY2Vzc1JlcXVlc3QSCwoDYXBwGAEgASgJIkQKF0dldFNlY3JldEFjY2Vzc1Jlc3BvbnNlEikKBmFjY2VzcxgBIAEoCzIZLm5vZGVrZWVwLnYxLlNlY3JldEFjY2VzcyKwAQoMU2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhAKCHNlcnZpY2VzGAQgAygJEhEKCWNhbl93cml0ZRgFIAEoCBIyCg5sYXN0X3JlYWRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSYXZhaWxhYmxlX3NlcnZpY2VzGAcgAygJIhgKFkxpc3RTZWNyZXRSZWFkc1JlcXVlc3QiQQoXTGlzdFNlY3JldFJlYWRzUmVzcG9uc2USJgoFcmVhZHMYASADKAsyFy5ub2Rla2VlcC52MS5TZWNyZXRSZWFkIocBCgpTZWNyZXRSZWFkEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZ0YXJnZXQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIPCgdyZWZ1c2VkGAYgASgIIhEKD0dldFZhdWx0UmVxdWVzdCJYChBHZXRWYXVsdFJlc3BvbnNlEgwKBG9wZW4YASABKAgSDwoHdmVyc2lvbhgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhQKDHJlYWNoYWJsZV9ieRgEIAMoCSJECgpTZXRTZWNyZXRzEgwKBHBhdGgYASABKAkSKAoGdmFsdWVzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUiKgoMUmVtb3ZlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSI8Cg1SZXN0b3JlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFIigKClNob3dTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIkMKD1NldFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSEAoIc2VydmljZXMYAiADKAkSEQoJY2FuX3dyaXRlGAMgASgIIhoKC1JlbmV3QWNjZXNzEgsKA2FwcBgBIAEoCSIRCg9TaG93UmVjb3ZlcnlLZXlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
+  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCJ8ChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSKAoGb3duZXJzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0T3duZXISFQoNcmVmdXNlZF9yZWFkcxgDIAEoBSI4CgtTZWNyZXRPd25lchIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBG9ubHkYAyABKAki/AEKBlNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFb3duZXIYAyABKAkSEgoKY29udGFpbmVycxgEIAMoCRIbChNvdXRkYXRlZF9jb250YWluZXJzGAUgAygJEi8KC2NoYW5nZV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtkZXNjcmlwdGlvbhgHIAEoCRIQCghlZGl0YWJsZRgIIAEoCBItCglyZWFkX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3JlYWRfYnkYCiABKAkiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkizwEKEUdldFNlY3JldFJlc3BvbnNlEiMKBnNlY3JldBgBIAEoCzITLm5vZGVrZWVwLnYxLlNlY3JldBIsCgh2ZXJzaW9ucxgCIAMoCzIaLm5vZGVrZWVwLnYxLlNlY3JldFZlcnNpb24SDAoEYXNrcxgDIAEoCBINCgVyZWFkcxgEIAEoBRIVCg1yZWZ1c2VkX3JlYWRzGAUgASgFEjMKD3JlYWRfc3RhcnRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiYAoNU2VjcmV0VmVyc2lvbhIPCgd2ZXJzaW9uGAEgASgFEi8KC2NyZWF0ZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgDIAEoCSIlChZHZXRTZWNyZXRBY2Nlc3NSZXF1ZXN0EgsKA2FwcBgBIAEoCSJEChdHZXRTZWNyZXRBY2Nlc3NSZXNwb25zZRIpCgZhY2Nlc3MYASABKAsyGS5ub2Rla2VlcC52MS5TZWNyZXRBY2Nlc3MisAEKDFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHc2VjcmV0cxgDIAEoBRIQCghzZXJ2aWNlcxgEIAMoCRIRCgljYW5fd3JpdGUYBSABKAgSMgoObGFzdF9yZWFkX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhoKEmF2YWlsYWJsZV9zZXJ2aWNlcxgHIAMoCSIYChZMaXN0U2VjcmV0UmVhZHNSZXF1ZXN0IkEKF0xpc3RTZWNyZXRSZWFkc1Jlc3BvbnNlEiYKBXJlYWRzGAEgAygLMhcubm9kZWtlZXAudjEuU2VjcmV0UmVhZCKHAQoKU2VjcmV0UmVhZBIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgCIAEoCRIOCgZhY3Rpb24YAyABKAkSDgoGdGFyZ2V0GAQgASgJEg8KB2FkZHJlc3MYBSABKAkSDwoHcmVmdXNlZBgGIAEoCCIRCg9HZXRWYXVsdFJlcXVlc3QiWAoQR2V0VmF1bHRSZXNwb25zZRIMCgRvcGVuGAEgASgIEg8KB3ZlcnNpb24YAiABKAkSDwoHc2VjcmV0cxgDIAEoBRIUCgxyZWFjaGFibGVfYnkYBCADKAkiRAoKU2V0U2VjcmV0cxIMCgRwYXRoGAEgASgJEigKBnZhbHVlcxgCIAMoCzIYLm5vZGVrZWVwLnYxLlNlY3JldFZhbHVlIioKDFJlbW92ZVNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiPAoNUmVzdG9yZVNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHdmVyc2lvbhgDIAEoBSIoCgpTaG93U2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSJDCg9TZXRTZWNyZXRBY2Nlc3MSCwoDYXBwGAEgASgJEhAKCHNlcnZpY2VzGAIgAygJEhEKCWNhbl93cml0ZRgDIAEoCCIaCgtSZW5ld0FjY2VzcxILCgNhcHAYASABKAkiEQoPU2hvd1JlY292ZXJ5S2V5QkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
 
 /**
  * @generated from message nodekeep.v1.ListSecretsRequest
@@ -44,6 +44,13 @@ export type ListSecretsResponse = Message<"nodekeep.v1.ListSecretsResponse"> & {
    * @generated from field: repeated nodekeep.v1.SecretOwner owners = 2;
    */
   owners: SecretOwner[];
+
+  /**
+   * How many requests OpenBao has refused to apps in the last 7 days.
+   *
+   * @generated from field: int32 refused_reads = 3;
+   */
+  refusedReads: number;
 };
 
 /**
@@ -144,6 +151,19 @@ export type Secret = Message<"nodekeep.v1.Secret"> & {
    * @generated from field: bool editable = 8;
    */
   editable: boolean;
+
+  /**
+   * When somebody or something has got its value the last time, and who or what that was: an app, whose
+   * containers get it when they are created, or a user who has looked at it. Absent if nobody knows.
+   *
+   * @generated from field: google.protobuf.Timestamp read_time = 9;
+   */
+  readTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string read_by = 10;
+   */
+  readBy: string;
 };
 
 /**
@@ -190,6 +210,31 @@ export type GetSecretResponse = Message<"nodekeep.v1.GetSecretResponse"> & {
    * @generated from field: repeated nodekeep.v1.SecretVersion versions = 2;
    */
   versions: SecretVersion[];
+
+  /**
+   * Whether the app asks OpenBao itself. Otherwise Nodekeep hands the value over.
+   *
+   * @generated from field: bool asks = 3;
+   */
+  asks: boolean;
+
+  /**
+   * How many requests there were for the secrets of its owner, and how many of them OpenBao has refused,
+   * both of all apps and since read_start_time. That is 30 days ago, or the beginning of the log.
+   *
+   * @generated from field: int32 reads = 4;
+   */
+  reads: number;
+
+  /**
+   * @generated from field: int32 refused_reads = 5;
+   */
+  refusedReads: number;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp read_start_time = 6;
+   */
+  readStartTime?: Timestamp | undefined;
 };
 
 /**
@@ -212,6 +257,13 @@ export type SecretVersion = Message<"nodekeep.v1.SecretVersion"> & {
    * @generated from field: google.protobuf.Timestamp create_time = 2;
    */
   createTime?: Timestamp | undefined;
+
+  /**
+   * Who has saved it. Empty if nobody knows.
+   *
+   * @generated from field: string actor = 3;
+   */
+  actor: string;
 };
 
 /**

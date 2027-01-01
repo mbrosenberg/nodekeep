@@ -110,6 +110,8 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		add(aboutPerson, item.SignOutSession.GetPersonId())
 	case *nodekeepv1.Change_AcceptDevice:
 		add(aboutPerson, item.AcceptDevice.GetPersonId())
+	case *nodekeepv1.Change_SaveGroup:
+		add(aboutGroup, item.SaveGroup.GetName())
 	case *nodekeepv1.Change_RemoveGroup:
 		add(aboutGroup, item.RemoveGroup.GetName())
 	case *nodekeepv1.Change_SaveJob:

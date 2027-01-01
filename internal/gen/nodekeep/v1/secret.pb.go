@@ -62,7 +62,9 @@ type ListSecretsResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Secrets []*Secret              `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	// What the user can add a secret to.
-	Owners        []*SecretOwner `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners,omitempty"`
+	Owners []*SecretOwner `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners,omitempty"`
+	// How many requests OpenBao has refused to apps in the last 7 days.
+	RefusedReads  int32 `protobuf:"varint,3,opt,name=refused_reads,json=refusedReads,proto3" json:"refused_reads,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,6 +111,13 @@ func (x *ListSecretsResponse) GetOwners() []*SecretOwner {
 		return x.Owners
 	}
 	return nil
+}
+
+func (x *ListSecretsResponse) GetRefusedReads() int32 {
+	if x != nil {
+		return x.RefusedReads
+	}
+	return 0
 }
 
 // SecretOwner is an app or a service of the platform.
@@ -191,7 +200,11 @@ type Secret struct {
 	// What it is for, if Nodekeep itself has made it.
 	Description string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	// Whether the user can change it. Data would be lost if someone changed the others.
-	Editable      bool `protobuf:"varint,8,opt,name=editable,proto3" json:"editable,omitempty"`
+	Editable bool `protobuf:"varint,8,opt,name=editable,proto3" json:"editable,omitempty"`
+	// When somebody or something has got its value the last time, and who or what that was: an app, whose
+	// containers get it when they are created, or a user who has looked at it. Absent if nobody knows.
+	ReadTime      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=read_time,json=readTime,proto3" json:"read_time,omitempty"`
+	ReadBy        string                 `protobuf:"bytes,10,opt,name=read_by,json=readBy,proto3" json:"read_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +295,20 @@ func (x *Secret) GetEditable() bool {
 	return false
 }
 
+func (x *Secret) GetReadTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadTime
+	}
+	return nil
+}
+
+func (x *Secret) GetReadBy() string {
+	if x != nil {
+		return x.ReadBy
+	}
+	return ""
+}
+
 type GetSecretRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -338,7 +365,14 @@ type GetSecretResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Secret *Secret                `protobuf:"bytes,1,opt,name=secret,proto3" json:"secret,omitempty"`
 	// The versions in which its value has changed, the newest first.
-	Versions      []*SecretVersion `protobuf:"bytes,2,rep,name=versions,proto3" json:"versions,omitempty"`
+	Versions []*SecretVersion `protobuf:"bytes,2,rep,name=versions,proto3" json:"versions,omitempty"`
+	// Whether the app asks OpenBao itself. Otherwise Nodekeep hands the value over.
+	Asks bool `protobuf:"varint,3,opt,name=asks,proto3" json:"asks,omitempty"`
+	// How many requests there were for the secrets of its owner, and how many of them OpenBao has refused,
+	// both of all apps and since read_start_time. That is 30 days ago, or the beginning of the log.
+	Reads         int32                  `protobuf:"varint,4,opt,name=reads,proto3" json:"reads,omitempty"`
+	RefusedReads  int32                  `protobuf:"varint,5,opt,name=refused_reads,json=refusedReads,proto3" json:"refused_reads,omitempty"`
+	ReadStartTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=read_start_time,json=readStartTime,proto3" json:"read_start_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -387,10 +421,40 @@ func (x *GetSecretResponse) GetVersions() []*SecretVersion {
 	return nil
 }
 
+func (x *GetSecretResponse) GetAsks() bool {
+	if x != nil {
+		return x.Asks
+	}
+	return false
+}
+
+func (x *GetSecretResponse) GetReads() int32 {
+	if x != nil {
+		return x.Reads
+	}
+	return 0
+}
+
+func (x *GetSecretResponse) GetRefusedReads() int32 {
+	if x != nil {
+		return x.RefusedReads
+	}
+	return 0
+}
+
+func (x *GetSecretResponse) GetReadStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadStartTime
+	}
+	return nil
+}
+
 type SecretVersion struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Version    int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// Who has saved it. Empty if nobody knows.
+	Actor         string `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -437,6 +501,13 @@ func (x *SecretVersion) GetCreateTime() *timestamppb.Timestamp {
 		return x.CreateTime
 	}
 	return nil
+}
+
+func (x *SecretVersion) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
 }
 
 type GetSecretAccessRequest struct {
@@ -1269,14 +1340,15 @@ var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\n" +
 	"\x18nodekeep/v1/secret.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\"\x14\n" +
-	"\x12ListSecretsRequest\"v\n" +
+	"\x12ListSecretsRequest\"\x9b\x01\n" +
 	"\x13ListSecretsResponse\x12-\n" +
 	"\asecrets\x18\x01 \x03(\v2\x13.nodekeep.v1.SecretR\asecrets\x120\n" +
-	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\"K\n" +
+	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\x12#\n" +
+	"\rrefused_reads\x18\x03 \x01(\x05R\frefusedReads\"K\n" +
 	"\vSecretOwner\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04only\x18\x03 \x01(\tR\x04only\"\x92\x02\n" +
+	"\x04only\x18\x03 \x01(\tR\x04only\"\xe4\x02\n" +
 	"\x06Secret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -1288,17 +1360,25 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\vchange_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"changeTime\x12 \n" +
 	"\vdescription\x18\a \x01(\tR\vdescription\x12\x1a\n" +
-	"\beditable\x18\b \x01(\bR\beditable\":\n" +
+	"\beditable\x18\b \x01(\bR\beditable\x127\n" +
+	"\tread_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\breadTime\x12\x17\n" +
+	"\aread_by\x18\n" +
+	" \x01(\tR\x06readBy\":\n" +
 	"\x10GetSecretRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"x\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\x8b\x02\n" +
 	"\x11GetSecretResponse\x12+\n" +
 	"\x06secret\x18\x01 \x01(\v2\x13.nodekeep.v1.SecretR\x06secret\x126\n" +
-	"\bversions\x18\x02 \x03(\v2\x1a.nodekeep.v1.SecretVersionR\bversions\"f\n" +
+	"\bversions\x18\x02 \x03(\v2\x1a.nodekeep.v1.SecretVersionR\bversions\x12\x12\n" +
+	"\x04asks\x18\x03 \x01(\bR\x04asks\x12\x14\n" +
+	"\x05reads\x18\x04 \x01(\x05R\x05reads\x12#\n" +
+	"\rrefused_reads\x18\x05 \x01(\x05R\frefusedReads\x12B\n" +
+	"\x0fread_start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rreadStartTime\"|\n" +
 	"\rSecretVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"*\n" +
+	"createTime\x12\x14\n" +
+	"\x05actor\x18\x03 \x01(\tR\x05actor\"*\n" +
 	"\x16GetSecretAccessRequest\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"L\n" +
 	"\x17GetSecretAccessResponse\x121\n" +
@@ -1394,19 +1474,21 @@ var file_nodekeep_v1_secret_proto_depIdxs = []int32{
 	3,  // 0: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
 	2,  // 1: nodekeep.v1.ListSecretsResponse.owners:type_name -> nodekeep.v1.SecretOwner
 	22, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
-	3,  // 3: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
-	6,  // 4: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
-	22, // 5: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 6: nodekeep.v1.GetSecretAccessResponse.access:type_name -> nodekeep.v1.SecretAccess
-	22, // 7: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
-	12, // 8: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
-	22, // 9: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
-	23, // 10: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	22, // 3: nodekeep.v1.Secret.read_time:type_name -> google.protobuf.Timestamp
+	3,  // 4: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
+	6,  // 5: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
+	22, // 6: nodekeep.v1.GetSecretResponse.read_start_time:type_name -> google.protobuf.Timestamp
+	22, // 7: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
+	9,  // 8: nodekeep.v1.GetSecretAccessResponse.access:type_name -> nodekeep.v1.SecretAccess
+	22, // 9: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
+	12, // 10: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
+	22, // 11: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
+	23, // 12: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_secret_proto_init() }

@@ -97,7 +97,7 @@ func checksumText(sum string) string { return "The checksum of the recording is 
 // has changed the file since. The history comes first: if the agent ends in between, the next one
 // completes the recording again.
 func (s *service) completeRecording(ctx context.Context, id string, about recorded, outcome, detail string) error {
-	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: change.Recoverer, Action: "terminal", Target: "Recorded " + theNodeTerminal, Outcome: outcome, Detail: detail, RunID: id}); err != nil {
+	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: change.Recoverer, Action: store.ActionTerminal, Target: "Recorded " + theNodeTerminal, Outcome: outcome, Detail: detail, RunID: id}); err != nil {
 		return err
 	}
 	return s.Store.SaveFact(ctx, factRecorded, id, about)

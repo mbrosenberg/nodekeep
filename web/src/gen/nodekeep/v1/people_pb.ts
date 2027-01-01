@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/people.proto.
  */
 export const file_nodekeep_v1_people: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9wZW9wbGUucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RQZW9wbGVSZXF1ZXN0Il0KEkxpc3RQZW9wbGVSZXNwb25zZRIjCgZwZW9wbGUYASADKAsyEy5ub2Rla2VlcC52MS5QZXJzb24SIgoGZ3JvdXBzGAIgAygLMhIubm9kZWtlZXAudjEuR3JvdXAiEwoRTGlzdEdyb3Vwc1JlcXVlc3QiOAoSTGlzdEdyb3Vwc1Jlc3BvbnNlEiIKBmdyb3VwcxgBIAMoCzISLm5vZGVrZWVwLnYxLkdyb3VwIvMBCgZQZXJzb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCgh1c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIOCgZncm91cHMYBSADKAkSDwoHYmxvY2tlZBgGIAEoCBImCghwYXNza2V5cxgHIAMoCzIULm5vZGVrZWVwLnYxLlBhc3NrZXkSJAoHZGV2aWNlcxgIIAMoCzITLm5vZGVrZWVwLnYxLkRldmljZRIuCgprZXB0X3VudGlsGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdrZXB0X2lkGAogASgJIlQKB1Bhc3NrZXkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIvCgtjcmVhdGVfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAizAIKBkRldmljZRIKCgJpZBgBIAEoCRIPCgdicm93c2VyGAIgASgJEg8KB2FkZHJlc3MYAyABKAkSIwoGb3JpZ2luGAQgASgOMhMubm9kZWtlZXAudjEuT3JpZ2luEjAKDHNpZ25faW5fdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZmlyc3RfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJc2lnbmVkX2luGAcgASgIEi4KCnNpbmNlX3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiwKCHVzZV90aW1lGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgd1bmtub3duGAogASgIEgsKA293bhgLIAEoCCJDCgVHcm91cBIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBmFkbWlucxgDIAEoCBINCgVob3N0cxgEIAMoCSIxCgpTYXZlUGVyc29uEiMKBnBlcnNvbhgBIAEoCzITLm5vZGVrZWVwLnYxLlBlcnNvbiIaCgxSZW1vdmVQZXJzb24SCgoCaWQYASABKAkiIQoPTWFrZVBhc3NrZXlMaW5rEg4KBnBlcnNvbhgBIAEoCSI2Cg1SZW1vdmVQYXNza2V5EhEKCXBlcnNvbl9pZBgBIAEoCRISCgpwYXNza2V5X2lkGAIgASgJIhsKDVNpZ25PdXRQZXJzb24SCgoCaWQYASABKAkiNgoOU2lnbk91dFNlc3Npb24SEQoJcGVyc29uX2lkGAEgASgJEhEKCWRldmljZV9pZBgCIAEoCSJFCgxBY2NlcHREZXZpY2USEQoJcGVyc29uX2lkGAEgASgJEhEKCWRldmljZV9pZBgCIAEoCRIPCgd1bmtub3duGAMgASgIIhkKCEFkZEdyb3VwEg0KBXRpdGxlGAEgASgJIhsKC1JlbW92ZUdyb3VwEgwKBG5hbWUYASABKAkiEwoRTGlzdE15QXBwc1JlcXVlc3QiNgoSTGlzdE15QXBwc1Jlc3BvbnNlEiAKBGFwcHMYASADKAsyEi5ub2Rla2VlcC52MS5NeUFwcCJkCgVNeUFwcBINCgV0aXRsZRgBIAEoCRIMCgRob3N0GAIgASgJEg8KB3N0b3BwZWQYAyABKAgSLQoJc3RvcF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCppCgZPcmlnaW4SFgoST1JJR0lOX1VOU1BFQ0lGSUVEEAASDwoLT1JJR0lOX0hPTUUQARIOCgpPUklHSU5fVlBOEAISEwoPT1JJR0lOX0lOVEVSTkVUEAMSEQoNT1JJR0lOX1RVTk5FTBAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chhub2Rla2VlcC92MS9wZW9wbGUucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RQZW9wbGVSZXF1ZXN0Il0KEkxpc3RQZW9wbGVSZXNwb25zZRIjCgZwZW9wbGUYASADKAsyEy5ub2Rla2VlcC52MS5QZXJzb24SIgoGZ3JvdXBzGAIgAygLMhIubm9kZWtlZXAudjEuR3JvdXAiEwoRTGlzdEdyb3Vwc1JlcXVlc3QiOAoSTGlzdEdyb3Vwc1Jlc3BvbnNlEiIKBmdyb3VwcxgBIAMoCzISLm5vZGVrZWVwLnYxLkdyb3VwIqUCCgZQZXJzb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCgh1c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIOCgZncm91cHMYBSADKAkSDwoHYmxvY2tlZBgGIAEoCBImCghwYXNza2V5cxgHIAMoCzIULm5vZGVrZWVwLnYxLlBhc3NrZXkSJAoHZGV2aWNlcxgIIAMoCzITLm5vZGVrZWVwLnYxLkRldmljZRIuCgprZXB0X3VudGlsGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdrZXB0X2lkGAogASgJEjAKDHNpZ25faW5fdGltZRgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiVAoHUGFzc2tleRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEi8KC2NyZWF0ZV90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLMAgoGRGV2aWNlEgoKAmlkGAEgASgJEg8KB2Jyb3dzZXIYAiABKAkSDwoHYWRkcmVzcxgDIAEoCRIjCgZvcmlnaW4YBCABKA4yEy5ub2Rla2VlcC52MS5PcmlnaW4SMAoMc2lnbl9pbl90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpmaXJzdF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCglzaWduZWRfaW4YByABKAgSLgoKc2luY2VfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIdXNlX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Vua25vd24YCiABKAgSCwoDb3duGAsgASgIIkMKBUdyb3VwEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGYWRtaW5zGAMgASgIEg0KBWhvc3RzGAQgAygJIjEKClNhdmVQZXJzb24SIwoGcGVyc29uGAEgASgLMhMubm9kZWtlZXAudjEuUGVyc29uIhoKDFJlbW92ZVBlcnNvbhIKCgJpZBgBIAEoCSIhCg9NYWtlUGFzc2tleUxpbmsSDgoGcGVyc29uGAEgASgJIjYKDVJlbW92ZVBhc3NrZXkSEQoJcGVyc29uX2lkGAEgASgJEhIKCnBhc3NrZXlfaWQYAiABKAkiGwoNU2lnbk91dFBlcnNvbhIKCgJpZBgBIAEoCSI2Cg5TaWduT3V0U2Vzc2lvbhIRCglwZXJzb25faWQYASABKAkSEQoJZGV2aWNlX2lkGAIgASgJIkUKDEFjY2VwdERldmljZRIRCglwZXJzb25faWQYASABKAkSEQoJZGV2aWNlX2lkGAIgASgJEg8KB3Vua25vd24YAyABKAgiKgoIQWRkR3JvdXASDQoFdGl0bGUYASABKAkSDwoHbWVtYmVycxgCIAMoCSI5CglTYXZlR3JvdXASDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdtZW1iZXJzGAMgAygJIhsKC1JlbW92ZUdyb3VwEgwKBG5hbWUYASABKAkiEwoRTGlzdE15QXBwc1JlcXVlc3QiNgoSTGlzdE15QXBwc1Jlc3BvbnNlEiAKBGFwcHMYASADKAsyEi5ub2Rla2VlcC52MS5NeUFwcCJkCgVNeUFwcBINCgV0aXRsZRgBIAEoCRIMCgRob3N0GAIgASgJEg8KB3N0b3BwZWQYAyABKAgSLQoJc3RvcF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCppCgZPcmlnaW4SFgoST1JJR0lOX1VOU1BFQ0lGSUVEEAASDwoLT1JJR0lOX0hPTUUQARIOCgpPUklHSU5fVlBOEAISEwoPT1JJR0lOX0lOVEVSTkVUEAMSEQoNT1JJR0lOX1RVTk5FTBAEQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListPeopleRequest
@@ -148,6 +148,13 @@ export type Person = Message<"nodekeep.v1.Person"> & {
    * @generated from field: string kept_id = 10;
    */
   keptId: string;
+
+  /**
+   * When they have signed in the last time. Absent if nobody knows.
+   *
+   * @generated from field: google.protobuf.Timestamp sign_in_time = 11;
+   */
+  signInTime?: Timestamp | undefined;
 };
 
 /**
@@ -478,6 +485,13 @@ export type AddGroup = Message<"nodekeep.v1.AddGroup"> & {
    * @generated from field: string title = 1;
    */
   title: string;
+
+  /**
+   * IDs of the people who are in it from the beginning.
+   *
+   * @generated from field: repeated string members = 2;
+   */
+  members: string[];
 };
 
 /**
@@ -486,6 +500,37 @@ export type AddGroup = Message<"nodekeep.v1.AddGroup"> & {
  */
 export const AddGroupSchema: GenMessage<AddGroup> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_people, 15);
+
+/**
+ * SaveGroup changes the title of a group, and who is in it.
+ *
+ * @generated from message nodekeep.v1.SaveGroup
+ */
+export type SaveGroup = Message<"nodekeep.v1.SaveGroup"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * IDs of all its members.
+   *
+   * @generated from field: repeated string members = 3;
+   */
+  members: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.SaveGroup.
+ * Use `create(SaveGroupSchema)` to create a new message.
+ */
+export const SaveGroupSchema: GenMessage<SaveGroup> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_people, 16);
 
 /**
  * RemoveGroup removes a group, and keeps for 7 days who was in it.
@@ -504,7 +549,7 @@ export type RemoveGroup = Message<"nodekeep.v1.RemoveGroup"> & {
  * Use `create(RemoveGroupSchema)` to create a new message.
  */
 export const RemoveGroupSchema: GenMessage<RemoveGroup> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 16);
+  messageDesc(file_nodekeep_v1_people, 17);
 
 /**
  * @generated from message nodekeep.v1.ListMyAppsRequest
@@ -517,7 +562,7 @@ export type ListMyAppsRequest = Message<"nodekeep.v1.ListMyAppsRequest"> & {
  * Use `create(ListMyAppsRequestSchema)` to create a new message.
  */
 export const ListMyAppsRequestSchema: GenMessage<ListMyAppsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 17);
+  messageDesc(file_nodekeep_v1_people, 18);
 
 /**
  * @generated from message nodekeep.v1.ListMyAppsResponse
@@ -534,7 +579,7 @@ export type ListMyAppsResponse = Message<"nodekeep.v1.ListMyAppsResponse"> & {
  * Use `create(ListMyAppsResponseSchema)` to create a new message.
  */
 export const ListMyAppsResponseSchema: GenMessage<ListMyAppsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 18);
+  messageDesc(file_nodekeep_v1_people, 19);
 
 /**
  * MyApp is an app that the user can open.
@@ -572,7 +617,7 @@ export type MyApp = Message<"nodekeep.v1.MyApp"> & {
  * Use `create(MyAppSchema)` to create a new message.
  */
 export const MyAppSchema: GenMessage<MyApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_people, 19);
+  messageDesc(file_nodekeep_v1_people, 20);
 
 /**
  * Origin is from where somebody reaches the node.

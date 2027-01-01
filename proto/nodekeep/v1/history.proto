@@ -16,6 +16,25 @@ message ListHistoryRequest {
   string query = 3;
   // Only runs that are about this thing. Absent for everything.
   RunSubject subject = 4;
+  // Only entries of this kind. Unspecified for all.
+  HistoryKind kind = 5;
+  // Only what this actor did, as an entry names them. Empty for everybody.
+  string actor = 6;
+  // Only what happened since then. Absent for everything.
+  google.protobuf.Timestamp since_time = 7;
+}
+
+enum HistoryKind {
+  HISTORY_KIND_UNSPECIFIED = 0;
+  // Whatever none of the others has.
+  HISTORY_KIND_CHANGE = 1;
+  // A run of a job.
+  HISTORY_KIND_JOB = 2;
+  // Somebody has signed in or out, or was refused.
+  HISTORY_KIND_SIGN_IN = 3;
+  // Somebody has looked at a secret. ListSecretReads also has the requests of apps.
+  HISTORY_KIND_SECRET_READ = 4;
+  HISTORY_KIND_TERMINAL = 5;
 }
 
 message ListHistoryResponse {
@@ -37,4 +56,38 @@ message HistoryEntry {
   bool denied = 5;
   // The run that the entry is about, if any.
   Run run = 6;
+  HistoryKind kind = 7;
+  // Whether it is a run that a schedule has started, and that has found nothing new.
+  bool nothing_new = 8;
+}
+
+message GetHistoryOverviewRequest {
+  // How many days to look back. At most 30. Zero means 7.
+  uint32 days = 1;
+}
+
+message GetHistoryOverviewResponse {
+  // What happened, the oldest first. Those of one kind and outcome that are close together are one mark.
+  repeated HistoryMark marks = 1;
+  // Everybody who stands in the history, by name.
+  repeated string actors = 2;
+}
+
+// HistoryMark stands for one or more entries of the history.
+message HistoryMark {
+  google.protobuf.Timestamp time = 1;
+  HistoryKind kind = 2;
+  HistoryOutcome outcome = 3;
+  // How many entries it stands for.
+  int32 count = 4;
+}
+
+enum HistoryOutcome {
+  HISTORY_OUTCOME_UNSPECIFIED = 0;
+  HISTORY_OUTCOME_DONE = 1;
+  // A schedule has started it, and it has found nothing new.
+  HISTORY_OUTCOME_NOTHING_NEW = 2;
+  // It has failed, or was refused.
+  HISTORY_OUTCOME_FAILED = 3;
+  HISTORY_OUTCOME_RUNNING = 4;
 }

@@ -266,8 +266,10 @@ type Person struct {
 	// Until when Nodekeep keeps somebody who was removed, and what RestoreKept and RemoveKept need. Both
 	// are empty for everyone else. Whoever was removed cannot sign in, and all other changes refuse
 	// them.
-	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
-	KeptId        string                 `protobuf:"bytes,10,opt,name=kept_id,json=keptId,proto3" json:"kept_id,omitempty"`
+	KeptUntil *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
+	KeptId    string                 `protobuf:"bytes,10,opt,name=kept_id,json=keptId,proto3" json:"kept_id,omitempty"`
+	// When they have signed in the last time. Absent if nobody knows.
+	SignInTime    *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=sign_in_time,json=signInTime,proto3" json:"sign_in_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -370,6 +372,13 @@ func (x *Person) GetKeptId() string {
 		return x.KeptId
 	}
 	return ""
+}
+
+func (x *Person) GetSignInTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SignInTime
+	}
+	return nil
 }
 
 type Passkey struct {
@@ -991,7 +1000,9 @@ func (x *AcceptDevice) GetUnknown() bool {
 type AddGroup struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Its name follows from the title.
-	Title         string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Title string `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	// IDs of the people who are in it from the beginning.
+	Members       []string `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1033,6 +1044,75 @@ func (x *AddGroup) GetTitle() string {
 	return ""
 }
 
+func (x *AddGroup) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+// SaveGroup changes the title of a group, and who is in it.
+type SaveGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// IDs of all its members.
+	Members       []string `protobuf:"bytes,3,rep,name=members,proto3" json:"members,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SaveGroup) Reset() {
+	*x = SaveGroup{}
+	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SaveGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SaveGroup) ProtoMessage() {}
+
+func (x *SaveGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SaveGroup.ProtoReflect.Descriptor instead.
+func (*SaveGroup) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *SaveGroup) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SaveGroup) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SaveGroup) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
 // RemoveGroup removes a group, and keeps for 7 days who was in it.
 type RemoveGroup struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1043,7 +1123,7 @@ type RemoveGroup struct {
 
 func (x *RemoveGroup) Reset() {
 	*x = RemoveGroup{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1055,7 +1135,7 @@ func (x *RemoveGroup) String() string {
 func (*RemoveGroup) ProtoMessage() {}
 
 func (x *RemoveGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1068,7 +1148,7 @@ func (x *RemoveGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveGroup.ProtoReflect.Descriptor instead.
 func (*RemoveGroup) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RemoveGroup) GetName() string {
@@ -1086,7 +1166,7 @@ type ListMyAppsRequest struct {
 
 func (x *ListMyAppsRequest) Reset() {
 	*x = ListMyAppsRequest{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1098,7 +1178,7 @@ func (x *ListMyAppsRequest) String() string {
 func (*ListMyAppsRequest) ProtoMessage() {}
 
 func (x *ListMyAppsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1111,7 +1191,7 @@ func (x *ListMyAppsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyAppsRequest.ProtoReflect.Descriptor instead.
 func (*ListMyAppsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{18}
 }
 
 type ListMyAppsResponse struct {
@@ -1123,7 +1203,7 @@ type ListMyAppsResponse struct {
 
 func (x *ListMyAppsResponse) Reset() {
 	*x = ListMyAppsResponse{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1215,7 @@ func (x *ListMyAppsResponse) String() string {
 func (*ListMyAppsResponse) ProtoMessage() {}
 
 func (x *ListMyAppsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1228,7 @@ func (x *ListMyAppsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyAppsResponse.ProtoReflect.Descriptor instead.
 func (*ListMyAppsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListMyAppsResponse) GetApps() []*MyApp {
@@ -1173,7 +1253,7 @@ type MyApp struct {
 
 func (x *MyApp) Reset() {
 	*x = MyApp{}
-	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1185,7 +1265,7 @@ func (x *MyApp) String() string {
 func (*MyApp) ProtoMessage() {}
 
 func (x *MyApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_people_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_people_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1198,7 +1278,7 @@ func (x *MyApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MyApp.ProtoReflect.Descriptor instead.
 func (*MyApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_people_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MyApp) GetTitle() string {
@@ -1240,7 +1320,7 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x06groups\x18\x02 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\x13\n" +
 	"\x11ListGroupsRequest\"@\n" +
 	"\x12ListGroupsResponse\x12*\n" +
-	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\xc5\x02\n" +
+	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\x83\x03\n" +
 	"\x06Person\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -1253,7 +1333,9 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\n" +
 	"kept_until\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\x12\x17\n" +
 	"\akept_id\x18\n" +
-	" \x01(\tR\x06keptId\"j\n" +
+	" \x01(\tR\x06keptId\x12<\n" +
+	"\fsign_in_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"signInTime\"j\n" +
 	"\aPasskey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12;\n" +
@@ -1299,9 +1381,14 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\fAcceptDevice\x12\x1b\n" +
 	"\tperson_id\x18\x01 \x01(\tR\bpersonId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x18\n" +
-	"\aunknown\x18\x03 \x01(\bR\aunknown\" \n" +
+	"\aunknown\x18\x03 \x01(\bR\aunknown\":\n" +
 	"\bAddGroup\x12\x14\n" +
-	"\x05title\x18\x01 \x01(\tR\x05title\"!\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
+	"\amembers\x18\x02 \x03(\tR\amembers\"O\n" +
+	"\tSaveGroup\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\amembers\x18\x03 \x03(\tR\amembers\"!\n" +
 	"\vRemoveGroup\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x13\n" +
 	"\x11ListMyAppsRequest\"<\n" +
@@ -1333,7 +1420,7 @@ func file_nodekeep_v1_people_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_people_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_nodekeep_v1_people_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_nodekeep_v1_people_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_nodekeep_v1_people_proto_goTypes = []any{
 	(Origin)(0),                   // 0: nodekeep.v1.Origin
 	(*ListPeopleRequest)(nil),     // 1: nodekeep.v1.ListPeopleRequest
@@ -1352,11 +1439,12 @@ var file_nodekeep_v1_people_proto_goTypes = []any{
 	(*SignOutSession)(nil),        // 14: nodekeep.v1.SignOutSession
 	(*AcceptDevice)(nil),          // 15: nodekeep.v1.AcceptDevice
 	(*AddGroup)(nil),              // 16: nodekeep.v1.AddGroup
-	(*RemoveGroup)(nil),           // 17: nodekeep.v1.RemoveGroup
-	(*ListMyAppsRequest)(nil),     // 18: nodekeep.v1.ListMyAppsRequest
-	(*ListMyAppsResponse)(nil),    // 19: nodekeep.v1.ListMyAppsResponse
-	(*MyApp)(nil),                 // 20: nodekeep.v1.MyApp
-	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
+	(*SaveGroup)(nil),             // 17: nodekeep.v1.SaveGroup
+	(*RemoveGroup)(nil),           // 18: nodekeep.v1.RemoveGroup
+	(*ListMyAppsRequest)(nil),     // 19: nodekeep.v1.ListMyAppsRequest
+	(*ListMyAppsResponse)(nil),    // 20: nodekeep.v1.ListMyAppsResponse
+	(*MyApp)(nil),                 // 21: nodekeep.v1.MyApp
+	(*timestamppb.Timestamp)(nil), // 22: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_people_proto_depIdxs = []int32{
 	5,  // 0: nodekeep.v1.ListPeopleResponse.people:type_name -> nodekeep.v1.Person
@@ -1364,21 +1452,22 @@ var file_nodekeep_v1_people_proto_depIdxs = []int32{
 	8,  // 2: nodekeep.v1.ListGroupsResponse.groups:type_name -> nodekeep.v1.Group
 	6,  // 3: nodekeep.v1.Person.passkeys:type_name -> nodekeep.v1.Passkey
 	7,  // 4: nodekeep.v1.Person.devices:type_name -> nodekeep.v1.Device
-	21, // 5: nodekeep.v1.Person.kept_until:type_name -> google.protobuf.Timestamp
-	21, // 6: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 7: nodekeep.v1.Device.origin:type_name -> nodekeep.v1.Origin
-	21, // 8: nodekeep.v1.Device.sign_in_time:type_name -> google.protobuf.Timestamp
-	21, // 9: nodekeep.v1.Device.first_time:type_name -> google.protobuf.Timestamp
-	21, // 10: nodekeep.v1.Device.since_time:type_name -> google.protobuf.Timestamp
-	21, // 11: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
-	5,  // 12: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
-	20, // 13: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
-	21, // 14: nodekeep.v1.MyApp.stop_time:type_name -> google.protobuf.Timestamp
-	15, // [15:15] is the sub-list for method output_type
-	15, // [15:15] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	22, // 5: nodekeep.v1.Person.kept_until:type_name -> google.protobuf.Timestamp
+	22, // 6: nodekeep.v1.Person.sign_in_time:type_name -> google.protobuf.Timestamp
+	22, // 7: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
+	0,  // 8: nodekeep.v1.Device.origin:type_name -> nodekeep.v1.Origin
+	22, // 9: nodekeep.v1.Device.sign_in_time:type_name -> google.protobuf.Timestamp
+	22, // 10: nodekeep.v1.Device.first_time:type_name -> google.protobuf.Timestamp
+	22, // 11: nodekeep.v1.Device.since_time:type_name -> google.protobuf.Timestamp
+	22, // 12: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
+	5,  // 13: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
+	21, // 14: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
+	22, // 15: nodekeep.v1.MyApp.stop_time:type_name -> google.protobuf.Timestamp
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_people_proto_init() }
@@ -1392,7 +1481,7 @@ func file_nodekeep_v1_people_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_people_proto_rawDesc), len(file_nodekeep_v1_people_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

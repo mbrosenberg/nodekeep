@@ -228,6 +228,42 @@ func TestPeople(t *testing.T) {
 	b.undo(run)
 }
 
+// TestSaveGroup changes who is in a group, and takes it back.
+func TestSaveGroup(t *testing.T) {
+	_, b := admin(t)
+	alex, sam := b.somebody("alex"), b.somebody("sam")
+	if alex.GetSignInTime() == nil || sam.GetSignInTime() != nil {
+		t.Errorf("the last sign-ins are %v and %v; only Alex has signed in", alex.GetSignInTime(), sam.GetSignInTime())
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_AddGroup{AddGroup: &nodekeepv1.AddGroup{Title: "Neighbors", Members: []string{sam.GetId()}}}})
+	if !slices.Contains(b.somebody("sam").GetGroups(), "neighbors") {
+		t.Error("Sam is not in the new group")
+	}
+	save := func(name, title string, members ...string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveGroup{SaveGroup: &nodekeepv1.SaveGroup{Name: name, Title: title, Members: members}}}
+	}
+	title := func() string {
+		for _, group := range b.people().GetGroups() {
+			if group.GetName() == "neighbors" {
+				return group.GetTitle()
+			}
+		}
+		return ""
+	}
+	run := b.must(save("neighbors", "Next door", alex.GetId()))
+	if slices.Contains(b.somebody("sam").GetGroups(), "neighbors") || !slices.Contains(b.somebody("alex").GetGroups(), "neighbors") || title() != "Next door" {
+		t.Errorf("groups = %v", b.people())
+	}
+	b.undo(run)
+	if !slices.Contains(b.somebody("sam").GetGroups(), "neighbors") || slices.Contains(b.somebody("alex").GetGroups(), "neighbors") || title() != "Neighbors" {
+		t.Errorf("groups after the undo = %v", b.people())
+	}
+	b.refused(save("nodekeep-admins", "Administrators"))
+	b.refused(save("neighbors", "Neighbors", "nobody"))
+	b.refused(save("neighbors", " ", sam.GetId()))
+	b.refused(save("neighbors", "Neighbors", sam.GetId()))
+}
+
 // TestSignInAfterLink checks that the session of a link does not keep somebody out who has
 // added a passkey.
 func TestSignInAfterLink(t *testing.T) {

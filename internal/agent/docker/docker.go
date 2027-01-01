@@ -104,7 +104,9 @@ type Container struct {
 	Ports  []Port
 	Status string // for example "Up 2 days (healthy)"
 	State  string // for example "running"
-	Health string // "none", "starting", "healthy", or "unhealthy"
+	// Created is when it was made, and Nodekeep has handed its secrets over.
+	Created time.Time
+	Health  string // "none", "starting", "healthy", or "unhealthy"
 	// ExitCode is zero if it has ended without an error, or has not ended.
 	ExitCode int
 	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
@@ -374,6 +376,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Image:       imageName(item.Image, item.Labels[ImageLabel]),
 			Status:      item.Status,
 			State:       item.State,
+			Created:     time.Unix(item.Created, 0),
 			Health:      healthFrom(item.Status),
 			ExitCode:    exitCodeFrom(item.Status),
 			Stack:       item.Labels["com.docker.compose.project"],

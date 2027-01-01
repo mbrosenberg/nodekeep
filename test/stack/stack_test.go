@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -208,6 +209,9 @@ func TestSignInOnce(t *testing.T) {
 	}
 
 	plan = b.plan(&nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: id}}})
+	if photos := b.listed("photos"); photos.GetStopTime() != nil {
+		t.Errorf("Photos is stopped since %v, but its database runs", photos.GetStopTime())
+	}
 	run, lines = b.follow(b.begin(plan))
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !s.Engine.Find("photos-web").Running {
 		t.Errorf("undo = %v, log %v", run, lines)
@@ -222,6 +226,70 @@ func TestSignInOnce(t *testing.T) {
 	}
 	if want := "Undo: Stop photos-web, Stop photos-web, Signed in"; strings.Join(titles, ", ") != want {
 		t.Errorf("history = %q, want %q", titles, want)
+	}
+}
+
+// listed returns an app as the list of the web interface has it.
+func (b *browser) listed(name string) *nodekeepv1.Workload {
+	b.Helper()
+	response, err := b.api.ListWorkloads(b.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{}))
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, app := range response.Msg.GetApps() {
+		if app.GetName() == name {
+			return app
+		}
+	}
+	return nil
+}
+
+func TestWhoHasStoppedAnApp(t *testing.T) {
+	_, b := admin(t)
+	b.must(stop("photos", ""))
+	if photos := b.listed("photos"); photos.GetStopTime() == nil || !strings.HasPrefix(photos.GetStoppedBy(), fake.Alex.Name) || !photos.GetStoppedByUser() {
+		t.Errorf("photos = %v, want that Alex has stopped it", photos)
+	}
+}
+
+func TestHistoryOverview(t *testing.T) {
+	_, b := admin(t)
+	b.must(stop("photos", "photos-web"))
+	response, err := b.api.GetHistoryOverview(t.Context(), connect.NewRequest(&nodekeepv1.GetHistoryOverviewRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[nodekeepv1.HistoryKind]int32{}
+	for _, mark := range response.Msg.GetMarks() {
+		kinds[mark.GetKind()] += mark.GetCount()
+		if mark.GetOutcome() != nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_DONE {
+			t.Errorf("mark = %v", mark)
+		}
+	}
+	if kinds[nodekeepv1.HistoryKind_HISTORY_KIND_CHANGE] != 1 || kinds[nodekeepv1.HistoryKind_HISTORY_KIND_SIGN_IN] != 1 || len(response.Msg.GetActors()) != 1 {
+		t.Errorf("overview = %v", response.Msg)
+	}
+	titles := func(request *nodekeepv1.ListHistoryRequest) string {
+		t.Helper()
+		response, err := b.api.ListHistory(t.Context(), connect.NewRequest(request))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []string
+		for _, entry := range response.Msg.GetEntries() {
+			list = append(list, entry.GetTitle())
+		}
+		return strings.Join(list, ", ")
+	}
+	for want, request := range map[string]*nodekeepv1.ListHistoryRequest{
+		"Stop photos-web":            {Kind: nodekeepv1.HistoryKind_HISTORY_KIND_CHANGE},
+		"Signed in":                  {Kind: nodekeepv1.HistoryKind_HISTORY_KIND_SIGN_IN},
+		"Stop photos-web, Signed in": {Actor: response.Msg.GetActors()[0]},
+		"":                           {SinceTime: timestamppb.New(time.Now().Add(time.Hour))},
+	} {
+		if got := titles(request); got != want {
+			t.Errorf("ListHistory(%v) = %q, want %q", request, got, want)
+		}
 	}
 }
 

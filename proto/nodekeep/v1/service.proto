@@ -246,6 +246,11 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
+  // GetHistoryOverview returns when something happened in the last days, and who did it.
+  rpc GetHistoryOverview(GetHistoryOverviewRequest) returns (GetHistoryOverviewResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
   // GetSecuritySummary returns what can be scanned, and how many vulnerabilities and patches
   // there are.
   rpc GetSecuritySummary(GetSecuritySummaryRequest) returns (GetSecuritySummaryResponse) {

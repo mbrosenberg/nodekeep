@@ -270,7 +270,7 @@ func (s *service) meet(ctx context.Context, on *permission, who caller, origin s
 	if who.device == on.device {
 		where = " from another address"
 	}
-	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: who.Actor(), Action: "terminal", Target: "Used " + theNodeTerminal + where, Outcome: store.OutcomeSuccess, Detail: describeDevice(device) + "."}); err != nil {
+	if err := s.Store.AppendAudit(ctx, store.AuditRecord{Actor: who.Actor(), Action: store.ActionTerminal, Target: "Used " + theNodeTerminal + where, Outcome: store.OutcomeSuccess, Detail: describeDevice(device) + "."}); err != nil {
 		return err
 	}
 	if err := s.tellOpened(ctx, who.Name+" uses "+theNodeTerminal+where, device, on.until); err != nil {
@@ -397,7 +397,7 @@ func (s *service) turnOffLater(on *permission, why string) {
 	if !s.turnOff(on, why) {
 		return
 	}
-	if err := s.Store.AppendAudit(context.Background(), store.AuditRecord{Actor: change.Recoverer, Action: "terminal", Target: "Turned off " + theNodeTerminal, Outcome: store.OutcomeSuccess, Detail: why}); err != nil {
+	if err := s.Store.AppendAudit(context.Background(), store.AuditRecord{Actor: change.Recoverer, Action: store.ActionTerminal, Target: "Turned off " + theNodeTerminal, Outcome: store.OutcomeSuccess, Detail: why}); err != nil {
 		slog.Error("cannot record that the terminal of the node is off", "error", err)
 	}
 }

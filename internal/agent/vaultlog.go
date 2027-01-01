@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -30,6 +31,74 @@ const (
 // Nodekeep itself does there stands in the history.
 func (s *service) vaultReads(yield func(vault.Read)) error {
 	return errors.Join(vault.ScanLog(s.Platform.OldVaultLog(), maxLogBytes, yield), vault.ScanLog(s.Platform.VaultLog(), maxLogBytes, yield))
+}
+
+// secretRead is when something has got a secret, and what it was called.
+type secretRead struct {
+	at time.Time
+	by string
+}
+
+func newer(a, b secretRead) secretRead {
+	if b.at.After(a.at) {
+		return b
+	}
+	return a
+}
+
+func (r secretRead) addTo(secret *nodekeepv1.Secret) {
+	if !r.at.IsZero() {
+		secret.ReadTime, secret.ReadBy = timestamppb.New(r.at), r.by
+	}
+}
+
+// secretReads says who has read secrets.
+type secretReads struct {
+	// asked has the last request for the secrets at a path, by the path. An app always asks for all of them.
+	asked map[string]secretRead
+	// shown has when a user has looked at a secret, by its path and name.
+	shown map[string]secretRead
+	// start is where the time begins in which count and refused are, or zero if the log is empty.
+	start            time.Time
+	count, refusedAt map[string]int
+	refused          int
+}
+
+// secretReads returns what is known about the reads of all secrets, with the numbers of them since a time.
+func (s *service) secretReads(ctx context.Context, since time.Time) (secretReads, error) {
+	found := secretReads{asked: map[string]secretRead{}, shown: map[string]secretRead{}, count: map[string]int{}, refusedAt: map[string]int{}}
+	hosted, err := s.Apps.All(ctx)
+	if err != nil {
+		return found, err
+	}
+	if err := s.vaultReads(func(read vault.Read) {
+		if found.start.IsZero() {
+			found.start = read.Time
+		}
+		if !read.Refused {
+			found.asked[read.Path] = secretRead{read.Time, cmp.Or(hosted[read.App].Title, titleOf(read.App))}
+		}
+		if read.Time.Before(since) {
+			return
+		}
+		found.count[read.Path]++
+		if read.Refused {
+			found.refusedAt[read.Path]++
+			found.refused++
+		}
+	}); err != nil {
+		return found, err
+	}
+	if !found.start.IsZero() && found.start.Before(since) {
+		found.start = since
+	}
+	shown, err := s.Store.RunsOf(ctx, change.Kind("show_secret"), maxReads)
+	for _, run := range shown {
+		if _, known := found.shown[run.Subject]; !known && run.Status == store.RunSucceeded {
+			found.shown[run.Subject] = secretRead{run.StartedAt, run.Actor}
+		}
+	}
+	return found, err
 }
 
 func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretReadsRequest]) (*connect.Response[nodekeepv1.ListSecretReadsResponse], error) {

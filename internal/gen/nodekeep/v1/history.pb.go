@@ -22,6 +22,125 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type HistoryKind int32
+
+const (
+	HistoryKind_HISTORY_KIND_UNSPECIFIED HistoryKind = 0
+	// Whatever none of the others has.
+	HistoryKind_HISTORY_KIND_CHANGE HistoryKind = 1
+	// A run of a job.
+	HistoryKind_HISTORY_KIND_JOB HistoryKind = 2
+	// Somebody has signed in or out, or was refused.
+	HistoryKind_HISTORY_KIND_SIGN_IN HistoryKind = 3
+	// Somebody has looked at a secret. ListSecretReads also has the requests of apps.
+	HistoryKind_HISTORY_KIND_SECRET_READ HistoryKind = 4
+	HistoryKind_HISTORY_KIND_TERMINAL    HistoryKind = 5
+)
+
+// Enum value maps for HistoryKind.
+var (
+	HistoryKind_name = map[int32]string{
+		0: "HISTORY_KIND_UNSPECIFIED",
+		1: "HISTORY_KIND_CHANGE",
+		2: "HISTORY_KIND_JOB",
+		3: "HISTORY_KIND_SIGN_IN",
+		4: "HISTORY_KIND_SECRET_READ",
+		5: "HISTORY_KIND_TERMINAL",
+	}
+	HistoryKind_value = map[string]int32{
+		"HISTORY_KIND_UNSPECIFIED": 0,
+		"HISTORY_KIND_CHANGE":      1,
+		"HISTORY_KIND_JOB":         2,
+		"HISTORY_KIND_SIGN_IN":     3,
+		"HISTORY_KIND_SECRET_READ": 4,
+		"HISTORY_KIND_TERMINAL":    5,
+	}
+)
+
+func (x HistoryKind) Enum() *HistoryKind {
+	p := new(HistoryKind)
+	*p = x
+	return p
+}
+
+func (x HistoryKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HistoryKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_history_proto_enumTypes[0].Descriptor()
+}
+
+func (HistoryKind) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_history_proto_enumTypes[0]
+}
+
+func (x HistoryKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HistoryKind.Descriptor instead.
+func (HistoryKind) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_history_proto_rawDescGZIP(), []int{0}
+}
+
+type HistoryOutcome int32
+
+const (
+	HistoryOutcome_HISTORY_OUTCOME_UNSPECIFIED HistoryOutcome = 0
+	HistoryOutcome_HISTORY_OUTCOME_DONE        HistoryOutcome = 1
+	// A schedule has started it, and it has found nothing new.
+	HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW HistoryOutcome = 2
+	// It has failed, or was refused.
+	HistoryOutcome_HISTORY_OUTCOME_FAILED  HistoryOutcome = 3
+	HistoryOutcome_HISTORY_OUTCOME_RUNNING HistoryOutcome = 4
+)
+
+// Enum value maps for HistoryOutcome.
+var (
+	HistoryOutcome_name = map[int32]string{
+		0: "HISTORY_OUTCOME_UNSPECIFIED",
+		1: "HISTORY_OUTCOME_DONE",
+		2: "HISTORY_OUTCOME_NOTHING_NEW",
+		3: "HISTORY_OUTCOME_FAILED",
+		4: "HISTORY_OUTCOME_RUNNING",
+	}
+	HistoryOutcome_value = map[string]int32{
+		"HISTORY_OUTCOME_UNSPECIFIED": 0,
+		"HISTORY_OUTCOME_DONE":        1,
+		"HISTORY_OUTCOME_NOTHING_NEW": 2,
+		"HISTORY_OUTCOME_FAILED":      3,
+		"HISTORY_OUTCOME_RUNNING":     4,
+	}
+)
+
+func (x HistoryOutcome) Enum() *HistoryOutcome {
+	p := new(HistoryOutcome)
+	*p = x
+	return p
+}
+
+func (x HistoryOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HistoryOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_history_proto_enumTypes[1].Descriptor()
+}
+
+func (HistoryOutcome) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_history_proto_enumTypes[1]
+}
+
+func (x HistoryOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HistoryOutcome.Descriptor instead.
+func (HistoryOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_history_proto_rawDescGZIP(), []int{1}
+}
+
 type ListHistoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// At most 200. Zero means 50.
@@ -31,7 +150,13 @@ type ListHistoryRequest struct {
 	// Only entries whose text or actor contains this.
 	Query string `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
 	// Only runs that are about this thing. Absent for everything.
-	Subject       *RunSubject `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
+	Subject *RunSubject `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
+	// Only entries of this kind. Unspecified for all.
+	Kind HistoryKind `protobuf:"varint,5,opt,name=kind,proto3,enum=nodekeep.v1.HistoryKind" json:"kind,omitempty"`
+	// Only what this actor did, as an entry names them. Empty for everybody.
+	Actor string `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
+	// Only what happened since then. Absent for everything.
+	SinceTime     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -90,6 +215,27 @@ func (x *ListHistoryRequest) GetQuery() string {
 func (x *ListHistoryRequest) GetSubject() *RunSubject {
 	if x != nil {
 		return x.Subject
+	}
+	return nil
+}
+
+func (x *ListHistoryRequest) GetKind() HistoryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HistoryKind_HISTORY_KIND_UNSPECIFIED
+}
+
+func (x *ListHistoryRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *ListHistoryRequest) GetSinceTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SinceTime
 	}
 	return nil
 }
@@ -167,7 +313,10 @@ type HistoryEntry struct {
 	// Whether Nodekeep refused it.
 	Denied bool `protobuf:"varint,5,opt,name=denied,proto3" json:"denied,omitempty"`
 	// The run that the entry is about, if any.
-	Run           *Run `protobuf:"bytes,6,opt,name=run,proto3" json:"run,omitempty"`
+	Run  *Run        `protobuf:"bytes,6,opt,name=run,proto3" json:"run,omitempty"`
+	Kind HistoryKind `protobuf:"varint,7,opt,name=kind,proto3,enum=nodekeep.v1.HistoryKind" json:"kind,omitempty"`
+	// Whether it is a run that a schedule has started, and that has found nothing new.
+	NothingNew    bool `protobuf:"varint,8,opt,name=nothing_new,json=nothingNew,proto3" json:"nothing_new,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -244,28 +393,241 @@ func (x *HistoryEntry) GetRun() *Run {
 	return nil
 }
 
+func (x *HistoryEntry) GetKind() HistoryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HistoryKind_HISTORY_KIND_UNSPECIFIED
+}
+
+func (x *HistoryEntry) GetNothingNew() bool {
+	if x != nil {
+		return x.NothingNew
+	}
+	return false
+}
+
+type GetHistoryOverviewRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many days to look back. At most 30. Zero means 7.
+	Days          uint32 `protobuf:"varint,1,opt,name=days,proto3" json:"days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHistoryOverviewRequest) Reset() {
+	*x = GetHistoryOverviewRequest{}
+	mi := &file_nodekeep_v1_history_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHistoryOverviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHistoryOverviewRequest) ProtoMessage() {}
+
+func (x *GetHistoryOverviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_history_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHistoryOverviewRequest.ProtoReflect.Descriptor instead.
+func (*GetHistoryOverviewRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_history_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetHistoryOverviewRequest) GetDays() uint32 {
+	if x != nil {
+		return x.Days
+	}
+	return 0
+}
+
+type GetHistoryOverviewResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What happened, the oldest first. Those of one kind and outcome that are close together are one mark.
+	Marks []*HistoryMark `protobuf:"bytes,1,rep,name=marks,proto3" json:"marks,omitempty"`
+	// Everybody who stands in the history, by name.
+	Actors        []string `protobuf:"bytes,2,rep,name=actors,proto3" json:"actors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetHistoryOverviewResponse) Reset() {
+	*x = GetHistoryOverviewResponse{}
+	mi := &file_nodekeep_v1_history_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetHistoryOverviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetHistoryOverviewResponse) ProtoMessage() {}
+
+func (x *GetHistoryOverviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_history_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetHistoryOverviewResponse.ProtoReflect.Descriptor instead.
+func (*GetHistoryOverviewResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_history_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetHistoryOverviewResponse) GetMarks() []*HistoryMark {
+	if x != nil {
+		return x.Marks
+	}
+	return nil
+}
+
+func (x *GetHistoryOverviewResponse) GetActors() []string {
+	if x != nil {
+		return x.Actors
+	}
+	return nil
+}
+
+// HistoryMark stands for one or more entries of the history.
+type HistoryMark struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Time    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
+	Kind    HistoryKind            `protobuf:"varint,2,opt,name=kind,proto3,enum=nodekeep.v1.HistoryKind" json:"kind,omitempty"`
+	Outcome HistoryOutcome         `protobuf:"varint,3,opt,name=outcome,proto3,enum=nodekeep.v1.HistoryOutcome" json:"outcome,omitempty"`
+	// How many entries it stands for.
+	Count         int32 `protobuf:"varint,4,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HistoryMark) Reset() {
+	*x = HistoryMark{}
+	mi := &file_nodekeep_v1_history_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HistoryMark) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HistoryMark) ProtoMessage() {}
+
+func (x *HistoryMark) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_history_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HistoryMark.ProtoReflect.Descriptor instead.
+func (*HistoryMark) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_history_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *HistoryMark) GetTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Time
+	}
+	return nil
+}
+
+func (x *HistoryMark) GetKind() HistoryKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HistoryKind_HISTORY_KIND_UNSPECIFIED
+}
+
+func (x *HistoryMark) GetOutcome() HistoryOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return HistoryOutcome_HISTORY_OUTCOME_UNSPECIFIED
+}
+
+func (x *HistoryMark) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 var File_nodekeep_v1_history_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_history_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"\x99\x01\n" +
+	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"\x98\x02\n" +
 	"\x12ListHistoryRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x14\n" +
 	"\x05query\x18\x03 \x01(\tR\x05query\x121\n" +
-	"\asubject\x18\x04 \x01(\v2\x17.nodekeep.v1.RunSubjectR\asubject\"\x9f\x01\n" +
+	"\asubject\x18\x04 \x01(\v2\x17.nodekeep.v1.RunSubjectR\asubject\x12,\n" +
+	"\x04kind\x18\x05 \x01(\x0e2\x18.nodekeep.v1.HistoryKindR\x04kind\x12\x14\n" +
+	"\x05actor\x18\x06 \x01(\tR\x05actor\x129\n" +
+	"\n" +
+	"since_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\"\x9f\x01\n" +
 	"\x13ListHistoryResponse\x123\n" +
 	"\aentries\x18\x01 \x03(\v2\x19.nodekeep.v1.HistoryEntryR\aentries\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12+\n" +
-	"\x11integrity_problem\x18\x03 \x01(\tR\x10integrityProblem\"\xbe\x01\n" +
+	"\x11integrity_problem\x18\x03 \x01(\tR\x10integrityProblem\"\x8d\x02\n" +
 	"\fHistoryEntry\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x14\n" +
 	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x04 \x01(\tR\x06detail\x12\x16\n" +
 	"\x06denied\x18\x05 \x01(\bR\x06denied\x12\"\n" +
-	"\x03run\x18\x06 \x01(\v2\x10.nodekeep.v1.RunR\x03runBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x03run\x18\x06 \x01(\v2\x10.nodekeep.v1.RunR\x03run\x12,\n" +
+	"\x04kind\x18\a \x01(\x0e2\x18.nodekeep.v1.HistoryKindR\x04kind\x12\x1f\n" +
+	"\vnothing_new\x18\b \x01(\bR\n" +
+	"nothingNew\"/\n" +
+	"\x19GetHistoryOverviewRequest\x12\x12\n" +
+	"\x04days\x18\x01 \x01(\rR\x04days\"d\n" +
+	"\x1aGetHistoryOverviewResponse\x12.\n" +
+	"\x05marks\x18\x01 \x03(\v2\x18.nodekeep.v1.HistoryMarkR\x05marks\x12\x16\n" +
+	"\x06actors\x18\x02 \x03(\tR\x06actors\"\xb8\x01\n" +
+	"\vHistoryMark\x12.\n" +
+	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12,\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x18.nodekeep.v1.HistoryKindR\x04kind\x125\n" +
+	"\aoutcome\x18\x03 \x01(\x0e2\x1b.nodekeep.v1.HistoryOutcomeR\aoutcome\x12\x14\n" +
+	"\x05count\x18\x04 \x01(\x05R\x05count*\xad\x01\n" +
+	"\vHistoryKind\x12\x1c\n" +
+	"\x18HISTORY_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13HISTORY_KIND_CHANGE\x10\x01\x12\x14\n" +
+	"\x10HISTORY_KIND_JOB\x10\x02\x12\x18\n" +
+	"\x14HISTORY_KIND_SIGN_IN\x10\x03\x12\x1c\n" +
+	"\x18HISTORY_KIND_SECRET_READ\x10\x04\x12\x19\n" +
+	"\x15HISTORY_KIND_TERMINAL\x10\x05*\xa5\x01\n" +
+	"\x0eHistoryOutcome\x12\x1f\n" +
+	"\x1bHISTORY_OUTCOME_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14HISTORY_OUTCOME_DONE\x10\x01\x12\x1f\n" +
+	"\x1bHISTORY_OUTCOME_NOTHING_NEW\x10\x02\x12\x1a\n" +
+	"\x16HISTORY_OUTCOME_FAILED\x10\x03\x12\x1b\n" +
+	"\x17HISTORY_OUTCOME_RUNNING\x10\x04BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_history_proto_rawDescOnce sync.Once
@@ -279,25 +641,38 @@ func file_nodekeep_v1_history_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_history_proto_rawDescData
 }
 
-var file_nodekeep_v1_history_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_nodekeep_v1_history_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_nodekeep_v1_history_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_nodekeep_v1_history_proto_goTypes = []any{
-	(*ListHistoryRequest)(nil),    // 0: nodekeep.v1.ListHistoryRequest
-	(*ListHistoryResponse)(nil),   // 1: nodekeep.v1.ListHistoryResponse
-	(*HistoryEntry)(nil),          // 2: nodekeep.v1.HistoryEntry
-	(*RunSubject)(nil),            // 3: nodekeep.v1.RunSubject
-	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
-	(*Run)(nil),                   // 5: nodekeep.v1.Run
+	(HistoryKind)(0),                   // 0: nodekeep.v1.HistoryKind
+	(HistoryOutcome)(0),                // 1: nodekeep.v1.HistoryOutcome
+	(*ListHistoryRequest)(nil),         // 2: nodekeep.v1.ListHistoryRequest
+	(*ListHistoryResponse)(nil),        // 3: nodekeep.v1.ListHistoryResponse
+	(*HistoryEntry)(nil),               // 4: nodekeep.v1.HistoryEntry
+	(*GetHistoryOverviewRequest)(nil),  // 5: nodekeep.v1.GetHistoryOverviewRequest
+	(*GetHistoryOverviewResponse)(nil), // 6: nodekeep.v1.GetHistoryOverviewResponse
+	(*HistoryMark)(nil),                // 7: nodekeep.v1.HistoryMark
+	(*RunSubject)(nil),                 // 8: nodekeep.v1.RunSubject
+	(*timestamppb.Timestamp)(nil),      // 9: google.protobuf.Timestamp
+	(*Run)(nil),                        // 10: nodekeep.v1.Run
 }
 var file_nodekeep_v1_history_proto_depIdxs = []int32{
-	3, // 0: nodekeep.v1.ListHistoryRequest.subject:type_name -> nodekeep.v1.RunSubject
-	2, // 1: nodekeep.v1.ListHistoryResponse.entries:type_name -> nodekeep.v1.HistoryEntry
-	4, // 2: nodekeep.v1.HistoryEntry.time:type_name -> google.protobuf.Timestamp
-	5, // 3: nodekeep.v1.HistoryEntry.run:type_name -> nodekeep.v1.Run
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	8,  // 0: nodekeep.v1.ListHistoryRequest.subject:type_name -> nodekeep.v1.RunSubject
+	0,  // 1: nodekeep.v1.ListHistoryRequest.kind:type_name -> nodekeep.v1.HistoryKind
+	9,  // 2: nodekeep.v1.ListHistoryRequest.since_time:type_name -> google.protobuf.Timestamp
+	4,  // 3: nodekeep.v1.ListHistoryResponse.entries:type_name -> nodekeep.v1.HistoryEntry
+	9,  // 4: nodekeep.v1.HistoryEntry.time:type_name -> google.protobuf.Timestamp
+	10, // 5: nodekeep.v1.HistoryEntry.run:type_name -> nodekeep.v1.Run
+	0,  // 6: nodekeep.v1.HistoryEntry.kind:type_name -> nodekeep.v1.HistoryKind
+	7,  // 7: nodekeep.v1.GetHistoryOverviewResponse.marks:type_name -> nodekeep.v1.HistoryMark
+	9,  // 8: nodekeep.v1.HistoryMark.time:type_name -> google.protobuf.Timestamp
+	0,  // 9: nodekeep.v1.HistoryMark.kind:type_name -> nodekeep.v1.HistoryKind
+	1,  // 10: nodekeep.v1.HistoryMark.outcome:type_name -> nodekeep.v1.HistoryOutcome
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_history_proto_init() }
@@ -311,13 +686,14 @@ func file_nodekeep_v1_history_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_history_proto_rawDesc), len(file_nodekeep_v1_history_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   3,
+			NumEnums:      2,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_nodekeep_v1_history_proto_goTypes,
 		DependencyIndexes: file_nodekeep_v1_history_proto_depIdxs,
+		EnumInfos:         file_nodekeep_v1_history_proto_enumTypes,
 		MessageInfos:      file_nodekeep_v1_history_proto_msgTypes,
 	}.Build()
 	File_nodekeep_v1_history_proto = out.File
