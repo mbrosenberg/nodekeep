@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -17,15 +19,17 @@ const (
 	// goes back. Nothing works meanwhile, so it is short.
 	examineTimeout = 10 * time.Second
 	// failedLifetime is how long the change of a failed run can be tried again, and maxFailed how
-	// many of them the engine keeps. They can contain secrets, so they are only in memory.
+	// many of them the engine keeps. They can contain secrets, so they are only in memory. That is
+	// why one that is larger than maxFailedSize, such as one with a long file, is not kept.
 	failedLifetime = 24 * time.Hour
 	maxFailed      = 20
+	maxFailedSize  = 1 << 20
 )
 
 // Missed is a variable that a container has asked for, and that its app can get.
 type Missed struct{ Workload, Service, Container, Variable string }
 
-// failed is the change of a run in which containers did not start.
+// failed is the change of a run that has failed.
 type failed struct {
 	change *nodekeepv1.Change
 	// first is the ID of the run that has made the change for the first time.
@@ -33,7 +37,9 @@ type failed struct {
 	// missed is what containers have asked for in all tries, because most programs only name the
 	// first value that they do not have.
 	missed []Missed
-	at     time.Time
+	// job is the name of the job whose run it was, or empty.
+	job string
+	at  time.Time
 }
 
 // explain finds out why containers did not start, and stores it. The run must not have gone back
@@ -80,12 +86,13 @@ func (r *Run) Explained() bool {
 }
 
 // keepFailed keeps the change of a run, so that somebody can try it again. A repair comes again by
-// itself, and a playbook decides about its own runs.
+// itself, and a playbook decides about its own runs. What Nodekeep takes back or repairs is about a
+// state of the node that may be over soon.
 func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
-	if run.change == nil || run.parent != nil || run.plan.Repairs != nil {
+	if run.change == nil || run.parent != nil || run.plan.Repairs != nil || run.subject == Recoverer || proto.Size(run.change) > maxFailedSize {
 		return
 	}
-	item := failed{change: run.change, first: run.state.ID, at: e.now()}
+	item := failed{change: run.change, first: run.state.ID, job: run.state.Job, at: e.now()}
 	if run.retries != nil {
 		item.first, item.missed = run.retries.first, slices.Clone(run.retries.missed)
 	}
@@ -98,6 +105,9 @@ func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forgetFailures()
+	if item.job != "" { // One that fails every hour must not push out what a person has entered.
+		maps.DeleteFunc(e.failed, func(_ string, old failed) bool { return old.job == item.job })
+	}
 	e.failed[run.state.ID] = item
 	for len(e.failed) > maxFailed {
 		oldest := ""

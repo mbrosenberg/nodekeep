@@ -834,7 +834,8 @@ export const NodekeepService: GenService<{
     output: typeof StreamRecordingResponseSchema;
   },
   /**
-   * WatchEvents tells which data has changed, so that a view can load it again.
+   * WatchEvents tells which data has changed, so that a view can load it again. It also has the
+   * runs that go on, whoever has started them, and those that have ended lately.
    *
    * @generated from rpc nodekeep.v1.NodekeepService.WatchEvents
    */

@@ -235,7 +235,7 @@ func NewServer(opts Options) *Server {
 	s.registerEmail()
 	s.registerRelease()
 	s.registerRepairs()
-	s.Changes.Examine = s.examine
+	s.Changes.Examine, s.Changes.Subjects = s.examine, subjectsOf
 
 	mux := http.NewServeMux()
 	options := connect.WithHandlerOptions(connect.WithInterceptors(errorInterceptor{}), connect.WithReadMaxBytes(maxRequestBytes))

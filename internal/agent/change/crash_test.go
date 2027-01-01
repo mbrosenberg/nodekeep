@@ -83,8 +83,8 @@ func TestExplainsNothing(t *testing.T) {
 			if run.Status != store.RunFailed || run.Summary != "The container web does not work." || !slices.Contains(log, "undo save") {
 				t.Errorf("run = %+v, steps = %q", run, log)
 			}
-			if engine.CanRetry(run.ID) {
-				t.Error("CanRetry() = true")
+			if !engine.CanRetry(run.ID) || len(engine.Missed()) > 0 {
+				t.Errorf("CanRetry() = %t, Missed() = %v", engine.CanRetry(run.ID), engine.Missed())
 			}
 		})
 	}
@@ -197,6 +197,27 @@ func TestForgetsFailures(t *testing.T) {
 	now = now.Add(failedLifetime + time.Minute)
 	if len(r.engine.Missed()) > 0 || len(r.engine.failed) > 0 || r.engine.CanRetry(ids[1]) {
 		t.Errorf("%d changes stay for ever", len(r.engine.failed))
+	}
+}
+
+// A job that fails every hour is there once, and does not push out what a person has entered.
+func TestForgetsOlderFailuresOfAJob(t *testing.T) {
+	engine, _ := newEngine(t)
+	job := ""
+	handle(engine, func() *Plan {
+		return &Plan{Job: job, Steps: []Step{{Title: "Do", Do: func(context.Context, *Run) error { return errCrash }}}}
+	})
+	fails := func(of string) string {
+		job = of
+		return finish(t, engine, apply(t, engine, restart("photos")).ID).ID
+	}
+	own, other := fails(""), fails("backup")
+	var ids []string
+	for range maxFailed + 1 {
+		ids = append(ids, fails("doorbell"))
+	}
+	if !engine.CanRetry(own) || !engine.CanRetry(other) || !engine.CanRetry(ids[maxFailed]) || engine.CanRetry(ids[maxFailed-1]) {
+		t.Errorf("the engine keeps %d changes, and not the right ones", len(engine.failed))
 	}
 }
 

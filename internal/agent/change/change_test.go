@@ -98,7 +98,7 @@ func TestRunPerformsSteps(t *testing.T) {
 	if err != nil || len(lines) != 2 || lines[0].Text != "one" {
 		t.Errorf("log = %+v, %v", lines, err)
 	}
-	history, err := db.History(t.Context(), 0, 10, "")
+	history, err := db.History(t.Context(), 0, 10, "", nil)
 	if err != nil || len(history) != 1 || history[0].RunID != run.ID {
 		t.Errorf("history = %+v, %v", history, err)
 	}
@@ -563,7 +563,7 @@ func TestAnotherVersionGoesOn(t *testing.T) {
 	state, err := db.Run(t.Context(), run.ID)
 	want := []store.Step{{Title: "Download", Status: store.StepDone}, {Title: "Restart", Status: store.StepDone}, {Title: "First", Status: store.StepUndone}, {Title: "Second", Status: store.StepFailed}, {Title: "Go back", Status: store.StepDone, GoesBack: true}}
 	for i := range state.Steps {
-		state.Steps[i].Took = 0
+		state.Steps[i].Started, state.Steps[i].Took = time.Time{}, 0
 	}
 	if err != nil || state.Title != "Update" || state.Status != store.RunFailed || !slices.Equal(state.Steps, want) || !slices.Equal(undone, []string{"First"}) {
 		t.Errorf("run = %+v, %v, undone %v", state, err, undone)
@@ -754,7 +754,7 @@ func TestChild(t *testing.T) {
 			t.Errorf("the log has the secret: %s", line.Text)
 		}
 	}
-	events, err := db.History(t.Context(), 0, 50, "horse")
+	events, err := db.History(t.Context(), 0, 50, "horse", nil)
 	if err != nil || len(events) > 0 {
 		t.Errorf("the history has the secret: %v, %v", events, err)
 	}

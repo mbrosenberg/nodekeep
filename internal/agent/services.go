@@ -200,7 +200,7 @@ func (s *service) removable(ctx context.Context, name string) (daemons.Daemon, e
 
 func (s *service) servicePlan(title, name string, services []string) *change.Plan {
 	plan := nodePlan(title)
-	plan.Subject = name
+	plan.Subject, plan.About = name, []store.Subject{change.Subject(aboutService, name)} // The others that go away with it come later.
 	plan.Locks = append(plan.Locks, packagesLock, hardeningLock)
 	for _, other := range services {
 		plan.Locks = append(plan.Locks, serviceLock(other))

@@ -124,6 +124,10 @@ func TestRemoveService(t *testing.T) {
 	if !run.GetCanUndo() || s.Host.Package("samba") != "" || s.Host.Package("samba-libs") != "" || s.Host.Package("libpopt0") == "" {
 		t.Errorf("run = %v", run)
 	}
+	about := []string{"SERVICE smbd", "NODE"}
+	if got := aboutOf(run); !slices.Equal(got, about) {
+		t.Errorf("subjects = %q", got)
+	}
 	list := b.services()
 	if b.service("smbd") != nil || len(list.GetRemoved()) != 1 {
 		t.Fatalf("removed = %v", list.GetRemoved())
@@ -141,6 +145,9 @@ func TestRemoveService(t *testing.T) {
 	b.must(removeService("smbd"))
 	id := b.services().GetRemoved()[0].GetKeptId()
 	run = b.must(restoreService(id))
+	if got := aboutOf(run); !slices.Equal(got, about) {
+		t.Errorf("subjects = %q", got)
+	}
 	b.isWhole()
 	b.undo(run)
 	if b.service("smbd") != nil {
