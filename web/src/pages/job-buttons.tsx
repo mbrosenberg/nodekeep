@@ -2,10 +2,10 @@ import type { Job } from '../gen/nodekeep/v1/automation_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 
 /** Turns the time of a job on or off. One without a time has nothing to turn off. */
-export function PowerOfJob({ job: { name, settings }, kind }: { job: Job; kind?: 'outlined' }) {
+export function PowerOfJob({ job: { name, settings } }: { job: Job }) {
   if (!settings || settings.schedule?.when.case === 'byHand') return null
   const { title, on, schedule, playbook, variables } = settings
-  return <ChangeButton word={on ? 'Turn off' : 'Turn on'} kind={kind} subject={title} change={{ case: 'saveJob', value: { name, settings: { title, on: !on, schedule, playbook, variables } } }} />
+  return <ChangeButton word={on ? 'Turn off' : 'Turn on'} subject={title} change={{ case: 'saveJob', value: { name, settings: { title, on: !on, schedule, playbook, variables } } }} />
 }
 
 /** What else somebody can do with a job in a list. */

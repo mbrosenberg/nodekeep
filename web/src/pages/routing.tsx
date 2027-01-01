@@ -103,7 +103,7 @@ export function AddressTable({ addresses, workloads, groups, empty, ofApp }: Add
             return (
               <>
                 {route?.app ? (
-                  <Link to="/apps/$name/network" params={{ name: route.app }} className="link">
+                  <Link to="/apps/$name/network" params={{ name: route.app }} className="link target">
                     {title}
                   </Link>
                 ) : (

@@ -10,7 +10,7 @@ export interface Crash {
 }
 
 /** What is known about a run that somebody follows. */
-export interface Watched {
+interface Watched {
   run?: Run
   lines: LogLine[]
   crashes: Crash[]

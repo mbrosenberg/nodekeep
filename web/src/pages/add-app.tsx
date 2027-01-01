@@ -259,7 +259,7 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
           </div>
         </Section>
         <div className="flex gap-2">
-          <Button word="Save" submit disabled={!found || found.error !== '' || propose.isPending} />
+          <Button word="Save" submit disabled={!found || found.error !== ''} busy={propose.isPending} />
           <Button word="Back" onClick={onBack} />
           <Button word="Cancel" onClick={cancel} />
         </div>

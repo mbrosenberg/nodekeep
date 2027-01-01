@@ -5,7 +5,7 @@ import { nearDay, tookOf } from '../ui/format'
 import type { MarkKind } from '../ui/mark'
 
 /** Returns for example "Failed at step 3 of 5". */
-function failureOf({ steps }: Run) {
+export function failureOf({ steps }: Run) {
   const own = steps.filter(({ goesBack }) => !goesBack)
   const at = own.findIndex(({ status }) => status === StepStatus.FAILED) + 1
   return `Failed${at > 0 && own.length > 1 ? ` at step ${at} of ${own.length}` : ''}`

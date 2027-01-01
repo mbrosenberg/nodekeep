@@ -57,7 +57,7 @@ function State({ job, time }: { job: Job; time: NodeTime }) {
   const { mark, title, reason, back } = outcomeOf(run)
   return (
     <Line mark={mark}>
-      <RunLink id={run.id} className="text-bone-1 font-medium hover:underline">
+      <RunLink id={run.id} className="target text-bone-1 font-medium hover:underline">
         {reason ? `${title.replace('Failed', `Failed ${time.when(run.startTime)}`)}.` : `${title}.`}
       </RunLink>{' '}
       <span className="text-bone-2">{reason ? back : `${time.when(run.startTime).replace(/^./, (letter) => letter.toUpperCase())}.`}</span>
@@ -99,14 +99,14 @@ function JobView({ job, time }: { job: Job; time: NodeTime }) {
         kind="form"
         side={
           <>
-            <Section title="When" actions={<ButtonLink word="Change" kind="link" label={`Change when ${title} starts`} {...change} search={{ name, part: 'when' }} />}>
+            <Section title="When" actions={<ButtonLink word="Change" label={`Change when ${title} starts`} {...change} search={{ name, part: 'when' }} />}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
                 <When job={job} time={time} />
                 {settings && !settings.on && <PowerOfJob job={job} />}
               </div>
             </Section>
             {!builtIn && playbook.data && (
-              <Section title="With" actions={<ButtonLink word="Change" kind="link" label={`Change the values of ${title}`} {...change} search={{ name, part: 'with' }} />}>
+              <Section title="With" actions={<ButtonLink word="Change" label={`Change the values of ${title}`} {...change} search={{ name, part: 'with' }} />}>
                 {variables.length > 0 ? <Values variables={variables} values={settings?.variables ?? {}} apps={apps} /> : <p className="text-bone-3">This playbook asks for nothing.</p>}
               </Section>
             )}

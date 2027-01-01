@@ -65,7 +65,7 @@ function TerminalLink({ run: { subjects } }: { run: Run }) {
   const container = subjects.find(({ kind }) => kind === SubjectKind.CONTAINER)
   const link: LinkProps = container ? { to: '/containers/$name/terminal', params: { name: container.name } } : { to: '/nodes/terminal' }
   return (
-    <Link {...link} className="link self-start">
+    <Link {...link} className="link target self-start">
       Show the terminal
     </Link>
   )
@@ -189,7 +189,7 @@ export function RunPanel({ id }: { id: string }) {
       <Hint run={run} />
       <div className="ml-auto flex items-center gap-2 max-md:w-full max-md:[&>*]:flex-1">
         {missing && <ButtonLink word="Add secret" kind={run.canRetry ? 'outlined' : 'filled'} to="/secrets/add" search={{ path: secretsOf(missing), name: missing.missingVariable, run: undefined }} />}
-        {failed && run.canRetry && <Button word="Try again" kind="filled" disabled={retry.isPending} onClick={() => retry.mutate(id)} />}
+        {failed && run.canRetry && <Button word="Try again" kind="filled" busy={retry.isPending} onClick={() => retry.mutate(id)} />}
         {newer && <Button word="Reload" onClick={() => window.location.reload()} />}
         {run.canUndo && <UndoButton run={run} kind="outlined" />}
         <Button word="Close" onClick={close} />
@@ -209,7 +209,7 @@ export function RunPanel({ id }: { id: string }) {
       {run.hasResult && !isOnPageOfResult && <Result run={id} running={running} />}
       {run.terminal && <TerminalLink run={run} />}
       {run.recorded && (
-        <Link to="/nodes/terminal/$id" params={{ id }} search={{ run: undefined }} className="link self-start">
+        <Link to="/nodes/terminal/$id" params={{ id }} search={{ run: undefined }} className="link target self-start">
           Show the recording
         </Link>
       )}

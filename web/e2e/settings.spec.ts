@@ -1,9 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { choose, ended, ok, signIn } from './node'
+
+/** One of the lines of the page Settings. */
+const line = (page: Page, name: string) => page.getByRole('list', { name: 'Settings', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name }) })
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
+  await expect(line(page, 'Messages')).toContainText('Off.')
   await page.getByRole('link', { name: 'Turn on messages' }).click()
   await expect(page.getByRole('textbox', { name: 'Address', exact: true })).toHaveValue(/^https:\/\/ntfy\.sh\/nodekeep-\w{20,}$/)
   await page.getByRole('checkbox', { name: 'Storage' }).uncheck()
@@ -11,11 +15,11 @@ test('sends messages', async ({ page }) => {
   await ended(page, 'Change the messages')
 
   await page.goto('/settings')
-  const messages = page.getByRole('region', { name: 'Messages' })
-  await expect(messages).toContainText('https://ntfy.sh/nodekeep-')
-  await expect(messages).toContainText('Failed jobs')
-  await expect(messages).not.toContainText('Storage')
-  await messages.getByRole('button', { name: 'Test messages' }).click()
+  await expect(line(page, 'Messages')).toContainText('On. Push messages to your phone.')
+  await page.getByRole('link', { name: 'Change messages' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Failed jobs' })).toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Storage' })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Test messages' }).click()
   await ended(page, /Send the message A test/)
 
   await page.goto('/settings/messages')
@@ -42,54 +46,52 @@ test('shows the settings of now, also if another tab has changed them', async ({
 })
 
 test('gives a sign of life to a service', async ({ page }) => {
-  await signIn(page, '/settings/messages')
+  await signIn(page, '/settings')
+  await page.getByRole('link', { name: 'Turn on the sign of life' }).click()
   const address = page.getByRole('textbox', { name: 'Address of the service' })
-  await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()
   await address.fill('https://signs.example.com/another')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('signs.example.com does not know this address.').first()).toBeVisible()
 
-  await page.goto('/settings/messages')
-  await page.getByRole('checkbox', { name: 'Push messages' }).uncheck()
+  await page.goto('/settings/sign-of-life')
   await address.fill('https://signs.example.com/home')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the sign of life')
   await page.goto('/settings')
-  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('https://signs.example.com/home')
+  await expect(line(page, 'Sign of life')).toContainText('Calls an address every 5 minutes')
+
+  // The messages have a page of their own, and leave the address as it is.
+  await page.getByRole('link', { name: 'Turn on messages' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Change the messages')
+  await page.goto('/settings/messages')
+  await page.getByRole('button', { name: 'Turn off messages' }).click()
+  await ended(page, 'Turn off messages')
 
   // Without an address, it is off.
-  await page.goto('/settings/messages')
-  await expect(page.getByRole('checkbox', { name: 'Push messages' })).not.toBeChecked()
+  await page.goto('/settings/sign-of-life')
+  await expect(address).toHaveValue('https://signs.example.com/home')
   await address.fill('')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Turn off the sign of life')
   await page.goto('/settings')
-  await expect(page.getByRole('link', { name: 'Turn on messages' })).toBeVisible()
-})
-
-test('asks for a token of GitHub only if somebody wants to connect it', async ({ page }) => {
-  await signIn(page, '/settings')
-  const github = page.getByRole('region', { name: 'GitHub' })
-  await expect(github).toContainText('Not connected')
-  await expect(github.getByLabel(/^Token/)).toHaveCount(0)
-  await github.getByRole('button', { name: 'Connect GitHub' }).click()
-  await expect(github.getByLabel(/^Token/)).toHaveCount(2)
-  await github.getByRole('button', { name: 'Cancel' }).click()
-  await expect(github).toContainText('Not connected')
+  await expect(page.getByRole('link', { name: 'Turn on the sign of life' })).toBeVisible()
 })
 
 test('connects private repositories, and then private images', async ({ page }) => {
   await signIn(page, '/settings')
-  const github = page.getByRole('region', { name: 'GitHub' })
+  await expect(line(page, 'GitHub')).toContainText('Not connected')
   for (const [kind, name] of [['repositories', 'TOKEN'], ['images', 'PACKAGES_TOKEN']] as const) {
-    await github.getByRole('button', { name: 'Connect GitHub' }).click()
-    await github.getByLabel(`Token for private ${kind}`).fill('fake-github-token')
-    await github.getByRole('button', { name: 'Connect GitHub' }).click()
+    await page.goto('/settings')
+    await line(page, 'GitHub').getByRole('link', { name: /^(Connect GitHub|Change the connection with GitHub)$/ }).click()
+    await expect(page.getByLabel(/^Token/)).toHaveCount(2)
+    await page.getByLabel(`Token for private ${kind}`).fill('fake-github-token')
+    await page.getByRole('button', { name: 'Save' }).click()
     await ended(page, `Save ${name} of GitHub`)
     await ok(page)
-    await expect(github.getByRole('link', { name: `Change the token for private ${kind}` })).toBeVisible()
+    await expect(line(page, 'GitHub')).toContainText('Connected as example.')
   }
-  await expect(github.getByRole('button')).toHaveCount(0)
+  await expect(line(page, 'GitHub')).toContainText('Nodekeep reads your private repositories and images.')
   for (const name of ['TOKEN', 'PACKAGES_TOKEN']) {
     await page.goto(`/secrets?open=platform/github/${name}`)
     await page.getByRole('button', { name: `Remove ${name} of GitHub`, exact: true }).click()
@@ -97,14 +99,13 @@ test('connects private repositories, and then private images', async ({ page }) 
   }
 })
 
-test('offers the token for private images also if GitHub refuses the other one', async ({ page }) => {
+test('says why GitHub cannot be read, and takes another token', async ({ page }) => {
   await page.route('**/ListRepositories', (route) => route.fulfill({ json: { connected: true, refused: true, problem: 'GitHub does not accept the access of Nodekeep.' } }))
   await signIn(page, '/settings')
-  const github = page.getByRole('region', { name: 'GitHub' })
-  await expect(github).toContainText('GitHub does not accept the access of Nodekeep.')
-  await expect(github.getByRole('link', { name: 'Change the token for private repositories' })).toHaveCount(1)
-  await github.getByRole('button', { name: 'Connect GitHub' }).click()
-  await expect(github.getByLabel('Token for private images')).toBeVisible()
+  await expect(line(page, 'GitHub')).toContainText('GitHub does not accept the access of Nodekeep.')
+  await line(page, 'GitHub').getByRole('link', { name: 'Change the connection with GitHub' }).click()
+  await expect(page.getByLabel('Token for private repositories')).toBeVisible()
+  await expect(page.getByLabel('Token for private images')).toBeVisible()
 
   // Nobody has a token for images yet, so none can miss this one.
   await page.goto('/add-app')
@@ -113,6 +114,26 @@ test('offers the token for private images also if GitHub refuses the other one',
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('If it is private, Nodekeep needs a token for it.')).toBeVisible()
   await expect(page.getByLabel('Token for private images')).toBeVisible()
+})
+
+test('shows each setting, also if another one cannot be read', async ({ page }) => {
+  await page.route(/\/(GetMessages|ListRepositories)$/, (route) => route.fulfill({ status: 503, json: { code: 'unavailable', message: 'OpenBao does not answer.' } }))
+  await signIn(page, '/settings')
+  await expect(line(page, 'Email')).toContainText(/(Off\.|The mail server)/)
+  await expect(page.getByRole('button', { name: 'Download all settings' })).toBeVisible()
+  for (const name of ['Messages', 'GitHub', 'Sign of life']) await expect(line(page, name)).toContainText('OpenBao does not answer.', { timeout: 20_000 })
+
+  // A form says so too, and comes once there is an answer.
+  for (const [address, field] of [['/settings/github', 'Token for private images'], ['/settings/sign-of-life', 'Address of the service']] as const) {
+    await page.goto(address)
+    const panel = page.getByRole('complementary', { name: 'Activity' })
+    await expect(panel).toContainText('OpenBao does not answer.', { timeout: 20_000 })
+    await expect(panel.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.getByLabel(field)).toHaveCount(0)
+  }
+  await page.unroute(/\/(GetMessages|ListRepositories)$/)
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByLabel('Address of the service')).toBeVisible()
 })
 
 test('downloads all settings without a secret', async ({ page }) => {

@@ -1,7 +1,6 @@
 import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, Outlet, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useState } from 'react'
-import { api, Topic, useCall } from '../api'
 import type { GetSecretResponse, ListSecretsResponse, Secret, SecretOwner, SecretUse, SecretVersion } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, Slot } from '../ui/action'
 import { SearchField } from '../ui/form'
@@ -12,9 +11,9 @@ import { type Column, type Rows, Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
 import { finds, nothing, wordsOf } from './security-filter'
-import { afterChange, appOf, isOfApp, keyOfSecret, lastRead, readersOf } from './secret-texts'
+import { afterChange, appOf, isOfApp, keyOfSecret, lastRead, readersOf, usersOf } from './secret-texts'
 import { useSecretValue } from './use-secret-value'
-import { useSecrets } from './use-secrets'
+import { useSecret, useSecrets } from './use-secrets'
 
 const subjectOf = ({ name, owner }: Secret) => `${name} of ${owner}`
 
@@ -34,11 +33,13 @@ export function Outdated({ secrets }: { secrets: Secret[] }) {
   ))
 }
 
-function UsedBy({ secret: { path, containers, outdatedContainers } }: { secret: Secret }) {
-  if (containers.length === 0) return isOfApp({ path }) ? <span className="text-bone-3">Nobody</span> : 'Nodekeep'
+function UsedBy({ secret }: { secret: Secret }) {
+  const { outdatedContainers } = secret
+  const users = usersOf(secret)
+  if (users.length === 0) return <span className="text-bone-3">Nobody</span>
   return (
     <>
-      <span className="break-words">{containers.join(', ')}</span>
+      <span className="text-bone-2 break-words">{users.join(', ')}</span>
       {outdatedContainers.length > 0 && <Line mark="look">Old value</Line>}
     </>
   )
@@ -78,7 +79,7 @@ const columnsFor = (apps: Set<string>, app?: string): Column<Secret>[] => [
           width: 140,
           cell: ({ path, owner }) =>
             apps.has(path) && isOfApp({ path }) ? (
-              <Link to="/apps/$name/settings" params={{ name: appOf(path) }} hash="secrets" className="hover:underline">
+              <Link to="/apps/$name/settings" params={{ name: appOf(path) }} hash="secrets" className="target hover:underline">
                 {owner}
               </Link>
             ) : (
@@ -110,8 +111,8 @@ function useValueFact(secret: Secret, version: number | undefined): [string, Rea
     value === undefined ? <span aria-label="Hidden">••••••••••••••••</span> : <code className="type-mono break-all whitespace-pre-wrap">{value}</code>,
     <>
       {value !== undefined && <span className="type-small text-bone-3 mr-2 max-md:hidden">Hides after 30 seconds. History notes it.</span>}
-      {value === undefined ? <Button word="Show value" label={`Show value ${subject}`} disabled={isPending} onClick={() => void show()} /> : <Button word="Hide value" label={`Hide value ${subject}`} onClick={hide} />}
-      <Button word={isCopied ? 'Copied' : 'Copy'} kind="link" label={`Copy the value ${subject}`} className="ml-2" disabled={isPending} onClick={() => void copy()} />
+      {value === undefined ? <Button word="Show value" label={`Show value ${subject}`} busy={isPending} onClick={() => void show()} /> : <Button word="Hide value" label={`Hide value ${subject}`} onClick={hide} />}
+      <Button word={isCopied ? 'Copied' : 'Copy'} kind="link" label={`Copy the value ${subject}`} className="ml-2" busy={isPending} onClick={() => void copy()} />
     </>,
   ]
 }
@@ -171,7 +172,7 @@ function Opened({ data, secret, app }: { data: GetSecretResponse; secret: Secret
             'Path',
             <span key="path" className="type-mono break-all">{keyOfSecret(secret)}</span>,
             app && (
-              <Link key="list" to="/secrets" search={{ open: keyOfSecret(secret) }} className="link">
+              <Link key="list" to="/secrets" search={{ open: keyOfSecret(secret) }} className="link target">
                 Show in Secrets
               </Link>
             ),
@@ -181,7 +182,7 @@ function Opened({ data, secret, app }: { data: GetSecretResponse; secret: Secret
           [
             'Read by',
             readersOf(data),
-            <Link key="reads" to="/history" search={{ show: 'secrets', text: secret.owner }} className="link">
+            <Link key="reads" to="/history" search={{ show: 'secrets', text: secret.owner }} className="link target">
               Show in History
             </Link>,
           ],
@@ -199,7 +200,7 @@ function Opened({ data, secret, app }: { data: GetSecretResponse; secret: Secret
 }
 
 function Detail({ secret: { path, name }, app }: { secret: Secret; app?: string }) {
-  const loaded = useCall(['secret', path, name], (signal) => api.getSecret({ path, name }, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
+  const loaded = useSecret(path, name)
   return <Load from={loaded}>{(data) => data.secret && <Opened data={data} secret={data.secret} app={app} />}</Load>
 }
 
@@ -229,18 +230,16 @@ function Secrets({ data: { secrets, owners } }: { data: ListSecretsResponse }) {
     { key: 'platform', title: 'Of the platform', rows: secrets.filter((secret) => !isOfApp(secret)) },
   ] as const
   const fits = finds(text)
-  const isWanted = ({ name, owner, description, containers }: Secret) => fits(wordsOf(name, owner, description, ...containers))
+  const isWanted = (secret: Secret) => fits(wordsOf(secret.name, secret.owner, secret.description, ...usersOf(secret)))
   const shown = groups.filter(({ key }) => of === undefined || key === of).map((group) => ({ ...group, rows: group.rows.filter(isWanted) })).filter(({ rows }) => rows.length > 0)
   return (
     <>
       <Outdated secrets={secrets.filter(isOfApp)} />
-      <div className="flex flex-col gap-2">
-        <FilterRow>
-          <SearchField title="Find a secret" value={text} onChange={(text) => show({ text: text || undefined })} />
-          <Filters label="Show" filters={parts.map(({ title, of }) => ({ title, count: groups.reduce((sum, { key, rows }) => sum + (of === undefined || of === key ? rows.length : 0), 0) }))} chosen={parts.findIndex((part) => part.of === of)} onChoose={(index) => show({ of: parts[index]?.of })} />
-        </FilterRow>
-        <SecretTable owners={owners} groups={shown.map((group) => ({ ...group, note: group.rows.length }))} empty={text || of ? nothing : 'There are no secrets here yet.'} />
-      </div>
+      <FilterRow>
+        <SearchField title="Find a secret" value={text} onChange={(text) => show({ text: text || undefined })} />
+        <Filters label="Show" filters={parts.map(({ title, of }) => ({ title, count: groups.reduce((sum, { key, rows }) => sum + (of === undefined || of === key ? rows.length : 0), 0) }))} chosen={parts.findIndex((part) => part.of === of)} onChoose={(index) => show({ of: parts[index]?.of })} />
+      </FilterRow>
+      <SecretTable owners={owners} groups={shown.map((group) => ({ ...group, note: group.rows.length }))} empty={text || of ? nothing : 'There are no secrets here yet.'} />
     </>
   )
 }

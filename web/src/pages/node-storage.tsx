@@ -31,7 +31,7 @@ export function StoragePage() {
       text={storage.data && <Summary of={storage.data} />}
       actions={
         cleans && (
-          <span data-frees>
+          <span data-takes>
             <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />
           </span>
         )
@@ -176,8 +176,8 @@ function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
     // The node only mounts a disk for backups while it needs it, and may not know yet how full it is.
     if (!path && usedBytes === 0n) return <span key={path}>{bytes(totalBytes)}</span>
     return (
-      <div key={path} className="flex items-center gap-3 whitespace-nowrap">
-        <div className="w-24">
+      <div key={path} className="flex flex-wrap items-center gap-x-3 whitespace-nowrap">
+        <div className="w-24 max-lg:w-16">
           <Meter value={Number(usedBytes) / Number(totalBytes || 1n)} label={path ? `Used at ${path}` : 'Used'} />
         </div>
         {part(usedBytes, totalBytes)}
@@ -252,7 +252,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
 function BackUp() {
   const backups = useBackups().data
   if (!backups) return null
-  if (!backups.target) return <ButtonLink word="Add place" label="Add a place for backups" to="/backups" />
+  if (!backups.target) return <ButtonLink word="Add place" label="Add a place for backups" to="/backups/target" />
   return <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} />
 }
 
@@ -312,7 +312,7 @@ function Uses({ of: { uses, disks, removable, removableOnSystemBytes } }: { of: 
         empty="Nothing yet."
         compact
         columns={[
-          { title: 'What', width: 300, cell: ({ app, title }) => (app ? <Link to="/apps/$name" params={{ name: app }} className="break-all hover:underline">{title}</Link> : title) },
+          { title: 'What', width: 300, cell: ({ app, title }) => (app ? <Link to="/apps/$name" params={{ name: app }} className="target break-all hover:underline">{title}</Link> : title) },
           { title: 'Size', width: 110, align: 'right', cell: ({ size }) => (size > 0 ? exactBytes(size) : <span className="text-bone-3">none</span>) },
           { title: 'In databases', width: 130, rank: 2, stack: 'fact', align: 'right', cell: ({ database = 0 }) => <Amount of={database} what="in databases" /> },
           { title: 'Clean up frees', width: 130, align: 'right', cell: ({ frees = 0 }) => <Amount of={frees} what="go with Clean up" /> },

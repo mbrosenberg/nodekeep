@@ -32,7 +32,7 @@ import { useWorkloads } from './use-workloads'
 import { tagOf } from './versions'
 import { useTargetsOf } from './vulnerabilities'
 
-export interface ShownApp {
+interface ShownApp {
   app: App
   /** Its containers. Absent until they are loaded. */
   workload?: Workload

@@ -20,21 +20,22 @@ const isRunning = ({ run }: HistoryEntry) => run?.status === RunStatus.RUNNING
 
 function What({ entry }: { entry: HistoryEntry }) {
   const { run, title, detail } = entry
+  // What a run says about its end is a sentence of its own, and so is what begins like one.
   const more = detail || run?.summary
+  const isApart = !detail || /^\p{Lu}/u.test(detail)
   return (
     <span className="line-clamp-3 break-words">
       {run && isRunning(entry) ? (
         // The panel shows how it goes on.
-        <RunLink id={run.id} className="text-bone-1 font-semibold hover:underline">
+        <RunLink id={run.id} className="target text-bone-1 font-semibold hover:underline">
           {title}
         </RunLink>
       ) : (
         <span className="font-semibold">{title}</span>
       )}
       {more && (
-        // One that is a sentence of its own does not go on with the title.
         <span className="text-bone-2">
-          {/^\p{Lu}/u.test(more) && '.'} {more}
+          {isApart && '.'} {more}
         </span>
       )}
     </span>

@@ -21,13 +21,13 @@ function OpenedLink({ host, addresses = [] }: { host: string; addresses?: Addres
   const address = addresses.find(({ route }) => route?.host === host)
   if (address?.route?.app) {
     return (
-      <Link to="/apps/$name" params={{ name: address.route.app }} className="hover:underline">
+      <Link to="/apps/$name" params={{ name: address.route.app }} className="target hover:underline">
         {address.title}
       </Link>
     )
   }
   return (
-    <Link to="/network/address" search={{ host }} className="hover:underline">
+    <Link to="/network/address" search={{ host }} className="target hover:underline">
       {address?.title || host}
     </Link>
   )
@@ -59,8 +59,8 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
         empty="There is no group."
         columns={[
           { title: 'Group', width: 220, cell: ({ title }) => <span className="type-name">{title}</span> },
-          { title: 'Members', stack: 'line', width: 280, cell: ({ name }) => membersOf(people, name).map((person) => person.name).join(', ') || <span className="text-bone-3">Nobody</span> },
-          { title: 'Opens', stack: 'line', width: 420, cell: (group) => <Opens group={group} /> },
+          { title: 'Members', stack: 'line', width: 280, cell: ({ name }) => <span className="text-bone-2">{membersOf(people, name).map((person) => person.name).join(', ') || <span className="text-bone-3">Nobody</span>}</span> },
+          { title: 'Opens', stack: 'line', width: 420, cell: (group) => <span className="text-bone-2"><Opens group={group} /></span> },
           {
             title: '',
             width: 200,

@@ -60,7 +60,7 @@ export function RunResults({ runs, time, startedBy, retry = true }: RunResultsPr
               <RunDetail
                 run={run.id}
                 more={
-                  <Link to="/history" search={{ open: run.id, span: 'all' }} className="link">
+                  <Link to="/history" search={{ open: run.id, span: 'all' }} className="link target">
                     Show in History
                   </Link>
                 }

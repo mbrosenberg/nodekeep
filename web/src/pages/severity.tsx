@@ -6,7 +6,7 @@ import { RiskMark } from './risk'
 import { riskLooks } from './risk-look'
 import { isIn } from './security-filter'
 import { type Numbers, severities, severityNames, totalOf } from './severity-names'
-import { useScanTargets } from './vulnerabilities'
+import { useSecuritySummary } from './vulnerabilities'
 
 /** The worse it is, the higher its bar. */
 const steps = { critical: 14, high: 11, medium: 8, low: 5 }
@@ -63,13 +63,13 @@ export function SeverityLegend() {
 
 /** The risk of a place such as "app/photos", with a link to its vulnerabilities. If brief, it does not say how many there are. */
 export function PlaceRisk({ name, where, brief }: { name: string; where: string; brief?: boolean }) {
-  const targets = useScanTargets().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
+  const targets = useSecuritySummary().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
   const [first, ...others] = targets
   if (!first) return <span className="text-bone-3">Not scanned</span>
   const link: LinkProps = others.length === 0 ? linkToTarget(first) : { to: '/security/cves', search: { where } }
   const total = sum(targets.map(totalOf))
   return (
-    <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-baseline gap-3">
+    <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group target inline-flex items-baseline gap-3">
       <RiskMark risk={Math.max(...targets.map((target) => target.risk))} />
       {total > 0 && !brief && <span className="text-bone-2 group-hover:text-bone-1 whitespace-nowrap">{count(total, 'CVE')}</span>}
     </Link>

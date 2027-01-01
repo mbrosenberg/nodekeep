@@ -1,6 +1,6 @@
 import type { GetDatabaseUpgradeResponse } from '../gen/nodekeep/v1/database_pb'
 
-export interface UpgradeStep {
+interface UpgradeStep {
   title: string
   /** How long it has taken with a copy. */
   seconds?: number

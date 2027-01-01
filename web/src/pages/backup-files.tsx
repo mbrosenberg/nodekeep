@@ -1,22 +1,24 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { BackupFile, BackupItem, BackupPath } from '../gen/nodekeep/v1/backup_pb'
+import type { BackupFile, BackupPath, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ChangeButton } from '../ui/action'
 import { DownloadButton } from '../ui/download'
 import { bytes, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Load, Page } from '../ui/parts'
+import { Load, Page } from '../ui/parts'
 import { Table } from '../ui/table'
+import { NoBackup } from './no-backup'
 import { useBackups } from './use-backups'
 
 /** What is in a backup of an app, to bring back only a part of it. */
 export function BackupFilesPage() {
   const { name } = useParams({ from: '/backups/$name/files' })
-  return <Load from={useBackups()}>{({ items }) => <Files name={name} item={items.find((item) => item.name === name)} />}</Load>
+  return <Load from={useBackups()}>{(backups) => <Files name={name} backups={backups} />}</Load>
 }
 
-function Files({ name, item }: { name: string; item?: BackupItem }) {
+function Files({ name, backups }: { name: string; backups: GetBackupsResponse }) {
+  const item = backups.items.find((item) => item.name === name)
   const { backup, part, path = '' } = useSearch({ from: '/backups/$name/files' })
   // A restoration makes a new backup, which must not take the place of the one that somebody looks at.
   const [newest = ''] = useState(item?.backups[0]?.id)
@@ -65,7 +67,7 @@ function Files({ name, item }: { name: string; item?: BackupItem }) {
           }}
         </Load>
       ) : (
-        <Empty>There is no backup of {title}.</Empty>
+        <NoBackup name={name} title={title} backups={backups} />
       )}
     </Page>
   )
@@ -74,7 +76,7 @@ function Files({ name, item }: { name: string; item?: BackupItem }) {
 function Name({ file, link }: { file: BackupFile; link: { to: '/backups/$name/files'; params: { name: string }; search: { backup: string; part?: string; path?: string } } }) {
   if (!file.folder) return <span className="break-all">{file.name}</span>
   return (
-    <Link {...link} className="link flex items-center gap-2 break-all">
+    <Link {...link} className="link target flex items-center gap-2 break-all">
       <Icon name="folder" />
       {file.name}
     </Link>

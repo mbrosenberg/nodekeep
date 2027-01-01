@@ -23,7 +23,7 @@ import { ChangeVersion, CheckVersions, UpdateAll, UpdateButton } from './update'
 import { useSamples } from './use-samples'
 import { useWorkloads } from './use-workloads'
 import { newestVersionOf, tagOf } from './versions'
-import { useScanTargets, useTargetsOf } from './vulnerabilities'
+import { useSecuritySummary, useTargetsOf } from './vulnerabilities'
 
 const aboutOf = ({ name }: Workload) => ({ kind: SubjectKind.WORKLOAD, name })
 const namesOf = ({ containers }: Workload) => containers.map(({ name }) => name)
@@ -86,7 +86,7 @@ function Version({ app }: { app: Workload }) {
         <Newer app={app} />
       </span>
       {app.sourceChanged && (
-        <Link to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} className="link type-small mt-0.5 inline-block">
+        <Link to="/apps/$name/compose" params={{ name: app.name }} search={{ repository: true }} className="link target type-small mt-0.5 inline-block">
           compose.yaml has changed in its repository
         </Link>
       )}
@@ -158,7 +158,7 @@ const columns: Column<Workload>[] = [
 /** What the node hosts. */
 export function AppsPage() {
   const workloads = useWorkloads({ usage: true })
-  const targets = useScanTargets().data?.targets
+  const targets = useSecuritySummary().data?.targets
   const apps = workloads.data?.apps.toSorted((a, b) => a.title.localeCompare(b.title))
   return (
     <Page

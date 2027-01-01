@@ -24,7 +24,7 @@ export interface State {
 }
 
 /** How an address is. */
-export interface AddressState {
+interface AddressState {
   /** Only what has answered, or has just started, is good. */
   mark: MarkKind
   text: string
@@ -90,7 +90,7 @@ export function stateOfAddresses(addresses: readonly Address[], workloads: reado
   const good = marked('good').length - silent.length
   const [wrong, off, waits, begins] = [marked('wrong'), marked('off'), marked('waits'), marked('running')]
   const text = [
-    good === all.length ? `All ${number(good)} answer.` : `${good === 0 ? 'None answers' : good === 1 ? '1 answers' : `${number(good)} answer`}.`,
+    all.length === 0 ? 'There is none yet.' : good === all.length ? `All ${number(good)} answer.` : `${good === 0 ? 'None answers' : good === 1 ? '1 answers' : `${number(good)} answer`}.`,
     wrong.length > 0 && `${sentenceOf(wrong, 'do not work')}.`,
     silent.length > 0 && ` ${titlesIn(silent).length === 1 ? `${titlesIn(silent)[0]} runs, but has` : `${number(silent.length)} run, but have`} not answered yet.`,
     waits.length > 0 && `${sentenceOf(waits, 'are paused')}.`,

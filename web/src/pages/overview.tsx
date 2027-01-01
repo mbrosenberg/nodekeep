@@ -98,8 +98,10 @@ function Changes({ known, happenings }: { known: ListHistoryResponse; happenings
           <div className="min-w-0 flex-1">
             <p className="flex items-baseline gap-2">
               {mark && <Mark kind={mark} />}
-              <Link {...link} className="min-w-0 truncate hover:underline hover:underline-offset-[3px]" title={title}>
-                <WithLiterals text={title} />
+              <Link {...link} className="target min-w-0 hover:underline hover:underline-offset-[3px]" title={title}>
+                <span className="block truncate">
+                  <WithLiterals text={title} />
+                </span>
               </Link>
             </p>
             <Slot className="type-small text-bone-3 mt-px flex min-h-4 items-center [&_[data-receipt]]:min-h-4 [&_button]:relative [&_button]:min-h-4 [&_button]:text-[12px] [&_button]:leading-4 [&_button]:font-normal [&_button]:before:absolute [&_button]:before:-inset-x-2 [&_button]:before:-inset-y-3">

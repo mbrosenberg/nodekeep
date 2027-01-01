@@ -16,12 +16,12 @@ import { AcceptLink, CveLink } from './security-links'
 import { SeverityBar, SeverityLegend, SeverityMark } from './severity'
 import { totalOf } from './severity-names'
 import { tagOf } from './versions'
-import { useScanTargets } from './vulnerabilities'
+import { useSecuritySummary } from './vulnerabilities'
 
 /** Leads from the address of an image to the page that has what a scan has found in it: that of its app, or of its container. */
 export function PlacePage() {
   const { id } = useSearch({ from: '/security/place' })
-  const security = useScanTargets()
+  const security = useSecuritySummary()
   return (
     <Load from={security}>
       {({ targets }) => {
@@ -144,7 +144,7 @@ function factsOf(target: ScanTarget) {
   if (target.signers.length > 0) facts.unshift(['Signed by', <span className="wrap-anywhere">{target.signers.join(', ')}</span>])
   if (target.containers.length > 0) {
     const names = target.containers.map((name) => (
-      <Link key={name} to="/containers/$name" params={{ name }} className="link wrap-anywhere">
+      <Link key={name} to="/containers/$name" params={{ name }} className="link target wrap-anywhere">
         {name}
       </Link>
     ))

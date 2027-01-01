@@ -131,7 +131,7 @@ function Test() {
         }}
       >
         <TextField title="Name to test" value={name} onChange={setName} placeholder="photos" required />
-        <Button word="Test" submit className="md:min-h-9" disabled={test.isPending} />
+        <Button word="Test" submit className="md:min-h-9" busy={test.isPending} />
       </form>
       {test.error && <Note title="This cannot be tested">{messageOf(test.error)}</Note>}
       {test.data && (

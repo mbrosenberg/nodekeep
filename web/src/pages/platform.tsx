@@ -98,7 +98,7 @@ function OwnVersion() {
 function CheckRelease() {
   const notice = useNotice()
   const check = useMutation({ mutationFn: () => api.findRelease({}), onError: (error) => notice(messageOf(error)) })
-  return <Button word="Check" label="Check Nodekeep for new versions" disabled={check.isPending} onClick={() => check.mutate()} />
+  return <Button word="Check" label="Check Nodekeep for new versions" busy={check.isPending} onClick={() => check.mutate()} />
 }
 
 function RowActions(row: Row) {

@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { newPlaceOf } from './moved'
 
 const where = (address: string) => {
-  const { pathname, searchParams } = new URL(address, 'https://home.example.test')
-  const place = newPlaceOf(pathname, Object.fromEntries(searchParams))
+  const { pathname, searchParams, hash } = new URL(address, 'https://home.example.test')
+  const place = newPlaceOf(pathname, Object.fromEntries(searchParams), hash.slice(1))
   if (!place) return undefined
   const search = new URLSearchParams(place.search as Record<string, string>).toString()
   return [place.to, search && `?${search}`, place.hash && `#${place.hash}`].filter(Boolean).join('')
@@ -13,6 +13,8 @@ test.each([
   ['/platform', '/nodes/platform'],
   ['/docker?text=photos', '/storage/images?text=photos'],
   ['/docker/volumes', '/storage/volumes'],
+  ['/docker/volumes/photos_data?path=2024', '/storage/files?path=2024&volume=photos_data'],
+  ['/docker/volumes/photos_data/file?path=notes.txt', '/storage/files/text?path=notes.txt&volume=photos_data'],
   ['/docker/unmanaged', '/apps#not-managed'],
   ['/files?volume=photos_data&path=2024', '/storage/files?volume=photos_data&path=2024'],
   ['/files/text?folder=x', '/storage/files/text?folder=x'],
@@ -31,6 +33,7 @@ test.each([
   ['/secrets/access', '/apps'],
   ['/secrets/reads?problems=true', '/history?problems=true&show=secrets'],
   ['/secrets/vault', '/containers/openbao'],
+  ['/settings#github', '/settings/github'],
   ['/security/accepted?where=node', '/security/cves?where=node&only=accepted'],
   ['/security/place?id=@node', '/nodes/security'],
   ['/security/cves/CVE-2099-0101', '/security/cves?open=CVE-2099-0101'],

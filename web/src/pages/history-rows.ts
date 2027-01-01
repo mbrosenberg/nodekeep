@@ -5,7 +5,7 @@ import type { Group } from '../ui/table'
 import { keyOf } from './entry-key'
 
 /** The runs of a day that have found nothing new, as one row. */
-export interface FoldedRuns {
+interface FoldedRuns {
   fold: string
   text: string
 }

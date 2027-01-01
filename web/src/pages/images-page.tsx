@@ -25,7 +25,7 @@ export function ImagesPage() {
       text={images.data && <Summary of={images.data} />}
       actions={
         some && (
-          <span data-frees>
+          <span data-takes>
             <ChangeButton word="Clean up" subject="the images" change={{ case: 'cleanUp', value: { onlyImages: true } }} />
           </span>
         )

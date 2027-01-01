@@ -6,7 +6,7 @@ import { start, useTell } from '../ui/propose'
 import { waitFor } from '../watch-run'
 
 /** How long a value stays on the screen. */
-export const shownFor = 30_000
+const shownFor = 30_000
 
 /** Gets the value of a secret. The history keeps who has asked for it. */
 async function fetchValue({ path, name }: Secret) {

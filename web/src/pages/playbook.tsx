@@ -6,6 +6,7 @@ import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { scheduler } from '../runs'
 import { Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
+import { Icon } from '../ui/icons'
 import { CodeView } from '../ui/code-view'
 import { useDraft } from '../ui/draft'
 import { FactLine } from '../ui/fact-line'
@@ -105,7 +106,7 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
     missing ? (
       <ButtonLink word={word} label={`${word}: enter ${missing.title} first`} kind={kindOf(word)} to="/automation/playbook/values" search={{ name }} resetScroll={false} />
     ) : (
-      <Button word={word} kind={kindOf(word)} disabled={propose.isPending} onClick={() => start(change)} />
+      <Button word={word} kind={kindOf(word)} busy={propose.isPending} onClick={() => start(change)} />
     )
   const edit = (content: string) => change({ text: { ...text, content } })
   return (
@@ -120,13 +121,13 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
             <>
               {changed && <Button word="Discard" onClick={() => change({ text: textOf(playbook, content) })} />}
               {older && <ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}
-              <Button word="Save" disabled={propose.isPending || (changed && reading.data?.problem !== '')} onClick={() => start({ case: 'savePlaybook', value: changed ? { name, ...savedText(text) } : { name, version: shown } })} />
+              <Button word="Save" disabled={changed && reading.data?.problem !== ''} busy={propose.isPending} onClick={() => start({ case: 'savePlaybook', value: changed ? { name, ...savedText(text) } : { name, version: shown } })} />
             </>
           ) : (
             <>
               {startButton('Check', { case: 'checkPlaybook', value: { name, variables: values } })}
               {check && startButton('Run', { case: 'runPlaybook', value: { name, variables: values } })}
-              {newer && newer.problem === '' && <Button word="Update" label={`Update ${title} from GitHub`} kind={kindOf('Update')} disabled={propose.isPending} onClick={() => start({ case: 'updatePlaybook', value: { name, commit: newer.commit, secrets: newer.newSecrets } })} />}
+              {newer && newer.problem === '' && <Button word="Update" label={`Update ${title} from GitHub`} kind={kindOf('Update')} busy={propose.isPending} onClick={() => start({ case: 'updatePlaybook', value: { name, commit: newer.commit, secrets: newer.newSecrets } })} />}
             </>
           )}
           <Menu label={title}>
@@ -161,7 +162,7 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
       >
         <Load from={reading}>{(reading) => <WhatItDoes reading={reading} limited={isOfGitHub(text)} brief={!changed} />}</Load>
         {playbook.variables.length > 0 && !older && (
-          <Section title="Values" note={Object.keys(values).length > 0 ? 'For the next check and run' : undefined} actions={<ButtonLink word="Change" kind="link" label="Change the values" to="/automation/playbook/values" search={{ name }} resetScroll={false} />}>
+          <Section title="Values" note={Object.keys(values).length > 0 ? 'For the next check and run' : undefined} actions={<ButtonLink word="Change" label="Change the values" to="/automation/playbook/values" search={{ name }} resetScroll={false} />}>
             <Values variables={playbook.variables} values={values} apps={apps} />
           </Section>
         )}
@@ -206,7 +207,7 @@ function PlaybookFacts({ playbook, jobs, time }: { playbook: Playbook; jobs: Job
           label: 'Last run',
           value:
             lastRun?.startTime && outcome ? (
-              <RunLink id={lastRun.id} className="inline-flex items-baseline gap-2 underline-offset-3 hover:underline">
+              <RunLink id={lastRun.id} className="target inline-flex items-baseline gap-2 underline-offset-3 hover:underline">
                 <Mark kind={outcome.mark} />
                 {`${outcome.mark === 'wrong' ? 'Failed ' : ''}${time.when(lastRun.startTime)}`.replace(/^./, (letter) => letter.toUpperCase())}
               </RunLink>
@@ -258,8 +259,9 @@ function FileSection({ playbook: { source, path, origin }, content, text, newer,
             <>
               {source && !shown && <Button word="Change" kind="link" label="Change the copy" onClick={onWrite} />}
               {origin?.url && (
-                <a href={origin.url} target="_blank" rel="noreferrer" className="link">
+                <a href={origin.url} target="_blank" rel="noreferrer" className="link target">
                   Open on GitHub
+                  <Icon name="out" size={12} className="text-bone-3 ml-1.5 inline" />
                 </a>
               )}
             </>

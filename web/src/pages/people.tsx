@@ -119,9 +119,9 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
             </>
           ),
         },
-        { title: 'Groups', stack: 'line', width: 220, cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-bone-3' : ''}>{titlesOf(person.groups, groups) || 'None'}</span> },
-        { title: 'Passkeys', rank: 3, align: 'right', width: 80, cell: (person) => !person.keptUntil && person.passkeys.length },
-        { title: 'Signed in', rank: 2, width: 220, cell: (person) => !person.keptUntil && <SignedIn person={person} /> },
+        { title: 'Groups', stack: 'line', width: 220, cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-bone-3' : 'text-bone-2'}>{titlesOf(person.groups, groups) || 'None'}</span> },
+        { title: 'Passkeys', rank: 3, align: 'right', width: 80, cell: (person) => !person.keptUntil && <span className="text-bone-2">{person.passkeys.length}</span> },
+        { title: 'Signed in', rank: 2, width: 220, cell: (person) => !person.keptUntil && <span className="text-bone-2"><SignedIn person={person} /></span> },
         {
           title: 'State',
           stack: 'side',

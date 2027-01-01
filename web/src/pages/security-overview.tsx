@@ -4,7 +4,7 @@ import { HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/h
 import { ServiceState, ServiceVerdict } from '../gen/nodekeep/v1/node_pb'
 import { type ListVulnerabilitiesResponse, type ScanTarget, TargetKind } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ButtonLink, Filters } from '../ui/action'
-import { count, listOf, when } from '../ui/format'
+import { asStart, count, listOf, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Ledger, LedgerLine } from '../ui/ledger'
 import { Literals } from '../ui/literals'
@@ -85,7 +85,7 @@ function Plate({ data }: { data: ListVulnerabilitiesResponse }) {
         worst &&
         place && (
           <span className="line-clamp-2">
-            <CveLink id={worst.id} /> in <PlaceLink target={place} />: {worst.title.replace(/\.$/, '')}. {reaches[place.reach].text.replace(/^./, (first) => first.toUpperCase())}.
+            <CveLink id={worst.id} /> in <PlaceLink target={place} />: {worst.title.replace(/\.$/, '')}. {asStart(reaches[place.reach].text)}.
           </span>
         )
       }
@@ -96,7 +96,7 @@ function Plate({ data }: { data: ListVulnerabilitiesResponse }) {
 /** A number of CVEs that leads to them. */
 function Fact({ number, filter, bad, children }: { number: number; filter: SecurityFilter; bad?: boolean; children: string }) {
   return (
-    <Link to="/security/cves" search={filter} className="hover:text-bone-1 decoration-bone-3 underline-offset-3 hover:underline">
+    <Link to="/security/cves" search={filter} className="hover:text-bone-1 max-md:inline-block max-md:py-2.5 decoration-bone-3 underline-offset-3 hover:underline">
       <strong className={`font-semibold ${bad ? 'text-red' : 'text-bone-1'}`}>{number}</strong> {children}
     </Link>
   )

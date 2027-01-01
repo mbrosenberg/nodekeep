@@ -255,11 +255,13 @@ test('shows how busy an app was, and whether its backups work', async ({ page })
   await expect(backup.getByRole('button')).toHaveCount(0)
 
   const list = [0, 1, 2, 4, 5, 6].map((day) => ({ id: `day ${day}`, createTime: at(day), sizeBytes: '2048', ...(day === 1 && { testTime: at(0) }) }))
-  backups = { target: { title: 'a disk' }, items: [{ ...item, problem: 'The disk is not there.', problemTime: at(0), missed: 1, backups: list }] }
+  // The night of a backup that is gone stays.
+  const attempts = [...list, { createTime: at(8) }].map(({ createTime, ...rest }) => ({ time: createTime, ...('testTime' in rest && { testTime: rest.testTime }) }))
+  backups = { target: { title: 'a disk' }, items: [{ ...item, attempts, problem: 'The disk is not there.', problemTime: at(0), missed: 1, backups: list }] }
   await page.reload()
   await expect(backup).toContainText(/The last backup failed .*The disk is not there\./)
-  await expect(backup.getByRole('img', { name: '6 backups, 1 tested' })).toBeVisible()
-  await expect(backup).toContainText('6 backups, 1 missed')
+  await expect(backup.getByRole('img', { name: '7 backups, 1 tested' })).toBeVisible()
+  await expect(backup).toContainText('7 backups, 1 missed')
   await expect(backup.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
   const rows = backup.getByRole('row').filter({ has: page.getByRole('link', { name: /^Restore Photos from/ }) })
   await expect(rows).toHaveCount(4)
@@ -267,15 +269,17 @@ test('shows how busy an app was, and whether its backups work', async ({ page })
   await backup.getByRole('button', { name: 'Show all 6' }).click()
   await expect(rows).toHaveCount(6)
   // While the job is off, nobody waits for a backup.
-  backups = { target: { title: 'a disk' }, items: [{ ...item, backups: list }] }
+  backups = { target: { title: 'a disk' }, items: [{ ...item, attempts, backups: list }] }
   await page.reload()
-  await expect(backup).toContainText('6 backups')
+  await expect(backup).toContainText('7 backups')
   await expect(backup).not.toContainText('missed')
 
-  backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, backups: [{ id: 'one', createTime: at(9), testTime: at(9), testProblem: 'A file is missing.' }] }] }
+  backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, attempts: [{ time: at(9), testTime: at(9), testProblem: 'A file is missing.' }], backups: [{ id: 'one', createTime: at(9), testTime: at(9), testProblem: 'A file is missing.' }] }] }
   await page.reload()
+  await expect(backup.getByRole('figure')).toContainText(/1 backup.*The restore test failed/)
+  await expect(backup).not.toContainText('Not tested yet')
   await expect(backup).toContainText('There is no backup since')
-  await expect(backup).toContainText('Test failed')
+  await expect(backup).toContainText('The restore test failed')
   await rows.getByRole('button', { name: /^The backup from/ }).click()
   await expect(backup).toContainText('Failed: A file is missing.')
   await backup.getByRole('link', { name: /^Restore Photos from/ }).click()

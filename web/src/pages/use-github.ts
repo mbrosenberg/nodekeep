@@ -4,6 +4,9 @@ import { api, Topic, useCall } from '../api'
 /** The repositories that the token of Nodekeep may read. */
 export const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
 
+/** Whose token Nodekeep has for GitHub, and whether it works. */
+export const useGitHubAccount = () => useCall(['github-account'], (signal) => api.listRepositories({ account: true }, { signal }), { topics: [Topic.SECRETS] })
+
 /** The branches of a repository. */
 export const useBranches = (repository: string) =>
   useCall(['branches', repository], (signal) => api.listRepositoryBranches({ repository }, { signal }), { topics: [Topic.SECRETS], enabled: repository !== '' })

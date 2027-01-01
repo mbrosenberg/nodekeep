@@ -21,7 +21,7 @@ const columns: Column<ScanTarget>[] = [
       <>
         <span className="type-name flex flex-wrap gap-x-3">
           {containers.map((name) => (
-            <Link key={name} to="/containers/$name" params={{ name }} className="hover:underline">
+            <Link key={name} to="/containers/$name" params={{ name }} className="target hover:underline">
               {name}
             </Link>
           ))}

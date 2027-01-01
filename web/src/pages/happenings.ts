@@ -1,11 +1,12 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import type { LinkProps } from '@tanstack/react-router'
 import type { Job } from '../gen/nodekeep/v1/automation_pb'
-import { type Run, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
+import { type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
 import { type HistoryEntry, HistoryKind } from '../gen/nodekeep/v1/history_pb'
 import { scheduler } from '../runs'
 import { clock, dayInText, isToday, nameOf } from '../ui/format'
 import { jobOf, keyOfRow } from './history-rows'
+import { failureOf } from './run-end'
 
 /** An entry of the history as the overview tells it. */
 export interface Happening {
@@ -28,12 +29,6 @@ export interface Happening {
   undo?: Run
 }
 
-/** Says for example "failed at step 3 of 5". */
-function failure({ steps }: Run) {
-  const step = steps.findIndex(({ status }) => status === StepStatus.FAILED) + 1
-  return step > 0 && steps.length > 1 ? `failed at step ${step} of ${steps.length}` : 'failed'
-}
-
 const withoutStop = (sentence: string) => sentence.replace(/\.$/, '')
 
 /** The first sentence is what matters, such as what has come out of a job. */
@@ -42,7 +37,7 @@ const firstOf = (summary: string) => withoutStop(/^.*?\.(?=\s\p{Lu}|$)/su.exec(s
 function titleOf({ title, run, denied }: HistoryEntry, job: string) {
   if (denied) return `${title} was refused`
   if (run?.status === RunStatus.RUNNING) return `${title} is running`
-  if (run?.status === RunStatus.FAILED) return `${job || title} ${failure(run)}`
+  if (run?.status === RunStatus.FAILED) return `${job || title} ${failureOf(run).toLowerCase()}`
   if (run?.status === RunStatus.CANCELED) return `${title} was canceled`
   return (job && run?.summary && firstOf(run.summary)) || title
 }

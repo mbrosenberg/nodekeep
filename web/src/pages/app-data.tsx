@@ -1,25 +1,25 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { useSearch } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import type { ReactNode } from 'react'
 import { api, useCall } from '../api'
 import type { App, AppVolume } from '../gen/nodekeep/v1/app_pb'
 import type { Backup, BackupItem, GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
 import type { AppDatabase } from '../gen/nodekeep/v1/database_pb'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
-import { Actions, ButtonLink, ChangeButton, LinkButton } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, dayInText, listOf, onDay, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { NightLane } from '../ui/night-lane'
-import { Empty, Facts, Line, Load, LongName, Note, Section, Status } from '../ui/parts'
-import { Strip } from '../ui/strip'
+import { Empty, Facts, Line, Load, LongName, Note, Section } from '../ui/parts'
+import { Strip, Strong } from '../ui/strip'
 import { Switch } from '../ui/switch'
 import { type Column, Table } from '../ui/table'
 import { AppPage } from './app-page'
 import { isUnreadable } from './app-facts'
+import { BackupList } from './backup-list'
+import { BackupNights } from './backup-nights'
+import { nightsOf } from './nights'
 import { newVersionOf } from './patches'
 import { CheckVersions, UpdateButton } from './update'
-import { useJobs } from './use-automation'
-import { testOf, useBackups } from './use-backups'
+import { testOf, useBackupJob, useBackups } from './use-backups'
 import { useMoveOptions } from './use-move-options'
 import { useVolumeSizes } from './use-volume-sizes'
 import { tagOf } from './versions'
@@ -181,7 +181,7 @@ function Database({ app, database: { service, container, title, newer, looked, l
 
 /** Says for example "Every night at 03:00, to 2 places". */
 function useRhythm({ target, second }: GetBackupsResponse) {
-  const job = useJobs().data?.jobs.find(({ name }) => name === 'backup')
+  const job = useBackupJob()
   const places = target ? [target.title, ...(second?.target ? [second.target.title] : [])] : []
   const to = places.length > 1 ? `to ${count(places.length, 'place')}` : `to ${places[0]}`
   return { job, to }
@@ -194,7 +194,7 @@ function Backups({ app }: { app: App }) {
       {(data) => {
         if (!data.target) {
           return (
-            <Section title="Backups" actions={<ButtonLink word="Add place" label="Add a place for backups" to="/backups" />}>
+            <Section title="Backups" actions={<ButtonLink word="Add place" label="Add a place for backups" to="/backups/target" />}>
               <Empty>Nodekeep makes no backups yet. Choose where they go.</Empty>
             </Section>
           )
@@ -205,17 +205,9 @@ function Backups({ app }: { app: App }) {
   )
 }
 
-const day = 86_400_000
-/** How many nights the picture has. */
-const nights = 30
-
 function BackupsOf({ app: { name, title }, data, item, now }: { app: App; data: GetBackupsResponse; item?: BackupItem; now: number }) {
   const { job, to } = useRhythm(data)
   const list = item?.backups ?? []
-  const shown = list.filter(({ createTime }) => createTime && timestampMs(createTime) > now - nights * day)
-  const tested = shown.filter(({ testTime }) => testTime)
-  const missed = item?.missed
-  const [last] = tested
   const overdue = item?.overdue && list[0]?.createTime
   return (
     <Section id="backups" title="Backups" note={job ? `${job.scheduleText}, ${to}` : to.replace(/^t/, 'T')} actions={<ChangeButton word="Back up" subject={title} change={{ case: 'backUp', value: { items: [name] } }} />}>
@@ -224,72 +216,27 @@ function BackupsOf({ app: { name, title }, data, item, now }: { app: App; data: 
         <Note title={`The last backup failed${item.problemTime ? ` ${when(item.problemTime)}` : ''}`}>{item.problem}</Note>
       )}
       {overdue && !item.problem && <Note mark="look" title={`There is no backup since ${when(overdue)}`} />}
-      {shown.length > 0 && (
-        <NightLane
-          title={`The last ${nights} nights`}
-          label={`${count(shown.length, 'backup')}, ${tested.length} tested`}
-          nights={shown.flatMap(({ createTime, testTime, testProblem }) => (createTime ? [{ at: timestampMs(createTime), sign: testTime ? (testProblem ? ('wrong' as const) : ('done' as const)) : undefined }] : []))}
-          from={now - nights * day}
-          to={now}
-        >
-          <Strip
-            facts={[
-              <><b>{shown.length}</b> {shown.length === 1 ? 'backup' : 'backups'}{missed !== undefined && <>, {missed === 0 ? 'none missed' : <Line mark="look" className="inline-flex!">{missed} missed</Line>}</>}</>,
-              last?.testTime ? <>Restore tested <b>{tested.length}</b> {tested.length === 1 ? 'time' : 'times'}, the last {onDay(last.testTime)}</> : 'Not tested yet',
-              list[0] && <><b>{bytes(list[0].sizeBytes)}</b> in the last one</>,
-            ]}
-          />
-        </NightLane>
-      )}
-      <BackupTable name={name} title={title} backups={list} data={data} />
+      {item && <Nights item={item} now={now} />}
+      <BackupList item={{ name, title, backups: list }} detail={(backup) => <Opened name={name} backup={backup} data={data} />} />
     </Section>
   )
 }
 
-const notesOf = ({ testTime, testProblem, beforeChange }: Backup) => (
-  <span className="flex flex-wrap gap-x-4">
-    {testProblem ? <Status mark="wrong">Test failed</Status> : testTime && <Status mark="done">Tested</Status>}
-    {beforeChange && <span className="text-bone-2">Made before a change</span>}
-  </span>
-)
-
-/** How many backups stand there at first. */
-const few = 4
-
-function BackupTable({ name, title, backups, data }: { name: string; title: string; backups: Backup[]; data: GetBackupsResponse }) {
-  const { open } = useSearch({ strict: false }) as { open?: string }
-  const [isAll, setAll] = useState(false)
-  const all = isAll || backups.slice(few).some(({ id }) => id === open)
+function Nights({ item, now }: { item: BackupItem; now: number }) {
+  const { made, tests, failedTest } = nightsOf(item, now)
+  const { missed, backups } = item
+  const [last] = tests
+  const [newest] = backups
   return (
-    <div>
-      <Table<Backup>
-        compact
-        label="Backups"
-        rows={all ? backups : backups.slice(0, few)}
-        rowKey={({ id }) => id}
-        empty={`There is no backup of ${title} yet.`}
-        detail={{ of: (backup) => <Opened name={name} backup={backup} data={data} />, label: ({ createTime }) => `The backup from ${createTime ? when(createTime) : ''}` }}
-        columns={[
-          { title: 'When', width: 336, cell: ({ createTime }) => createTime && <span className="type-mono">{when(createTime)}</span> },
-          { title: 'Size', stack: 'side', width: 336, cell: ({ sizeBytes }) => <span className="text-bone-2">{bytes(sizeBytes)}</span> },
-          { title: 'Note', stack: 'fact', width: 300, cell: notesOf },
-          {
-            title: '',
-            width: 148,
-            cell: ({ id, createTime }) => (
-              <Actions>
-                <ButtonLink word="Restore" label={`Restore ${title} from ${createTime ? when(createTime) : ''}`} to="/backups/$name" params={{ name }} search={{ backup: id }} />
-              </Actions>
-            ),
-          },
+    <BackupNights items={[item]} now={now} alone>
+      <Strip
+        facts={[
+          <><Strong>{made.length}</Strong> {made.length === 1 ? 'backup' : 'backups'}{missed !== undefined && <>, {missed === 0 ? 'none missed' : <Line mark="look" className="inline-flex!">{missed} missed</Line>}</>}</>,
+          failedTest ? <Line mark="wrong">The restore test failed {onDay(failedTest)}</Line> : last ? <>Restore tested <Strong>{tests.length}</Strong> {tests.length === 1 ? 'time' : 'times'}, the last {onDay(last)}</> : 'Not tested yet',
+          newest && <><Strong>{bytes(newest.sizeBytes)}</Strong> in the last one</>,
         ]}
       />
-      {!all && backups.length > few && (
-        <p className="py-3">
-          <LinkButton onClick={() => setAll(true)}>Show all {backups.length}</LinkButton>
-        </p>
-      )}
-    </div>
+    </BackupNights>
   )
 }
 

@@ -1,4 +1,4 @@
-import { Link, Outlet, useParams } from '@tanstack/react-router'
+import { Link, Navigate, Outlet, useParams } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { type Run, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { EnvironmentOrigin, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
@@ -181,7 +181,7 @@ function Overview({ shown }: { shown: ShownContainer }) {
               { title: 'In the container', cell: (mount) => <span className="type-mono break-all">{mount.target}</span> },
               { title: 'On the node', cell: (mount) =>
                   mount.volume ? (
-                    <Link to="/storage/files" search={{ volume: mount.volume }} className="link type-mono break-all">
+                    <Link to="/storage/files" search={{ volume: mount.volume }} className="link target type-mono break-all">
                       {mount.volume}
                     </Link>
                   ) : (
@@ -216,7 +216,7 @@ function Overview({ shown }: { shown: ShownContainer }) {
               title: 'Comes from',
               cell: (variable) =>
                 variable.origin === EnvironmentOrigin.SECRET ? (
-                  <Link {...(editable ? { to: '/apps/$name/settings', params: { name: workload }, hash: 'secrets' } : { to: '/secrets' })} className="link">
+                  <Link {...(editable ? { to: '/apps/$name/settings', params: { name: workload }, hash: 'secrets' } : { to: '/secrets' })} className="link target">
                     Secrets
                   </Link>
                 ) : (
@@ -248,11 +248,15 @@ export function ContainerSecurityPage() {
   const security = useSecurity()
   return (
     <ContainerPage tab="Security">
-      {({ container: { name } }) => (
-        <RowContext value>
-          <Load from={security}>{(data) => <Place data={data} targets={targetsOf(data.targets, [name])} />}</Load>
-        </RowContext>
-      )}
+      {({ container: { name }, workload, platform }) =>
+        workload && !platform ? (
+          <Navigate to="/apps/$name/security" params={{ name: workload }} replace />
+        ) : (
+          <RowContext value>
+            <Load from={security}>{(data) => <Place data={data} targets={targetsOf(data.targets, [name])} />}</Load>
+          </RowContext>
+        )
+      }
     </ContainerPage>
   )
 }

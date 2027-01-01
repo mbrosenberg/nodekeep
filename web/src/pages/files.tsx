@@ -136,7 +136,7 @@ function PlaceLink({ icon, title, to, chosen, note }: { icon: IconName; title: s
       aria-current={chosen || undefined}
       // The router marks each link to this page, whatever place it shows.
       activeProps={{ 'aria-current': chosen || undefined }}
-      className={`flex min-h-8 items-center gap-2 rounded-md px-2.5 ${chosen ? 'bg-ground-3 font-medium' : 'text-bone-2 hover:bg-ground-2'}`}
+      className={`flex min-h-8 max-md:min-h-10 items-center gap-2 rounded-md px-2.5 ${chosen ? 'bg-ground-3 font-medium' : 'text-bone-2 hover:bg-ground-2'}`}
     >
       <Icon name={icon} className="text-bone-3" />
       <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -151,7 +151,7 @@ function PlacesOfApp({ app }: { app: FileApp }) {
       {app.places.map(({ title, path }) => (
         <div key={title} className="flex items-center gap-3.5 py-2.5">
           <Icon name="folder" className="text-bone-3" />
-          <Link to="/storage/files" search={path ? toAt(path) : {}} className="link min-w-0 break-all max-md:py-1.5">
+          <Link to="/storage/files" search={path ? toAt(path) : {}} className="link target min-w-0 break-all max-md:py-1.5">
             {title}
           </Link>
         </div>
@@ -370,8 +370,8 @@ function ChosenFiles({ names, doings: { free, move, download, remove }, busy, on
   return (
     <Chosen count={names.length} onClear={onClear}>
       {free && <Button word="Move" onClick={() => move(names)} />}
-      <Button word="Download" kind="plain" disabled={busy} onClick={() => download(names)} />
-      {free && <Button word="Remove" kind="plain" disabled={busy} onClick={() => remove(names)} />}
+      <Button word="Download" kind="plain" busy={busy} onClick={() => download(names)} />
+      {free && <Button word="Remove" kind="plain" busy={busy} onClick={() => remove(names)} />}
     </Chosen>
   )
 }
@@ -388,7 +388,7 @@ function MoveHere({ at, free }: { at: At; free: boolean }) {
       title={`Move ${moving.names.length === 1 ? moving.names[0] : `${moving.names.length} files and folders`}`}
       action={
         <>
-          <Button word="Move" kind="filled" disabled={!free || isSame(moving.from, at) || propose.isPending} onClick={() => move(moving)} />
+          <Button word="Move" kind="filled" disabled={!free || isSame(moving.from, at)} busy={propose.isPending} onClick={() => move(moving)} />
           <Button word="Cancel" onClick={() => setMoving(undefined)} />
         </>
       }
@@ -430,11 +430,11 @@ function FileTable({ at, files, chosen, onChoose, doings: { free, move, download
             <span className="type-mono relative block pl-6 break-all">
               <Icon name={icons[file.kind] ?? 'page'} className="text-bone-3 absolute top-0.5 left-0" />
               {file.kind === FileKind.FOLDER ? (
-                <Link to="/storage/files" search={path(file)} className="underline-offset-3 hover:underline max-md:py-1.5">
+                <Link to="/storage/files" search={path(file)} className="target underline-offset-3 hover:underline max-md:py-1.5">
                   {file.name}
                 </Link>
               ) : file.text ? (
-                <LinkButton className="decoration-transparent" disabled={text.isPending} onClick={() => text.open(path(file))}>
+                <LinkButton className="decoration-transparent" aria-disabled={text.isPending || undefined} onClick={() => text.isPending || text.open(path(file))}>
                   {file.name}
                 </LinkButton>
               ) : (

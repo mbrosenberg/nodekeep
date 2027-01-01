@@ -80,25 +80,23 @@ export function HistoryPage() {
         </Note>
       )}
       {overview.data && <Picture overview={overview.data} days={length} now={overview.dataUpdatedAt} />}
-      <div className="flex flex-col gap-2">
-        <FilterRow>
-          <SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />
-          <Filters label="Show" filters={historyParts} chosen={historyParts.indexOf(part)} onChoose={(index) => show({ show: historyParts[index]?.show, problems: undefined })} />
-          {shown !== 'secrets' && (
-            <>
-              <ChoiceField title="Who" none="Everyone" value={who} onChange={(who) => show({ who })} groups={[['', people.map((actor) => [actor, nameOf(actor)])]]} />
-              <ChoiceField title="Time" none={historySpans[0].title} value={span} onChange={(span) => show({ span: historySpans.find((option) => option.span === span)?.span })} groups={[['', historySpans.slice(1).map(({ title, span }) => [span ?? '', title])]]} />
-            </>
-          )}
-        </FilterRow>
-        {shown === 'secrets' ? (
-          <SecretReads text={query} problems={filter.problems} onProblems={(problems) => show({ problems: problems || undefined })} />
-        ) : (
-          <Load from={history} waiting={<HistoryTable label="History" rows={undefined} empty="" />}>
-            {({ pages }) => <Entries key={`${query} ${shown} ${who}`} pages={pages} isSearch={query !== ''} more={history.hasNextPage ? () => void history.fetchNextPage() : undefined} />}
-          </Load>
+      <FilterRow>
+        <SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />
+        <Filters label="Show" filters={historyParts} chosen={historyParts.indexOf(part)} onChoose={(index) => show({ show: historyParts[index]?.show, problems: undefined })} />
+        {shown !== 'secrets' && (
+          <>
+            <ChoiceField title="Who" none="Everyone" value={who} onChange={(who) => show({ who })} groups={[['', people.map((actor) => [actor, nameOf(actor)])]]} />
+            <ChoiceField title="Time" none={historySpans[0].title} value={span} onChange={(span) => show({ span: historySpans.find((option) => option.span === span)?.span })} groups={[['', historySpans.slice(1).map(({ title, span }) => [span ?? '', title])]]} />
+          </>
         )}
-      </div>
+      </FilterRow>
+      {shown === 'secrets' ? (
+        <SecretReads text={query} problems={filter.problems} onProblems={(problems) => show({ problems: problems || undefined })} />
+      ) : (
+        <Load from={history} waiting={<HistoryTable label="History" rows={undefined} empty="" />}>
+          {({ pages }) => <Entries key={`${query} ${shown} ${who}`} pages={pages} isSearch={query !== ''} more={history.hasNextPage ? () => void history.fetchNextPage() : undefined} />}
+        </Load>
+      )}
     </Page>
   )
 }

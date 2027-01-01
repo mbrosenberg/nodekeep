@@ -21,7 +21,7 @@ test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await expect(secrets).toContainText('apps/recipes/MAPS_KEY')
   await expect(secrets).toContainText('by Alex Example')
   const row = secrets.getByRole('row').filter({ has: secret })
-  await expect(row).toContainText('Not yet')
+  await expect(row).toContainText('never')
   await page.getByRole('button', { name: 'Show value of MAPS_KEY of Recipes' }).click()
   await expect(page.getByText('fake-maps-key')).toBeVisible()
   // The list knows at once who has looked at it.
@@ -104,7 +104,7 @@ test('changes only a secret of the app on the page of an app', async ({ page }) 
 })
 
 test('shows the recovery key', async ({ page }) => {
-  await signIn(page, '/backups')
+  await signIn(page, '/backups/target')
   await page.getByRole('button', { name: 'Show value of the recovery key' }).click()
   await ended(page, 'Show the recovery key')
   await expect(page.getByText('fake-recovery-key')).toBeVisible()
@@ -146,4 +146,46 @@ test('leaves nothing on the screen that is gone', async ({ page }) => {
   await expect(page.getByText('There is no such secret')).toHaveCount(0)
   await page.goto(open)
   await expect(page.getByText('There is no such secret')).toBeVisible()
+})
+
+test('lets an app keep an old value until it starts the next time', async ({ page }) => {
+  await signIn(page, '/secrets/change?path=apps%2Fphotos&name=DB_PASSWORD')
+  // A database gets its password at once.
+  await expect(page.getByLabel('New value', { exact: true }).last()).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /^Restart/ })).toHaveCount(0)
+
+  await page.route('**/GetSecret', (route) => route.fulfill({ json: { secret: { path: 'apps/photos', name: 'API_KEY', owner: 'Photos' }, uses: [{ container: 'photos-web', variables: ['API_KEY'] }] } }))
+  await page.goto('/secrets/change?path=apps%2Fphotos&name=API_KEY')
+  await page.getByLabel('New value', { exact: true }).last().fill('fake-api-key')
+  await page.getByRole('checkbox', { name: 'Restart photos-web now' }).uncheck()
+  const asked = page.waitForRequest('**/PlanChange')
+  await page.route('**/PlanChange', (route) => route.abort())
+  await page.getByRole('button', { name: 'Save' }).click()
+  expect((await asked).postDataJSON()).toMatchObject({ change: { setSecrets: { later: true } } })
+})
+
+test('finds a secret by the playbook that uses it', async ({ page }) => {
+  await signIn(page)
+  await page.route('**/ListSecrets', async (route) => {
+    const response = await route.fetch()
+    const all = (await response.json()) as { secrets: { path: string; name: string }[] }
+    await route.fulfill({ response, json: { ...all, secrets: all.secrets.map((secret) => (secret.path === 'apps/photos' && secret.name === 'DB_PASSWORD' ? { ...secret, playbooks: ['release-photos'] } : secret)) } })
+  })
+  await page.goto('/secrets')
+  const secret = page.getByRole('button', { name: 'DB_PASSWORD of Photos', exact: true })
+  await expect(page.getByRole('row').filter({ has: secret })).toContainText('the playbook release-photos')
+  await page.getByRole('searchbox', { name: 'Find a secret' }).fill('release')
+  await expect(page.getByRole('table', { name: 'Secrets' }).getByRole('button', { name: / of /, expanded: false })).toHaveCount(1)
+  await expect(secret).toBeVisible()
+})
+
+test('leads from a secret to its app, and back', async ({ page }) => {
+  await signIn(page, '/secrets')
+  const secret = page.getByRole('button', { name: 'DB_PASSWORD of Photos', exact: true })
+  await page.getByRole('row').filter({ has: secret }).getByRole('link', { name: 'Photos', exact: true }).click()
+  await expect(page).toHaveURL('/apps/photos/settings#secrets')
+  await secret.click()
+  await page.getByRole('link', { name: 'Show in Secrets' }).click()
+  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
+  await expect(secret).toHaveAttribute('aria-expanded', 'true')
 })

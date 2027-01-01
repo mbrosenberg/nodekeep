@@ -4,7 +4,7 @@ import type { Patch } from '../gen/nodekeep/v1/security_pb'
 
 function Notes({ patch, children }: { patch: Patch; children: ReactNode }) {
   return (
-    <a href={patch.notesUrl} target="_blank" rel="noreferrer" className="link">
+    <a href={patch.notesUrl} target="_blank" rel="noreferrer" className="link whitespace-nowrap">
       {children}
     </a>
   )

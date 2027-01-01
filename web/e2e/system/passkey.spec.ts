@@ -185,7 +185,7 @@ async function restoreApp(page: Page) {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Notes')
 
-  await page.goto('https://home.example.test/backups')
+  await page.goto('https://home.example.test/backups/target')
   await page.getByRole('radio', { name: /^A server/ }).check()
   const key = await page.getByText(/^ssh-ed25519 /).innerText()
   await page.goto('https://home.example.test/nodes/system/add-key')
@@ -193,7 +193,7 @@ async function restoreApp(page: Page) {
   await page.getByRole('textbox', { name: 'Public key' }).fill(key)
   await node.panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add a key for alex')
-  await page.goto('https://home.example.test/backups')
+  await page.goto('https://home.example.test/backups/target')
   await page.getByRole('radio', { name: /^A server/ }).check()
   await page.getByRole('textbox', { name: 'Server' }).fill('127.0.0.1')
   await page.getByRole('textbox', { name: 'User' }).fill('alex')

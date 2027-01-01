@@ -53,8 +53,8 @@ export function LastResult({ about, run: last, looked, time, problem, more }: La
         <Mark kind={mark} />
         <span className="min-w-0 flex-1 break-words">
           {run ? (
-            <RunLink id={run.id} className={`line-clamp-2 hover:underline ${mark === 'wrong' ? 'font-semibold' : 'text-bone-2'}`}>
-              {title}
+            <RunLink id={run.id} className={`target block hover:underline ${mark === 'wrong' ? 'font-semibold' : 'text-bone-2'}`}>
+              <span className="line-clamp-2">{title}</span>
             </RunLink>
           ) : (
             <span className={`line-clamp-3 ${mark === 'wrong' ? 'font-semibold' : looked ? 'text-bone-2' : 'text-bone-3'}`}>{title}</span>
@@ -80,7 +80,7 @@ export const Origin = ({ origin: { text, literal } }: { origin: { text: string; 
 
 /** Leads to the page of a playbook. */
 export const PlaybookLink = ({ name, children }: { name: string; children: ReactNode }) => (
-  <Link to="/automation/playbook" search={{ name }} className="link">
+  <Link to="/automation/playbook" search={{ name }} className="link target">
     {children}
   </Link>
 )

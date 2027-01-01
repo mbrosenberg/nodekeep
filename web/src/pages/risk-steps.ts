@@ -8,7 +8,7 @@ import { totalOf } from './severity-names'
 type Known = Pick<ListVulnerabilitiesResponse, 'targets' | 'vulnerabilities' | 'patches'>
 
 /** What a patch takes from the risk, once those before it are there. */
-export interface RiskStep {
+interface RiskStep {
   patch: Patch
   from: number
   to: number

@@ -1,15 +1,17 @@
 import { Code, ConnectError } from '@connectrpc/connect'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { messageOf } from '../api'
 import type { ListRepositoriesResponse, Repository } from '../gen/nodekeep/v1/app_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, TextField } from '../ui/form'
-import { count, when } from '../ui/format'
+import { when } from '../ui/format'
+import { LoadInPanel, PanelForm } from '../ui/panel-form'
 import { Item, Load, Note, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { useForm, usePropose } from '../ui/propose'
 import { keyOfSecret } from './secret-texts'
-import { useRepositories } from './use-github'
+import { useGitHubAccount, useRepositories } from './use-github'
 
 /** What a token of GitHub is for. */
 export type TokenKind = 'repositories' | 'images'
@@ -33,6 +35,8 @@ const kinds: Record<TokenKind, { title: string; token: string; field: string; hi
   },
 }
 
+const nothing: Record<TokenKind, string> = { repositories: '', images: '' }
+
 const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind: TokenKind) => (kind === 'repositories' ? connected : imagesConnected)
 
 /** Leads to a token that Nodekeep has already. */
@@ -52,28 +56,67 @@ function Unreadable({ access: { problem, refused }, onRetry }: { access: ListRep
   )
 }
 
-/** Shows which access to GitHub there is. */
-export function GitHubSettings() {
-  const repositories = useRepositories()
+/** The token for a kind, and where to make one. */
+function TokenField({ kind, value, onChange, kept }: { kind: TokenKind; value: string; onChange: (value: string) => void; kept?: boolean }) {
   return (
-    <Load from={repositories}>
-      {(access) => (
+    <TextField
+      title={kinds[kind].field}
+      secret
+      value={value}
+      onChange={onChange}
+      hint={
         <>
-          {access.problem && <Unreadable access={access} onRetry={repositories.refetch} />}
-          {all.map(
-            (kind) =>
-              hasToken(access, kind) &&
-              // What says that GitHub refuses this token leads to it already.
-              !(kind === 'repositories' && access.refused) && (
-                <Item key={kind} title={kinds[kind].title} action={<ChangeToken kind={kind} />}>
-                  {kind === 'repositories' && !access.problem ? `Connected, with ${count(access.repositories.length, 'repository', 'repositories')}` : 'Connected'}
-                </Item>
-              ),
-          )}
-          <Connect needs={all.filter((kind) => !hasToken(access, kind))} />
+          {kept && 'Leave it empty to keep the one of today. '}
+          {kinds[kind].hint}{' '}
+          <a href={kinds[kind].createAt} target="_blank" rel="noreferrer" className="link">
+            Create it on GitHub
+          </a>
         </>
+      }
+    />
+  )
+}
+
+const entered = (tokens: Record<TokenKind, string>, of: TokenKind[]) => of.flatMap((kind) => (tokens[kind].trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
+
+/** Connects Nodekeep with GitHub, or gives it other tokens. */
+export function GitHubPanel() {
+  const account = useGitHubAccount()
+  return (
+    <LoadInPanel title="GitHub" next={{ to: '/settings' }} from={account}>
+      {(access) => <TokensForm access={access} onRetry={account.refetch} />}
+    </LoadInPanel>
+  )
+}
+
+function TokensForm({ access, onRetry }: { access: ListRepositoriesResponse; onRetry: () => unknown }) {
+  const { draft: tokens, change, savedBy, failed } = useDraft('github', nothing)
+  const form = useForm({ to: '/settings' }, { savedBy, failed })
+  const values = entered(tokens, all)
+  const isConnected = access.connected || access.imagesConnected
+  return (
+    <PanelForm title="GitHub" form={form} disabled={values.length === 0} onSubmit={() => form.propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })}>
+      <p className="type-sentence text-bone-2">
+        What is public needs no token.{' '}
+        {isConnected && (
+          <>
+            To disconnect GitHub, remove its tokens from the{' '}
+            <Link to="/secrets" search={{ text: 'GitHub', of: 'platform' }} className="link">
+              secrets
+            </Link>
+            .
+          </>
+        )}
+      </p>
+      {access.problem && (
+        <Note title="GitHub cannot be read" action={!access.refused && <Button word="Try again" onClick={() => onRetry()} />}>
+          {access.problem}
+        </Note>
       )}
-    </Load>
+      {all.map((kind) => (
+        <TokenField key={kind} kind={kind} value={tokens[kind]} onChange={(token) => change({ [kind]: token })} kept={hasToken(access, kind)} />
+      ))}
+    </PanelForm>
   )
 }
 
@@ -102,8 +145,6 @@ export function GitHubAccess({ needs, error }: { needs: TokenKind[]; error?: unk
   )
 }
 
-const nothing: Record<TokenKind, string> = { repositories: '', images: '' }
-
 /**
  * Offers a connection, and asks for the tokens once somebody wants it, or if it is open. GitHub
  * shows a token only once, so one that is typed in stays also while there is no need for it.
@@ -113,7 +154,7 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
   const { draft: tokens, change, savedBy } = useDraft('github', nothing)
   const propose = usePropose(undefined, savedBy)
   if (needs.length === 0) return null
-  const values = needs.flatMap((kind) => (tokens[kind].trim() ? [{ name: kinds[kind].token, value: tokens[kind].trim() }] : []))
+  const values = entered(tokens, needs)
   if (!asked && !open && values.length === 0) {
     return (
       <Item title={needs.length > 1 ? 'Private repositories and images' : needs.map((kind) => kinds[kind].title)} action={<Button word="Connect GitHub" onClick={() => setAsked(true)} />}>
@@ -145,21 +186,7 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
     >
       <Fields>
         {needs.map((kind) => (
-          <TextField
-            key={kind}
-            title={kinds[kind].field}
-            secret
-            value={tokens[kind]}
-            onChange={(token) => change({ [kind]: token })}
-            hint={
-              <>
-                {kinds[kind].hint}{' '}
-                <a href={kinds[kind].createAt} target="_blank" rel="noreferrer" className="link">
-                  Create it on GitHub
-                </a>
-              </>
-            }
-          />
+          <TokenField key={kind} kind={kind} value={tokens[kind]} onChange={(token) => change({ [kind]: token })} />
         ))}
       </Fields>
       <div className="flex gap-2">

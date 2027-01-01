@@ -126,7 +126,7 @@ function BegunCard({ upload, again }: { upload: Upload; again: () => void }) {
       actions={
         <>
           <Button word="Continue" label={`Continue ${upload.name}`} kind="outlined" onClick={again} />
-          <Button word="Cancel" label={`Cancel ${upload.name}`} disabled={cancel.isPending} onClick={() => cancel.mutate()} />
+          <Button word="Cancel" label={`Cancel ${upload.name}`} busy={cancel.isPending} onClick={() => cancel.mutate()} />
         </>
       }
     />

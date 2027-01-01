@@ -37,7 +37,7 @@ export function EmailPage() {
 
 function Server({ server: { host, port, user } }: { server: MailServer }) {
   const password = (
-    <Link to="/secrets" search={{ open: 'platform/messages/EMAIL_PASSWORD' }} className="link">
+    <Link to="/secrets" search={{ open: 'platform/messages/EMAIL_PASSWORD' }} className="link target">
       EMAIL_PASSWORD
     </Link>
   )
@@ -84,7 +84,7 @@ function Apps({ email: { apps, problem } }: { email: GetEmailResponse }) {
             title: 'App',
             cell: ({ app, title, about }) => (
               <>
-                <Link to="/apps/$name/network" params={{ name: app }} hash="email" className="link">
+                <Link to="/apps/$name/network" params={{ name: app }} hash="email" className="link target">
                   {title}
                 </Link>
                 {about && <span className="second-line">{about}</span>}
@@ -159,7 +159,7 @@ function Limit({ limit }: { limit: number }) {
             onChange={(on) => change({ on })}
           />
         </Rows>
-        {wanted !== limit && <Button word="Save" submit className="self-start" disabled={propose.isPending || (draft.on && wanted === 0)} />}
+        {wanted !== limit && <Button word="Save" submit className="self-start" disabled={draft.on && wanted === 0} busy={propose.isPending} />}
       </form>
     </Section>
   )
