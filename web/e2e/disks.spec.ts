@@ -80,7 +80,8 @@ test('a disk for backups that is full or weak leads to what helps', async ({ pag
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
     const storage = await response.json()
-    storage.disks.push({ title: 'USB disk', model: 'Example Safe', sizeBytes: '1000000000000', displayName: 'Safe', name: 'safe', uses: ['Backups'], health, mounts: [{ path: '/srv/safe', usedBytes: '920000000000', totalBytes: '1000000000000' }] })
+    // Before the disks of other tests, because the page begins with the first one that needs a look.
+    storage.disks.unshift({ title: 'USB disk', model: 'Example Safe', sizeBytes: '1000000000000', displayName: 'Safe', name: 'safe', uses: ['Backups'], health, mounts: [{ path: '/srv/safe', usedBytes: '920000000000', totalBytes: '1000000000000' }] })
     await route.fulfill({ response, json: storage })
   })
   await page.goto('/storage')

@@ -21,13 +21,13 @@ test('says what each image is for', async ({ page }) => {
   await expect(image(page, 'recipes-dev:local')).toBeVisible()
   await expect(image(page, 'ghcr.io')).toHaveCount(0)
   await page.getByRole('button', { name: /^All/ }).click()
-  await page.getByRole('searchbox', { name: 'Find an image' }).fill('traefik')
-  await expect(image(page, 'traefik')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Find an image' }).fill('pocket-id')
+  await expect(image(page, 'ghcr.io/pocket-id')).toBeVisible()
   await page.getByRole('searchbox', { name: 'Find an image' }).fill('')
-  await expect(image(page, 'traefik')).toHaveCount(0)
+  await expect(image(page, 'ghcr.io/pocket-id')).toHaveCount(0)
   await page.getByText(/more have one image each, and it is in use/).getByRole('button', { name: 'Show' }).click()
-  await page.getByRole('button', { name: /^Traefik/ }).click()
-  await expect(image(page, 'traefik')).toBeVisible()
+  await page.getByRole('button', { name: /^Pocket ID/ }).click()
+  await expect(image(page, 'ghcr.io/pocket-id')).toBeVisible()
 })
 
 test('removes an image that nothing uses', async ({ page }) => {

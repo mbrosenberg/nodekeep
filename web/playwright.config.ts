@@ -12,7 +12,8 @@ export default defineConfig({
   reporter: 'list',
   // The first call of a program such as Docker Compose loads it from the disk, which takes seconds on a new machine.
   expect: { timeout: 10_000 },
-  use: { baseURL: `http://${address}`, trace: 'retain-on-failure', actionTimeout: 10_000 },
+  // A row that is still opening moves what a test is about to click. Nobody else clicks that fast.
+  use: { contextOptions: { reducedMotion: 'reduce' }, baseURL: `http://${address}`, trace: 'retain-on-failure', actionTimeout: 10_000 },
   webServer: {
     command: `go run ./test/dev -listen ${address}`,
     cwd: '..',
