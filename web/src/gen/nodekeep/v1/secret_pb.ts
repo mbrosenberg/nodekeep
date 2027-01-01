@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/secret.proto.
  */
 export const file_nodekeep_v1_secret: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCJlChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSKAoGb3duZXJzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0T3duZXIiOAoLU2VjcmV0T3duZXISDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRvbmx5GAMgASgJIrwBCgZTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBW93bmVyGAMgASgJEhIKCmNvbnRhaW5lcnMYBCADKAkSGwoTb3V0ZGF0ZWRfY29udGFpbmVycxgFIAMoCRIvCgtjaGFuZ2VfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZGVzY3JpcHRpb24YByABKAkSEAoIZWRpdGFibGUYCCABKAgiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiZgoRR2V0U2VjcmV0UmVzcG9uc2USIwoGc2VjcmV0GAEgASgLMhMubm9kZWtlZXAudjEuU2VjcmV0EiwKCHZlcnNpb25zGAIgAygLMhoubm9kZWtlZXAudjEuU2VjcmV0VmVyc2lvbiJRCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhkKF0xpc3RTZWNyZXRBY2Nlc3NSZXF1ZXN0IkMKGExpc3RTZWNyZXRBY2Nlc3NSZXNwb25zZRInCgRhcHBzGAEgAygLMhkubm9kZWtlZXAudjEuU2VjcmV0QWNjZXNzIrABCgxTZWNyZXRBY2Nlc3MSCwoDYXBwGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3NlY3JldHMYAyABKAUSEAoIc2VydmljZXMYBCADKAkSEQoJY2FuX3dyaXRlGAUgASgIEjIKDmxhc3RfcmVhZF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIaChJhdmFpbGFibGVfc2VydmljZXMYByADKAkiGAoWTGlzdFNlY3JldFJlYWRzUmVxdWVzdCJBChdMaXN0U2VjcmV0UmVhZHNSZXNwb25zZRImCgVyZWFkcxgBIAMoCzIXLm5vZGVrZWVwLnYxLlNlY3JldFJlYWQihwEKClNlY3JldFJlYWQSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAiABKAkSDgoGYWN0aW9uGAMgASgJEg4KBnRhcmdldBgEIAEoCRIPCgdhZGRyZXNzGAUgASgJEg8KB3JlZnVzZWQYBiABKAgiEQoPR2V0VmF1bHRSZXF1ZXN0IlgKEEdldFZhdWx0UmVzcG9uc2USDAoEb3BlbhgBIAEoCBIPCgd2ZXJzaW9uGAIgASgJEg8KB3NlY3JldHMYAyABKAUSFAoMcmVhY2hhYmxlX2J5GAQgAygJIkQKClNldFNlY3JldHMSDAoEcGF0aBgBIAEoCRIoCgZ2YWx1ZXMYAiADKAsyGC5ub2Rla2VlcC52MS5TZWNyZXRWYWx1ZSIqCgxSZW1vdmVTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIjwKDVJlc3RvcmVTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiKAoKU2hvd1NlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiQwoPU2V0U2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRIQCghzZXJ2aWNlcxgCIAMoCRIRCgljYW5fd3JpdGUYAyABKAgiGgoLUmVuZXdBY2Nlc3MSCwoDYXBwGAEgASgJIhEKD1Nob3dSZWNvdmVyeUtleUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
+  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCJlChNMaXN0U2VjcmV0c1Jlc3BvbnNlEiQKB3NlY3JldHMYASADKAsyEy5ub2Rla2VlcC52MS5TZWNyZXQSKAoGb3duZXJzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0T3duZXIiOAoLU2VjcmV0T3duZXISDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRvbmx5GAMgASgJIrwBCgZTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBW93bmVyGAMgASgJEhIKCmNvbnRhaW5lcnMYBCADKAkSGwoTb3V0ZGF0ZWRfY29udGFpbmVycxgFIAMoCRIvCgtjaGFuZ2VfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLZGVzY3JpcHRpb24YByABKAkSEAoIZWRpdGFibGUYCCABKAgiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkiZgoRR2V0U2VjcmV0UmVzcG9uc2USIwoGc2VjcmV0GAEgASgLMhMubm9kZWtlZXAudjEuU2VjcmV0EiwKCHZlcnNpb25zGAIgAygLMhoubm9kZWtlZXAudjEuU2VjcmV0VmVyc2lvbiJRCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiUKFkdldFNlY3JldEFjY2Vzc1JlcXVlc3QSCwoDYXBwGAEgASgJIkQKF0dldFNlY3JldEFjY2Vzc1Jlc3BvbnNlEikKBmFjY2VzcxgBIAEoCzIZLm5vZGVrZWVwLnYxLlNlY3JldEFjY2VzcyKwAQoMU2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhAKCHNlcnZpY2VzGAQgAygJEhEKCWNhbl93cml0ZRgFIAEoCBIyCg5sYXN0X3JlYWRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSYXZhaWxhYmxlX3NlcnZpY2VzGAcgAygJIhgKFkxpc3RTZWNyZXRSZWFkc1JlcXVlc3QiQQoXTGlzdFNlY3JldFJlYWRzUmVzcG9uc2USJgoFcmVhZHMYASADKAsyFy5ub2Rla2VlcC52MS5TZWNyZXRSZWFkIocBCgpTZWNyZXRSZWFkEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZ0YXJnZXQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIPCgdyZWZ1c2VkGAYgASgIIhEKD0dldFZhdWx0UmVxdWVzdCJYChBHZXRWYXVsdFJlc3BvbnNlEgwKBG9wZW4YASABKAgSDwoHdmVyc2lvbhgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhQKDHJlYWNoYWJsZV9ieRgEIAMoCSJECgpTZXRTZWNyZXRzEgwKBHBhdGgYASABKAkSKAoGdmFsdWVzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUiKgoMUmVtb3ZlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSI8Cg1SZXN0b3JlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFIigKClNob3dTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIkMKD1NldFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSEAoIc2VydmljZXMYAiADKAkSEQoJY2FuX3dyaXRlGAMgASgIIhoKC1JlbmV3QWNjZXNzEgsKA2FwcBgBIAEoCSIRCg9TaG93UmVjb3ZlcnlLZXlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
 
 /**
  * @generated from message nodekeep.v1.ListSecretsRequest
@@ -222,35 +222,37 @@ export const SecretVersionSchema: GenMessage<SecretVersion> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 6);
 
 /**
- * @generated from message nodekeep.v1.ListSecretAccessRequest
+ * @generated from message nodekeep.v1.GetSecretAccessRequest
  */
-export type ListSecretAccessRequest = Message<"nodekeep.v1.ListSecretAccessRequest"> & {
+export type GetSecretAccessRequest = Message<"nodekeep.v1.GetSecretAccessRequest"> & {
+  /**
+   * @generated from field: string app = 1;
+   */
+  app: string;
 };
 
 /**
- * Describes the message nodekeep.v1.ListSecretAccessRequest.
- * Use `create(ListSecretAccessRequestSchema)` to create a new message.
+ * Describes the message nodekeep.v1.GetSecretAccessRequest.
+ * Use `create(GetSecretAccessRequestSchema)` to create a new message.
  */
-export const ListSecretAccessRequestSchema: GenMessage<ListSecretAccessRequest> = /*@__PURE__*/
+export const GetSecretAccessRequestSchema: GenMessage<GetSecretAccessRequest> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 7);
 
 /**
- * @generated from message nodekeep.v1.ListSecretAccessResponse
+ * @generated from message nodekeep.v1.GetSecretAccessResponse
  */
-export type ListSecretAccessResponse = Message<"nodekeep.v1.ListSecretAccessResponse"> & {
+export type GetSecretAccessResponse = Message<"nodekeep.v1.GetSecretAccessResponse"> & {
   /**
-   * The apps that have secrets.
-   *
-   * @generated from field: repeated nodekeep.v1.SecretAccess apps = 1;
+   * @generated from field: nodekeep.v1.SecretAccess access = 1;
    */
-  apps: SecretAccess[];
+  access?: SecretAccess | undefined;
 };
 
 /**
- * Describes the message nodekeep.v1.ListSecretAccessResponse.
- * Use `create(ListSecretAccessResponseSchema)` to create a new message.
+ * Describes the message nodekeep.v1.GetSecretAccessResponse.
+ * Use `create(GetSecretAccessResponseSchema)` to create a new message.
  */
-export const ListSecretAccessResponseSchema: GenMessage<ListSecretAccessResponse> = /*@__PURE__*/
+export const GetSecretAccessResponseSchema: GenMessage<GetSecretAccessResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 8);
 
 /**
@@ -289,6 +291,8 @@ export type SecretAccess = Message<"nodekeep.v1.SecretAccess"> & {
   canWrite: boolean;
 
   /**
+   * When they have asked OpenBao for the last time. Absent if nobody knows.
+   *
    * @generated from field: google.protobuf.Timestamp last_read_time = 6;
    */
   lastReadTime?: Timestamp | undefined;

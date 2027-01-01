@@ -230,7 +230,7 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 ## Update an app
 
-Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Platform.
+Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Nodes, Platform.
 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.

@@ -2,6 +2,7 @@ package stack
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,7 @@ func (b *browser) node() *nodekeepv1.GetNodeResponse {
 func TestNode(t *testing.T) {
 	s, b := admin(t)
 	node := b.node()
-	if node.GetHostName() != "nodekeep" || node.GetModel() != "Raspberry Pi 4 Model B Rev 1.5" || node.GetTimeZone() != "Europe/Zurich" || node.GetNetwork().GetNow().GetAddress() != "192.168.1.20/24" || node.GetNetwork().GetBlocked() != "" {
+	if node.GetHostName() != "nodekeep" || node.GetModel() != "Raspberry Pi 4 Model B Rev 1.5" || node.GetTimeZone() != "Europe/Zurich" || node.GetNetwork().GetNow().GetAddress() != "192.168.1.20/24" || node.GetNetwork().GetBlocked() != "" || math.Round(node.GetTemperatureCelsius()) != 48 {
 		t.Errorf("node = %v", node)
 	}
 	changed := func(name, zone string) *nodekeepv1.Change {
@@ -295,12 +296,5 @@ func TestLoad(t *testing.T) {
 	app, web, database := samples(7, "photos-web", "photos-db"), samples(7, "photos-web"), samples(7, "photos-db")
 	if len(app) == 0 || app[0].GetMemoryBytes() != web[0].GetMemoryBytes()+database[0].GetMemoryBytes() || app[0].GetCpuPercent() != web[0].GetCpuPercent()+database[0].GetCpuPercent() {
 		t.Errorf("an app has used %v, want the sum of %v and %v", app, web, database)
-	}
-	load, err := b.api.GetLoad(b.Context(), connect.NewRequest(&nodekeepv1.GetLoadRequest{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if full := load.Msg.GetNearlyFull(); full <= 0.5 || full >= 1 {
-		t.Errorf("a disk is nearly full from %v on", full)
 	}
 }

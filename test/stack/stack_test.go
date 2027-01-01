@@ -301,11 +301,11 @@ func TestSessionEndsWithoutUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, unattended := range []bool{true, false} {
-		request := connect.NewRequest(&nodekeepv1.GetLoadRequest{})
+		request := connect.NewRequest(&nodekeepv1.GetNodeRequest{})
 		if unattended {
 			request.Header().Set(agentclient.UnattendedHeader, "1")
 		}
-		if _, err := b.api.GetLoad(t.Context(), request); err != nil {
+		if _, err := b.api.GetNode(t.Context(), request); err != nil {
 			t.Fatal(err)
 		}
 		session, err := s.Store.Session(t.Context(), id)

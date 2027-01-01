@@ -9,10 +9,10 @@ import { usePropose } from '../ui/propose'
 
 /** Which services of an app may ask OpenBao for its secrets themselves. */
 export function SecretAccess({ app }: { app: string }) {
-  const access = useCall(['secret-access'], (signal) => api.listSecretAccess({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
+  const access = useCall(['secret-access', app], (signal) => api.getSecretAccess({ app }, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
   return (
     <Load from={access}>
-      {({ apps }) => apps.filter((access) => access.app === app).map((access) => <AccessOf key={`${access.app} ${access.services.join()} ${access.canWrite}`} access={access} />)}
+      {({ access }) => access && <AccessOf key={`${access.app} ${access.services.join()} ${access.canWrite}`} access={access} />}
     </Load>
   )
 }

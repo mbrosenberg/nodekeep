@@ -85,7 +85,7 @@ test('shows the disks, and cleans up', async ({ page }) => {
 })
 
 test('scans only the node', async ({ page }) => {
-  await signIn(page, '/nodes')
+  await signIn(page, '/nodes/security')
   await page.getByRole('button', { name: 'Scan the node' }).click()
   await ended(page, /^Scan /)
 })

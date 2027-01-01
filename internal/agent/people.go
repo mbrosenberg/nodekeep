@@ -223,13 +223,14 @@ func (s *service) ListMyApps(ctx context.Context, _ *connect.Request[nodekeepv1.
 	return connect.NewResponse(response), nil
 }
 
-// stopped tells whether a container does not run, and since when if somebody knows.
+// stopped tells whether a container does not run, and since when if somebody knows. One that stands
+// still for a backup goes on in a moment.
 func (s *service) stopped(ctx context.Context, name string, containers []docker.Container) (bool, *timestamppb.Timestamp) {
 	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
 	if i < 0 {
 		return true, nil
 	}
-	if runs(containers[i]) {
+	if runs(containers[i]) || containers[i].State == "paused" {
 		return false, nil
 	}
 	ending, err := s.Docker.Ending(ctx, containers[i].ID)

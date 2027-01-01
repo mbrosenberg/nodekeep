@@ -1,19 +1,18 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react'
-import { useEvents } from '../api'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { useWorkloads } from '../pages/use-workloads'
 import { Above } from './above'
 import { Account } from './account'
-import { ButtonLink } from './action'
 import { ActivityLine, ActivityLink } from './activity'
 import { Icon, type IconName } from './icons'
 import { Name } from './logo'
-import { Note } from './parts'
 import { PhoneLine } from './phone-line'
 import { Search } from './search'
 import { type EntryName, entries, entryOf, groups, tabsOf } from './sections'
+import { Sheet } from './sheet'
 import { useWide } from './use-wide'
+import { Waiting } from './waiting'
 
 /** The entry that the open page belongs to. A container is a part of an app or of the platform. */
 function useEntry() {
@@ -98,17 +97,6 @@ function TopLine({ pathname, entry, lineRef }: { pathname: string; entry?: Entry
   )
 }
 
-/** Leads to a run that goes back by itself unless the user agrees to it. */
-function Waiting({ session, pathname }: { session: GetSessionResponse; pathname: string }) {
-  const run = session.waitingRun
-  if (!run || pathname === `/runs/${run.id}`) return null
-  return (
-    <Note mark="look" title={`“${run.title}” waits for you`} action={<ButtonLink word="Continue" to="/runs/$id" params={{ id: run.id }} />}>
-      It goes back by itself unless you agree to it.
-    </Note>
-  )
-}
-
 /** Without a place in the history, which would come between a page and the one before it. */
 const skip = (event: MouseEvent) => {
   event.preventDefault()
@@ -152,9 +140,14 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
   const [line, setLine] = useState<HTMLElement | null>(null)
-  const sheet = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const open = menu && !wide
+  // The button of the browser for the page before leads away from the menu too.
+  const [at, setAt] = useState(pathname)
+  if (at !== pathname) {
+    setAt(pathname)
+    setMenu(false)
+  }
   const { find, leave } = useMemo(
     () => ({
       find: () => {
@@ -166,23 +159,6 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
     [],
   )
   useShortcut(find)
-  useEvents()
-  useEffect(() => {
-    if (!open) return
-    const [opener, menu] = [button.current, sheet.current]
-    menu?.focus()
-    // The page behind the sheet stays where it is.
-    document.documentElement.style.overflow = 'hidden'
-    const press = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') leave()
-    }
-    window.addEventListener('keydown', press)
-    return () => {
-      window.removeEventListener('keydown', press)
-      document.documentElement.style.overflow = ''
-      if (menu?.contains(document.activeElement)) opener?.focus()
-    }
-  }, [open, leave])
   return (
     <PhoneLine value={line}>
       <a href="#content" onClick={skip} className="bg-bone-1 text-ground-1 sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
@@ -206,22 +182,18 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
             </div>
           </header>
           <main id="content" tabIndex={-1} className="flex w-full max-w-[1200px] min-w-0 flex-1 flex-col gap-6 px-4 pt-1 pb-36 outline-none md:px-10 md:pt-8 md:pb-16">
-            <Waiting session={session} pathname={pathname} />
+            <Waiting run={session.waitingRun} />
             {children}
           </main>
         </div>
       </div>
       {open && (
-        <>
-          <div onClick={leave} className="bg-ground-0/60 fixed inset-0 z-30" />
-          <div ref={sheet} id="menu" role="dialog" aria-label="Menu" tabIndex={-1} className="bg-ground-2 fixed inset-x-0 bottom-0 z-30 flex h-[88dvh] flex-col overflow-y-auto overscroll-contain rounded-t-[12px] px-4 pt-2 pb-[calc(112px+env(safe-area-inset-bottom))] outline-none">
-            <span aria-hidden="true" className="bg-rule-2 mb-3 h-1 w-9 flex-none self-center rounded-full" />
-            <Menu large session={session} current={entry} onClick={leave} />
-          </div>
-        </>
+        <Sheet id="menu" label="Menu" opener={button} onClose={leave}>
+          <Menu large session={session} current={entry} onClick={leave} />
+        </Sheet>
       )}
       <div className="bg-ground-2 border-rule-1 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
-        <ActivityLine />
+        <ActivityLine onClick={leave} />
         <nav aria-label="Phone" className="flex">
           {onPhone.map((name) => {
             const { title, icon, link } = entries[name]

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/session.proto.
  */
 export const file_nodekeep_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSKwAQoNU2lnbkluUmVxdWVzdBIVCghpZF90b2tlbhgBIAEoCUIDgAEBEg0KBW5vbmNlGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHYWRkcmVzcxgEIAEoCRIOCgZ0dW5uZWwYBSABKAgSEgoKdXNlcl9hZ2VudBgGIAEoCRIZCgxkZXZpY2VfdG9rZW4YByABKAlCA4ABARIbCg5yZXBsYWNlZF90b2tlbhgIIAEoCUIDgAEBIl0KDlNpZ25JblJlc3BvbnNlEhoKDXNlc3Npb25fdG9rZW4YASABKAlCA4ABARIvCgtleHBpcmVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIjgKDFZpc2l0UmVxdWVzdBIMCgRob3N0GAEgASgJEhoKDXNlc3Npb25fdG9rZW4YAiABKAlCA4ABASJgCg1WaXNpdFJlc3BvbnNlEhAKCGFkbWl0dGVkGAEgASgIEhAKCHVzZXJuYW1lGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZW1haWwYBCABKAkSDgoGZ3JvdXBzGAUgAygJIhMKEUdldFNlc3Npb25SZXF1ZXN0IpUBChJHZXRTZXNzaW9uUmVzcG9uc2USHwoEdXNlchgBIAEoCzIRLm5vZGVrZWVwLnYxLlVzZXISHwoEbm9kZRgCIAEoCzIRLm5vZGVrZWVwLnYxLk5vZGUSDwoHdmVyc2lvbhgDIAEoCRIsCgt3YWl0aW5nX3J1bhgEIAEoCzIXLm5vZGVrZWVwLnYxLldhaXRpbmdSdW4iJwoKV2FpdGluZ1J1bhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCSIyCgRVc2VyEgwKBG5hbWUYASABKAkSDQoFZW1haWwYAiABKAkSDQoFYWRtaW4YAyABKAgiLgoETm9kZRIMCgRuYW1lGAEgASgJEhgKEG9wZXJhdGluZ19zeXN0ZW0YAiABKAkiEAoOR2V0TG9hZFJlcXVlc3Qi3wEKD0dldExvYWRSZXNwb25zZRITCgtjcHVfcGVyY2VudBgBIAEoARIZChFtZW1vcnlfdXNlZF9ieXRlcxgCIAEoBBIaChJtZW1vcnlfdG90YWxfYnl0ZXMYAyABKAQSFwoPZGlza191c2VkX2J5dGVzGAQgASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYBSABKAQSIAoTdGVtcGVyYXR1cmVfY2Vsc2l1cxgGIAEoAUgAiAEBEhMKC25lYXJseV9mdWxsGAcgASgBQhYKFF90ZW1wZXJhdHVyZV9jZWxzaXVzQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSKwAQoNU2lnbkluUmVxdWVzdBIVCghpZF90b2tlbhgBIAEoCUIDgAEBEg0KBW5vbmNlGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHYWRkcmVzcxgEIAEoCRIOCgZ0dW5uZWwYBSABKAgSEgoKdXNlcl9hZ2VudBgGIAEoCRIZCgxkZXZpY2VfdG9rZW4YByABKAlCA4ABARIbCg5yZXBsYWNlZF90b2tlbhgIIAEoCUIDgAEBIl0KDlNpZ25JblJlc3BvbnNlEhoKDXNlc3Npb25fdG9rZW4YASABKAlCA4ABARIvCgtleHBpcmVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIjgKDFZpc2l0UmVxdWVzdBIMCgRob3N0GAEgASgJEhoKDXNlc3Npb25fdG9rZW4YAiABKAlCA4ABASJgCg1WaXNpdFJlc3BvbnNlEhAKCGFkbWl0dGVkGAEgASgIEhAKCHVzZXJuYW1lGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZW1haWwYBCABKAkSDgoGZ3JvdXBzGAUgAygJIhMKEUdldFNlc3Npb25SZXF1ZXN0IpUBChJHZXRTZXNzaW9uUmVzcG9uc2USHwoEdXNlchgBIAEoCzIRLm5vZGVrZWVwLnYxLlVzZXISHwoEbm9kZRgCIAEoCzIRLm5vZGVrZWVwLnYxLk5vZGUSDwoHdmVyc2lvbhgDIAEoCRIsCgt3YWl0aW5nX3J1bhgEIAEoCzIXLm5vZGVrZWVwLnYxLldhaXRpbmdSdW4iJwoKV2FpdGluZ1J1bhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCSIyCgRVc2VyEgwKBG5hbWUYASABKAkSDQoFZW1haWwYAiABKAkSDQoFYWRtaW4YAyABKAgiLgoETm9kZRIMCgRuYW1lGAEgASgJEhgKEG9wZXJhdGluZ19zeXN0ZW0YAiABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.SignInRequest
@@ -328,70 +328,4 @@ export type Node = Message<"nodekeep.v1.Node"> & {
  */
 export const NodeSchema: GenMessage<Node> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_session, 10);
-
-/**
- * @generated from message nodekeep.v1.GetLoadRequest
- */
-export type GetLoadRequest = Message<"nodekeep.v1.GetLoadRequest"> & {
-};
-
-/**
- * Describes the message nodekeep.v1.GetLoadRequest.
- * Use `create(GetLoadRequestSchema)` to create a new message.
- */
-export const GetLoadRequestSchema: GenMessage<GetLoadRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 11);
-
-/**
- * @generated from message nodekeep.v1.GetLoadResponse
- */
-export type GetLoadResponse = Message<"nodekeep.v1.GetLoadResponse"> & {
-  /**
-   * Of all processor cores together.
-   *
-   * @generated from field: double cpu_percent = 1;
-   */
-  cpuPercent: number;
-
-  /**
-   * @generated from field: uint64 memory_used_bytes = 2;
-   */
-  memoryUsedBytes: bigint;
-
-  /**
-   * @generated from field: uint64 memory_total_bytes = 3;
-   */
-  memoryTotalBytes: bigint;
-
-  /**
-   * @generated from field: uint64 disk_used_bytes = 4;
-   */
-  diskUsedBytes: bigint;
-
-  /**
-   * @generated from field: uint64 disk_total_bytes = 5;
-   */
-  diskTotalBytes: bigint;
-
-  /**
-   * Of the processor. Absent if it has no sensor.
-   *
-   * @generated from field: optional double temperature_celsius = 6;
-   */
-  temperatureCelsius?: number | undefined;
-
-  /**
-   * From which part of the processor, the memory, or the disk on it is nearly full, such as 0.9.
-   *
-   * @generated from field: double nearly_full = 7;
-   */
-  nearlyFull: number;
-};
-
-/**
- * Describes the message nodekeep.v1.GetLoadResponse.
- * Use `create(GetLoadResponseSchema)` to create a new message.
- */
-export const GetLoadResponseSchema: GenMessage<GetLoadResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_session, 12);
 

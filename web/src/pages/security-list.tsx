@@ -16,7 +16,9 @@ interface FilteredProps<T, Row> {
   factsOf: (item: T) => Facts
   /** What makes sense to look for among these items, and what the list says before. */
   only?: Partial<Record<Trait, (item: T) => boolean>>
-  none?: string
+  /** What somebody can choose there, if that is more than only tests. */
+  offers?: Trait[]
+  none: string
   /** What the text can be, such as "CVE or app". */
   search: string
   /** Makes the rows of the list, where one can stand for several items. */
@@ -26,14 +28,14 @@ interface FilteredProps<T, Row> {
 }
 
 /** Lets somebody choose what a list about security shows. */
-export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', search, rowsOf, children }: FilteredProps<T, Row>) {
+export function Filtered<T, Row>({ items, targets, factsOf, only, offers = Object.keys(only ?? {}) as Trait[], none, search, rowsOf, children }: FilteredProps<T, Row>) {
   const filter = useSecurityFilter()
   const workloads = useWorkloads().data
   const wanted = useDeferredValue(filter)
   const facts = useMemo(() => items.map((item) => ({ item, facts: factsOf(item) })), [items, factsOf])
   const found = useMemo(() => {
     const fits = fitsIn(wanted)
-    return facts.filter(({ item, facts }) => fits(facts) && (!wanted.only || only?.[wanted.only]?.(item)))
+    return facts.filter(({ item, facts }) => fits(facts) && ((wanted.only && only?.[wanted.only])?.(item) ?? true))
   }, [facts, wanted, only])
   // The rows for each severity that somebody can choose.
   const lists = useMemo(
@@ -49,11 +51,9 @@ export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', sea
         <div className="w-56 max-md:w-full">
           <ChoiceField title="Where" none="Everywhere" value={filter.where} onChange={(where) => change({ where })} groups={placesOf(targets[0]?.title ?? 'The node', workloads, filter.where)} />
         </div>
-        {only && (
-          <div className="w-56 max-md:w-full">
-            <ChoiceField title="Only" none={none} value={filter.only} onChange={(only) => change({ only: only as Trait | undefined })} groups={[['', (Object.keys(only) as Trait[]).map((trait) => [trait, traits[trait]])]]} />
-          </div>
-        )}
+        <div className="w-56 max-md:w-full">
+          <ChoiceField title="Only" none={none} value={filter.only} onChange={(only) => change({ only: only as Trait | undefined })} groups={[['', offers.map((trait) => [trait, traits[trait]])]]} />
+        </div>
         <div className="min-w-56 flex-1 max-md:w-full max-md:flex-none">
           <SearchField title={search} value={filter.text ?? ''} onChange={(text) => change({ text: text || undefined })} />
         </div>

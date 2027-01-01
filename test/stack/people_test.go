@@ -317,7 +317,7 @@ func TestLastAdministrator(t *testing.T) {
 
 // TestMyAppsSayWhatIsStopped checks that an app that does not run is still there, with the time.
 func TestMyAppsSayWhatIsStopped(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	photos := func() *nodekeepv1.MyApp {
 		t.Helper()
 		response, err := b.api.ListMyApps(t.Context(), connect.NewRequest(&nodekeepv1.ListMyAppsRequest{}))
@@ -342,5 +342,10 @@ func TestMyAppsSayWhatIsStopped(t *testing.T) {
 	b.undo(stop)
 	if app := photos(); app.GetStopped() {
 		t.Errorf("after the undo = %v", app)
+	}
+	// A backup holds it for a moment.
+	s.Engine.Alter("photos-web", func(c *fake.Container) { c.Paused = true })
+	if app := photos(); app.GetStopped() || app.GetStopTime() != nil {
+		t.Errorf("an app that a backup holds = %v", app)
 	}
 }

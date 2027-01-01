@@ -242,7 +242,9 @@ export function grouped(found: Find[]): { group: Group; finds: Find[] }[] {
   const groups = new Map<Group, Find[]>()
   for (const find of found) {
     const group = groupOf(find)
-    groups.set(group, [...(groups.get(group) ?? []), find])
+    const finds = groups.get(group)
+    if (finds) finds.push(find)
+    else groups.set(group, [find])
   }
   // What one group leaves is there for the others.
   let left = mostTogether - [...groups].reduce((sum, [group, finds]) => sum + Math.min(finds.length, most[group]), 0)

@@ -356,7 +356,7 @@ The variables for email are in the second file next to the Compose file, like al
 
 ## A new version of Nodekeep
 
-Nodekeep asks GitHub for the newest release every hour, and every page offers it. An update is a plan like any other, and has three steps:
+Nodekeep asks GitHub for the newest release every hour. The Overview and the page Nodes, Platform offer it. An update is a plan like any other, and has three steps:
 
 1. The agent downloads the archive, checks its signature, and starts the new program once, to ask it for its version.
 2. `deploy/update.sh` of the new release, which systemd runs on its own, stops the agent, keeps its programs and its database, and starts the new agent. If that one does not run, the script brings back both.

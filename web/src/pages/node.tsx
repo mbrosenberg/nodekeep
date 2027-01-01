@@ -7,7 +7,6 @@ import { EntryPage, Facts, Load } from '../ui/parts'
 import { RestartNode, RestartNote } from './restart-note'
 import { PlaceRisk } from './severity'
 import { Usage } from './usage'
-import { useLoad } from './use-load'
 import { useNode } from './use-node'
 
 /** What all pages about the node have in common. */
@@ -26,19 +25,19 @@ export function NodePage() {
       tab="Overview"
       actions={
         <>
-          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: ['@node'] } }} />
           <RestartNode />
           <ChangeButton word="Shut down" subject="the node" change={{ case: 'shutDownNode', value: {} }} />
         </>
       }
     >
-      <Load from={useNode()}>{(node) => <Overview node={node} />}</Load>
+      {/* Nobody tells when the temperature changes. */}
+      <Load from={useNode(30)}>{(node) => <Overview node={node} />}</Load>
     </NodeFrame>
   )
 }
 
 function Overview({ node }: { node: GetNodeResponse }) {
-  const celsius = useLoad({ every: 10 }).data?.temperatureCelsius
+  const celsius = node.temperatureCelsius
   // Not every node has a sensor.
   const temperature: [string, ReactNode][] = celsius === undefined ? [] : [['Temperature', `${Math.round(celsius)} °C`]]
   return (

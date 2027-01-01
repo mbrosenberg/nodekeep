@@ -28,6 +28,8 @@ message GetNodeResponse {
   NodeNetwork network = 12;
   // Those who could sign in at the node itself, over SSH.
   repeated NodeUser users = 13;
+  // Of the processor. Absent if it has no sensor.
+  optional double temperature_celsius = 14;
 }
 
 // NodeNetwork is how the node is reached at home.

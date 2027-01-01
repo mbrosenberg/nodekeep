@@ -310,9 +310,11 @@ type GetNodeResponse struct {
 	// Absent if the node has no network.
 	Network *NodeNetwork `protobuf:"bytes,12,opt,name=network,proto3" json:"network,omitempty"`
 	// Those who could sign in at the node itself, over SSH.
-	Users         []*NodeUser `protobuf:"bytes,13,rep,name=users,proto3" json:"users,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Users []*NodeUser `protobuf:"bytes,13,rep,name=users,proto3" json:"users,omitempty"`
+	// Of the processor. Absent if it has no sensor.
+	TemperatureCelsius *float64 `protobuf:"fixed64,14,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *GetNodeResponse) Reset() {
@@ -434,6 +436,13 @@ func (x *GetNodeResponse) GetUsers() []*NodeUser {
 		return x.Users
 	}
 	return nil
+}
+
+func (x *GetNodeResponse) GetTemperatureCelsius() float64 {
+	if x != nil && x.TemperatureCelsius != nil {
+		return *x.TemperatureCelsius
+	}
+	return 0
 }
 
 // NodeNetwork is how the node is reached at home.
@@ -3132,7 +3141,7 @@ var File_nodekeep_v1_node_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"\x16nodekeep/v1/node.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
-	"\x0eGetNodeRequest\"\xef\x03\n" +
+	"\x0eGetNodeRequest\"\xbd\x04\n" +
 	"\x0fGetNodeResponse\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12)\n" +
@@ -3148,7 +3157,9 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"restartFor\x12*\n" +
 	"\x11restart_for_rules\x18\v \x03(\tR\x0frestartForRules\x122\n" +
 	"\anetwork\x18\f \x01(\v2\x18.nodekeep.v1.NodeNetworkR\anetwork\x12+\n" +
-	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\"\xa5\x01\n" +
+	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\x124\n" +
+	"\x13temperature_celsius\x18\x0e \x01(\x01H\x00R\x12temperatureCelsius\x88\x01\x01B\x16\n" +
+	"\x14_temperature_celsius\"\xa5\x01\n" +
 	"\vNodeNetwork\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12-\n" +
 	"\x03now\x18\x02 \x01(\v2\x1b.nodekeep.v1.NodeAddressingR\x03now\x12/\n" +
@@ -3497,6 +3508,7 @@ func file_nodekeep_v1_node_proto_init() {
 	if File_nodekeep_v1_node_proto != nil {
 		return
 	}
+	file_nodekeep_v1_node_proto_msgTypes[1].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[15].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[17].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[41].OneofWrappers = []any{

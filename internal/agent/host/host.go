@@ -29,7 +29,6 @@ const maxSampleAge = time.Minute
 type Status struct {
 	CPUPercent float64
 	Memory     Memory
-	Root       Filesystem
 }
 
 // Memory describes physical memory and swap, in bytes.
@@ -50,8 +49,7 @@ type cpuTimes struct {
 
 // Collector takes snapshots. It is safe for concurrent use.
 type Collector struct {
-	files  fs.FS
-	statfs func(path string) (Filesystem, error)
+	files fs.FS
 
 	mu       sync.Mutex
 	previous cpuTimes
@@ -63,7 +61,7 @@ type Collector struct {
 func NewCollector() *Collector { return At("/") }
 
 // At returns a collector for the host whose files are in a folder.
-func At(root string) *Collector { return &Collector{files: os.DirFS(root), statfs: Statfs} }
+func At(root string) *Collector { return &Collector{files: os.DirFS(root)} }
 
 // Collect takes a snapshot. CPU usage covers the time since the previous call.
 // The first call, and the first one after a break, blocks briefly to measure one
@@ -76,9 +74,6 @@ func (c *Collector) Collect(ctx context.Context) (Status, error) {
 	}
 	if status.Memory, err = c.Memory(); err != nil {
 		return Status{}, err
-	}
-	if status.Root, err = c.statfs("/"); err != nil {
-		return Status{}, fmt.Errorf("inspect root filesystem: %w", err)
 	}
 	return status, nil
 }

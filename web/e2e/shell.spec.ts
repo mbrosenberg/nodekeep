@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { ended, signIn } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
@@ -49,41 +49,86 @@ test('shows the apps to an administrator without the menu, and leads back', asyn
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
 })
 
-test('says of an app that it is stopped, instead of leading nowhere', async ({ page }) => {
+test('says on an open page of somebody that an app is stopped, and that it runs again', async ({ page, browser }) => {
+  const other = await browser.newContext()
+  const sam = await other.newPage()
+  await signIn(sam, '/start', 'Sam Example')
+  const link = sam.getByRole('link', { name: /Photos/ })
+  await expect(link).toBeVisible()
   await signIn(page, '/apps')
-  await page.getByRole('button', { name: 'Stop Recipes' }).click()
-  await ended(page, 'Stop Recipes')
-  await page.goto('/start')
-  await expect(page.getByRole('listitem').filter({ hasText: 'Recipes' })).toContainText('Stopped today')
-  await expect(page.getByRole('link', { name: /Recipes/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Stop Photos', exact: true }).click()
+  await ended(page, 'Stop Photos')
+  // Nobody tells the page of Sam, so it asks from time to time.
+  await expect(sam.getByRole('listitem').filter({ hasText: 'Photos' })).toContainText('Stopped today', { timeout: 25_000 })
+  await expect(link).toHaveCount(0)
   await page.goto('/apps')
-  await page.getByRole('button', { name: 'Start Recipes' }).click()
-  await ended(page, 'Start Recipes')
-  await page.goto('/start')
-  await expect(page.getByRole('link', { name: /Recipes/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Start Photos', exact: true }).click()
+  await ended(page, 'Start Photos')
+  await expect(link).toBeVisible({ timeout: 25_000 })
+  await other.close()
 })
 
+test('leads back to a run that waits, also from the apps', async ({ page }) => {
+  await signIn(page, '/network/firewall')
+  await page.getByRole('button', { name: 'Turn on the firewall' }).click()
+  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible({ timeout: 20_000 })
+  const note = page.getByText('“Turn the firewall on” waits for you')
+  await expect(note).toHaveCount(0)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click()
+  await expect(note).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Your apps' }).click()
+  await expect(page.getByRole('heading', { name: 'Your apps', level: 1 })).toBeVisible()
+  await expect(note).toBeVisible()
+  await page.getByRole('link', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await ended(page, 'Turn the firewall on', { status: 'canceled' })
+  await page.goto('/start')
+  await expect(page.getByRole('heading', { name: 'Your apps', level: 1 })).toBeVisible()
+  await expect(note).toHaveCount(0)
+})
+
+/** Lets the node tell each page that connects about these runs, and then about nothing more. */
+async function tell(page: Page, runs: () => object[]) {
+  const envelope = (flags: number, content: object) => {
+    const body = Buffer.from(JSON.stringify(content))
+    const head = Buffer.alloc(5)
+    head.writeUInt8(flags)
+    head.writeUInt32BE(body.length, 1)
+    return Buffer.concat([head, body])
+  }
+  await page.route('**/WatchEvents', (route) => route.fulfill({ contentType: 'application/connect+json', body: Buffer.concat([envelope(0, { runs: runs() }), envelope(2, {})]) }))
+}
+const steps = ['STEP_STATUS_DONE', 'STEP_STATUS_DONE', 'STEP_STATUS_RUNNING', 'STEP_STATUS_PENDING', 'STEP_STATUS_PENDING'].map((status) => ({ title: 'Step', status }))
+const running = (id: string, title: string, more = {}) => ({ id, title, status: 'RUN_STATUS_RUNNING', steps, ...more })
+
 test('says in the bar what goes on, and leads there', async ({ page }) => {
-  const steps = ['STEP_STATUS_DONE', 'STEP_STATUS_DONE', 'STEP_STATUS_RUNNING', 'STEP_STATUS_PENDING', 'STEP_STATUS_PENDING'].map((status) => ({ title: 'Step', status }))
-  const run = (id: string, title: string, more = {}) => ({ id, title, run: { id, title, status: 'RUN_STATUS_RUNNING', steps, ...more } })
-  let entries: object[] = []
-  await page.route('**/ListHistory', (route) => route.fulfill({ json: { entries } }))
+  let runs: object[] = []
+  await tell(page, () => runs)
   await signIn(page, '/apps')
   const bar = page.getByRole('banner')
   await expect(bar.getByRole('link', { name: 'Activity', exact: true })).toHaveAttribute('href', '/history')
-  entries = [run('abc', 'Update Photos'), run('def', 'Scan Photos', { parentRunId: 'abc' })]
-  await page.reload()
-  const activity = bar.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })
-  await expect(activity).toHaveAttribute('href', '/runs/abc')
-  entries = [run('abc', 'Update Photos'), run('ghi', 'Back up everything')]
+  runs = [running('abc', 'Update Photos'), running('def', 'Scan Photos', { parentRunId: 'abc' }), running('ghi', 'Back up everything', { status: 'RUN_STATUS_SUCCEEDED' })]
+  await expect(bar.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })).toHaveAttribute('href', '/runs/abc')
+  runs = [running('abc', 'Update Photos'), running('ghi', 'Back up everything')]
   await expect(bar.getByRole('link', { name: 'Activity: 2 running' })).toHaveAttribute('href', '/history')
-  entries = []
+  runs = []
   await expect(bar.getByRole('link', { name: 'Activity', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('link', { name: /^Activity/ })).toHaveCount(0)
-  entries = [run('abc', 'Update Photos')]
-  await page.reload()
-  await expect(page.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })).toBeInViewport({ ratio: 1 })
+  runs = [running('abc', 'Update Photos')]
+  const line = page.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })
+  await expect(line).toBeInViewport({ ratio: 1 })
+  // It is above the menu too, and closes it.
+  const sheet = page.getByRole('dialog', { name: 'Menu' })
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await expect(sheet).toBeVisible()
+  await line.click()
+  await expect(page).toHaveURL('/runs/abc')
+  await expect(sheet).toHaveCount(0)
+  await page.getByRole('button', { name: 'Menu' }).click()
+  await page.goBack()
+  await expect(page).toHaveURL('/apps')
+  await expect(sheet).toHaveCount(0)
 })
 
 test('has the menu in a sheet on a phone', async ({ page }) => {
@@ -100,6 +145,7 @@ test('has the menu in a sheet on a phone', async ({ page }) => {
   await expect(bottom).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)
+  await expect(button).toBeFocused()
   await button.click()
   await page.mouse.click(195, 20)
   await expect(sheet).toHaveCount(0)

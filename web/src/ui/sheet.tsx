@@ -1,0 +1,42 @@
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
+
+interface SheetProps {
+  id: string
+  label: string
+  /** What has opened it, and gets the keyboard back. */
+  opener: RefObject<HTMLElement | null>
+  onClose: () => void
+  children: ReactNode
+}
+
+/** Rises from the bottom of a phone, and leaves the bar there free. */
+export function Sheet({ id, label, opener, onClose, children }: SheetProps) {
+  const sheet = useRef<HTMLDivElement>(null)
+  // At the end, this still runs while the sheet is there and has the focus.
+  useLayoutEffect(() => {
+    const [own, before] = [sheet.current, opener.current]
+    own?.focus()
+    // The page behind the sheet stays where it is.
+    document.documentElement.style.overflow = 'hidden'
+    return () => {
+      document.documentElement.style.overflow = ''
+      if (own?.contains(document.activeElement)) before?.focus()
+    }
+  }, [opener])
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [onClose])
+  return (
+    <>
+      <div onClick={onClose} className="bg-ground-0/60 fixed inset-0 z-30" />
+      <div ref={sheet} id={id} role="dialog" aria-label={label} tabIndex={-1} className="bg-ground-2 fixed inset-x-0 bottom-0 z-30 flex h-[88dvh] flex-col overflow-y-auto overscroll-contain rounded-t-[12px] px-4 pt-2 pb-[calc(112px+env(safe-area-inset-bottom))] outline-none">
+        <span aria-hidden="true" className="bg-rule-2 mb-3 h-1 w-9 flex-none self-center rounded-full" />
+        {children}
+      </div>
+    </>
+  )
+}

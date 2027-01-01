@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import type { ChangeSchema } from './gen/nodekeep/v1/change_pb'
 import { Topic } from './gen/nodekeep/v1/change_pb'
 import { NodekeepService } from './gen/nodekeep/v1/service_pb'
+import { hearOf } from './runs'
 
 /** How long somebody may do nothing until the page counts as left alone. */
 const attention = 60_000
@@ -106,9 +107,10 @@ export async function follow(signal: AbortSignal, once: () => Promise<boolean>) 
   }
 }
 
-/** Follows the events of the node for as long as the page is open. */
-export function useEvents() {
+/** Follows the events of the node for as long as the page is open. Only administrators get them. */
+export function useEvents(enabled: boolean) {
   useEffect(() => {
+    if (!enabled) return
     const abort = new AbortController()
     let missed = false
     void follow(abort.signal, async () => {
@@ -117,6 +119,7 @@ export function useEvents() {
         for await (const event of api.watchEvents({}, { signal: abort.signal })) {
           if (missed) void queries.invalidateQueries()
           missed = false
+          hearOf(event.runs, !heard)
           heard = true
           refresh(event.topics)
         }
@@ -129,7 +132,7 @@ export function useEvents() {
       return heard
     })
     return () => abort.abort()
-  }, [])
+  }, [enabled])
 }
 
 export function messageOf(error: unknown): string {

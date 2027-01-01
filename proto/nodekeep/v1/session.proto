@@ -83,18 +83,3 @@ message Node {
   // For example "Debian GNU/Linux 13 (trixie)".
   string operating_system = 2;
 }
-
-message GetLoadRequest {}
-
-message GetLoadResponse {
-  // Of all processor cores together.
-  double cpu_percent = 1;
-  uint64 memory_used_bytes = 2;
-  uint64 memory_total_bytes = 3;
-  uint64 disk_used_bytes = 4;
-  uint64 disk_total_bytes = 5;
-  // Of the processor. Absent if it has no sensor.
-  optional double temperature_celsius = 6;
-  // From which part of the processor, the memory, or the disk on it is nearly full, such as 0.9.
-  double nearly_full = 7;
-}

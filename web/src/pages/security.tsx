@@ -12,7 +12,7 @@ import { VersionNote } from './release-notes'
 import { harmless, indexOf, likelihood, versionsOf } from './patches'
 import { RestartNote } from './restart-note'
 import { RiskMark } from './risk'
-import { type Facts, nothing, wordsOf } from './security-filter'
+import { type Facts, nothing, type Trait, wordsOf } from './security-filter'
 import { cvesOf } from './security-groups'
 import { AcceptLink, CveLink, PlaceLink } from './security-links'
 import { Filtered } from './security-list'
@@ -202,6 +202,9 @@ function Places({ ids, targets }: { ids: string[]; targets: Map<string, ScanTarg
   )
 }
 
+/** What somebody can choose among the CVEs. Those that are accepted are a list of their own. */
+const cveTraits: Trait[] = ['patch', 'no-patch', 'attacked', 'internet', 'accepted']
+
 export function VulnerabilitiesPage() {
   const { only } = useSecurityFilter()
   return <SecurityPage tab="CVEs">{(data) => (only === 'accepted' ? <Accepted data={data} /> : <Vulnerabilities data={data} />)}</SecurityPage>
@@ -222,10 +225,9 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
     'no-patch': (item: Vulnerability) => item.patchId === '',
     attacked: (item: Vulnerability) => item.exploited,
     internet: (item: Vulnerability) => targets.get(item.target)?.reach === Reach.INTERNET,
-    accepted: () => false,
   }
   return (
-    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} rowsOf={(items) => cvesOf(items, patches)} search="CVE, package or app">
+    <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} offers={cveTraits} rowsOf={(items) => cvesOf(items, patches)} search="CVE, package or app">
       {(rows) => (
         <Table
           label="Vulnerabilities"
@@ -275,10 +277,6 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
-const any = () => true
-/** The same choices as for those that count, so that somebody can go on to them. */
-const onlyAccepted = { patch: any, 'no-patch': any, attacked: any, internet: any, accepted: any }
-
 /** What somebody lives with for now. It does not count. */
 function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
   const factsOf = (item: AcceptedVulnerability): Facts => ({
@@ -288,9 +286,9 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
     words: wordsOf(item.id, item.target, item.targetTitle, item.reason),
   })
   return (
-      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} none="All CVEs" only={onlyAccepted} search="CVE, app or reason">
-        {(rows) => (
-          <>
+    <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} none="All CVEs" offers={cveTraits} search="CVE, app or reason">
+      {(rows) => (
+        <>
           <p className="type-sentence text-bone-2">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
           <Table
             label="Accepted"
@@ -317,9 +315,9 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
               },
             ]}
           />
-          </>
-        )}
-      </Filtered>
+        </>
+      )}
+    </Filtered>
   )
 }
 
