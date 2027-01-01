@@ -9,7 +9,7 @@ import { CopyText } from '../ui/copy-text'
 import { clock, dayOf, nameOf, nearDay, tookOf, when } from '../ui/format'
 import { PanelFrame } from '../ui/panel-frame'
 import { usePanel } from '../ui/panel-state'
-import { Line, Loading, Note, Rows } from '../ui/parts'
+import { Line, Waiting, Note, Rows } from '../ui/parts'
 import { useRetry } from '../ui/propose'
 import { QrCode } from '../ui/qr-code'
 import { useRunControl } from '../ui/run-control'
@@ -180,7 +180,7 @@ export function RunPanel({ id }: { id: string }) {
   if (!run) {
     return (
       <PanelFrame title="Run" foot={<Button word="Close" className="ml-auto" onClick={close} />}>
-        {error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />}
+        {error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Waiting />}
       </PanelFrame>
     )
   }

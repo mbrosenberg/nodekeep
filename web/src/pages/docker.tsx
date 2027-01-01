@@ -4,7 +4,8 @@ import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import { Actions, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
-import { EntryPage, Load, LongName, Section, Table } from '../ui/parts'
+import { EntryPage, Load, LongName, Section } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useShow } from '../ui/way-back'
 import { nameOfImage, shortName } from './docker-names'
 import { finds, wordsOf } from './security-filter'
@@ -49,13 +50,13 @@ export function ImagesPage() {
                     ),
                 },
                 { title: 'Size', cell: (image) => <span className="whitespace-nowrap">{bytes(image.sizeBytes)}</span> },
-                { title: 'Created', wide: true, cell: (image) => image.createTime && <span className="whitespace-nowrap">{when(image.createTime)}</span> },
+                { title: 'Created', rank: 3, cell: (image) => image.createTime && <span className="whitespace-nowrap">{when(image.createTime)}</span> },
                 {
                   title: '',
                   cell: (image) =>
                     image.containers.length === 0 && (
                       <Actions about={{ kind: SubjectKind.IMAGE, name: image.id }}>
-                        <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImage', value: { id: image.id } }} />
+                        <ChangeButton word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImage', value: { id: image.id } }} />
                       </Actions>
                     ),
                 },
@@ -93,14 +94,14 @@ export function VolumesPage() {
                   ),
               },
               { title: 'App', cell: (volume) => volume.app },
-              { title: 'Used by', wide: true, cell: (volume) => volume.containers.join(', ') || <span className="text-bone-3">nobody</span> },
+              { title: 'Used by', rank: 3, cell: (volume) => volume.containers.join(', ') || <span className="text-bone-3">nobody</span> },
               { title: 'Size', cell: (volume) => sizes?.[volume.name] !== undefined && <span className="whitespace-nowrap">{bytes(sizes[volume.name] ?? 0)}</span> },
               {
                 title: '',
                 cell: (volume) =>
                   volume.containers.length === 0 && (
                     <Actions about={{ kind: SubjectKind.VOLUME, name: volume.name }}>
-                      <ChangeButton compact word="Remove" subject={shortName(volume.name)} change={{ case: 'removeVolume', value: { name: volume.name } }} />
+                      <ChangeButton word="Remove" subject={shortName(volume.name)} change={{ case: 'removeVolume', value: { name: volume.name } }} />
                     </Actions>
                   ),
               },

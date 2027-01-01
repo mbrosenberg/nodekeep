@@ -7,7 +7,8 @@ import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField } from '../ui/form'
 import { when } from '../ui/format'
 import { PanelForm } from '../ui/panel-form'
-import { type Column, Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Columns, Facts, Load, Note, Page, Section, Status } from '../ui/parts'
+import { type Column, Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { parseEnv } from './env-file'
 import { useSecrets } from './use-secrets'
@@ -30,7 +31,7 @@ function List({ label, secrets, empty }: { label: string; secrets: Secret[]; emp
       ),
     },
     { title: 'Belongs to', cell: (secret) => secret.owner },
-    apps && { title: 'Used by', wide: true, cell: (secret) => secret.containers.join(', ') || <span className="text-bone-3">nobody</span> },
+    apps && { title: 'Used by', rank: 3, cell: (secret) => secret.containers.join(', ') || <span className="text-bone-3">nobody</span> },
     apps && {
       title: 'In use',
       cell: (secret) => {
@@ -38,13 +39,13 @@ function List({ label, secrets, empty }: { label: string; secrets: Secret[]; emp
         return secret.outdatedContainers.length > 0 ? <Status mark="look">old value</Status> : <Status mark="good">current</Status>
       },
     },
-    { title: 'Changed', wide: true, cell: (secret) => secret.changeTime && <span className="whitespace-nowrap">{when(secret.changeTime)}</span> },
+    { title: 'Changed', rank: 3, cell: (secret) => secret.changeTime && <span className="whitespace-nowrap">{when(secret.changeTime)}</span> },
     {
       title: '',
       cell: (secret) =>
         secret.editable && (
           <Actions>
-            <ChangeButton compact word="Remove" subject={`${secret.name} of ${secret.owner}`} change={{ case: 'removeSecret', value: { path: secret.path, name: secret.name } }} />
+            <ChangeButton word="Remove" subject={`${secret.name} of ${secret.owner}`} change={{ case: 'removeSecret', value: { path: secret.path, name: secret.name } }} />
           </Actions>
         ),
     },

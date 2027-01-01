@@ -108,6 +108,8 @@ const words = {
   'Sign out': { kind: 'plain', doing: 'Signing out', done: 'Signed out' },
   'Sign out everywhere': { doing: 'Signing out', done: 'Signed out' },
   Continue: { kind: 'filled' },
+  Clear: { kind: 'plain' },
+  'Hide value': { kind: 'link' },
   Close: { kind: 'plain' },
   Reload: { kind: 'filled' },
 } satisfies Record<string, Style>

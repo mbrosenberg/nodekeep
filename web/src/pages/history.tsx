@@ -8,7 +8,7 @@ import { Actions, Button, ButtonLink, Filters, LinkButton, UndoButton } from '..
 import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf, when } from '../ui/format'
 import { RunLink } from '../ui/live'
-import { Empty, Load, Loading, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { Empty, Load, Waiting, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { useRetry } from '../ui/propose'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
@@ -74,7 +74,7 @@ function Details({ id, run: wanted, dated }: { id: string; run: string; dated: b
   const { warnings, rest } = useLogParts(lines, run)
   return (
     <div id={id} className={`flex max-w-[calc(560px+var(--at))] flex-col gap-4 pt-4 pb-4 md:pl-(--at) ${dated ? '[--at:352px]' : '[--at:268px]'} max-md:[--at:0px]`}>
-      {!run && (error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />)}
+      {!run && (error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Waiting />)}
       {run && (
         <>
           <RunSteps run={run} />

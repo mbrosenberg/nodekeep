@@ -6,7 +6,8 @@ import { Actions, ChangeButton } from '../ui/action'
 import { DownloadButton } from '../ui/download'
 import { bytes, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Load, Page, Table } from '../ui/parts'
+import { Empty, Load, Page } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useBackups } from './use-backups'
 
 /** What is in a backup of an app, to bring back only a part of it. */
@@ -52,9 +53,9 @@ function Files({ name, item }: { name: string; item?: BackupItem }) {
                   empty="It is empty."
                   columns={[
                     { title: 'Name', cell: (file) => <Name file={file} link={to(pathOf(file).part, pathOf(file).path)} /> },
-                    ...(part ? [] : [{ title: 'What', wide: true, cell: (file: BackupFile) => file.kind }]),
+                    ...(part ? [] : [{ title: 'What', rank: 3 as const, cell: (file: BackupFile) => file.kind }]),
                     { title: 'Size', cell: (file) => !file.folder && <span className="whitespace-nowrap">{bytes(file.sizeBytes)}</span> },
-                    { title: 'Changed', wide: true, cell: (file) => file.changeTime && <span className="whitespace-nowrap">{when(file.changeTime)}</span> },
+                    { title: 'Changed', rank: 3, cell: (file) => file.changeTime && <span className="whitespace-nowrap">{when(file.changeTime)}</span> },
                     { title: '', cell: (file) => <FileActions file={file} from={pathOf(file)} /> },
                   ]}
                 />
@@ -83,9 +84,8 @@ function Name({ file, link }: { file: BackupFile; link: { to: '/backups/$name/fi
 function FileActions({ file, from }: { file: BackupFile; from: Pick<BackupPath, 'id' | 'part' | 'path'> }) {
   const name = file.name.split('/').at(-1) ?? file.name
   return (
-    <Actions>
+    <Actions of={file.name} more={file.restorable && <ChangeButton word="Restore" subject={file.name} change={{ case: 'restoreFiles', value: { what: from } }} />}>
       <DownloadButton subject={file.name} name={file.folder ? `${name}.zip` : name} from={from} />
-      {file.restorable && <ChangeButton word="Restore" subject={file.name} change={{ case: 'restoreFiles', value: { what: from } }} />}
     </Actions>
   )
 }

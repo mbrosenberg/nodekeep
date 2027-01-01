@@ -46,10 +46,10 @@ export function ChangeVersion({ workload, container }: { workload: string; conta
 }
 
 /** Asks the registries at once whether there is a newer version. Without containers, of everything. */
-export function CheckVersions({ containers }: { containers?: string[] }) {
+export function CheckVersions({ containers, of }: { containers?: string[]; of?: string }) {
   const targets = useTargetsOf(containers ?? []).map((target) => target.id)
   if (containers && targets.length === 0) return null
-  return <ChangeButton word="Check" subject="for new versions" change={{ case: 'scan', value: { targets, versionsOnly: true } }} />
+  return <ChangeButton word="Check" subject={of ? `${of} for new versions` : 'for new versions'} change={{ case: 'scan', value: { targets, versionsOnly: true } }} />
 }
 
 /** Gives all of some workloads that run the newer versions of their images, if there are at least two. */

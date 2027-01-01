@@ -4,7 +4,8 @@ import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, listOf, nearDay, part, sum, when } from '../ui/format'
-import { Empty, EntryPage, Rows, Load, Meter, Section, Status, Table } from '../ui/parts'
+import { Empty, EntryPage, Rows, Load, Meter, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import type { MarkKind } from '../ui/mark'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
@@ -245,7 +246,7 @@ function OldCopies({ copies }: { copies: OldData[] }) {
           },
           { title: 'Size', cell: ({ sizeBytes }) => bytes(sizeBytes) },
           { title: 'Used until', cell: ({ time }) => time && when(time) },
-          { title: 'Why it is here', below: true, cell: ({ reason }) => <span className="text-bone-3">{reason}</span> },
+          { title: 'Why it is here', stack: 'line', cell: ({ reason }) => <span className="text-bone-3">{reason}</span> },
           {
             title: '',
             cell: ({ key, title }) => (
@@ -297,9 +298,8 @@ function Removed() {
           {
             title: '',
             cell: ({ id, title, blocked }) => (
-              <Actions>
-                {!blocked && <ChangeButton compact word="Undo" subject={title} change={{ case: 'restoreKept', value: { id } }} />}
-                <ChangeButton compact word="Remove now" subject={title} change={{ case: 'removeKept', value: { id } }} />
+              <Actions of={title} more={!blocked && <ChangeButton word="Remove now" subject={title} change={{ case: 'removeKept', value: { id } }} />}>
+                {blocked ? <ChangeButton word="Remove now" subject={title} change={{ case: 'removeKept', value: { id } }} /> : <ChangeButton word="Undo" subject={title} change={{ case: 'restoreKept', value: { id } }} />}
               </Actions>
             ),
           },

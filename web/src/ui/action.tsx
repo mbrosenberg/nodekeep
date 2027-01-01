@@ -4,19 +4,17 @@ import type { Change } from '../api'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { type About, useRunAbout } from '../runs'
 import { number } from './format'
-import { IconButton } from './icon-button'
-import { Icon, type IconName } from './icons'
+import { Icon } from './icons'
 import { LiveContext } from './live-context'
 import { Mark } from './mark'
+import { Menu } from './menu'
+import { MenuContext } from './menu-context'
 import { useWide } from './use-wide'
 import { usePropose, useUndo } from './propose'
 import { type Doing, receiptText, SlotContext, useDoing, useLostDoings, usePlace } from './receipts'
 import { RowContext } from './row-context'
 import type { Then } from './way-back'
 import { doingOf, type Kind, styleOf, type Word } from './words'
-
-/** For buttons without space for their word. */
-const signs: Partial<Record<Word, IconName>> = { 'Back up': 'archive', Remove: 'bin', Restart: 'restart', Start: 'play', Stop: 'stop' }
 
 const base = 'type-cell inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md disabled:cursor-not-allowed max-md:min-h-10'
 const kinds: Record<Kind, string> = {
@@ -26,19 +24,29 @@ const kinds: Record<Kind, string> = {
   link: 'link disabled:text-bone-4',
 }
 
+// What takes something away is the last entry, below a line.
+const entry = 'type-cell flex min-h-8 w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-bone-1 hover:bg-ground-3 focus-visible:bg-ground-3 -outline-offset-2! disabled:text-bone-4 max-md:min-h-11'
+const lastEntry = 'relative not-first:mt-[9px] not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-[5px] not-first:before:h-px not-first:before:bg-rule-1'
+
 /** The look of a button with a word, where it stands. */
 function useLook(word: Word, wanted?: Kind) {
   const inRow = use(RowContext)
+  const inMenu = use(MenuContext)
+  if (inMenu) return `${entry} ${word === 'Remove' ? lastEntry : ''}`
   const usual = styleOf(word).kind ?? 'outlined'
   const kind = wanted ?? (inRow && usual === 'filled' ? 'outlined' : usual)
   const space = kind === 'link' ? '' : kind === 'plain' ? 'px-2' : inRow ? 'px-2.5 max-md:px-3.5' : 'px-3 max-md:px-3.5'
   return `${base} ${kinds[kind]} ${space} ${inRow ? 'min-h-7' : 'min-h-8'}`
 }
 
+/** What a button is in a menu. */
+const useRole = () => (use(MenuContext) ? 'menuitem' : undefined)
+
 function Face({ word, away }: { word: Word; away?: boolean }) {
+  const inMenu = use(MenuContext)
   return (
     <>
-      {styleOf(word).plus && <Icon name="plus" size={14} className="-ml-0.5" />}
+      {styleOf(word).plus && !inMenu && <Icon name="plus" size={14} className="-ml-0.5" />}
       {word}
       {away && <Icon name="out" size={12} />}
     </>
@@ -62,7 +70,7 @@ interface ButtonProps {
 
 export function Button({ ref, word, submit, label, onClick, disabled, pressed, kind, className = '' }: ButtonProps) {
   return (
-    <button ref={ref} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button ref={ref} role={useRole()} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -71,7 +79,7 @@ export function Button({ ref, word, submit, label, onClick, disabled, pressed, k
 /** A link inside Nodekeep that looks like a button. */
 export function ButtonLink({ word, label, kind, ...link }: { word: Word; label?: string; kind?: Kind } & LinkProps) {
   return (
-    <Link aria-label={label} {...link} className={useLook(word, kind)}>
+    <Link role={useRole()} aria-label={label} {...link} className={useLook(word, kind)}>
       <Face word={word} />
     </Link>
   )
@@ -89,7 +97,7 @@ interface ServerLinkProps {
 /** A link to a page of the server, such as the sign-in, or to an app. */
 export function ServerLink({ word, href, label, away, className = '' }: ServerLinkProps) {
   return (
-    <a href={href} aria-label={label} target={away ? '_blank' : undefined} rel={away ? 'noreferrer' : undefined} className={`${useLook(word)} ${className}`}>
+    <a href={href} role={useRole()} aria-label={label} target={away ? '_blank' : undefined} rel={away ? 'noreferrer' : undefined} className={`${useLook(word)} ${className}`}>
       <Face word={word} away={away} />
     </a>
   )
@@ -100,22 +108,17 @@ interface ChangeButtonProps {
   change: Change
   /** What the button acts on, for people who cannot see its row. */
   subject: string
-  /** Shows a sign in place of the word, where there is one. */
-  compact?: boolean
   kind?: Kind
   /** Where to go once it is done, if this page makes no sense any more. */
   then?: Then
 }
 
-export function ChangeButton({ word, change, subject, compact, kind, then }: ChangeButtonProps) {
+export function ChangeButton({ word, change, subject, kind, then }: ChangeButtonProps) {
   const propose = usePropose(then, undefined, word)
   const isLive = use(LiveContext)
-  const sign = compact && signs[word]
-  const label = `${word} ${subject}`
-  const props = { disabled: propose.isPending, onClick: () => propose.mutate(change) }
   // The line of the run says what the page is for now.
   if (isLive && (kind ?? styleOf(word).kind) === 'filled') return null
-  return sign ? <IconButton icon={sign} title={word} aria-label={label} {...props} /> : <Button word={word} label={label} kind={kind} {...props} />
+  return <Button word={word} label={`${word} ${subject}`} kind={kind} disabled={propose.isPending} onClick={() => propose.mutate(change)} />
 }
 
 /** Looks like a link, but shows something on the page or next to it. */
@@ -170,12 +173,14 @@ interface SlotProps {
   about?: About
   /** Leaves the buttons where they are, and stands next to them. */
   beside?: boolean
+  /** Stands next to them, also while something else takes their place. */
+  rest?: ReactNode
   className?: string
-  children: ReactNode
+  children?: ReactNode
 }
 
 /** The place of some buttons. What they begin is seen there. */
-export function Slot({ about, beside, className = '', children }: SlotProps) {
+export function Slot({ about, beside, rest, className = '', children }: SlotProps) {
   const id = useId()
   const box = useRef<HTMLDivElement>(null)
   const doing = useDoing(id)
@@ -199,16 +204,31 @@ export function Slot({ about, beside, className = '', children }: SlotProps) {
       <div ref={box} tabIndex={-1} className={`outline-none ${className}`}>
         {shown && <DoingView doing={shown} />}
         {(beside || (!shown && !isLive)) && children}
+        {!isLive && rest}
       </div>
     </SlotContext>
   )
 }
 
-/** The buttons of a row. */
-export function Actions({ about, children }: { about?: About; children: ReactNode }) {
+interface ActionsProps {
+  about?: About
+  /** What the row is, for the name of its menu. Only needed with more. */
+  of?: string
+  /** Everything else that somebody can do with it, as buttons and links in a menu. What removes it is the last one. */
+  more?: ReactNode
+  /** The one button that the state of the row calls for. */
+  children?: ReactNode
+}
+
+/** The buttons of a row: at most one with a word, and a menu. */
+export function Actions({ about, of = '', more, children }: ActionsProps) {
   return (
-    <Slot about={about} className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">
-      {children}
+    <Slot about={about} rest={more && <Menu label={of}>{more}</Menu>} className="flex items-center gap-1 @max-[640px]:justify-between @max-[640px]:[&_[aria-haspopup]]:ml-auto @min-[640px]:justify-end">
+      {children && (
+        <span data-main className="flex items-center gap-1 empty:hidden">
+          {children}
+        </span>
+      )}
     </Slot>
   )
 }

@@ -35,6 +35,14 @@ export const dayInText = (at: Timestamp) => {
   return /day|Tom/.test(name) ? name.toLowerCase() : name
 }
 
+export const isToday = (at: Timestamp) => dayOf(at) === 'Today'
+
+/** Returns for example "on 23 December", or "yesterday". */
+export function onDay(at: Timestamp) {
+  const name = dayInText(at)
+  return /\d/.test(name) ? `on ${name}` : name
+}
+
 /** Returns for example "7 January", for a day that is so near that nobody needs the year. */
 export const nearDay = (at: Timestamp) => day.format(timestampDate(at))
 

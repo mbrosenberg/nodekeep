@@ -1,8 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { Fragment, type ReactNode, type RefCallback, use, useState } from 'react'
+import { Fragment, type ReactNode, type RefCallback, use } from 'react'
 import { createPortal } from 'react-dom'
 import { messageOf } from '../api'
+import { useSession } from '../pages/use-session'
 import { Above } from './above'
 import { type About, useRunAbout } from '../runs'
 import { Button, LostDoings, Slot } from './action'
@@ -191,7 +192,7 @@ export function Section({ id, title, note, actions, children }: SectionProps) {
   return (
     <section ref={arrive} id={id} aria-label={title} className="flex min-w-0 scroll-mt-16 flex-col [main>&:not(:first-child)]:mt-4">
       <RowContext value>
-        <div className="border-rule-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
+        <div className="border-rule-2 flex min-h-[43px] flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
           <h2 className="type-heading">{title}</h2>
           {note && <span className="text-bone-3">{note}</span>}
           {actions && (
@@ -234,15 +235,20 @@ export function Rows({ id, label, children }: { id?: string; label?: string; chi
   )
 }
 
-/** Names on the left, and what they mean on the right. */
-export function Facts({ facts }: { facts: [string, ReactNode][] }) {
+/** Names on the left, and what they mean on the right, with a button or a link if there is one for it. */
+export function Facts({ facts }: { facts: [name: string, value: ReactNode, action?: ReactNode][] }) {
   return (
     <RowContext value>
       <dl data-rows className="rows">
-        {facts.map(([name, value]) => (
-          <div key={name} className="grid min-h-9 grid-cols-[minmax(120px,1fr)_2fr] items-baseline gap-3 py-2">
+        {facts.map(([name, value, action]) => (
+          <div key={name} className="grid min-h-9 grid-cols-[minmax(120px,160px)_1fr_auto] items-baseline gap-x-3 py-2">
             <dt className="text-bone-3 break-words">{name}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+            <dd className={`min-w-0 break-words ${action ? '' : 'col-span-2'}`}>{value}</dd>
+            {action && (
+              <dd>
+                <Slot className="-my-1 flex items-center gap-2">{action}</Slot>
+              </dd>
+            )}
           </div>
         ))}
       </dl>
@@ -302,98 +308,34 @@ export function LongName({ children, className = '' }: { children: string; class
   )
 }
 
-export interface Column<T> {
-  title: string
-  cell: (row: T) => ReactNode
-  /** Leaves the column out on a phone, or on everything but a large screen. */
-  wide?: boolean | 'very'
-  /** Gives it a line of its own on a phone, below the buttons. */
-  below?: boolean
-}
-
-interface TableProps<T> {
-  label: string
-  columns: Column<T>[]
-  rows: T[]
-  rowKey: (row: T) => string
-  /** What to say if there are no rows. */
-  empty: ReactNode
-  /** Loads more rows, if there are any. */
-  more?: () => void
-}
-
-/** How many rows a table shows at first. */
-const pageLength = 100
-
-/** A table that turns into a list on a phone. The column with the buttons has no title. */
-export function Table<T>({ label, columns, rows, rowKey, empty, more }: TableProps<T>) {
-  const [length, setLength] = useState(pageLength)
-  const showMore = () => {
-    setLength(length + pageLength)
-    if (length + pageLength > rows.length) more?.()
-  }
-  if (rows.length === 0) return <Empty>{empty}</Empty>
-  // On a phone, a row with buttons gets a second line for them and for what is not its name.
-  const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide && !column.below).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
+/** Says that there is nothing yet, and what to do about it. */
+export function Empty({ action, children }: { action?: ReactNode; children: ReactNode }) {
   return (
-    <RowContext value>
-      <div data-rows className="@container overflow-x-auto max-md:-mx-4 md:-mx-3 md:px-3">
-        <table aria-label={label} className="w-full max-md:block">
-          <thead className="max-md:hidden">
-            <tr className="type-small text-bone-3 border-rule-1 border-b text-left">
-              {columns.map((column) => (
-                <th key={column.title} scope="col" className={`py-2 pr-4 font-normal last:pr-0 xl:pr-6 ${column.wide === 'very' ? 'max-2xl:hidden @max-[1100px]:hidden' : ''}`}>
-                  {column.title || <span className="sr-only">Actions</span>}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="rows max-md:block">
-            {rows.slice(0, length).map((row) => (
-              <tr key={rowKey(row)} className="group/row has-data-receipt:animate-changed max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-2 max-md:px-4 max-md:py-4 md:hover:bg-ground-2">
-                {columns.map((column, index) => {
-                  const Cell = index === 0 ? 'th' : 'td'
-                  return (
-                    <Cell
-                      key={column.title}
-                      scope={index === 0 ? 'row' : undefined}
-                      data-buttons={column.title === '' || undefined}
-                      className={`text-left font-normal max-md:empty:hidden md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full' : ''} ${column.wide === 'very' ? 'max-2xl:hidden @max-[1100px]:hidden' : column.wide ? 'max-md:hidden' : ''}`}
-                    >
-                      {column.cell(row)}
-                    </Cell>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {(rows.length > length || more) && <Button word="Show more" className="self-start" onClick={showMore} />}
-    </RowContext>
+    <div className="flex flex-col items-start gap-3 py-2">
+      <p className="type-sentence text-bone-2">{children}</p>
+      {action}
+    </div>
   )
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="type-sentence text-bone-2 py-2">{children}</p>
-}
-
 interface NoteProps {
+  /** The first part of it, without a full stop. */
   title: string
   children?: ReactNode
   action?: ReactNode
   mark?: MarkKind
 }
 
-/** Something that the user has to know, with what to do about it. */
+/** Something that the user has to know, in a line, with what to do about it. */
 export function Note({ title, children, action, mark = 'wrong' }: NoteProps) {
   return (
     <div className="type-sentence flex flex-wrap items-start gap-x-5 gap-y-2">
-      <div className="flex min-w-0 flex-1 basis-80 items-baseline gap-2">
+      <div className="text-bone-2 flex min-w-0 flex-1 basis-80 items-baseline gap-2.5">
         <Mark kind={mark} />
-        <div className="min-w-0">
-          <p className="font-medium">{title}</p>
-          {children && <div className="text-bone-2">{children}</div>}
+        <div className="min-w-0 break-words">
+          <span className="text-bone-1 font-medium">{title}</span>
+          {children ? (/[.?!]$/.test(title) ? ' ' : '. ') : null}
+          {children}
         </div>
       </div>
       {action && (
@@ -405,11 +347,15 @@ export function Note({ title, children, action, mark = 'wrong' }: NoteProps) {
   )
 }
 
-export const Loading = () => (
-  <p role="status" className="text-bone-3">
-    Loading
-  </p>
-)
+/** Stands where something comes in a moment. It says nothing at first, because most things are there at once. */
+export function Waiting() {
+  const node = useSession().data?.node?.name
+  return (
+    <p role="status" className="text-bone-3 opacity-100 transition-opacity delay-400 duration-80 starting:opacity-0">
+      Asking {node || 'the node'} …
+    </p>
+  )
+}
 
 interface Loaded<T> {
   data: T | undefined
@@ -417,8 +363,11 @@ interface Loaded<T> {
   refetch: () => unknown
 }
 
-/** Shows data once it is there, and what is wrong if it cannot be loaded. */
-export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: T) => ReactNode }) {
+/**
+ * Shows data once it is there, and what is wrong if it cannot be loaded. waiting stands there until then,
+ * such as a table without rows.
+ */
+export function Load<T>({ from, waiting = <Waiting />, children }: { from: Loaded<T>; waiting?: ReactNode; children: (data: T) => ReactNode }) {
   // What is gone must not look as if it was still there.
   const gone = from.error && ConnectError.from(from.error).code === Code.NotFound
   if (from.data !== undefined && !gone) return children(from.data)
@@ -429,5 +378,5 @@ export function Load<T>({ from, children }: { from: Loaded<T>; children: (data: 
       </Note>
     )
   }
-  return <Loading />
+  return waiting
 }

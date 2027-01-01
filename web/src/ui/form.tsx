@@ -211,11 +211,13 @@ interface CheckBoxProps {
   checked: boolean
   /** Tells that it stands for several things, and only some of them are chosen. */
   some?: boolean
+  /** Tells that it chooses the row of a table around it. */
+  choice?: boolean
   onChange: (checked: boolean) => void
 }
 
 /** Chooses something in a list. */
-export function CheckBox({ label, checked, some = false, onChange }: CheckBoxProps) {
+export function CheckBox({ label, checked, some = false, choice, onChange }: CheckBoxProps) {
   return (
     <input
       type="checkbox"
@@ -223,6 +225,7 @@ export function CheckBox({ label, checked, some = false, onChange }: CheckBoxPro
       ref={(box) => {
         if (box) box.indeterminate = some
       }}
+      data-choice={choice}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
       className="max-md:size-5"
@@ -253,6 +256,32 @@ export function Toggle({ title, text, checked, onChange }: { title: ReactNode; t
         {text && <span className="second-line">{text}</span>}
       </span>
     </label>
+  )
+}
+
+interface ChoiceOfManyProps {
+  /** What they are, for people who cannot see what is around them. */
+  title: string
+  options: { value: string; title: string; text?: string }[]
+  chosen: string[]
+  onChange: (chosen: string[]) => void
+}
+
+/** Any number of some options. */
+export function ChoiceOfMany({ title, options, chosen, onChange }: ChoiceOfManyProps) {
+  return (
+    <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
+      <legend className="sr-only">{title}</legend>
+      {options.map(({ value, title, text }) => (
+        <Toggle
+          key={value}
+          title={title}
+          text={text}
+          checked={chosen.includes(value)}
+          onChange={(checked) => onChange(options.map((option) => option.value).filter((other) => (other === value ? checked : chosen.includes(other))))}
+        />
+      ))}
+    </fieldset>
   )
 }
 

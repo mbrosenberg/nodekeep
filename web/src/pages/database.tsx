@@ -6,7 +6,8 @@ import { type AppDatabase, type DatabaseCheck, DatabaseCheckState, DatabaseProbl
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, dayInText, duration, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Item, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Empty, Item, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { pathOf } from './container-path'
 import { CheckVersions } from './update'
@@ -146,8 +147,8 @@ function Tried({ test, newer }: { test: DatabaseTest; newer: DatabaseVersion }) 
                 </>
               ),
             },
-            { title: 'Now', wide: true, cell: (check) => check.now },
-            { title: `With ${numberOf(newer.title)}`, wide: true, cell: (check) => check.newer },
+            { title: 'Now', rank: 3, cell: (check) => check.now },
+            { title: `With ${numberOf(newer.title)}`, rank: 3, cell: (check) => check.newer },
             { title: 'Result', cell: (check) => <StateOfCheck check={check} /> },
           ]}
         />

@@ -6,7 +6,8 @@ import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/ac
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
 import { dayOf, when } from '../ui/format'
-import { Line, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Line, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { AccessFields } from './access-fields'
@@ -87,6 +88,7 @@ export function AddressesPage() {
               },
               {
                 title: 'State',
+                stack: 'side',
                 cell: ({ route, running, problem, otherCertificate }) =>
                   !running ? (
                     <Status mark="wrong">does not run</Status>
@@ -110,12 +112,20 @@ export function AddressesPage() {
 function AddressActions({ address: { route, otherCertificate } }: { address: Address }) {
   if (!route) return null
   const { host } = route
+  const changeLink = isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/network/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/network/domain" />
   return (
-    <Actions about={{ kind: SubjectKind.ROUTE, name: host }}>
-      {otherCertificate && <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} />}
-      {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
-      {isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/network/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/network/domain" />}
-      {isAdded(route) && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
+    <Actions
+      about={{ kind: SubjectKind.ROUTE, name: host }}
+      of={host}
+      more={
+        <>
+          {otherCertificate && changeLink}
+          {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
+          {isAdded(route) && <ChangeButton word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
+        </>
+      }
+    >
+      {otherCertificate ? <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} /> : changeLink}
     </Actions>
   )
 }

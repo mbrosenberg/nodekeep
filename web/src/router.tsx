@@ -31,7 +31,8 @@ import { StoragePage } from './pages/node-storage'
 import { AddKey, SystemPage } from './pages/node-system'
 import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
-import { AddGroup, AddPerson, GroupsPage, PeoplePage, PersonPage } from './pages/people'
+import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
+import { AddPerson, PeoplePage, PersonPage } from './pages/people'
 import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
@@ -48,7 +49,8 @@ import { type Order, orders } from './pages/use-files'
 import { VersionPage } from './pages/version'
 import { VpnPage } from './pages/vpn'
 import { AcceptVulnerability, VulnerabilityPage } from './pages/vulnerability'
-import { AppsPage, PlatformPage } from './pages/workloads'
+import { AppsPage } from './pages/apps'
+import { PlatformPage } from './pages/platform'
 import { NotFound, Root } from './ui/root'
 import { rememberPages } from './ui/way-back'
 
@@ -57,7 +59,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 const root = createRootRoute({
   component: Root,
   // The panel stays open from page to page.
-  validateSearch: (search: Record<string, unknown>): { run?: string } => ({ run: text(search.run) }),
+  // The panel has the run, and the tables have what is open in them, and their order.
+  validateSearch: (search: Record<string, unknown>): { run?: string; open?: string; sort?: string } => ({ run: text(search.run), open: text(search.open), sort: text(search.sort) }),
   search: { middlewares: [retainSearchParams(['run'])] },
   beforeLoad: ({ location: { pathname, search } }) => {
     const place = newPlaceOf(pathname, search)
@@ -111,6 +114,7 @@ const routes = root.addChildren([
   ]),
   groups.addChildren([
     createRoute({ getParentRoute: () => groups, path: 'add', component: AddGroup }),
+    createRoute({ getParentRoute: () => groups, path: 'change', component: ChangeGroup, validateSearch: (search: Record<string, unknown>) => ({ group: text(search.group) ?? '' }) }),
   ]),
   secrets.addChildren([
     createRoute({

@@ -3,13 +3,15 @@ import { Link, useSearch } from '@tanstack/react-router'
 import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { api, messageOf } from '../api'
 import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse, type Upload } from '../gen/nodekeep/v1/file_pb'
-import { Actions, Button, ButtonLink, ChangeButton, Slot } from '../ui/action'
+import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
+import { ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
 import { bytes, count, dayInText, sum, when } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
-import { Empty, EntryPage, Rows, Load, Note, Path, type Step, Table } from '../ui/parts'
+import { Empty, EntryPage, Rows, Load, Note, Path, type Step } from '../ui/parts'
+import { Table } from '../ui/table'
+import { FilterRow } from '../ui/table-parts'
 import { usePropose } from '../ui/propose'
 import { openAddress } from '../ui/save-file'
 import { useSettled } from '../ui/use-settled'
@@ -171,7 +173,6 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
   const add = useAdd(at, where)
   const goOn = (upload: Upload) => void chooseFiles(false).then((files) => add(files, upload))
   const used = usersText(users, appOf(places, at)?.title)
-  const choose = (name: string, on: boolean) => change({ chosen: on ? [...chosen, name] : chosen.filter((other) => other !== name) })
   const save = (event: FormEvent) => {
     event.preventDefault()
     const name = draft.name.trim()
@@ -238,30 +239,31 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                 </form>
               ) : (
                 (total > 0 || typed) && (
-                  <Slot beside className={`flex min-h-[46px] flex-wrap items-center gap-x-4 gap-y-3 ${chosen.length > 0 ? 'raised px-3 py-1.5' : ''}`}>
-                    <CheckBox label="Choose all" checked={chosen.length > 0 && chosen.length === rows.length} some={chosen.length > 0 && chosen.length < rows.length} onChange={(all) => change({ chosen: all ? rows.map(({ name }) => name) : [] })} />
-                    {chosen.length > 0 ? (
-                      <Chosen
-                        savedBy={savedBy}
-                        names={chosen}
-                        free={free}
-                        at={at}
-                        onRename={() => change({ form: 'name', name: chosen[0] ?? '' })}
-                        onMove={() => {
-                          setMoving({ from: at, title: where, names: chosen })
-                          change({ chosen: [] })
-                        }}
-                      />
-                    ) : (
-                      <div className="flex min-w-0 flex-1 gap-3 md:ml-auto md:max-w-md">
-                        <SearchField title="Find a file" value={typed} onChange={setTyped} />
-                        <ChoiceField title="Order" none="By name" value={order} onChange={(order) => show({ order: order as Order | undefined })} groups={[['', Object.entries(orders).map(([key, { title }]) => [key, title])]]} />
-                      </div>
-                    )}
-                  </Slot>
+                  <FilterRow
+                    chosen={{
+                      count: chosen.length,
+                      onClear: () => change({ chosen: [] }),
+                      actions: (
+                        <Chosen
+                          savedBy={savedBy}
+                          names={chosen}
+                          free={free}
+                          at={at}
+                          onRename={() => change({ form: 'name', name: chosen[0] ?? '' })}
+                          onMove={() => {
+                            setMoving({ from: at, title: where, names: chosen })
+                            change({ chosen: [] })
+                          }}
+                        />
+                      ),
+                    }}
+                  >
+                    <SearchField title="Find a file" value={typed} onChange={setTyped} />
+                    <ChoiceField title="Order" none="By name" value={order} onChange={(order) => show({ order: order as Order | undefined })} groups={[['', Object.entries(orders).map(([key, { title }]) => [key, title])]]} />
+                  </FilterRow>
                 )
               )}
-              <FileTable at={at} files={rows} chosen={chosen} onChoose={choose} empty={text ? 'Nothing in this folder has this name.' : 'It is empty.'} more={total > rows.length && limit < maxShown ? () => setLimit(limit * 4) : undefined} />
+              <FileTable at={at} files={rows} chosen={chosen} onChoose={(chosen) => change({ chosen })} empty={text ? 'Nothing in this folder has this name.' : 'It is empty.'} more={total > rows.length && limit < maxShown ? () => setLimit(limit * 4) : undefined} />
               {total > rows.length && limit >= maxShown && <p className="type-sentence text-bone-2">There are {count(total, 'file')}. Search for a name to find the others.</p>}
             </>
           )}
@@ -302,8 +304,6 @@ function Chosen({ names, at, free, onRename, onMove, savedBy }: ChosenProps) {
   })
   return (
     <>
-      <span className="whitespace-nowrap">{names.length} selected</span>
-      <div className="ml-auto flex flex-wrap gap-3 max-md:w-full max-md:gap-2">
         <Button word="Download" disabled={download.isPending} onClick={() => download.mutate()} />
         {free && (
           <>
@@ -312,7 +312,6 @@ function Chosen({ names, at, free, onRename, onMove, savedBy }: ChosenProps) {
             <Button word="Remove" disabled={remove.isPending} onClick={() => remove.mutate({ case: 'removeFiles', value: { from: toPath(at), names } })} />
           </>
         )}
-      </div>
     </>
   )
 }
@@ -343,13 +342,12 @@ interface FileTableProps {
   at: At
   files: FileEntry[]
   chosen: string[]
-  onChoose: (name: string, on: boolean) => void
+  onChoose: (names: string[]) => void
   empty: string
   more?: () => void
 }
 
 function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps) {
-  const taken = new Set(chosen)
   const path = (file: FileEntry) => ({ ...at, path: join(at.path, file.name) })
   return (
     <Table
@@ -358,12 +356,13 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
       rowKey={(file) => file.name}
       empty={empty}
       more={more}
+      compact
+      choice={{ chosen, onChoose, label: (file) => file.name }}
       columns={[
         {
           title: 'Name',
           cell: (file) => (
-            <span className="flex items-start gap-3 [&>input]:mt-0.5 [&>svg]:mt-0.5">
-              <CheckBox label={`Choose ${file.name}`} checked={taken.has(file.name)} onChange={(on) => onChoose(file.name, on)} />
+            <span className="flex items-start gap-3 [&>svg]:mt-0.5">
               <Icon name={icons[file.kind] ?? 'page'} className="text-bone-3" />
               <span className="min-w-0">
                 {file.kind === FileKind.FOLDER ? (
@@ -374,13 +373,12 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
                   <span className="break-all">{file.name}</span>
                 )}
                 {strange[file.kind] && <span className="second-line">{strange[file.kind]}</span>}
-                <span className="text-bone-3 block md:hidden">{[sizeText(file), changedText(file)].filter(Boolean).join(', ')}</span>
               </span>
             </span>
           ),
         },
-        { title: 'Size', wide: true, cell: (file) => <span className="whitespace-nowrap">{sizeText(file)}</span> },
-        { title: 'Changed', wide: true, cell: (file) => <span className="whitespace-nowrap">{changedText(file)}</span> },
+        { title: 'Size', rank: 3, stack: 'fact', cell: (file) => <span className="whitespace-nowrap">{sizeText(file)}</span> },
+        { title: 'Changed', rank: 3, stack: 'fact', cell: (file) => <span className="whitespace-nowrap">{changedText(file)}</span> },
         {
           title: '',
           cell: (file) =>

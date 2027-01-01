@@ -2,10 +2,11 @@ import { durationMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import { useParams } from '@tanstack/react-router'
 import { lazy, type ReactNode, Suspense } from 'react'
 import type { GetNodeTerminalResponse, Recording } from '../gen/nodekeep/v1/terminal_pb'
-import { Button, ButtonLink } from '../ui/action'
+import { Actions, Button, ButtonLink } from '../ui/action'
 import { count, roughly, when } from '../ui/format'
 import { LazyTerminal } from '../ui/lazy-terminal'
-import { Empty, Item, Load, Loading, Section, Status, Table } from '../ui/parts'
+import { Empty, Item, Load, Waiting, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { withScreenFont } from '../ui/screen-font'
 import { useNow } from '../ui/use-now'
 import { NodeFrame } from './node'
@@ -22,7 +23,7 @@ export function NodeTerminalPage() {
           <>
             {terminal.endTime ? (
               <On terminal={terminal} end={timestampMs(terminal.endTime)} button={button('Turn off')}>
-                {change.isPending ? <Loading /> : <Item title="No shell is open" action={button('Open terminal')}>It ends with “exit”, or when no page has shown it for half a minute.</Item>}
+                {change.isPending ? <Waiting /> : <Item title="No shell is open" action={button('Open terminal')}>It ends with “exit”, or when no page has shown it for half a minute.</Item>}
               </On>
             ) : (
               <Off terminal={terminal} button={button('Turn on')} />
@@ -91,9 +92,9 @@ function Recordings({ recordings }: { recordings: Recording[] }) {
           {
             title: '',
             cell: ({ runId, startTime }) => (
-              <div className="flex justify-end">
+              <Actions>
                 <ButtonLink word="Show" label={`Show the recording from ${startTime ? when(startTime) : 'then'}`} to="/nodes/terminal/$id" params={{ id: runId }} />
-              </div>
+              </Actions>
             ),
           },
         ]}
@@ -108,7 +109,7 @@ const Player = lazy(() => withScreenFont(import('./recording-player')))
 export function RecordingPage() {
   const { id } = useParams({ from: '/nodes/terminal/$id' })
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<Waiting />}>
       <Player run={id} />
     </Suspense>
   )

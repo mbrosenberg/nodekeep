@@ -5,7 +5,8 @@ import { ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { when } from '../ui/format'
 import { RunLink } from '../ui/live'
-import { Columns, Facts, Load, LongName, Note, Section, Status, Table } from '../ui/parts'
+import { Columns, Facts, Load, LongName, Note, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useNow } from '../ui/use-now'
 import { NetworkFrame } from './network'
 import { useVpn } from './use-vpn'
@@ -201,9 +202,10 @@ function Devices({ devices, account: own }: { devices: VpnDevice[]; account: str
             ),
           },
           { title: 'Address', cell: ({ address }) => <span className="type-mono">{address}</span> },
-          { title: 'System', wide: true, cell: ({ system }) => systems[system] ?? system },
+          { title: 'System', rank: 3, cell: ({ system }) => systems[system] ?? system },
           {
             title: 'State',
+            stack: 'side',
             cell: ({ online, lastTime }) => (online ? <Status mark="good">online</Status> : <Status mark="off">{lastTime ? `last online ${when(lastTime)}` : 'offline'}</Status>),
           },
         ]}
