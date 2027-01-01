@@ -53,6 +53,11 @@ type Volume struct {
 // Device names.
 func (v Volume) Moved() bool { return v.Folder != "" && v.Device != "" }
 
+// Remote reports whether another computer has the files, and offers them with NFS.
+func (v Volume) Remote() bool {
+	return v.Driver == "local" && strings.HasPrefix(v.Options["type"], "nfs")
+}
+
 // Images returns the images on this node, the largest first.
 func (c *Client) Images(ctx context.Context) ([]Image, error) {
 	var usage struct {

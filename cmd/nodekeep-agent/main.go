@@ -108,6 +108,8 @@ const (
 	releaseInterval = time.Hour
 	// followInterval bounds how long the platform has another version than the agent.
 	followInterval = time.Minute
+	// learnInterval is how long the packages have to stay the same until the agent asks apt about them.
+	learnInterval = 20 * time.Second
 )
 
 type config struct {
@@ -284,6 +286,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, watchInterval, "cannot tell who has signed in", srv.FollowAlarms)
 	go every(ctx, relayInterval, "cannot take emails from apps", srv.HoldEmail)
 	go every(ctx, disksInterval, "cannot ask the disks how they are", srv.WatchDisks)
+	go every(ctx, learnInterval, "cannot find out who needs the services of the node", srv.LearnServices)
 	go recorder.Run(ctx)
 	if err := lifecycle.Ready(); err != nil {
 		return err

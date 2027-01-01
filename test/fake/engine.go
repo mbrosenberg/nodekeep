@@ -355,7 +355,8 @@ func (e *Engine) Attach(container, volume string) {
 	c.Volumes = append(c.Volumes, volume)
 }
 
-// Bind lets a volume show a folder of the node, as its option "device" does.
+// Bind lets a volume show a folder of the node, as its option "device" does. With one such as ":/films", the
+// folder is on another computer.
 func (e *Engine) Bind(volume, device string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -741,7 +742,9 @@ func projectOf(volume string) string {
 func (e *Engine) describe(volume string) map[string]any {
 	options := map[string]string{}
 	if device := e.devices[volume]; device != "" {
-		options = map[string]string{"type": "none", "o": "bind", "device": device}
+		if options = map[string]string{"type": "none", "o": "bind", "device": device}; strings.HasPrefix(device, ":") {
+			options = map[string]string{"type": "nfs", "o": "addr=192.0.2.10", "device": device}
+		}
 	}
 	labels := e.labels[volume]
 	if labels == nil {

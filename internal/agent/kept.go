@@ -1093,13 +1093,16 @@ func (k keptThing) disks() []string {
 // keptUntil returns until when a run can bring back what it has removed, or nil.
 func (s *service) keptUntil(ctx context.Context, run store.Run) *timestamppb.Timestamp {
 	// The stream of an open page asks for each of the last runs again and again.
-	if !strings.Contains(run.Undo, "restore_kept") || !change.CanUndo(run) {
+	if !strings.Contains(run.Undo, "restore_kept") && !strings.Contains(run.Undo, "restore_service") || !change.CanUndo(run) {
 		return nil
 	}
 	undo := &nodekeepv1.Change{}
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		slog.Warn("cannot read how a run goes back", "run", run.ID, "error", err)
 		return nil
+	}
+	if id := undo.GetRestoreService().GetKeptId(); id != "" {
+		return s.serviceKeptUntil(id)
 	}
 	var until *timestamppb.Timestamp
 	for _, item := range append(undo.GetSeveral().GetChanges(), undo) {

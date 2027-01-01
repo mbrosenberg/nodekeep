@@ -6,19 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/sockets"
 	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 )
 
@@ -569,8 +568,6 @@ type Listener struct {
 	Protocol string
 }
 
-var program = regexp.MustCompile(`"([^"]+)"`)
-
 // silent are the ports of UDP that need no rule, see base: names such as node.local, and
 // the address of the node.
 var silent = []uint16{68, 546, 5353}
@@ -583,20 +580,13 @@ func (f *Firewall) Listeners(ctx context.Context) ([]Listener, error) {
 		return nil, err
 	}
 	var listeners []Listener
-	for line := range strings.Lines(string(data)) {
-		fields := strings.Fields(line)
-		if len(fields) < 6 {
+	for _, socket := range sockets.Read(string(data)) {
+		if socket.Local {
 			continue
 		}
-		host, number, err := net.SplitHostPort(fields[4])
-		port, err2 := strconv.ParseUint(number, 10, 16)
-		host, _, _ = strings.Cut(host, "%")
-		if err != nil || err2 != nil || net.ParseIP(host).IsLoopback() {
-			continue
-		}
-		listener := Listener{Port: uint16(port), Protocol: fields[0]}
-		if name := program.FindStringSubmatch(line); name != nil {
-			listener.Program = name[1]
+		listener := Listener{Port: socket.Port, Protocol: socket.Protocol}
+		if len(socket.Programs) > 0 {
+			listener.Program = socket.Programs[0].Name
 		}
 		// The agent answers only apps with a limit.
 		if (listener.Protocol != "udp" || !slices.Contains(silent, listener.Port)) && !slices.Contains([]string{"docker-proxy", "nodekeep-agent"}, listener.Program) {

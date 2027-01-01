@@ -41,6 +41,12 @@ type Service struct {
 	Memory uint64
 	// Since is when it has begun to be in this state. It can be zero.
 	Since time.Time
+	// File is where systemd has the service from. It is empty if there is no file any more.
+	File string
+	// StartsWithNode tells that it starts with the node, or as soon as somebody connects.
+	StartsWithNode bool
+	// Needing are the names of other services that do not run without it.
+	Needing []string
 	// sockets start the service as soon as somebody connects.
 	sockets []string
 	// once tells that it does something and ends, instead of keeping running.
@@ -52,21 +58,52 @@ type Service struct {
 // Docker is the service without which no container runs.
 const Docker = "docker"
 
-// needed are services without which the node or Nodekeep does not work, next to those that
-// only restart together with the node. Tailscale has a switch of its own, which keeps the user
-// from being cut off.
-var needed = regexp.MustCompile(`^(` + Docker + `|connman|dhcpcd.*|iwd|netplan-.*|nodekeep-.*|polkit|systemd-.*|tailscaled)$`)
-
 // CanRestart reports whether the service can restart without the node.
 func (s Service) CanRestart() bool {
 	return s.Name == Docker || s.Name != "nodekeep-firewall" && !debian.RestartsWithNode(s.Name)
 }
 
 // CanStop reports whether the service keeps running, whether it then stays stopped until
-// somebody starts it again, and whether the node works without it.
+// somebody starts it again, and whether the node works without it. Tailscale has a switch of its
+// own, which keeps the user from being cut off.
 func (s Service) CanStop() bool {
-	return s.CanRestart() && !s.once && !s.fixed && !needed.MatchString(s.Name)
+	return s.CanRestart() && !s.once && !s.fixed && s.Name != "tailscaled" && (ssh.MatchString(s.Name) || NeededBySystem(s.Name) == "")
 }
+
+// ssh matches the way into the node for emergencies. The node works without it, so whoever wants to
+// can stop it.
+var ssh = regexp.MustCompile(`^(ssh|sshd|ssh@.*)$`)
+
+// NeededBySystem says why the node, Nodekeep, or all apps do not work without a service, in a few
+// words. It is empty if they do.
+func NeededBySystem(name string) string {
+	for _, item := range essential {
+		if item.names.MatchString(name) {
+			return item.why
+		}
+	}
+	return ""
+}
+
+// essential are the services that nobody should even think of removing.
+var essential = []struct {
+	names *regexp.Regexp
+	why   string
+}{
+	{ssh, "For emergencies"},
+	{regexp.MustCompile(`^` + Docker + `$`), "Every app"},
+	{regexp.MustCompile(`^containerd$`), "Docker"},
+	{regexp.MustCompile(`^nodekeep-.*$`), "Nodekeep"},
+	{regexp.MustCompile(`^(systemd-timesyncd|chrony|ntp|ntpsec|openntpd)$`), "Certificates and backups"},
+	{regexp.MustCompile(`^(NetworkManager.*|networking|ifup@.*|wpa_supplicant.*|dhcpcd.*|dhclient.*|iwd|connman|netplan-.*|systemd-(networkd|resolved)|nftables|iptables|ufw|firewalld|resolvconf|dnsmasq|unbound)$`), "The network"},
+	{regexp.MustCompile(`^(lvm2-.*|dm-event|mdadm|mdmonitor|multipathd|iscsid|open-iscsi|zfs-.*|udisks2|cryptdisks.*|blk-availability)$`), "The disks"},
+	{regexp.MustCompile(`^(getty@.*|serial-getty@.*|console-getty|container-getty@.*)$`), "A screen and a keyboard"},
+	{regexp.MustCompile(`^user@.*$`), "Somebody who is signed in"},
+	{regexp.MustCompile(`^(systemd-.*|dbus|dbus-broker|polkit|init|initrd-.*|emergency|rescue|apparmor)$`), "Debian"},
+}
+
+// TurnedOn reports whether somebody wants the service to run all the time.
+func (s Service) TurnedOn() bool { return s.StartsWithNode && !s.fixed }
 
 const serviceSuffix = ".service"
 
@@ -130,7 +167,7 @@ func (s *System) show(ctx context.Context, units ...string) ([]Service, error) {
 
 // properties returns what systemd knows about some units.
 func (s *System) properties(ctx context.Context, units ...string) ([]map[string]string, error) {
-	args := append([]string{"systemctl", "show", "--timestamp=unix", "--property=Id,Type,Description,LoadState,ActiveState,UnitFileState,MemoryCurrent,StateChangeTimestamp,TriggeredBy", "--"}, units...)
+	args := append([]string{"systemctl", "show", "--timestamp=unix", "--property=Id,Type,Description,LoadState,ActiveState,UnitFileState,MemoryCurrent,StateChangeTimestamp,TriggeredBy,FragmentPath,RequiredBy,BoundBy,RequisiteOf", "--"}, units...)
 	output, err := s.output(ctx, args...)
 	if err != nil {
 		return nil, err
@@ -186,6 +223,14 @@ func readService(values map[string]string) (Service, bool) {
 	service.Memory, _ = strconv.ParseUint(values["MemoryCurrent"], 10, 64) // "[not set]"
 	if seconds, err := strconv.ParseInt(strings.TrimPrefix(values["StateChangeTimestamp"], "@"), 10, 64); err == nil && seconds > 0 {
 		service.Since = time.Unix(seconds, 0)
+	}
+	service.File = values["FragmentPath"]
+	// Something else starts what systemd cannot turn on or off.
+	service.StartsWithNode = strings.HasPrefix(file, "enabled") || service.fixed && service.State == Running
+	for _, unit := range needing(values) {
+		if name, ok := strings.CutSuffix(unit, serviceSuffix); ok && !slices.Contains(service.Needing, name) {
+			service.Needing = append(service.Needing, name)
+		}
 	}
 	for unit := range strings.FieldsSeq(values["TriggeredBy"]) {
 		if strings.HasSuffix(unit, ".socket") {

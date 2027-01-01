@@ -20,6 +20,8 @@ func TestVolumeRead(t *testing.T) {
 		test.want.Driver, test.want.Options = test.volume.Driver, test.volume.Options
 		if got := test.volume.read("/node"); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		} else if got.Remote() != (name == "on another computer") {
+			t.Errorf("%s: Remote() = %t", name, got.Remote())
 		}
 	}
 }

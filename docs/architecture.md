@@ -76,6 +76,7 @@ An app, a volume, files, a secret, a person, a group, a place for backups, and a
 - **A disk that does not work** does not hold up the removal of an app. The files of its volumes stay on the disk then, and the run says where.
 - **No other app gets the files.** An app cannot have a folder that it can write to and that has volumes of a removed app in it, such as a whole disk.
 - **Backups** do not have the files that are aside. OpenBao and Pocket ID are in a backup as a whole.
+- **A service of the node** is not in this list. It stays for 30 days, see [Services that nobody needs](#services-that-nobody-needs).
 - **Uploads** also keep the file that they replace. For the text of a file, there is a copy for 30 days.
 
 A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their plans are `final`. An image comes from its registry again.
@@ -378,9 +379,19 @@ The agent changes the settings of Debian through the programs that keep them, an
 - **The address at home** belongs to NetworkManager, systemd-networkd, or ifupdown, whichever keeps the network. The agent adds a new fixed address next to the old one at once, and moves the names, the firewall, and the platform to it. The old one goes with the next restart. If the node then does not reach the router, the agent brings back the old settings and restarts once more.
 - **A restart** is a run like any other. Before it, the agent writes down which boot it was. After it, the run continues, and ends once the platform is healthy again.
 - **Keys for SSH** are lines in the file of a user. Nodekeep says so if a user cannot sign in any more without a key.
-- **Services** can be restarted and stopped, except those that Nodekeep or the network needs.
+- **Services** can be restarted and stopped, except those that Nodekeep or the network needs. Those that nobody needs can be removed, see below.
 - **A shell of root** runs for the page Terminal, see below.
 - **A clean-up** removes images that nobody uses or needs to go back, what builds have left, downloads of `apt`, and old parts of the log. Volumes are data, and stay.
+
+### Services that nobody needs
+
+[`daemons`](../internal/agent/daemons) finds out who needs each service of the node, and removes those that nobody does.
+
+- **The verdict** is Needed, In use, Not needed here, or Unknown. Needed are the services of the node itself: network, SSH, disks, Docker, and Nodekeep. For some programs of Debian, such as Samba, NFS, and CUPS, the agent knows where to look: shares, mounts, printers, paired devices, volumes, the folders that apps see, who is connected right now, and other units of systemd. For what is only there now and then, it also reads the tasks of the node, the scripts that they start, and the playbooks. Any other program is Unknown. It is also Unknown when a check fails, or when somebody has added it by hand. The agent never guesses that something is not needed.
+- **What goes along** comes from `apt`, which only simulates it: the packages that need the service, and those that have only come along with it. A package that the node, Nodekeep, or another service in use needs stays. If the service cannot go without it, if a package is on hold, or if it is installed for two architectures, Remove is not possible. The answers of `apt` take a small computer some seconds. So the agent asks ahead, with the lowest priority, after its start and whenever the packages have changed, and remembers the answers until the next change.
+- **Before anything goes**, the agent makes a file of each package with `dpkg-repack`, and an archive of the settings, with a SHA-256 for each. It also keeps the packages that stay but are built from the same source, because some of them only work together in the same version. Together with the state of the units, all this is in `/var/lib/nodekeep/copies` for 30 days. Then `dpkg` removes exactly the packages of the plan, and refuses if another one needs them. Last, the agent looks whether everything else still runs.
+- **Undo** installs the packages from the files, also without the internet. What another removal has taken since comes from the files of that one. If a file is damaged, or a library that stayed has got a patch since, the packages come from Debian. Without the internet, the library goes back to the version of then too, and the run says so. Settings that are still on the node stay as they are, and missing ones come from the archive. Then the units start as before. If the power fails during the removal or the undo, the agent brings the service back, or completes the undo, after the next start.
+- **Settings stay** in `/etc` after the 30 days, as Debian itself does it. The agent runs no scripts that delete data.
 
 ### The terminal
 
@@ -459,7 +470,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/keys` | The key that opens OpenBao, and the access of the agent to it |
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
-| `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, for 30 days |
+| `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, or of a removed service, for 30 days |
 | `nodekeep-volumes` at the top of a file system | Volumes that have moved there. `.old` has the copies from before a move, and `.removed` what somebody has removed, for 7 days. |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/terminal` | The recordings of the terminal of the node |

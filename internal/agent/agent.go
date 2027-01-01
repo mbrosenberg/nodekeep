@@ -19,6 +19,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
+	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
@@ -154,6 +155,9 @@ type service struct {
 	// those that run may read.
 	found        foundPlaybooks
 	secretLimits secretLimits
+	daemons      *daemons.Daemons
+	// packagesSeen and packagesLearned are stamps of the packages. Only LearnServices uses them.
+	packagesSeen, packagesLearned string
 	// keeping is locked while a removed thing gets another state, or more files.
 	keeping sync.Mutex
 }
@@ -202,12 +206,15 @@ type Server struct {
 	HoldEmail func(context.Context) error
 	// CleanFiles removes what somebody has begun to add or to move, and not finished.
 	CleanFiles func(context.Context) error
+	// LearnServices finds out ahead what goes away with the services that nobody needs, because that
+	// takes a small computer some time.
+	LearnServices func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1)}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1), daemons: &daemons.Daemons{System: opts.System, Packages: opts.Packages}}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()
@@ -225,6 +232,7 @@ func NewServer(opts Options) *Server {
 	s.registerOutgoing()
 	s.registerVPN()
 	s.registerNode()
+	s.registerServices()
 	s.registerDisks()
 	s.registerMoves()
 	s.registerBackups()
@@ -249,7 +257,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

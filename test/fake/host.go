@@ -65,6 +65,18 @@ type Host struct {
 	connections []Connection
 	// attackers are why nftables keeps somebody out, by address.
 	attackers map[string]string
+	// held are the packages that apt leaves alone, broken those that are only half there, and left the
+	// versions of those of which only the settings are left.
+	held, broken []string
+	left         map[string]string
+	// needs are what packages need that somebody has added, and asked those that somebody wants.
+	needs map[string][]string
+	asked map[string]bool
+	// offline keeps apt from getting packages, and busy is how often dpkg still finds its lock taken.
+	offline bool
+	busy    int
+	// answers are what some programs say about the services of the node, by their name.
+	answers map[string]string
 	// shells are the terminals of those of root, by their service.
 	shells map[string]*os.File
 }
@@ -105,6 +117,9 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 			}
 			return fmt.Appendf(nil, "%d\t%s\n", size, folder), nil
 		}
+		if i := slices.Index(c.Args, "apt-get"); i > 0 {
+			return h.describePackages(c.Args[i:])
+		}
 		return h.scan(c.Args)
 	case "umount":
 		if c.Args[1] == "--lazy" {
@@ -126,7 +141,11 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	case "nft":
 		return h.nft(c.Args, c.Stdin)
 	case "ss":
-		return []byte(listeners), nil
+		return h.listeners(), nil
+	case "apt-mark":
+		return []byte(h.mark(c.Args[1:])), nil
+	case "testparm", "rpcinfo":
+		return h.answer(c.Args[0]), nil
 	case "systemd-detect-virt":
 		return []byte("none\n"), nil
 	case "systemd-run":
@@ -187,7 +206,11 @@ func (h *Host) Stream(ctx context.Context, c command.Command, yield func(string)
 	case c.Args[0] == "apt-get":
 		return h.install(c.Args, yield)
 	case c.Args[0] == "dpkg-repack":
-		return h.repack(c.Dir, c.Args[1:])
+		return h.repack(c.Dir, slices.DeleteFunc(slices.Clone(c.Args[1:]), func(arg string) bool { return strings.HasPrefix(arg, "-") }))
+	case c.Args[0] == "dpkg" && c.Args[1] == "--remove":
+		return h.drop(c.Args[2:], yield)
+	case c.Args[0] == "apt-mark":
+		h.mark(c.Args[1:])
 	case len(c.Args) < 4:
 		return nil
 	case c.Args[1] == "pull":

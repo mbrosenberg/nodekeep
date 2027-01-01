@@ -157,7 +157,7 @@ service NodekeepService {
   rpc GetNode(GetNodeRequest) returns (GetNodeResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // ListServices returns the programs that systemd keeps running.
+  // ListServices returns the programs that systemd keeps running, and who needs them.
   rpc ListServices(ListServicesRequest) returns (ListServicesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
