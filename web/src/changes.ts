@@ -103,6 +103,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   removeJob: quick,
   runJob: { doing: 'Running' },
   savePlaybook: quick,
+  updatePlaybook: { doing: 'Updating', quick: true },
   removePlaybook: quick,
   checkPlaybook: { doing: 'Checking' },
   runPlaybook: { doing: 'Running' },
