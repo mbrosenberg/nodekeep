@@ -10,9 +10,9 @@ test('shows the state of the node, and leads to what is behind it', async ({ pag
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Network' }).click()
   // The addresses of apps are behind the proxy.
-  const exposure = page.getByRole('region', { name: 'Exposure' })
-  await expect(exposure.getByRole('link', { name: /Traefik Port 80, 443/ })).toBeVisible()
-  await exposure.getByRole('link', { name: /^Photos/ }).click()
+  const picture = page.getByRole('region', { name: 'Who reaches what' })
+  await expect(picture.getByRole('link', { name: 'Traefik' })).toBeVisible()
+  await picture.getByRole('link', { name: /^Photos/ }).click()
   await expect(page.getByRole('heading', { name: 'Photos', level: 1 })).toBeVisible()
 
   await page.goto('/')

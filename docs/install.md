@@ -80,7 +80,7 @@ An app is reachable from the internet once three things are true:
 
 Everything else stays at home, also when somebody knows its name, and also when a tunnel leads to it. If you use a tunnel instead of the port in your router, only the first step is for you. [Apps](apps.md#at-home-or-from-the-internet) says more.
 
-Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. **Network → Firewall** shows them under **Attackers**, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
+Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. **Network → Firewall** shows them at the end of **Rules**, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
 
 ## Set up backups
 
