@@ -52,19 +52,22 @@ test('shows the apps to an administrator without the menu, and leads back', asyn
 test('says on an open page of somebody that an app is stopped, and that it runs again', async ({ page, browser }) => {
   const other = await browser.newContext()
   const sam = await other.newPage()
+  await sam.clock.install()
   await signIn(sam, '/start', 'Sam Example')
   const link = sam.getByRole('link', { name: /Photos/ })
   await expect(link).toBeVisible()
   await signIn(page, '/apps')
   await page.getByRole('button', { name: 'Stop Photos', exact: true }).click()
   await ended(page, 'Stop Photos')
-  // Nobody tells the page of Sam, so it asks from time to time.
-  await expect(sam.getByRole('listitem').filter({ hasText: 'Photos' })).toContainText('Stopped today', { timeout: 25_000 })
+  // Nobody tells the page of Sam, so it asks every 15 seconds.
+  await sam.clock.fastForward('00:15')
+  await expect(sam.getByRole('listitem').filter({ hasText: 'Photos' })).toContainText('Stopped today')
   await expect(link).toHaveCount(0)
   await page.goto('/apps')
   await page.getByRole('button', { name: 'Start Photos', exact: true }).click()
   await ended(page, 'Start Photos')
-  await expect(link).toBeVisible({ timeout: 25_000 })
+  await sam.clock.fastForward('00:15')
+  await expect(link).toBeVisible()
   await other.close()
 })
 
