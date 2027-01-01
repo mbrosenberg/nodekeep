@@ -267,7 +267,7 @@ async function runPlaybook(page: Page) {
   await page.getByRole('textbox', { name: 'Name' }).fill('restart-notes')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the playbook restart-notes')
-  await page.goto('https://home.example.test/automation/playbook?name=restart-notes')
+  await expect(page.getByRole('heading', { level: 1, name: 'Restart the notes' })).toBeVisible()
   await page.getByRole('button', { name: 'Check', exact: true }).click()
   await ended(page, 'Check the playbook restart-notes')
   await page.goto('https://home.example.test/automation/playbook?name=restart-notes')
