@@ -1,0 +1,32 @@
+import { timestampMs } from '@bufbuild/protobuf/wkt'
+import type { GetSecretResponse, Secret, SecretUse } from '../gen/nodekeep/v1/secret_pb'
+import { count, dayInText, lately, listOf, nameOf } from '../ui/format'
+
+export const isOfApp = ({ path }: Pick<Secret, 'path'>) => path.startsWith('apps/')
+
+export const keyOfSecret = ({ path, name }: Pick<Secret, 'path' | 'name'>) => `${path}/${name}`
+
+/** Says when somebody has read a secret the last time, and who. */
+export function lastRead({ path, readTime, readBy }: Secret) {
+  if (!readTime) return isOfApp({ path }) ? 'Not yet' : 'When Nodekeep needs it'
+  return `${lately(readTime)}${readBy && `, by ${nameOf(readBy)}`}`
+}
+
+/** What a change of a secret does to the containers that get it. */
+export function afterChange(uses: SecretUse[]) {
+  if (uses.length === 0) return ''
+  return `A change restarts ${uses.length === 1 ? 'it' : uses.length === 2 ? 'both' : `all ${uses.length}`}.`
+}
+
+/** Says who reads a secret, and how often that was in the last time. */
+export function readersOf({ secret, asks, reads, refusedReads, readStartTime }: GetSecretResponse, now = Date.now()) {
+  if (!secret) return ''
+  const refused = refusedReads > 0 ? `OpenBao has refused ${count(refusedReads, 'read')}` : ''
+  const days = readStartTime ? Math.round((now - timestampMs(readStartTime)) / 86_400_000) : 0
+  const span = !readStartTime ? '' : days >= 29 ? ' in 30 days' : ` since ${dayInText(readStartTime)}`
+  const numbers = `${count(reads, 'read')}${span}, ${refused ? `and ${refusedReads} refused` : 'none refused'}.`
+  if (!isOfApp(secret)) return secret.containers.length > 0 ? `${listOf(secret.containers)}, when it starts.` : 'Nodekeep, when it needs it.'
+  if (asks) return `${secret.owner} asks OpenBao itself. ${numbers}`
+  if (secret.containers.length === 0) return 'Nobody, because no container uses it.'
+  return `${secret.owner}, when its containers start.${refused && ` ${refused} to it${span}.`}`
+}

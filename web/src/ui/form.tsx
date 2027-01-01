@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Button } from './action'
+import { Icon } from './icons'
 import type { Word } from './words'
 
 // A phone would zoom in on a field with smaller text.
@@ -119,19 +120,22 @@ export function SearchField({ title, value, onChange }: { title: string; value: 
   // The value may come back from the address, which takes a moment. The caret would jump.
   const [typed, setTyped] = useState<string>()
   return (
-    <input
-      type="search"
-      aria-label={title}
-      placeholder={title}
-      value={typed ?? value}
-      onFocus={() => setTyped(value)}
-      onBlur={() => setTyped(undefined)}
-      onChange={(event) => {
-        setTyped(event.target.value)
-        onChange(event.target.value)
-      }}
-      className={box}
-    />
+    <span data-search className="relative block min-w-0 flex-none max-sm:w-full">
+      <Icon name="search" size={16} className="text-bone-3 pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2" />
+      <input
+        type="search"
+        aria-label={title}
+        placeholder={title}
+        value={typed ?? value}
+        onFocus={() => setTyped(value)}
+        onBlur={() => setTyped(undefined)}
+        onChange={(event) => {
+          setTyped(event.target.value)
+          onChange(event.target.value)
+        }}
+        className={`${box} pl-9`}
+      />
+    </span>
   )
 }
 

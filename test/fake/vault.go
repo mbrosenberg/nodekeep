@@ -215,7 +215,7 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case "data":
-		data(map[string]any{"data": version.values, "metadata": map[string]int{"version": number}})
+		data(map[string]any{"data": version.values, "metadata": map[string]any{"version": number, "created_time": version.created}})
 	case "subkeys":
 		keys := map[string]any{}
 		for key := range version.values {

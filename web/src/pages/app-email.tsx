@@ -111,7 +111,7 @@ function Variables({ app }: { app: EmailApp }) {
 /** What stands for a value in a variable, and what somebody enters in an app without variables. */
 function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where } }: { email: GetEmailResponse; app: EmailApp }) {
   const password = on ? (
-    <Link to="/secrets/edit" search={{ path: `apps/${app}`, name: 'NODEKEEP_EMAIL_PASSWORD' }} className="link">
+    <Link to="/secrets" search={{ open: `apps/${app}/NODEKEEP_EMAIL_PASSWORD` }} className="link">
       NODEKEEP_EMAIL_
       <wbr />
       PASSWORD

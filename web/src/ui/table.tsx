@@ -7,6 +7,7 @@ import { Icon } from './icons'
 import { Empty, Waiting } from './parts'
 import { RowContext } from './row-context'
 import { useRowKeys } from './use-row-keys'
+import { useWidth } from './use-width'
 import { useShow } from './way-back'
 
 /**
@@ -83,6 +84,8 @@ const places: Record<Place, string> = {
   fact: '@max-[640px]:order-5 @max-[640px]:mt-1.5',
   none: '@max-[640px]:hidden',
 }
+/** How much space a table needs for its columns of a lower rank. The classes say the same. */
+const ranked = { 2: 960, 3: 800 }
 const ranks = { 2: '@max-[960px]:@min-[640px]:hidden', 3: '@max-[800px]:@min-[640px]:hidden' }
 
 interface Cell {
@@ -106,7 +109,9 @@ function cellsOf<T>(columns: Column<T>[], compact: boolean): Cell[] {
 }
 
 export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAction, compact = false, detail, choice, more }: TableProps<T>) {
+  const box = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLTableElement>(null)
+  const space = useWidth(box) ?? Infinity
   const keys = useRowKeys(table)
   const [length, setLength] = useState(pageLength)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
@@ -139,7 +144,8 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
 
   const cells = cellsOf(columns, compact)
   const nameAt = cells.findIndex(({ place }) => place === 'name')
-  const span = columns.length + (choice ? 1 : 0)
+  // A cell that spans more columns than there are would make new ones.
+  const span = columns.filter(({ rank }) => !(rank === 2 ? space < ranked[2] : rank === 3 && space < ranked[3])).length + (choice ? 1 : 0)
   const shares = columns.reduce((sum, { width = 0 }) => sum + width, 0)
   const free = parts.flatMap((part) => part.rows).filter((row) => choice && (choice.can?.(row) ?? true))
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
@@ -173,7 +179,7 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
           data-row
           data-open={isOpen || undefined}
           onClick={canOpen ? press : undefined}
-          className={`group/row has-data-receipt:animate-changed relative scroll-mt-24 transition-colors duration-80 ${ground} ${canOpen ? 'cursor-pointer' : ''} ${detail ? '@max-[640px]:pl-5' : ''} ${isOpen ? '[&>*]:border-rule-2 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-2 @max-[640px]:border-t' : hasLine ? '[&>*]:border-rule-1 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-1 @max-[640px]:border-t' : ''} @max-[640px]:flex @max-[640px]:flex-wrap @max-[640px]:items-baseline @max-[640px]:gap-x-4 @max-[640px]:py-4 @max-[640px]:before:order-3 @max-[640px]:before:basis-full @max-[640px]:before:content-['']`}
+          className={`group/row has-data-receipt:animate-changed relative scroll-mt-24 transition-colors duration-80 ${ground} ${canOpen ? 'cursor-pointer' : ''} ${detail ? '@max-[640px]:pl-5' : ''} ${isOpen && (index > 0 || part.title === '') ? '[&>*]:border-rule-2 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-2 @max-[640px]:border-t' : hasLine ? '[&>*]:border-rule-1 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-1 @max-[640px]:border-t' : ''} @max-[640px]:flex @max-[640px]:flex-wrap @max-[640px]:items-baseline @max-[640px]:gap-x-4 @max-[640px]:py-4 @max-[640px]:before:order-3 @max-[640px]:before:basis-full @max-[640px]:before:content-['']`}
         >
           {choice && (
             <td className={`w-7 align-top ${compact ? '@min-[640px]:pt-2.5' : '@min-[640px]:pt-[15px]'} @max-[640px]:self-start @max-[640px]:pt-0.5`}>
@@ -205,7 +211,7 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
 
   return (
     <RowContext value>
-      <div data-rows className="@container min-w-0 [main>&]:mt-2">
+      <div ref={box} data-rows className="@container min-w-0 [main>&]:mt-2">
         <table ref={table} aria-label={label} aria-busy={isLoading || undefined} {...keys} className={`border-rule-1 w-full border-separate border-spacing-0 border-b @max-[640px]:block ${shares > 0 ? 'table-fixed' : ''}`}>
           <thead className={choice ? '@max-[640px]:block' : '@max-[640px]:hidden'}>
             <tr className="type-small text-bone-3 @max-[640px]:block">
@@ -221,8 +227,8 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
                   )}
                 </th>
               )}
-              {columns.map(({ title, rank, width, align, order }, at) => (
-                <th key={title} scope="col" style={width ? { width: `${(width / shares) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${rank ? ranks[rank] : ''} ${align === 'right' ? 'text-right' : 'text-left'} ${detail && at === 0 ? 'pl-5' : ''} pr-5 last:pr-0`}>
+              {columns.map(({ title, rank, width, align, order }) => (
+                <th key={title} scope="col" style={width ? { width: `${(width / shares) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${rank ? ranks[rank] : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
                   {title === '' ? (
                     <span className="sr-only">Actions</span>
                   ) : order ? (
@@ -302,8 +308,8 @@ function Detail({ open, span, indent, children }: { open: boolean; span: number;
     <tr className="@max-[640px]:block">
       <td colSpan={span} className="bg-ground-2 border-rule-2 border-b shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)] @max-[640px]:block">
         <div onTransitionEnd={({ target, currentTarget }) => target === currentTarget && !open && setThere(false)} className={`grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'grid-rows-[1fr] starting:grid-rows-[0fr]' : 'grid-rows-[0fr]'}`}>
-          <div className="min-h-0 overflow-hidden" inert={!open}>
-            <div className={`flex flex-col gap-5 pt-1 pr-6 pb-6 ${indent} @max-[640px]:pr-0`}>{children()}</div>
+          <div className="border-rule-1 min-h-0 overflow-hidden border-t" inert={!open}>
+            <div className={`flex flex-col gap-5 pr-6 pb-6 [--label:120px] ${indent} @max-[640px]:pr-0`}>{children()}</div>
           </div>
         </div>
       </td>

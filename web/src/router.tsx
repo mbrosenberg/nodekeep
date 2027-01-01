@@ -36,7 +36,8 @@ import { AddPerson, PeoplePage, PersonPage } from './pages/people'
 import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
-import { AddSecret, NewValue, SecretListPage, SecretPage } from './pages/secrets'
+import { AddSecret, ChangeSecret } from './pages/secret-forms'
+import { SecretsPage } from './pages/secrets'
 import { PatchesPage, VulnerabilitiesPage } from './pages/security'
 import { readFilter, searchText } from './pages/security-filter'
 import { SecurityOverviewPage } from './pages/security-overview'
@@ -78,13 +79,7 @@ const names = createRoute({ getParentRoute: () => root, path: '/network/names', 
 const firewall = createRoute({ getParentRoute: () => root, path: '/network/firewall', component: FirewallPage })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage })
 const groups = createRoute({ getParentRoute: () => root, path: '/people/groups', component: GroupsPage })
-const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage })
-const secret = createRoute({
-  getParentRoute: () => root,
-  path: '/secrets/edit',
-  component: SecretPage,
-  validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
-})
+const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretsPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), of: search.of === 'apps' || search.of === 'platform' ? (search.of as 'apps' | 'platform') : undefined }) })
 const vulnerability = createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage })
 const hardening = createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter })
 const system = createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage })
@@ -123,9 +118,12 @@ const routes = root.addChildren([
       component: AddSecret,
       validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), name: text(search.name) }),
     }),
-  ]),
-  secret.addChildren([
-    createRoute({ getParentRoute: () => secret, path: 'value', component: NewValue }),
+    createRoute({
+      getParentRoute: () => secrets,
+      path: 'change',
+      component: ChangeSecret,
+      validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
+    }),
   ]),
   vulnerability.addChildren([
     createRoute({ getParentRoute: () => vulnerability, path: 'accept', component: AcceptVulnerability }),

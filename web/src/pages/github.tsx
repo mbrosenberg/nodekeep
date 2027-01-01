@@ -37,7 +37,7 @@ const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind
 
 /** Leads to a token that Nodekeep has already. */
 function ChangeToken({ kind }: { kind: TokenKind }) {
-  return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/edit" search={{ path: 'platform/github', name: kinds[kind].token }} />
+  return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/change" search={{ path: 'platform/github', name: kinds[kind].token }} />
 }
 
 const codeOf = (error: unknown) => ConnectError.from(error).code

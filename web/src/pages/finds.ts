@@ -188,7 +188,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
       // Nobody can change the addresses of Nodekeep itself.
       route ? [place({ title: route.host, kind: 'Address', detail: title, link: isAdded(route) ? { to: '/network/address', search: { host: route.host } } : { to: '/network/addresses' } })] : [],
     ),
-    ...(secrets?.secrets ?? []).map(({ path, name, owner }) => place({ title: name, kind: 'Secret', detail: owner, link: { to: '/secrets/edit', search: { path, name } } })),
+    ...(secrets?.secrets ?? []).map(({ path, name, owner }) => place({ title: name, kind: 'Secret', detail: owner, link: { to: '/secrets', search: { open: `${path}/${name}` } } })),
     ...(people?.people ?? []).filter((person) => !person.keptUntil).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
     ...(jobs?.jobs ?? []).map(({ name, settings }) => place({ title: settings?.title || name, kind: 'Job', link: { to: '/automation/job', search: { name } } })),
     ...(playbooks?.playbooks ?? []).map(({ name, description }) => place({ title: name, kind: 'Playbook', detail: description, link: { to: '/automation/playbook', search: { name } } })),

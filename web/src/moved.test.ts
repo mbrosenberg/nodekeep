@@ -26,6 +26,8 @@ test.each([
   ['/add-person', '/people/add'],
   ['/nodes/add-key', '/nodes/system/add-key'],
   ['/vpn', '/network/vpn'],
+  ['/secrets/edit?path=apps%2Fphotos&name=DB_PASSWORD', '/secrets?open=apps%2Fphotos%2FDB_PASSWORD'],
+  ['/secrets/edit/value?path=apps%2Fphotos&name=DB_PASSWORD', '/secrets/change?name=DB_PASSWORD&path=apps%2Fphotos'],
   ['/secrets/access', '/apps'],
   ['/secrets/reads?problems=true', '/history?problems=true&show=secrets'],
   ['/secrets/vault', '/containers/openbao'],

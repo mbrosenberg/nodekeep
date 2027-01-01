@@ -98,6 +98,9 @@ export const listOf = (values: string[]) => names.format(values)
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
 
+/** Returns for example "today 03:40", or "12 December" for what is so old that nobody needs the time. */
+export const lately = (at: Timestamp) => (/^\d/.test(dayInText(at)) ? dayInText(at) : when(at))
+
 /** Returns a round number that is not less than value. */
 export function ceiling(value: number): number {
   if (value <= 0) return 1

@@ -37,7 +37,7 @@ export function EmailPage() {
 
 function Server({ server: { host, port, user } }: { server: MailServer }) {
   const password = (
-    <Link to="/secrets/edit" search={{ path: 'platform/messages', name: 'EMAIL_PASSWORD' }} className="link">
+    <Link to="/secrets" search={{ open: 'platform/messages/EMAIL_PASSWORD' }} className="link">
       EMAIL_PASSWORD
     </Link>
   )

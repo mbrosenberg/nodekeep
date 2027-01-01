@@ -235,18 +235,21 @@ export function Rows({ id, label, children }: { id?: string; label?: string; chi
   )
 }
 
-/** Names on the left, and what they mean on the right, with a button or a link if there is one for it. */
+/**
+ * Names on the left, and what they mean on the right, with a button or a link if there is one for it. One
+ * without a name belongs to the one above.
+ */
 export function Facts({ facts }: { facts: [name: string, value: ReactNode, action?: ReactNode][] }) {
   return (
     <RowContext value>
       <dl data-rows className="rows">
-        {facts.map(([name, value, action]) => (
-          <div key={name} className="grid min-h-9 grid-cols-[minmax(120px,160px)_1fr_auto] items-baseline gap-x-3 py-2">
+        {facts.map(([name, value, action], index) => (
+          <div key={index} className="grid min-h-9 grid-cols-[var(--label,160px)_1fr_auto] items-baseline gap-x-3 py-2 max-md:grid-cols-[104px_1fr]">
             <dt className="text-bone-3 break-words">{name}</dt>
-            <dd className={`min-w-0 break-words ${action ? '' : 'col-span-2'}`}>{value}</dd>
+            <dd className={`min-w-0 break-words ${action ? '' : 'md:col-span-2'}`}>{value}</dd>
             {action && (
-              <dd>
-                <Slot className="-my-1 flex items-center gap-2">{action}</Slot>
+              <dd className="max-md:col-start-2">
+                <Slot className="flex items-center gap-2 max-md:mt-1 md:-my-1">{action}</Slot>
               </dd>
             )}
           </div>

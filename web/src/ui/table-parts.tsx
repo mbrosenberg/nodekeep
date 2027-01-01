@@ -18,7 +18,7 @@ interface FilterRowProps {
 export function FilterRow({ text, children, chosen }: FilterRowProps) {
   const some = chosen !== undefined && chosen.count > 0
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>input]:w-70 [&>input]:max-sm:w-full [&>select]:w-auto [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1">
+    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>[data-search]]:w-70 [&>[data-search]:first-child]:mr-auto md:[&_input[type=search]]:min-h-8 md:[&_input[type=search]]:py-1 [&>[data-search]]:max-sm:w-full [&>select]:w-auto [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1">
       {some ? (
         <RowContext value>
           <Slot className="mr-auto flex flex-wrap items-center gap-2">

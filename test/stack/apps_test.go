@@ -775,6 +775,13 @@ func TestWhoReadWhat(t *testing.T) {
 	if got := secret.Msg; got.GetAsks() || got.GetReads() != 0 || got.GetReadStartTime() == nil || got.GetSecret().GetReadBy() != "Photos" {
 		t.Errorf("secret = %v", got)
 	}
+	var uses []string
+	for _, use := range secret.Msg.GetUses() {
+		uses = append(uses, use.GetContainer()+" "+strings.Join(use.GetVariables(), ","))
+	}
+	if want := []string{"photos-db POSTGRES_PASSWORD", "photos-web DATABASE_URL"}; !slices.Equal(uses, want) {
+		t.Errorf("uses = %q, want %q", uses, want)
+	}
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "apps/recipes", Values: []*nodekeepv1.SecretValue{{Name: "TOKEN", Value: "new"}}}}})
 	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/recipes", Name: "TOKEN"})); err != nil || !strings.HasPrefix(secret.Msg.GetVersions()[0].GetActor(), fake.Alex.Name) {

@@ -600,6 +600,18 @@ func (f *File) SecretVariables(service string) []string {
 	return names
 }
 
+// VariablesFrom returns the names of the variables in the container of a service whose value has a
+// reference to one of the app.
+func (f *File) VariablesFrom(service, name string) []string {
+	var names []string
+	f.environment(service, func(variable, text string) {
+		if slices.ContainsFunc(references(text), func(item Reference) bool { return item.Name == name }) {
+			names = append(names, variable)
+		}
+	})
+	return names
+}
+
 // Uses returns the names of the variables that a service gets. all is true if it gets
 // every one, as the file .env.
 func (f *File) Uses(service string) (names []string, all bool) {

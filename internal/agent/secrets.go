@@ -30,6 +30,8 @@ import (
 type platformSecret struct {
 	path, name, title string
 	editable          bool
+	// container gets the secret, if that is not Nodekeep itself.
+	container string
 	// check says whether a new value works. It may be nil.
 	check func(ctx context.Context, s *service, value string) error
 	// restart is the service that reads the secret when it starts, or empty.
@@ -40,14 +42,14 @@ type platformSecret struct {
 
 var platformSecrets = []platformSecret{
 	{path: vault.Service(platform.Traefik), name: platform.DNSToken, title: "Token of the DNS provider, for the certificate", editable: true,
-		without: "Without it, Traefik cannot renew the certificate.", restart: platform.Traefik},
+		without: "Without it, Traefik cannot renew the certificate.", restart: platform.Traefik, container: platform.Traefik},
 	{path: vault.Service(apps.GitHub), name: apps.RepositoriesToken, title: "Access to private repositories on GitHub", editable: true,
 		without: "Without it, Nodekeep can only read what is public.", check: checkGitHub},
 	{path: vault.Service(apps.GitHub), name: apps.PackagesToken, title: "Access to private images on GitHub", editable: true,
 		without: "Without it, Nodekeep cannot download private images any more.", check: checkGitHub},
 	{path: vault.Service(messages.Name), name: messages.PushToken, title: "Access to the service for push messages"},
 	{path: vault.Service(messages.Name), name: messages.EmailPassword, title: "Password for the mail server"},
-	{path: vault.Service(platform.PocketID), name: platform.PocketIDEncryption, title: "Encrypts the data of Pocket ID"},
+	{path: vault.Service(platform.PocketID), name: platform.PocketIDEncryption, title: "Encrypts the data of Pocket ID", container: platform.PocketID},
 	{path: vault.Service(platform.PocketID), name: platform.PocketIDAccess, title: "Access of Nodekeep to Pocket ID"},
 }
 
@@ -206,6 +208,9 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 			secret.Editable = false
 			if known := findPlatformSecret(path, name); known != nil {
 				secret.Description, secret.Editable = known.title, known.editable
+				if known.container != "" {
+					secret.Containers = []string{known.container}
+				}
 			}
 			last.addTo(secret)
 			list = append(list, secret)
@@ -303,6 +308,17 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		return nil, fault.Missing("There is no such secret.")
 	}
 	response.Secret.ChangeTime = response.Versions[0].GetCreateTime()
+	if app := owners[path].app; app != nil {
+		file, err := apps.Parse(app.Compose)
+		if err != nil {
+			return nil, err
+		}
+		for _, container := range containers {
+			if container.Stack == vault.Name(path) && slices.Contains(response.Secret.GetContainers(), container.Name) {
+				response.Uses = append(response.Uses, &nodekeepv1.SecretUse{Container: container.Name, Variables: file.VariablesFrom(container.Service, name)})
+			}
+		}
+	}
 	return connect.NewResponse(response), nil
 }
 
