@@ -30,13 +30,13 @@ export function UseDisk({ disk, missing }: { disk: Disk; missing: string[] }) {
     <form
       aria-label={title}
       ref={show}
-      className="border-primary bg-surface flex scroll-m-20 flex-col gap-4 rounded-[10px] border p-4"
+      className="raised flex scroll-m-20 flex-col gap-5 p-4"
       onSubmit={(event) => {
         event.preventDefault()
         if (content) propose.mutate({ case: 'useDisk', value: { name, content: content === erase ? { case: 'erase', value: { id: disk.id, fileSystem } } : { case: 'keep', value: content } } })
       }}
     >
-      <h2 className="text-sm">{title}</h2>
+      <h2 className="type-heading">{title}</h2>
       <div className="grid gap-4 md:grid-cols-2">
         <TextField title="Name" value={name} required placeholder="media" hint={hint} onChange={(name) => change({ name: name.toLowerCase() })} />
         {content !== undefined && content !== erase ? null : (

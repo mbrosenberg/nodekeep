@@ -17,7 +17,7 @@ type Bus struct {
 // Listener collects the topics that have changed since it was last asked. A slow
 // one misses none, and takes no more memory than there are topics.
 type Listener struct {
-	// Changed has a value whenever there are topics to take.
+	// Changed has a value after each Publish, until somebody takes the topics.
 	Changed <-chan struct{}
 
 	bus     *Bus
@@ -38,7 +38,8 @@ func (b *Bus) Listen() *Listener {
 	return listener
 }
 
-// Publish tells all listeners that the data of the topics has changed.
+// Publish tells all listeners that the data of the topics has changed. Without topics, it only wakes
+// them, because something else is different that they look at. It does not wait for anybody.
 func (b *Bus) Publish(topics ...nodekeepv1.Topic) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -55,10 +56,15 @@ func (b *Bus) Publish(topics ...nodekeepv1.Topic) {
 	}
 }
 
-// Take returns the topics that have changed, and forgets them.
+// Take returns the topics that have changed, and forgets them. What changes from now on wakes the
+// listener again.
 func (l *Listener) Take() []nodekeepv1.Topic {
 	l.bus.mu.Lock()
 	defer l.bus.mu.Unlock()
+	select {
+	case <-l.changed:
+	default:
+	}
 	topics := l.topics
 	l.topics = nil
 	return topics

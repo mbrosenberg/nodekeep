@@ -53,14 +53,12 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
   }
   return (
     <Columns side={<Outside network={network} settings={settings} />}>
-      <form onSubmit={save} className="flex flex-col gap-6">
+      <form onSubmit={save} className="flex flex-col gap-10">
         <Section title="Domain">
           <Fields>
             <TextField title="Domain" value={domain} onChange={(domain) => change({ domain })} required hint="The address of Nodekeep. Those of apps are below it." />
           </Fields>
-          <div className="card">
-            <Toggle title="Open Nodekeep from the internet" text="Otherwise only from your home network. An app has its own setting." checked={internet} onChange={(internet) => change({ internet })} />
-          </div>
+          <Toggle title="Open Nodekeep from the internet" text="Otherwise only from your home network. An app has its own setting." checked={internet} onChange={(internet) => change({ internet })} />
         </Section>
         <Section title="Certificate">
           <Choice label="Certificate" options={methods} value={method} onChange={(method) => change({ method })} />
@@ -83,12 +81,10 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
             </Fields>
           )}
           {keeper && (
-            <div className="card">
-              <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={(record) => change({ record })} />
-            </div>
+            <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={(record) => change({ record })} />
           )}
         </Section>
-        <div className="flex gap-3">
+        <div className="flex gap-2">
           <Button word="Save" submit disabled={propose.isPending} />
         </div>
       </form>
@@ -131,7 +127,7 @@ function Outside({ network, settings }: { network: GetNetworkResponse; settings:
       </Section>
       {network.authority && (
         <Section title="Authority of this node" actions={<Button word="Download" label="Download the authority of this node" onClick={() => saveFile('nodekeep.crt', network.authority)} />}>
-          <p className="card text-muted px-4 py-3 font-sans">Only for certificates from this node. Install it on each device as a trusted authority.</p>
+          <p className="type-sentence text-bone-2">Only for certificates from this node. Install it on each device as a trusted authority.</p>
         </Section>
       )}
     </>

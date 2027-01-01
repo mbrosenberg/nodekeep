@@ -7,8 +7,7 @@ import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, CodeField, Fields, SelectField, TextField } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { Icon } from '../ui/icons'
-import { Columns, Facts, Lines, Load, Note, Page, Section } from '../ui/parts'
+import { Columns, Facts, Line, Load, Note, Page, Rows, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useNotice } from '../ui/notice-context'
 import { useSettled } from '../ui/use-settled'
@@ -66,8 +65,8 @@ function NewPlaybook() {
       path={[...path]}
       actions={
         <>
-          <Button word="Cancel" onClick={cancel} />
           <Button word="Save" disabled={!ready || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, new: true, ...text } })} />
+          <Button word="Cancel" onClick={cancel} />
         </>
       }
     >
@@ -157,15 +156,15 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       actions={
         <>
           <ChangeButton word="Remove" subject={name} change={{ case: 'removePlaybook', value: { name } }} then={{ to: { to: '/automation/playbooks' } }} />
-          {source && <Button word="Update" quiet label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch(source.repository, playbook.path, (error) => notice(messageOf(error)))} />}
+          {source && <Button word="Update" label={`Update ${name} from GitHub`} disabled={isPending} onClick={() => fetch(source.repository, playbook.path, (error) => notice(messageOf(error)))} />}
           {!changed && <Button word="Check" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'checkPlaybook', value: { name, variables: values } })} />}
           {!changed && playbook.check && <Button word="Run" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'runPlaybook', value: { name, variables: values } })} />}
           <Button word="Save" disabled={!changed || propose.isPending} onClick={() => propose.mutate({ case: 'savePlaybook', value: { name, ...text } })} />
         </>
       }
     >
-      {older && <Note tone="high" title={`This is version ${shown}`} action={<ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}>Save it to use it again.</Note>}
-      {!changed && !playbook.check && <Note tone="calm" title="See first what it would change">Press Check. Nodekeep runs a playbook only after a check of the same version.</Note>}
+      {older && <Note mark="look" title={`This is version ${shown}`} action={<ButtonLink word="Show" label="Show the newest version" to="/automation/playbook" search={{ name }} />}>Save it to use it again.</Note>}
+      {!changed && !playbook.check && <Note mark="none" title="See first what it would change">Press Check. Nodekeep runs a playbook only after a check of the same version.</Note>}
       <Editor text={text} onChange={(content) => change({ text: { ...text, content } })} values={values} onValues={(values) => changeValues({ values })}>
         <Section title="About">
           <Facts
@@ -179,17 +178,17 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
         </Section>
         {versions.length > 1 && (
           <Section title="Versions">
-            <Lines>
+            <Rows>
               {versions.map((version) => (
-                <div key={version.number} className="flex items-center gap-4 px-4 py-2">
+                <div key={version.number} className="flex items-center gap-4 py-2">
                   <span className="min-w-0 flex-1">
                     {version.number}
-                    <span className="text-muted font-sans">{`, ${version.createTime ? when(version.createTime) : ''} by ${nameOf(version.actor)}`}</span>
+                    <span className="text-bone-3">{`, ${version.createTime ? when(version.createTime) : ''} by ${nameOf(version.actor)}`}</span>
                   </span>
                   {version.number !== (shown || newest) && <ButtonLink word="Show" label={`Show version ${version.number}`} to="/automation/playbook" search={{ name, version: version.number }} />}
                 </div>
               ))}
-            </Lines>
+            </Rows>
           </Section>
         )}
       </Editor>
@@ -235,13 +234,13 @@ function Reading({ reading: { tasks, problem, warnings } }: { reading: ReadPlayb
       {problem && <Note title="This cannot run">{problem}</Note>}
       {tasks.length > 0 && (
         <Section title="Order" note={count(tasks.length, 'task')}>
-          <ol className="card px-4 py-2">
+          <ol className="px-4 py-2">
             {tasks.map((task, index) => (
-              <li key={index} className="flex gap-3 py-1.5">
-                <span className="text-muted w-5 text-right">{index + 1}</span>
+              <li key={index} className="flex items-baseline gap-2 py-2.5">
+                <span className="type-mono text-bone-3 w-5">{index + 1}</span>
                 <span className="min-w-0">
                   {task.title}
-                  {task.title !== task.module && <span className="text-muted block break-all">{task.module}</span>}
+                  {task.title !== task.module && <span className="type-mono-small text-bone-3 block break-all">{task.module}</span>}
                 </span>
               </li>
             ))}
@@ -250,17 +249,14 @@ function Reading({ reading: { tasks, problem, warnings } }: { reading: ReadPlayb
       )}
       {(!problem || warnings.length > 0) && (
         <Section title="What to know">
-          <Lines>
+          <Rows>
             {!problem && (
-              <p className="flex gap-3 px-4 py-2.5 font-sans">
-                <span className="text-good">
-                  <Icon name="check" />
-                </span>
+              <Line mark="good" className="py-2.5">
                 The playbook can run.
-              </p>
+              </Line>
             )}
             <Warnings warnings={warnings} />
-          </Lines>
+          </Rows>
         </Section>
       )}
     </>

@@ -64,6 +64,14 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 		if n := len(chosen); n > 1 {
 			plan.Title = "Scan " + text.Count(n, "target", "targets")
 		}
+		for _, target := range chosen {
+			if target.kind == nodekeepv1.TargetKind_TARGET_KIND_NODE {
+				plan.About = append(plan.About, change.Subject(aboutNode, ""))
+			}
+			for _, w := range target.workloads {
+				plan.About = append(plan.About, change.Subject(aboutWorkload, w.name))
+			}
+		}
 	}
 	if !request.GetVersionsOnly() {
 		plan.Steps = append(plan.Steps, change.Step{Title: "Get the list of vulnerabilities", Do: func(ctx context.Context, run *change.Run) error {

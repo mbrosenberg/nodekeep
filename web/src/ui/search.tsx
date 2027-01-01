@@ -2,8 +2,8 @@ import { useNavigate } from '@tanstack/react-router'
 import { type KeyboardEvent, useId, useMemo, useRef, useState } from 'react'
 import { type Find, matching, type Place } from '../pages/finds'
 import { useFinds } from '../pages/use-finds'
-import { Sign } from './action'
 import { count } from './format'
+import { Icon } from './icons'
 import { usePropose } from './propose'
 
 /** More than fit on a screen would hide that the text can be longer. */
@@ -65,6 +65,7 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
   }
   return (
     <div className="relative mx-auto w-full max-w-80 flex-1 max-md:max-w-none max-md:flex-none">
+      <Icon name="search" className="text-bone-3 pointer-events-none absolute inset-y-0 left-2.5 h-full" />
       <input
         ref={input}
         id={id}
@@ -87,13 +88,13 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
           setText(event.target.value)
           setKey(undefined)
         }}
-        className="border-line bg-log placeholder:text-muted min-h-8 w-full rounded-md border px-3 max-md:min-h-11 max-md:text-base"
+        className="border-edge bg-ground-1 placeholder:text-bone-3 min-h-8 w-full rounded-md border pr-3 pl-8.5 max-md:min-h-11 max-md:text-[16px]"
       />
       <div
         hidden={!shown}
         // The input would lose the focus first, and the list would be gone.
         onPointerDown={(event) => event.preventDefault()}
-        className="card bg-raised absolute top-full left-1/2 z-30 mt-1.5 max-h-[70dvh] w-full -translate-x-1/2 overflow-y-auto! py-1 max-md:max-h-[45dvh] md:w-120"
+        className="raised absolute top-full left-1/2 z-30 mt-1.5 max-h-[70dvh] w-full -translate-x-1/2 overflow-y-auto! py-1 max-md:max-h-[45dvh] md:w-120"
       >
         <ul id={list} role="listbox" aria-label="Found">
           {items.map((item, index) => (
@@ -104,16 +105,16 @@ export function Search({ id, pages, shortcut, onChosen }: SearchProps) {
               aria-selected={index === chosen}
               onPointerMove={() => setKey(item.key)}
               onClick={() => act(item)}
-              className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 max-md:min-h-11 ${index === chosen ? 'bg-soft' : ''}`}
+              className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 max-md:min-h-11 ${index === chosen ? 'bg-ground-3' : ''}`}
             >
-              {'word' in item && <Sign word={item.word} />}
+              {'word' in item && <Icon name="play" className="text-bone-3" />}
               <span className="max-w-full truncate">{item.title}</span>
-              <span className="text-muted min-w-0 flex-1 truncate">{item.detail}</span>
-              <span className="text-muted">{item.kind}</span>
+              <span className="text-bone-3 min-w-0 flex-1 truncate">{item.detail}</span>
+              <span className="type-small text-bone-3">{item.kind}</span>
             </li>
           ))}
         </ul>
-        <p role="status" className={`text-muted px-3 py-1.5 font-sans ${items.length > 0 && items.length === found.length && !loading && !failed ? 'sr-only' : ''}`}>
+        <p role="status" className={`text-bone-3 px-3 py-1.5 ${items.length > 0 && items.length === found.length && !loading && !failed ? 'sr-only' : ''}`}>
           {status}
         </p>
       </div>

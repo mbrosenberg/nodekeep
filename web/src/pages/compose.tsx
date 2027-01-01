@@ -53,12 +53,12 @@ function Editor({ current, repository }: EditorProps) {
       text="Each version is kept. Values in braces, such as ${DB_PASSWORD}, come from Secrets."
       actions={
         <>
-          <Button word="Cancel" onClick={cancel} />
           <Button
             word="Save"
             disabled={(text === app.compose && !news) || propose.isPending}
             onClick={() => propose.mutate({ case: 'editApp', value: { name: app.name, compose: text, version: app.version, sourceChange: news?.id } })}
           />
+          <Button word="Cancel" onClick={cancel} />
         </>
       }
     >
@@ -82,7 +82,7 @@ function News({ change, repository }: { change: SourceChange; repository: string
     <>
       {change.conflicts.length > 0 && (
         <Section title="Not in this file yet">
-          <p className="text-muted font-sans">Your file has something else there. Take over what you need.</p>
+          <p className="type-sentence text-bone-2">Your file has something else there. Take over what you need.</p>
           <Difference lines={change.conflicts} />
         </Section>
       )}

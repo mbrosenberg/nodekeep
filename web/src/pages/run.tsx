@@ -6,13 +6,12 @@ import { type CrashReport, LogLevel, type Run, type RunLogLine, type RunStep, Ru
 import { Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { clockWithSeconds, duration, nameOf } from '../ui/format'
 import { CopyText } from '../ui/copy-text'
-import { Icon, type IconName } from '../ui/icons'
 import { LazyTerminal } from '../ui/lazy-terminal'
 import { LastLines, Log, type LogLine } from '../ui/log'
 import { useNotice } from '../ui/notice-context'
-import { Lines, Loading, Note, Page, Section, Status } from '../ui/parts'
+import { Line, Loading, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { useRetry } from '../ui/propose'
-import type { Tone } from '../ui/tone'
+import type { MarkKind } from '../ui/mark'
 import { QrCode } from '../ui/qr-code'
 import { useNow } from '../ui/use-now'
 import { useWayBack } from '../ui/way-back'
@@ -64,18 +63,17 @@ function useRun(id: string) {
   return state
 }
 
-const steps: Record<StepStatus, { icon: IconName; text: string; className: string }> = {
-  [StepStatus.UNSPECIFIED]: { icon: 'clock', text: 'waiting', className: 'text-muted' },
-  [StepStatus.PENDING]: { icon: 'clock', text: 'waiting', className: 'text-muted' },
-  [StepStatus.RUNNING]: { icon: 'restart', text: 'running', className: 'text-running' },
-  [StepStatus.DONE]: { icon: 'check', text: 'done', className: 'text-good' },
-  [StepStatus.FAILED]: { icon: 'close', text: 'failed', className: 'text-critical' },
-  [StepStatus.UNDONE]: { icon: 'backups', text: 'taken back', className: 'text-medium' },
+const steps: Record<StepStatus, { mark: MarkKind; text: string }> = {
+  [StepStatus.UNSPECIFIED]: { mark: 'waits', text: 'waiting' },
+  [StepStatus.PENDING]: { mark: 'waits', text: 'waiting' },
+  [StepStatus.RUNNING]: { mark: 'running', text: 'running' },
+  [StepStatus.DONE]: { mark: 'done', text: 'done' },
+  [StepStatus.FAILED]: { mark: 'wrong', text: 'failed' },
+  [StepStatus.UNDONE]: { mark: 'off', text: 'taken back' },
 }
 
 function lookOf(step: RunStep, running: boolean) {
   const look = steps[step.status]
-  if (step.goesBack && step.status === StepStatus.DONE) return { ...look, icon: 'undo' as const, className: 'text-muted' }
   return step.status === StepStatus.PENDING && !running ? { ...look, text: 'not done' } : look
 }
 
@@ -113,7 +111,7 @@ function Question({ run, trial }: { run: string; trial: Trial }) {
   const left = trial.endTime ? Math.max(0, timestampMs(trial.endTime) - now) : 0
   const keep = () => api.keepRun({ runId: run }).catch((error: unknown) => notice(messageOf(error)))
   return (
-    <Note tone="high" title={trial.question} action={<Button word="Keep" onClick={() => void keep()} />}>
+    <Note mark="look" title={trial.question} action={<Button word="Keep" onClick={() => void keep()} />}>
       Otherwise it goes back by itself in {duration(left)}.
     </Note>
   )
@@ -122,7 +120,7 @@ function Question({ run, trial }: { run: string; trial: Trial }) {
 function Fact({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-muted text-xs">{name}</dt>
+      <dt className="text-bone-3 type-small">{name}</dt>
       <dd>{children}</dd>
     </div>
   )
@@ -174,7 +172,7 @@ export function RunPage() {
   }
   const failed = run.status === RunStatus.FAILED
   const back = failed ? run.steps.find((step) => step.goesBack && step.status === StepStatus.DONE) : undefined
-  const status: { tone: Tone; text: string } = runStatuses[run.status]
+  const status: { mark: MarkKind; text: string } = runStatuses[run.status]
   // The log begins with what the user should know.
   const others = lines.findIndex((line) => line.level !== 'warning')
   const warnings = others < 0 ? lines : lines.slice(0, others)
@@ -183,7 +181,7 @@ export function RunPage() {
     <Page
       title={run.title}
       path={path}
-      status={<Status tone={status.tone}>{back ? `${status.text}, went back` : status.text}</Status>}
+      status={<Status mark={status.mark}>{back ? `${status.text}, went back` : status.text}</Status>}
       actions={
         <>
           {running ? <Button word={run.terminal ? 'End' : 'Cancel'} onClick={() => void cancel()} /> : <Button word="OK" onClick={() => leave(succeeded)} />}
@@ -195,11 +193,11 @@ export function RunPage() {
       {run.trial && <Question run={id} trial={run.trial} />}
       {run.hasResult && <Result run={id} running={running} />}
       {warnings.length > 0 && (
-        <Lines>
+        <Rows>
           <Warnings warnings={warnings.map(({ text }) => text)} />
-        </Lines>
+        </Rows>
       )}
-      <dl className="card flex flex-wrap gap-x-9 gap-y-3 px-4 py-3.5">
+      <dl className="flex flex-wrap gap-x-10 gap-y-3">
         <Fact name="Started by">
           {nameOf(run.actor)}
           {run.parentRunId && (
@@ -220,21 +218,18 @@ export function RunPage() {
       </dl>
       {failed && <Reason run={run} crashes={crashes.map(({ report }) => report)} />}
       {run.terminal && <LazyTerminal run={id} />}
-      <div className="flex flex-wrap items-start gap-5">
+      <div className="flex flex-wrap items-start gap-10">
         <div className="min-w-0 flex-[1_1_280px]">
           <Section title="Steps">
-            <ol aria-live="polite" className="card flex flex-col gap-3 px-4 py-4">
+            <ol aria-live="polite" data-rows className="rows">
               {run.steps.map((step, index) => {
-                const { icon, text, className } = lookOf(step, running)
+                const { mark, text } = lookOf(step, running)
                 return (
-                  <li key={index} className="flex gap-3">
-                    <span className={`flex size-6 flex-none items-center justify-center rounded-full border-[1.5px] ${className}`}>
-                      <Icon name={icon} size={12} />
-                    </span>
-                    <span>
-                      <span className="font-semibold">{step.title}</span>
-                      <span className="text-muted block">{step.took ? `${text}, ${duration(durationMs(step.took))}` : text}</span>
-                    </span>
+                  <li key={index} className="py-2.5">
+                    <Line mark={mark} turning={mark === 'running'}>
+                      <span className={mark === 'waits' ? 'text-bone-3' : mark === 'done' ? 'text-bone-2' : 'font-medium'}>{step.title}</span>
+                      <span className="second-line">{step.took ? `${text}, ${duration(durationMs(step.took))}` : text}</span>
+                    </Line>
                   </li>
                 )
               })}

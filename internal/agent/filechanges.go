@@ -505,7 +505,7 @@ func (s *service) endMove(ctx context.Context, id string) error {
 	}
 	tell := func(undo, summary string) error {
 		run.Undo, run.Summary = undo, summary
-		err := s.Store.UpdateRun(ctx, run)
+		err := s.Changes.Amend(ctx, run)
 		s.Events.Publish(nodekeepv1.Topic_TOPIC_RUNS, nodekeepv1.Topic_TOPIC_FILES)
 		return err
 	}

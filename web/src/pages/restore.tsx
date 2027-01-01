@@ -7,7 +7,7 @@ import { CopyText } from '../ui/copy-text'
 import { useDraft } from '../ui/draft'
 import { Choice, Toggle } from '../ui/form'
 import { bytes, when } from '../ui/format'
-import { Columns, Empty, Facts, Lines, Load, Page, Section } from '../ui/parts'
+import { Columns, Empty, Facts, Rows, Load, Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { testOf, useBackups } from './use-backups'
@@ -103,12 +103,12 @@ function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
   const changed = parts.some((part) => part.skipped !== skipped.includes(part.name))
   return (
     <Section title="What the next backups contain" note="The secrets and the compose.yaml are always in it">
-      <Lines>
+      <Rows>
         {parts.map((part) =>
           part.problem ? (
-            <div key={part.name} className="px-4 py-2.5">
+            <div key={part.name} className="py-2.5">
               {part.name}
-              <span className="text-muted block font-sans">Not in the backup. {part.problem}</span>
+              <span className="second-line">Not in the backup. {part.problem}</span>
             </div>
           ) : (
             <Toggle
@@ -120,7 +120,7 @@ function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
             />
           ),
         )}
-      </Lines>
+      </Rows>
       {changed && <Button word="Save" label="Save what the backups contain" className="self-start" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'skipBackupParts', value: { app: app.name, parts: skipped } })} />}
     </Section>
   )

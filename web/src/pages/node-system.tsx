@@ -16,7 +16,7 @@ export function SystemPage() {
       <Load from={useNode()}>
         {(node) => (
           <>
-            <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
+            <div className="grid items-start gap-10 lg:grid-cols-2">
               <NameAndTime key={`${node.hostName} ${node.timeZone}`} node={node} />
               {node.network && <Network key={JSON.stringify([node.network.now, node.network.next])} network={node.network} />}
             </div>
@@ -59,7 +59,7 @@ function Network({ network }: { network: NodeNetwork }) {
       {!blocked && !next && <NetworkForm network={network} />}
       {!blocked && next && (
         <Note
-          tone="high"
+          mark="look"
           title={next.automatic ? 'The router decides about the address after the next restart' : `The address after the next restart is ${next.address}`}
           action={
             <>
@@ -101,7 +101,7 @@ function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwo
             <TextField title="Router" value={router} onChange={(router) => change({ router })} required />
           </>
         ) : (
-          <p className="text-muted self-end pb-2 font-sans">
+          <p className="type-sentence text-bone-2 self-end pb-2">
             {now?.address} today, over {name}
           </p>
         )}
@@ -124,8 +124,8 @@ function SignIns({ node }: { node: GetNodeResponse }) {
         columns={[
           { title: 'User', cell: ({ user }) => user.name },
           { title: 'May', cell: ({ user }) => (user.admin ? 'change everything' : 'only use the node') },
-          { title: 'Key', cell: ({ user, key }) => (key ? key.comment || key.type : <span className="text-muted">{user.unreadable ? 'cannot be read' : 'no key'}</span>) },
-          { title: 'Fingerprint', wide: true, cell: ({ key }) => <span className="text-muted break-all">{key?.fingerprint}</span> },
+          { title: 'Key', cell: ({ user, key }) => (key ? key.comment || key.type : <span className="text-bone-3">{user.unreadable ? 'cannot be read' : 'no key'}</span>) },
+          { title: 'Fingerprint', wide: true, cell: ({ key }) => <span className="type-mono text-bone-3 break-all">{key?.fingerprint}</span> },
           {
             title: '',
             cell: ({ user, key }) =>

@@ -5,7 +5,7 @@ import { useDraft } from '../ui/draft'
 import { Choice, SaveOrCancel, Toggle } from '../ui/form'
 import { bytes, listOf, part } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Lines, Load, Meter, Note, Page, Section, Table } from '../ui/parts'
+import { Empty, Rows, Load, Meter, Note, Page, Section, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { about, contentOf, moving, sizeOf, type Sizes, timesOf } from './move'
 import { useBackups } from './use-backups'
@@ -57,15 +57,15 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
   if (here.length + fixed.length === 0) return <Empty>No app has data on {source ? `the disk ${source.displayName}` : 'this disk'} that can move.</Empty>
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-10"
       onSubmit={(event) => {
         event.preventDefault()
         if (target) propose.mutate({ case: 'moveData', value: { apps: chosen.map(({ name }) => name), disk: target.name } })
       }}
     >
-      <div className="grid items-start gap-6 md:grid-cols-2">
+      <div className="grid items-start gap-10 md:grid-cols-2">
         <Section title="What">
-          <Lines>
+          <Rows>
             {here.map((app) => (
               <Toggle
                 key={app.name}
@@ -81,12 +81,12 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
               />
             ))}
             {fixed.map((app) => (
-              <div key={app.name} className="text-muted px-4 py-2.5">
+              <div key={app.name} className="text-bone-3 py-2.5">
                 {app.title}
                 <Stays app={app} />
               </div>
             ))}
-          </Lines>
+          </Rows>
         </Section>
         <Section title="To which disk">
           {others.length > 0 ? (
@@ -108,7 +108,7 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
       </div>
       {target && chosen.length > 0 && <Plan apps={chosen} sizes={sizes} targets={targets} target={target} backups={backups} />}
       {full && (
-        <Note tone="high" title={`There is not enough space on ${target.displayName}`}>
+        <Note mark="look" title={`There is not enough space on ${target.displayName}`}>
           It needs {bytes(size)}, and {bytes(target.freeBytes)} are free. Nodekeep leaves some space for everything else on the disk.
         </Note>
       )}
@@ -120,7 +120,7 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
 /** What does not go with an app, each with the reason. */
 const Stays = ({ app }: { app: MovableApp }) =>
   app.stays.map(({ text }) => (
-    <span key={text} className="text-muted block font-sans break-words">
+    <span key={text} className="second-line break-words">
       {text}
     </span>
   ))
@@ -156,7 +156,7 @@ function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; s
             <Room key={source.name} disk={source} change={-(sizeOf(parts.filter(({ disk }) => disk === source.name)) ?? NaN)} />
           ))}
         </div>
-        <Icon name="right" size={20} className="text-primary flex-none self-center max-md:rotate-90" />
+        <Icon name="arrow" className="text-bone-3 flex-none self-center max-md:rotate-90" />
         <div className="min-w-0 flex-1">
           <Room disk={target} change={sizeOf(parts) ?? NaN} />
         </div>
@@ -170,12 +170,12 @@ function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; s
           columns={[
             { title: 'Step', cell: ({ number, title }) => `${number}. ${title}` },
             { title: 'Takes about', cell: ({ time }) => time !== undefined && about(time) },
-            { title: 'Meanwhile', below: true, cell: ({ meanwhile }) => meanwhile && <span className="text-muted">{meanwhile}</span> },
+            { title: 'Meanwhile', below: true, cell: ({ meanwhile }) => meanwhile && <span className="text-bone-3">{meanwhile}</span> },
           ]}
         />
       </Section>
       {!backups && (
-        <Note tone="high" title="There is no place for backups" action={<ButtonLink word="Add place" label="Add a place for backups" quiet to="/backups/target" />}>
+        <Note mark="look" title="There is no place for backups" action={<ButtonLink word="Add place" label="Add a place for backups" to="/backups/target" />}>
           If a disk breaks while Nodekeep copies, nothing brings the data back.
         </Note>
       )}
@@ -183,7 +183,7 @@ function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; s
         apps
           .filter(({ noBackup }) => noBackup)
           .map(({ name, title, noBackup }) => (
-            <Note key={name} tone="high" title={`There is no new backup of ${title} before`} action={<ChangeButton word="Back up" subject={title} quiet change={{ case: 'backUp', value: { items: [name] } }} />}>
+            <Note key={name} mark="look" title={`There is no new backup of ${title} before`} action={<ChangeButton word="Back up" subject={title} change={{ case: 'backUp', value: { items: [name] } }} />}>
               The last one has failed: {noBackup}
             </Note>
           ))}
@@ -198,11 +198,11 @@ function Room({ disk: { displayName, title, usedBytes, totalBytes }, change }: {
   const after = Math.max(0, Number(usedBytes) + change)
   const total = Number(totalBytes)
   return (
-    <section aria-label={`Space on ${displayName}`} className="card flex flex-col gap-1.5 px-4 py-3">
+    <section aria-label={`Space on ${displayName}`} className="plate flex flex-col gap-2 px-4 py-3.5">
       <div className="flex flex-wrap items-center gap-x-2.5">
-        <Icon name="disk" size={16} className="text-muted" />
-        <h3 className="text-sm">{displayName}</h3>
-        <span className="text-muted">
+        <Icon name="drum" className="text-bone-3" />
+        <h3 className="type-name">{displayName}</h3>
+        <span className="text-bone-3">
           {title}, {bytes(totalBytes)}
         </span>
       </div>
@@ -211,7 +211,7 @@ function Room({ disk: { displayName, title, usedBytes, totalBytes }, change }: {
         { when: 'After', used: after },
       ].map(({ when, used }) => (
         <div key={when} className="grid grid-cols-[3rem_1fr_auto] items-center gap-3">
-          <span className="text-muted">{when}</span>
+          <span className="text-bone-3">{when}</span>
           <Meter wide value={Number.isNaN(used) ? 0 : used / Math.max(total, 1)} label={`${when} used on ${displayName}`} />
           <span className="whitespace-nowrap">{Number.isNaN(used) ? 'Not known yet' : part(used, total)}</span>
         </div>

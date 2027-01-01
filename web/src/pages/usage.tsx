@@ -3,7 +3,7 @@ import { useSearch } from '@tanstack/react-router'
 import { api, useCall } from '../api'
 import type { Sample } from '../gen/nodekeep/v1/container_pb'
 import { Filters } from '../ui/action'
-import { Chart } from '../ui/chart'
+import { Chart, Charts } from '../ui/chart'
 import { bytes, clock, shortDay, when } from '../ui/format'
 import { Load, Section } from '../ui/parts'
 import { useShow } from '../ui/way-back'
@@ -21,15 +21,15 @@ export function Usage({ containers, limit }: { containers?: string[]; limit?: bi
   const show = useShow<Span>()
   const loaded = useCall(['samples', containers, days], (signal) => api.listSamples({ containers, days }, { signal }), { every: 60 })
   return (
-    <Section title="Load" actions={<Filters filters={spans.map(({ title }) => title)} chosen={spans.findIndex((span) => span.days === days)} onChoose={(index) => show({ days: spans[index]?.days })} />}>
+    <Section title="Load" actions={<Filters label="Time" filters={spans} chosen={spans.findIndex((span) => span.days === days)} onChoose={(index) => show({ days: spans[index]?.days })} />}>
       <Load from={loaded}>
         {({ samples }) => {
           const times = { until: loaded.dataUpdatedAt, at: when, ends: endsOf(samples, loaded.dataUpdatedAt) }
           return (
-            <div className="grid gap-5 md:grid-cols-2">
+            <Charts>
               <Chart title={containers ? 'CPU, of one core' : 'CPU'} points={pointsOf(samples, (sample) => sample.cpuPercent)} format={(value) => `${value.toFixed(1)} %`} {...times} />
               <Chart title="Memory" points={pointsOf(samples, (sample) => Number(sample.memoryBytes))} format={bytes} limit={limit ? Number(limit) : undefined} {...times} />
-            </div>
+            </Charts>
           )
         }}
       </Load>

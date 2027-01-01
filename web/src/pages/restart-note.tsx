@@ -13,7 +13,7 @@ export function RestartNote() {
   const rules = node?.restartForRules ?? []
   if (versions.length === 0 && rules.length === 0) return null
   return (
-    <Note tone="high" title="The node has to restart" action={<RestartNode />}>
+    <Note mark="look" title="The node has to restart" action={<RestartNode />}>
       {versions.length > 0 && <p>It still uses older versions of {versions.join(', ')}. Until then, their vulnerabilities stay.</p>}
       {rules.length > 0 && <p>These rules only hold afterwards: {rules.join(', ')}.</p>}
     </Note>

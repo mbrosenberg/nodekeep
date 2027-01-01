@@ -154,8 +154,8 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
         {kind === 'server' && <CopyText title="Add this line to .ssh/authorized_keys of the user on the server first" label="the key of this node" text={publicKey} />}
       </Section>
       <Section title="Encryption">
-        <div className="card">
-          <p className="px-4 pt-3 text-muted font-sans">
+        <div className="flex flex-col gap-2">
+          <p className="type-sentence text-bone-2">
             {second ? 'The recovery key of this node opens the copies too.' : 'Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.'}
           </p>
           <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => change({ recoveryKey: on ? '' : undefined })} />

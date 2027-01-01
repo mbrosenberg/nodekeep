@@ -245,7 +245,14 @@ func (s *service) planRemoveRoute(ctx context.Context, user store.User, c *nodek
 	if err != nil {
 		return nil, err
 	}
-	return s.planRoute(user, "", &route, nil)
+	plan, err := s.planRoute(user, "", &route, nil)
+	if err == nil {
+		plan.About = []store.Subject{change.Subject(aboutRoute, route.Host)}
+		if route.App != "" {
+			plan.About = append(plan.About, change.Subject(aboutWorkload, route.App))
+		}
+	}
+	return plan, err
 }
 
 // planRoute plans an address in the place of another one. Each of them can be missing.

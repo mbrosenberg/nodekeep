@@ -561,6 +561,7 @@ func (s *service) planAddGroup(ctx context.Context, _ store.User, c *nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	plan.About = []store.Subject{change.Subject(aboutGroup, name)}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveGroup{RemoveGroup: &nodekeepv1.RemoveGroup{Name: name}}}
 	return plan, nil
 }

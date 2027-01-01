@@ -24,16 +24,17 @@ import (
 
 func main() {
 	address := flag.String("listen", "127.0.0.1:8080", "TCP address of the web interface")
+	slow := flag.Duration("slow", 0, "how long each change of a container takes, to look at a run in progress")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *address); err != nil {
+	if err := run(ctx, *address, *slow); err != nil {
 		fmt.Fprintln(os.Stderr, "dev:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, address string) error {
+func run(ctx context.Context, address string, slow time.Duration) error {
 	dir, err := os.MkdirTemp("", "nodekeep-dev-")
 	if err != nil {
 		return err
@@ -51,6 +52,7 @@ func run(ctx context.Context, address string) error {
 	}
 	// This computer may have no space left, but the example has.
 	running.Host.SetSpace("/srv/media", 2<<40, 2<<40-340<<30)
+	running.Slow(slow)
 	fmt.Println("Nodekeep runs at", running.URL)
 	<-ctx.Done()
 	return nil
