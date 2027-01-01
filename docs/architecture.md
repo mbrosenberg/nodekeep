@@ -267,7 +267,7 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
-- nftables counts the connections that each rule lets in, and the attempts that no rule allows. The agent reads the numbers once a minute, and keeps them for each hour of the last day. Today begins at midnight on the clock of the node. What came in before the agent first looked is not in the numbers.
+- nftables counts the connections that each rule lets in or keeps out, and the attempts that no rule allows. The agent reads the numbers once a minute, and keeps them for each hour of the last day. It writes them once an hour and when it stops, so a power failure can cost the last hour. Today begins at midnight on the clock of the node. What came in before the agent first looked is not in the numbers.
 
 ### What apps connect to
 

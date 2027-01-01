@@ -81,20 +81,11 @@ func (s *service) WatchVisitors(ctx context.Context) error {
 func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error {
 	s.firewallChange.Lock() // Otherwise, the user could turn this off in between.
 	defer s.firewallChange.Unlock()
-	state, err := s.firewallState(ctx)
-	if err != nil || !state.On || state.SparesAttackers || state.trusts(found.Address) {
+	if spared, err := s.whySpared(ctx, found.Address); err != nil || spared != "" {
 		return err
 	}
-	// Devices at home can seem to come from the router if they use its address on the internet.
-	if router, err := s.Platform.PublicRecord(ctx); err != nil || router.Address == found.Address.String() {
-		return err
-	}
-	reason := found.Kind
-	if _, err := s.Platform.Route(ctx, found.Host); err == nil {
-		reason += " " + found.Host
-	} else {
-		found.Host = "" // Somebody can ask for any text.
-	}
+	reason := s.blockReason(ctx, found.Kind, found.Host)
+	_, found.Host, _ = strings.Cut(reason, " ")
 	if err := s.Firewall.Block(ctx, found.Address, reason, firewall.BlockTime); err != nil {
 		return err
 	}
@@ -104,6 +95,41 @@ func (s *service) blockAttacker(ctx context.Context, found attack.Attack) error 
 	slog.Info("blocked an attacker", "address", found.Address, "reason", reason)
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_FIREWALL)
 	return nil
+}
+
+// whySpared says why nobody may keep an address out as an attacker. It is empty if they may.
+func (s *service) whySpared(ctx context.Context, address netip.Addr) (string, error) {
+	state, err := s.firewallState(ctx)
+	if err != nil {
+		return "", err
+	}
+	// Devices at home can seem to come from the router if they use its address on the internet.
+	router, err := s.Platform.PublicRecord(ctx)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !state.On:
+		return "The firewall is off.", nil
+	case state.SparesAttackers:
+		return "The blocking of attackers is off.", nil
+	case !address.Is4() || homenet.Contains(address):
+		return fmt.Sprintf("%s is not on the internet. Add a rule to keep it out.", address), nil
+	case router.Address == address.String():
+		return fmt.Sprintf("%s is the address of your router. Your own devices can come from there.", address), nil
+	case state.trusts(address):
+		return fmt.Sprintf("A rule of yours allows %s.", address), nil
+	}
+	return "", nil
+}
+
+// blockReason returns what the firewall remembers about an attack. Somebody can ask for any text, so
+// only a host that is an address of this node is in it.
+func (s *service) blockReason(ctx context.Context, kind, host string) string {
+	if _, err := s.Platform.Route(ctx, host); err != nil {
+		return kind
+	}
+	return kind + " " + host
 }
 
 // noteBlocked remembers for the message who was blocked, also if the user lets them in again or the
@@ -198,34 +224,25 @@ func (s *service) planBlockAttacker(ctx context.Context, _ store.User, c *nodeke
 	if err != nil {
 		return nil, fault.New("This is not an address.")
 	}
-	reason := ""
-	for name, kind := range attackKinds {
-		if kind == wanted.GetKind() {
-			reason = name
+	kind := ""
+	for name, known := range attackKinds {
+		if known == wanted.GetKind() {
+			kind = name
 		}
 	}
-	if reason == "" {
+	if kind == "" {
 		return nil, fault.New("Say what the attacker has done.")
-	}
-	if _, err := s.Platform.Route(ctx, wanted.GetHost()); err == nil {
-		reason += " " + wanted.GetHost()
 	}
 	// allowed says why nobody may block the address now. The state can change until the run begins.
 	allowed := func(ctx context.Context) error {
-		state, err := s.firewallState(ctx)
+		spared, err := s.whySpared(ctx, address)
 		if err != nil {
 			return err
 		}
 		left := time.Until(wanted.GetEndTime().AsTime())
 		switch {
-		case !state.On:
-			return fault.New("The firewall is off.")
-		case state.SparesAttackers:
-			return fault.New("The blocking of attackers is off.")
-		case !address.Is4() || homenet.Contains(address):
-			return fault.Newf("%s is not on the internet. Add a rule to keep it out.", address)
-		case state.trusts(address):
-			return fault.Newf("A rule of yours allows %s.", address)
+		case spared != "":
+			return fault.New(spared)
 		case left <= 0:
 			return fault.Newf("The time of %s is over.", address)
 		case left > firewall.BlockTime:
@@ -244,7 +261,7 @@ func (s *service) planBlockAttacker(ctx context.Context, _ store.User, c *nodeke
 		if err := allowed(ctx); err != nil {
 			return err
 		}
-		return s.Firewall.Block(ctx, address, reason, time.Until(wanted.GetEndTime().AsTime()))
+		return s.Firewall.Block(ctx, address, s.blockReason(ctx, kind, wanted.GetHost()), time.Until(wanted.GetEndTime().AsTime()))
 	}}}
 	return plan, nil
 }

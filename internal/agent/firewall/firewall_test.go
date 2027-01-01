@@ -115,12 +115,12 @@ func TestContainers(t *testing.T) {
 	rules := []Rule{
 		{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "ssh", Ports: []Range{{22, 22}}, Source: Home},
 		{ID: "one", Ports: []Range{{5432, 5432}}, Source: "172.18.0.5"}, {ID: "all", Ports: []Range{{8000, 8010}}, Source: Everyone},
-		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home}, visits,
+		{ID: "shut", Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {ID: "mail", Block: true, Ports: []Range{{25, 25}}, Source: Home}, visits,
 	}
 	got := chain(t, script(rules, bridges{}, nil, Limits{}, ""), "containers")
 	for text, want := range map[string]bool{
 		"\t\tip saddr { 172.18.0.2, 172.19.0.2 } meta l4proto tcp ct original proto-dst { 8123 } counter name rule_visits8123 goto noticed\n": true,
-		"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
+		"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 }": false, "rule_mail": false} {
 		if strings.Contains(got, text) != want {
 			t.Errorf("containers: %q is there: %v, want %v\n%s", text, !want, want, got)
 		}
@@ -134,7 +134,7 @@ func TestContainers(t *testing.T) {
 	if !rules[4].Closes(8005, "tcp") || rules[4].Closes(8006, "tcp") || rules[5].Closes(25, "tcp") || visits.Closes(8123, "tcp") {
 		t.Error("Closes() is wrong")
 	}
-	if block := strings.Index(got, "{ 8005 } drop"); block < 0 || block > strings.Index(got, "rule_all") {
+	if block := strings.Index(got, "{ 8005 } counter name rule_shut drop"); block < 0 || block > strings.Index(got, "rule_all") {
 		t.Errorf("containers reach a port that is blocked:\n%s", got)
 	}
 }

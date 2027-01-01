@@ -539,7 +539,7 @@ type FirewallRule struct {
 	EndTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
 	// Whether Nodekeep needs the rule. Nobody can change it.
 	Own bool `protobuf:"varint,10,opt,name=own,proto3" json:"own,omitempty"`
-	// How many connections it has let in since midnight on the clock of the node.
+	// How many connections it has let in, or kept out, since midnight on the clock of the node.
 	ConnectionsToday uint64 `protobuf:"varint,12,opt,name=connections_today,json=connectionsToday,proto3" json:"connections_today,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache

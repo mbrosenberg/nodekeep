@@ -75,7 +75,7 @@ message FirewallRule {
   google.protobuf.Timestamp end_time = 9;
   // Whether Nodekeep needs the rule. Nobody can change it.
   bool own = 10;
-  // How many connections it has let in since midnight on the clock of the node.
+  // How many connections it has let in, or kept out, since midnight on the clock of the node.
   uint64 connections_today = 12;
 }
 

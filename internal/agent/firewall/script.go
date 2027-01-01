@@ -183,11 +183,13 @@ func script(rules []Rule, bridges bridges, own []string, limits Limits, extra st
 		return 1
 	})
 	for _, rule := range rules {
+		fmt.Fprintf(&counters, "\tcounter rule_%s { }\n", rule.ID)
+		count := fmt.Sprintf("counter name rule_%s ", rule.ID)
 		// The addresses of containers are private too, but only devices are at home.
 		inside := rule.Source != Home || rule.Inside
 		if rule.Block {
 			for _, match := range rule.matches() {
-				drop := "\t\tct direction original " + match + "drop\n"
+				drop := "\t\tct direction original " + match + count + "drop\n"
 				blocked.WriteString(drop)
 				if inside {
 					blockedContainers.WriteString(drop)
@@ -195,8 +197,6 @@ func script(rules []Rule, bridges bridges, own []string, limits Limits, extra st
 			}
 			continue
 		}
-		fmt.Fprintf(&counters, "\tcounter rule_%s { }\n", rule.ID)
-		count := fmt.Sprintf("counter name rule_%s ", rule.ID)
 		if rule.Source != Containers {
 			rule.accept(&allowed, count+"accept\n")
 		}

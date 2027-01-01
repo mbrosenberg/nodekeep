@@ -24,21 +24,22 @@ type Tally struct {
 // Hour is what the firewall has counted in one hour.
 type Hour struct {
 	Start time.Time `json:"start"`
-	// Connections are those that a rule has let in, by its ID.
+	// Connections are those that a rule has let in or kept out, by its ID.
 	Connections map[string]uint64 `json:"connections,omitempty"`
 	// Refused are the attempts that no rule allows.
 	Refused uint64 `json:"refused,omitempty"`
 }
 
 // hourOf returns when the hour of a time has begun on the clock of the node. Some time zones are
-// half an hour apart from the others.
+// half an hour apart from the others. Two times of the same hour are equal only without the clock that
+// Go keeps next to that of the node.
 func hourOf(at time.Time) time.Time {
-	return at.Add(-time.Duration(at.Minute())*time.Minute - time.Duration(at.Second())*time.Second - time.Duration(at.Nanosecond()))
+	return at.Round(0).Add(-time.Duration(at.Minute())*time.Minute - time.Duration(at.Second())*time.Second - time.Duration(at.Nanosecond()))
 }
 
 // Add counts what has happened since the last look, and reports whether there is something to
 // remember.
-func (t Tally) Add(seen Seen, now time.Time) (Tally, bool) {
+func (t Tally) Add(seen Counts, now time.Time) (Tally, bool) {
 	hour := Hour{Start: hourOf(now), Connections: map[string]uint64{}}
 	if t.Since.IsZero() {
 		return Tally{Since: now, Rules: seen.Connections, Refused: seen.Attempts}, true

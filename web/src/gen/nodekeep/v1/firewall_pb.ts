@@ -235,7 +235,7 @@ export type FirewallRule = Message<"nodekeep.v1.FirewallRule"> & {
   own: boolean;
 
   /**
-   * How many connections it has let in since midnight on the clock of the node.
+   * How many connections it has let in, or kept out, since midnight on the clock of the node.
    *
    * @generated from field: uint64 connections_today = 12;
    */

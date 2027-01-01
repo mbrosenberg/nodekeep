@@ -272,6 +272,11 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, filesInterval, "cannot clean up files that nobody has finished", srv.CleanFiles)
 	go every(ctx, copiesInterval, "cannot remove old recordings", srv.ForgetRecordings)
 	go every(ctx, tidyInterval, "cannot delete old copies of moved data", srv.TidyMoves)
+	defer func() {
+		if err := srv.SaveCounts(context.WithoutCancel(ctx)); err != nil {
+			slog.Error("cannot save what the firewall has counted", "error", err)
+		}
+	}()
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
 	go every(ctx, firewallInterval, "cannot count what the firewall does", srv.CountFirewall)
 	go every(ctx, networksInterval, "cannot follow the networks of Docker", srv.FollowNetworks)

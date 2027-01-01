@@ -12,7 +12,7 @@ func TestTally(t *testing.T) {
 	look := func(now time.Time, web, refused uint64) bool {
 		t.Helper()
 		var changed bool
-		tally, changed = tally.Add(Seen{Connections: map[string]uint64{"web": web}, Attempts: refused}, now)
+		tally, changed = tally.Add(Counts{Connections: map[string]uint64{"web": web}, Attempts: refused}, now)
 		return changed
 	}
 
@@ -53,5 +53,16 @@ func TestTally(t *testing.T) {
 func TestEmptyTally(t *testing.T) {
 	if day := (Tally{}).Day(time.Now()); len(day) != 0 {
 		t.Errorf("day = %v", day)
+	}
+}
+
+// TestHourInMemory checks that two looks in the same hour belong together, also before the tally was
+// written.
+func TestHourInMemory(t *testing.T) {
+	first := time.Now()
+	time.Sleep(time.Millisecond)
+	second := time.Now()
+	if !hourOf(first).Equal(hourOf(second)) && first.Hour() == second.Hour() {
+		t.Errorf("%v and %v are in the same hour", first, second)
 	}
 }

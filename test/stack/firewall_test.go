@@ -6,13 +6,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -113,7 +116,7 @@ func TestFirewall(t *testing.T) {
 
 	// A rule that keeps somebody out could be about the user.
 	block := saveRule(&nodekeepv1.FirewallRule{Title: "Camera", Block: true, Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "192.168.1.60"})
-	if run, _ := b.keep(b.begin(b.plan(block))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.60 drop") {
+	if run, _ := b.keep(b.begin(b.plan(block))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.60 counter name rule_") {
 		t.Errorf("run = %v, rules = %s", run, s.Host.Rules())
 	}
 
@@ -158,6 +161,31 @@ func TestFirewallCounts(t *testing.T) {
 	b.keep(b.begin(b.plan(setFirewall(true))))
 	s.Host.Count(7)
 	check(12)
+
+	// Nothing is written each minute, but the agent does it before it stops.
+	count()
+	if stored, err := store.OptionalFact[firewall.Tally](t.Context(), s.Store, "firewall-tally", "@node"); err != nil || !stored.Since.IsZero() {
+		t.Errorf("stored = %v, %v", stored, err)
+	}
+	if err := s.Agent.SaveCounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.restart(t)
+	check(12)
+	s.Host.Count(3)
+	check(15)
+
+	// Many look while the agent counts, and nobody takes older counters for new ones.
+	var work sync.WaitGroup
+	for range 8 {
+		work.Go(func() {
+			s.Host.Count(1)
+			_ = s.Agent.CountFirewall(t.Context())
+		})
+		work.Go(func() { b.firewall() })
+	}
+	work.Wait()
+	check(23)
 }
 
 // TestFirewallFollowsAddresses checks that the internet reaches the node only if an address
@@ -308,6 +336,7 @@ func TestAttackers(t *testing.T) {
 	}
 	for want, change := range map[string]*nodekeepv1.Change{
 		"is not on the internet": block("192.168.1.20", time.Hour),
+		"address of your router": block("203.0.113.5", time.Hour),
 		"rule of yours allows":   block("198.51.100.7", time.Hour),
 		"time of 203.0.113.2":    block("203.0.113.2", -time.Minute),
 		"for a day at most":      block("203.0.113.2", 48*time.Hour),
