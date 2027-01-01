@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -75,6 +76,8 @@ type Run struct {
 	Job string
 	// About are the things that the run changes or looks at, the most important first.
 	About []Subject
+	// Differences are what is different after the run.
+	Differences []Difference
 }
 
 // Subject is a thing that a run is about. Kind is one of the contract, such as
@@ -82,6 +85,13 @@ type Run struct {
 type Subject struct {
 	Kind string `json:"kind"`
 	Name string `json:"name,omitempty"`
+}
+
+// Difference compares one thing before and after a run.
+type Difference struct {
+	Label  string `json:"label"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }
 
 // Step is one part of a run.
@@ -105,18 +115,18 @@ type Line struct {
 	Text  string    `json:"text"`
 }
 
-const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job, about`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job, about, differences`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
-	var steps, about string
-	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job, &about); err != nil {
+	var steps, about, differences string
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job, &about, &differences); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
-	return run, errors.Join(json.Unmarshal([]byte(steps), &run.Steps), json.Unmarshal([]byte(about), &run.About))
+	return run, errors.Join(json.Unmarshal([]byte(steps), &run.Steps), json.Unmarshal([]byte(about), &run.About), json.Unmarshal([]byte(differences), &run.Differences))
 }
 
 // AddRun stores a new run, and removes what exceeds the history.
@@ -129,10 +139,14 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	if err != nil {
 		return err
 	}
+	differences, err := json.Marshal(run.Differences)
+	if err != nil {
+		return err
+	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job, string(about)); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job, string(about), string(differences)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -255,8 +269,10 @@ const (
 )
 
 // History returns up to limit events that contain search, newest first. before leaves
-// out the events from this sequence number on, unless it is zero.
-func (s *Store) History(ctx context.Context, before int64, limit int, search string) ([]AuditEvent, error) {
+// out the events from this sequence number on, unless it is zero. With about, there are only runs
+// about this thing.
+func (s *Store) History(ctx context.Context, before int64, limit int, search string, about *Subject) ([]AuditEvent, error) {
+	thing := cmp.Or(about, &Subject{})
 	return query(ctx, s.db, func(scan func(...any) error) (AuditEvent, error) {
 		var event AuditEvent
 		var occurred int64
@@ -268,7 +284,10 @@ func (s *Store) History(ctx context.Context, before int64, limit int, search str
 		FROM audit_events AS events
 		WHERE action <> 'run.end' AND (?1 = 0 OR events.sequence < ?1)
 			AND (?2 = '' OR instr(lower(events.actor || ' ' || target || ' ' || detail), lower(?2)) > 0)
-		ORDER BY events.sequence DESC LIMIT ?3`, before, search, limit)
+			AND (?4 = '' OR run_id IN (
+				SELECT runs.id FROM runs, json_each(runs.about) AS thing
+				WHERE thing.value ->> 'kind' = ?4 AND COALESCE(thing.value ->> 'name', '') = ?5))
+		ORDER BY events.sequence DESC LIMIT ?3`, before, search, limit, thing.Kind, thing.Name)
 }
 
 // reader is a database or a transaction.

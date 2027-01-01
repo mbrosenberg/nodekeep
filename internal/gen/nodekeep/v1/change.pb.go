@@ -2745,7 +2745,9 @@ type Run struct {
 	// Name of the job that the run belongs to. Empty for all others.
 	Job string `protobuf:"bytes,19,opt,name=job,proto3" json:"job,omitempty"`
 	// Whether CancelRun still has an effect. Only StreamRun and WatchEvents set it.
-	CanCancel     bool `protobuf:"varint,20,opt,name=can_cancel,json=canCancel,proto3" json:"can_cancel,omitempty"`
+	CanCancel bool `protobuf:"varint,20,opt,name=can_cancel,json=canCancel,proto3" json:"can_cancel,omitempty"`
+	// What is different after the run, such as the version of an app. Empty if nobody knows.
+	Differences   []*Difference `protobuf:"bytes,21,rep,name=differences,proto3" json:"differences,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2918,6 +2920,13 @@ func (x *Run) GetCanCancel() bool {
 		return x.CanCancel
 	}
 	return false
+}
+
+func (x *Run) GetDifferences() []*Difference {
+	if x != nil {
+		return x.Differences
+	}
+	return nil
 }
 
 // RunSubject is one thing that a run is about, so that its page finds the run.
@@ -3551,8 +3560,9 @@ type WatchEventsResponse struct {
 	// The first response has none. It tells that the stream works.
 	Topics []Topic `protobuf:"varint,1,rep,packed,name=topics,proto3,enum=nodekeep.v1.Topic" json:"topics,omitempty"`
 	// The first response has all runs in progress and the latest that have ended, the oldest first.
-	// Each later one has those that have begun or changed since then, each of them as a whole. A run
-	// that another one has started is only there from its beginning to its end.
+	// Each later one has those that have begun or changed since then, each of them as a whole. That
+	// can be one that has ended long ago, if somebody has undone it. A run that another one has started
+	// is not in the first response any more once it has ended.
 	Runs          []*Run `protobuf:"bytes,2,rep,name=runs,proto3" json:"runs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3763,7 +3773,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x11CancelRunResponse\"'\n" +
 	"\x0eKeepRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x11\n" +
-	"\x0fKeepRunResponse\"\xad\x05\n" +
+	"\x0fKeepRunResponse\"\xe8\x05\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -3788,7 +3798,8 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x06change\x18\x12 \x01(\tR\x06change\x12\x10\n" +
 	"\x03job\x18\x13 \x01(\tR\x03job\x12\x1d\n" +
 	"\n" +
-	"can_cancel\x18\x14 \x01(\bR\tcanCancel\"N\n" +
+	"can_cancel\x18\x14 \x01(\bR\tcanCancel\x129\n" +
+	"\vdifferences\x18\x15 \x03(\v2\x17.nodekeep.v1.DifferenceR\vdifferences\"N\n" +
 	"\n" +
 	"RunSubject\x12,\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x18.nodekeep.v1.SubjectKindR\x04kind\x12\x12\n" +
@@ -4151,25 +4162,26 @@ var file_nodekeep_v1_change_proto_depIdxs = []int32{
 	22,  // 109: nodekeep.v1.Run.steps:type_name -> nodekeep.v1.RunStep
 	21,  // 110: nodekeep.v1.Run.trial:type_name -> nodekeep.v1.Trial
 	20,  // 111: nodekeep.v1.Run.subjects:type_name -> nodekeep.v1.RunSubject
-	0,   // 112: nodekeep.v1.RunSubject.kind:type_name -> nodekeep.v1.SubjectKind
-	126, // 113: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
-	2,   // 114: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
-	127, // 115: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
-	126, // 116: nodekeep.v1.RunStep.start_time:type_name -> google.protobuf.Timestamp
-	19,  // 117: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
-	26,  // 118: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
-	25,  // 119: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
-	26,  // 120: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
-	126, // 121: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
-	3,   // 122: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
-	47,  // 123: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.FilePath
-	4,   // 124: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
-	19,  // 125: nodekeep.v1.WatchEventsResponse.runs:type_name -> nodekeep.v1.Run
-	126, // [126:126] is the sub-list for method output_type
-	126, // [126:126] is the sub-list for method input_type
-	126, // [126:126] is the sub-list for extension type_name
-	126, // [126:126] is the sub-list for extension extendee
-	0,   // [0:126] is the sub-list for field type_name
+	12,  // 112: nodekeep.v1.Run.differences:type_name -> nodekeep.v1.Difference
+	0,   // 113: nodekeep.v1.RunSubject.kind:type_name -> nodekeep.v1.SubjectKind
+	126, // 114: nodekeep.v1.Trial.end_time:type_name -> google.protobuf.Timestamp
+	2,   // 115: nodekeep.v1.RunStep.status:type_name -> nodekeep.v1.StepStatus
+	127, // 116: nodekeep.v1.RunStep.took:type_name -> google.protobuf.Duration
+	126, // 117: nodekeep.v1.RunStep.start_time:type_name -> google.protobuf.Timestamp
+	19,  // 118: nodekeep.v1.StreamRunResponse.run:type_name -> nodekeep.v1.Run
+	26,  // 119: nodekeep.v1.StreamRunResponse.lines:type_name -> nodekeep.v1.RunLogLine
+	25,  // 120: nodekeep.v1.StreamRunResponse.crashes:type_name -> nodekeep.v1.CrashReport
+	26,  // 121: nodekeep.v1.CrashReport.lines:type_name -> nodekeep.v1.RunLogLine
+	126, // 122: nodekeep.v1.RunLogLine.time:type_name -> google.protobuf.Timestamp
+	3,   // 123: nodekeep.v1.RunLogLine.level:type_name -> nodekeep.v1.LogLevel
+	47,  // 124: nodekeep.v1.GetRunResultResponse.file:type_name -> nodekeep.v1.FilePath
+	4,   // 125: nodekeep.v1.WatchEventsResponse.topics:type_name -> nodekeep.v1.Topic
+	19,  // 126: nodekeep.v1.WatchEventsResponse.runs:type_name -> nodekeep.v1.Run
+	127, // [127:127] is the sub-list for method output_type
+	127, // [127:127] is the sub-list for method input_type
+	127, // [127:127] is the sub-list for extension type_name
+	127, // [127:127] is the sub-list for extension extendee
+	0,   // [0:127] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_change_proto_init() }

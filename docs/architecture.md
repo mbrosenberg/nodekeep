@@ -34,13 +34,14 @@ If a run has failed, `OK` leads to the form, with everything that the user has e
 
 `ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. Before a run takes back what it has done, it asks Docker for at most 10 seconds why containers did not start, and keeps their last lines without the secrets, see [`crash.go`](../internal/agent/crash.go). The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
-A run that has failed can be tried again: the agent plans the same change once more, from how the node is now. It keeps the change for 24 hours in memory only, because it can hold a password. It does not keep one of more than 1 MB, one that a playbook has made, or a repair, which comes again by itself.
+A run that has failed can be tried again: the agent plans the same change once more, from how the node is now. It keeps the change for 24 hours in memory only, because it can hold a password. It keeps 20 at most, and only the last one of each job, so that a job that fails every hour does not push out the others. It does not keep one of more than 1 MB, one that a playbook has made, or a repair, which comes again by itself.
 
 ### Which runs go on
 
-`WatchEvents` is one stream for each open page. It tells which data has changed, and has the runs themselves, whoever has started them and in whichever browser. The first answer has all runs in progress, and the last ones that have ended: 20 at most, from the last 12 hours. After that comes only what is different, such as the next step or the end of a run. See [`activity.go`](../internal/agent/activity.go).
+`WatchEvents` is one stream for each open page. It tells which data has changed, and has the runs themselves, whoever has started them and in whichever browser. The first answer has all runs in progress, and the last ones that have ended: 20 at most, from the last 12 hours. After that comes only what is different, such as the next step or the end of a run. That can also be an older run that the page has seen, if somebody undoes it. See [`activity.go`](../internal/agent/activity.go).
 
 - **What a run is about** is a list, such as the app Photos and its containers, so that their pages find it. Most of it comes from the locks of the run, which keep two runs from changing the same thing. A run about everything, such as the scan of every night, names nothing.
+- **What a run changes** is stored with it, such as Photos from 2.4.0 to 2.4.1. So also a page that has not seen the plan can say it, and the history later.
 - **What somebody can do** is a part of it: cancel, undo, or try again. A run that goes back already cannot be canceled.
 - **It costs little.** The agent has the runs in memory, and does not ask the disk again and again. Without a page that watches, nothing happens. The lines of a log are not in it: a page that shows one run gets them from `StreamRun`.
 - **Only administrators see it.** The agent looks at the session again before each answer, so the stream ends with the session.

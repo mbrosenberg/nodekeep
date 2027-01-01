@@ -98,7 +98,7 @@ func TestRunPerformsSteps(t *testing.T) {
 	if err != nil || len(lines) != 2 || lines[0].Text != "one" {
 		t.Errorf("log = %+v, %v", lines, err)
 	}
-	history, err := db.History(t.Context(), 0, 10, "")
+	history, err := db.History(t.Context(), 0, 10, "", nil)
 	if err != nil || len(history) != 1 || history[0].RunID != run.ID {
 		t.Errorf("history = %+v, %v", history, err)
 	}
@@ -754,7 +754,7 @@ func TestChild(t *testing.T) {
 			t.Errorf("the log has the secret: %s", line.Text)
 		}
 	}
-	events, err := db.History(t.Context(), 0, 50, "horse")
+	events, err := db.History(t.Context(), 0, 50, "horse", nil)
 	if err != nil || len(events) > 0 {
 		t.Errorf("the history has the secret: %v, %v", events, err)
 	}

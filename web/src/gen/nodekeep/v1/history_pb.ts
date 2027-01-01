@@ -6,7 +6,7 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { Run } from "./change_pb";
+import type { Run, RunSubject } from "./change_pb";
 import { file_nodekeep_v1_change } from "./change_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/history.proto.
  */
 export const file_nodekeep_v1_history: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9oaXN0b3J5LnByb3RvEgtub2Rla2VlcC52MSJKChJMaXN0SGlzdG9yeVJlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkSDQoFcXVlcnkYAyABKAkidQoTTGlzdEhpc3RvcnlSZXNwb25zZRIqCgdlbnRyaWVzGAEgAygLMhkubm9kZWtlZXAudjEuSGlzdG9yeUVudHJ5EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCRIZChFpbnRlZ3JpdHlfcHJvYmxlbRgDIAEoCSKVAQoMSGlzdG9yeUVudHJ5EigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg0KBXRpdGxlGAMgASgJEg4KBmRldGFpbBgEIAEoCRIOCgZkZW5pZWQYBSABKAgSHQoDcnVuGAYgASgLMhAubm9kZWtlZXAudjEuUnVuQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_change]);
+  fileDesc("Chlub2Rla2VlcC92MS9oaXN0b3J5LnByb3RvEgtub2Rla2VlcC52MSJ0ChJMaXN0SGlzdG9yeVJlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkSDQoFcXVlcnkYAyABKAkSKAoHc3ViamVjdBgEIAEoCzIXLm5vZGVrZWVwLnYxLlJ1blN1YmplY3QidQoTTGlzdEhpc3RvcnlSZXNwb25zZRIqCgdlbnRyaWVzGAEgAygLMhkubm9kZWtlZXAudjEuSGlzdG9yeUVudHJ5EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCRIZChFpbnRlZ3JpdHlfcHJvYmxlbRgDIAEoCSKVAQoMSGlzdG9yeUVudHJ5EigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg0KBXRpdGxlGAMgASgJEg4KBmRldGFpbBgEIAEoCRIOCgZkZW5pZWQYBSABKAgSHQoDcnVuGAYgASgLMhAubm9kZWtlZXAudjEuUnVuQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp, file_nodekeep_v1_change]);
 
 /**
  * @generated from message nodekeep.v1.ListHistoryRequest
@@ -40,6 +40,13 @@ export type ListHistoryRequest = Message<"nodekeep.v1.ListHistoryRequest"> & {
    * @generated from field: string query = 3;
    */
   query: string;
+
+  /**
+   * Only runs that are about this thing. Absent for everything.
+   *
+   * @generated from field: nodekeep.v1.RunSubject subject = 4;
+   */
+  subject?: RunSubject | undefined;
 };
 
 /**

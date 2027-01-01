@@ -80,7 +80,7 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		if running != nil {
 			changed = running.Changed()
 		}
-		run, err := s.Store.Run(ctx, id)
+		run, err := s.Changes.Run(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return change.ErrNoRun
 		}
@@ -133,17 +133,16 @@ func (s *service) WatchEvents(ctx context.Context, _ *connect.Request[nodekeepv1
 	defer ticker.Stop()
 	runs, who := &activity{service: s}, callerFrom(ctx)
 	for {
-		// The channel comes first: what changes after this line wakes the loop again.
-		changed := s.Changes.Changed()
-		news, err := runs.next(ctx)
+		// The topics come first: what changes after this line wakes the loop again.
+		topics := listener.Take()
+		news, err := runs.next()
 		if err != nil {
 			return err
 		}
-		if err := stream.Send(&nodekeepv1.WatchEventsResponse{Topics: listener.Take(), Runs: news}); err != nil {
+		if err := stream.Send(&nodekeepv1.WatchEventsResponse{Topics: topics, Runs: news}); err != nil {
 			return err
 		}
 		select {
-		case <-changed:
 		case <-listener.Changed:
 		case <-ticker.C:
 		case <-ctx.Done():
@@ -177,7 +176,12 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page_token"))
 		}
 	}
-	entries, err := s.Store.History(ctx, before, size+1, req.Msg.GetQuery())
+	var about *store.Subject
+	if subject := req.Msg.GetSubject(); subject != nil {
+		thing := change.Subject(subject.GetKind(), subject.GetName())
+		about = &thing
+	}
+	entries, err := s.Store.History(ctx, before, size+1, req.Msg.GetQuery(), about)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +241,7 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 	result := &nodekeepv1.Run{
 		Id: run.ID, Title: run.Title, Actor: run.Actor, Status: runStatuses[run.Status], StartTime: timestamppb.New(run.StartedAt),
 		Summary: run.Summary, CanUndo: change.CanUndo(run), UndoneByRunId: run.UndoneBy, ParentRunId: run.Parent,
-		Subjects: subjectsToProto(run.About), Change: run.Kind, Job: run.Job,
+		Subjects: subjectsToProto(run.About), Change: run.Kind, Job: run.Job, Differences: differencesToProto(run.Differences),
 	}
 	if run.FinishedAt != nil {
 		result.EndTime = timestamppb.New(*run.FinishedAt)

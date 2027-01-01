@@ -260,15 +260,14 @@ type Engine struct {
 	stopping context.Context
 	stop     context.CancelFunc
 
-	// activity tells that Activity is different.
-	activity signal
-
 	mu      sync.Mutex
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
 	// ended are the last runs that have ended, the oldest first.
 	ended []store.Run
+	// late are other runs that have ended or changed lately, for those who have seen them before.
+	late []store.Run
 	// failed are the changes that can be tried again, by the ID of the run that has failed.
 	failed map[string]failed
 	// owed are the repairs that have not worked yet. Those about the same thing are in the order
@@ -509,7 +508,7 @@ func (e *Engine) Resume(ctx context.Context) error {
 			e.mu.Lock()
 			e.keepEnded(state)
 			e.mu.Unlock()
-			e.activity.send()
+			e.events.Publish()
 		}
 	}
 	e.returning = nil
@@ -594,6 +593,9 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 	if parent != nil {
 		run.state.Parent = parent.ID()
 	}
+	for _, item := range plan.Differences {
+		run.state.Differences = append(run.state.Differences, store.Difference{Label: text.Clean(item.GetLabel()), Before: text.Clean(item.GetBefore()), After: text.Clean(item.GetAfter())})
+	}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
 		if step.Guard != nil && undoes == "" {
@@ -629,7 +631,6 @@ func (e *Engine) start(ctx context.Context, run *Run) (store.Run, error) {
 	e.mu.Lock()
 	run.recorded = true
 	e.mu.Unlock()
-	e.activity.send()
 	e.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
 	go run.perform()
 	return state, nil
@@ -648,7 +649,6 @@ func (e *Engine) finish(run *Run) {
 	run.ended = true
 	close(run.changed)
 	run.mu.Unlock()
-	e.activity.send()
 	e.jobs.Done()
 }
 
@@ -698,7 +698,7 @@ func (e *Engine) Wait(ctx context.Context, id string) (store.Run, error) {
 	for {
 		run := e.Running(id)
 		if run == nil {
-			return e.store.Run(ctx, id)
+			return e.Run(ctx, id)
 		}
 		changed := run.Changed()
 		if e.Running(id) == nil {
@@ -798,7 +798,7 @@ func (e *Engine) Close(ctx context.Context) {
 
 // planUndo plans the change that takes a run back.
 func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
-	run, err := e.store.Run(ctx, change.GetUndoRun().GetRunId())
+	run, err := e.Run(ctx, change.GetUndoRun().GetRunId())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrNoRun
 	}

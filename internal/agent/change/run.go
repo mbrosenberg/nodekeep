@@ -196,10 +196,10 @@ func (r *Run) notify() {
 	r.changed = make(chan struct{})
 }
 
-// notifyAll is notify for more than new lines of the log, which those who watch all runs see too.
+// notifyAll is notify for more than new lines of the log. It also wakes up those who watch all runs.
 func (r *Run) notifyAll() {
 	r.notify()
-	r.engine.activity.send()
+	r.engine.events.Publish()
 }
 
 // Watched tells that a browser shows the run now.
@@ -274,7 +274,7 @@ func (r *Run) Question() *Question {
 func (r *Run) setQuestion(question *Question) {
 	r.mu.Lock()
 	r.question = question
-	r.notifyAll()
+	r.notify()
 	r.mu.Unlock()
 	r.engine.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
 }

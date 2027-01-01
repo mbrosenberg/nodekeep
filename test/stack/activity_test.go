@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -340,5 +341,93 @@ func TestActivityIsCheap(t *testing.T) {
 	}
 	if runs, err := b.stack.Store.EndedRuns(t.Context(), time.Now().Add(-time.Hour), 10); err != nil || len(runs) != 2 || runs[0].Status != store.RunSucceeded {
 		t.Errorf("runs = %v, %v", runs, err)
+	}
+}
+
+// TestActivitySaysWhatChanges has the versions of an update for a page that has not seen its plan,
+// and in the history of the app, which has nothing about others.
+func TestActivitySaysWhatChanges(t *testing.T) {
+	_, b := admin(t)
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	page := b.watchRuns()
+	id := b.must(updateAll("photos")).GetId()
+	isUpdate := func(run *nodekeepv1.Run) bool {
+		return slices.ContainsFunc(run.GetDifferences(), func(item *nodekeepv1.Difference) bool {
+			return item.GetBefore() == "2.4.0" && item.GetAfter() == "2.4.1"
+		})
+	}
+	if run := page.ends(id); !isUpdate(run) {
+		t.Errorf("differences = %v", run.GetDifferences())
+	}
+	b.must(setName("", "nas.home.example.dev", "192.0.2.10"))
+	history := func(kind nodekeepv1.SubjectKind, name string) []*nodekeepv1.HistoryEntry {
+		t.Helper()
+		response, err := b.api.ListHistory(t.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{Subject: &nodekeepv1.RunSubject{Kind: kind, Name: name}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetEntries()
+	}
+	entries := history(nodekeepv1.SubjectKind_SUBJECT_KIND_WORKLOAD, "photos")
+	if i := slices.IndexFunc(entries, func(entry *nodekeepv1.HistoryEntry) bool { return entry.GetRun().GetId() == id }); i < 0 || !isUpdate(entries[i].GetRun()) {
+		t.Errorf("history of Photos = %v", entries)
+	}
+	for _, entry := range entries {
+		if !slices.Contains(aboutOf(entry.GetRun()), "WORKLOAD photos") {
+			t.Errorf("the history of Photos has %v", entry)
+		}
+	}
+	if entries := history(nodekeepv1.SubjectKind_SUBJECT_KIND_NAME, "nas.home.example.dev"); len(entries) != 1 {
+		t.Errorf("history of the name = %v", entries)
+	}
+}
+
+// TestActivityOfAnAddress finds all changes of an address on the page of its app, and those of a group
+// and a service at their own places.
+func TestActivityOfAnAddress(t *testing.T) {
+	_, b := admin(t)
+	remove := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveRoute{RemoveRoute: &nodekeepv1.RemoveRoute{Host: "photos.home.example.dev"}}})
+	if got := aboutOf(remove); !slices.Equal(got, []string{"ROUTE photos.home.example.dev", "WORKLOAD photos"}) {
+		t.Errorf("subjects = %q", got)
+	}
+	page := b.watchRuns()
+	b.undo(remove)
+	undone := page.until(remove.GetId(), func(run *nodekeepv1.Run) bool { return run.GetUndoneByRunId() != "" }).GetUndoneByRunId()
+	if got := aboutOf(page.ends(undone)); !slices.Equal(got, []string{"ROUTE photos.home.example.dev", "WORKLOAD photos"}) {
+		t.Errorf("subjects = %q", got)
+	}
+	group := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_AddGroup{AddGroup: &nodekeepv1.AddGroup{Title: "Good friends"}}})
+	if got := aboutOf(group); !slices.Equal(got, []string{"GROUP good-friends"}) {
+		t.Errorf("subjects = %q", got)
+	}
+	service := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ControlService{ControlService: &nodekeepv1.ControlService{Name: "smbd", Action: nodekeepv1.ServiceAction_SERVICE_ACTION_RESTART}}})
+	if got := aboutOf(service); !slices.Equal(got, []string{"SERVICE smbd", "NODE"}) {
+		t.Errorf("subjects = %q", got)
+	}
+}
+
+// TestActivityHasNoSecrets looks for a value in everything that a page hears about the runs, from the
+// change that stores it to one that shows it.
+func TestActivityHasNoSecrets(t *testing.T) {
+	_, b := admin(t)
+	page := b.watchRuns()
+	const value = "correct-horse-battery-staple"
+	var heard strings.Builder
+	for _, change := range []*nodekeepv1.Change{
+		setSecret("apps/photos", "API_KEY", value), setSecret("apps/photos", "API_KEY", value+"-2"),
+		{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{Path: "apps/photos", Name: "API_KEY"}}},
+	} {
+		id := b.must(change).GetId()
+		for page.runs[id] == nil || page.runs[id].GetStatus() == inProgress {
+			page.read()
+			text, err := protojson.Marshal(page.stream.Msg())
+			if err != nil {
+				t.Fatal(err)
+			}
+			heard.Write(text)
+		}
+	}
+	if strings.Contains(heard.String(), value) || !strings.Contains(heard.String(), "API_KEY") {
+		t.Errorf("the page hears %s", heard.String())
 	}
 }

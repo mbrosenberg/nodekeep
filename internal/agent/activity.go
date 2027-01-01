@@ -1,15 +1,15 @@
 package agent
 
 import (
-	"context"
-	"errors"
 	"strings"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -18,6 +18,8 @@ import (
 const (
 	aboutWorkload      = nodekeepv1.SubjectKind_SUBJECT_KIND_WORKLOAD
 	aboutNode          = nodekeepv1.SubjectKind_SUBJECT_KIND_NODE
+	aboutService       = nodekeepv1.SubjectKind_SUBJECT_KIND_SERVICE
+	aboutGroup         = nodekeepv1.SubjectKind_SUBJECT_KIND_GROUP
 	aboutSecrets       = nodekeepv1.SubjectKind_SUBJECT_KIND_SECRETS
 	aboutPerson        = nodekeepv1.SubjectKind_SUBJECT_KIND_PERSON
 	aboutPlaybook      = nodekeepv1.SubjectKind_SUBJECT_KIND_PLAYBOOK
@@ -29,9 +31,13 @@ const (
 	aboutVulnerability = nodekeepv1.SubjectKind_SUBJECT_KIND_VULNERABILITY
 )
 
+// errBehind ends the stream of a page that has not listened for so long that nobody knows any more
+// what it has missed. It opens another one.
+var errBehind = fault.Of(connect.CodeUnavailable, "This page has missed something. Load it again.")
+
 // lockedKinds are the things that have a lock of their own, by the first part of its name.
 var lockedKinds = map[string]nodekeepv1.SubjectKind{
-	"workload": aboutWorkload, "container": nodekeepv1.SubjectKind_SUBJECT_KIND_CONTAINER, "service": nodekeepv1.SubjectKind_SUBJECT_KIND_SERVICE,
+	"workload": aboutWorkload, "container": nodekeepv1.SubjectKind_SUBJECT_KIND_CONTAINER, "service": aboutService,
 	"disk": nodekeepv1.SubjectKind_SUBJECT_KIND_DISK, "volume": nodekeepv1.SubjectKind_SUBJECT_KIND_VOLUME, "secret": aboutSecrets,
 }
 
@@ -64,6 +70,8 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		if item.OpenTerminal.GetNode() {
 			list = append(list, change.Subject(aboutNode, ""))
 		}
+	case *nodekeepv1.Change_ControlService:
+		add(aboutService, item.ControlService.GetName())
 	case *nodekeepv1.Change_SetNodeTerminal:
 		list = append(list, change.Subject(aboutNode, ""))
 	case *nodekeepv1.Change_RemoveImage:
@@ -78,8 +86,6 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		add(aboutHardeningRule, item.AcceptHardening.GetRuleIds()...)
 	case *nodekeepv1.Change_SetRoute:
 		add(aboutRoute, item.SetRoute.GetHost(), item.SetRoute.GetRoute().GetHost())
-	case *nodekeepv1.Change_RemoveRoute:
-		add(aboutRoute, item.RemoveRoute.GetHost())
 	case *nodekeepv1.Change_SetName:
 		add(aboutName, item.SetName.GetOldName(), item.SetName.GetName().GetName())
 	case *nodekeepv1.Change_RemoveName:
@@ -103,7 +109,7 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 	case *nodekeepv1.Change_AcceptDevice:
 		add(aboutPerson, item.AcceptDevice.GetPersonId())
 	case *nodekeepv1.Change_RemoveGroup:
-		add(nodekeepv1.SubjectKind_SUBJECT_KIND_GROUP, item.RemoveGroup.GetName())
+		add(aboutGroup, item.RemoveGroup.GetName())
 	case *nodekeepv1.Change_SaveJob:
 		add(aboutJob, item.SaveJob.GetName())
 	case *nodekeepv1.Change_RemoveJob:
@@ -146,6 +152,14 @@ func subjectsToProto(subjects []store.Subject) []*nodekeepv1.RunSubject {
 	return list
 }
 
+func differencesToProto(differences []store.Difference) []*nodekeepv1.Difference {
+	var list []*nodekeepv1.Difference
+	for _, item := range differences {
+		list = append(list, &nodekeepv1.Difference{Label: item.Label, Before: item.Before, After: item.After})
+	}
+	return list
+}
+
 // liveRun is runToProto with what only the agent knows that performs the run, or has performed it.
 // running is nil after the end.
 func (s *service) liveRun(run store.Run, running *change.Run) *nodekeepv1.Run {
@@ -161,46 +175,45 @@ func (s *service) liveRun(run store.Run, running *change.Run) *nodekeepv1.Run {
 	return view
 }
 
-// activity tells one watcher about the runs. It remembers what that one knows already.
+// activity tells one watcher about the runs. It remembers what that one knows, for no longer than
+// the page is open.
 type activity struct {
 	*service
 	known map[string]*nodekeepv1.Run
 }
 
 // next returns the runs that are new to the watcher, or different. The first time, these are all.
-func (a *activity) next(ctx context.Context) ([]*nodekeepv1.Run, error) {
-	known := map[string]*nodekeepv1.Run{}
+func (a *activity) next() ([]*nodekeepv1.Run, error) {
+	if a.known == nil {
+		a.known = map[string]*nodekeepv1.Run{}
+	}
 	var news []*nodekeepv1.Run
 	add := func(view *nodekeepv1.Run) {
 		if !proto.Equal(a.known[view.GetId()], view) {
 			news = append(news, view)
+			a.known[view.GetId()] = view
 		}
-		known[view.GetId()] = view
 	}
+	there := map[string]bool{}
 	for _, item := range a.Changes.Activity() {
-		before := a.known[item.ID]
-		switch {
-		case item.Running == nil || item.Status == store.RunRunning:
+		there[item.ID] = true
+		if item.Running != nil && item.Status != store.RunRunning {
+			continue // It has its result, but still keeps others from the same thing.
+		}
+		if !item.Late || a.known[item.ID] != nil {
 			add(a.liveRun(item.Run, item.Running))
-		case before != nil: // It has its result, but still keeps others from the same thing.
-			known[item.ID] = before
 		}
 	}
-	// Runs of a playbook are not there any more once they have ended, and neither are the first ones
-	// if many have ended at once.
 	for id, before := range a.known {
-		if known[id] != nil || before.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_RUNNING {
-			continue
+		switch {
+		case there[id]:
+		case before.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_RUNNING:
+			return nil, errBehind
+		case before.GetCanRetry() && !a.Changes.CanRetry(id):
+			view := proto.CloneOf(before)
+			view.CanRetry = false
+			add(view)
 		}
-		run, err := a.Store.Run(ctx, id)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		news = append(news, a.liveRun(run, nil))
 	}
-	a.known = known
 	return news, nil
 }

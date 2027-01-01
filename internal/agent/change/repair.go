@@ -293,7 +293,7 @@ func (e *Engine) over(ctx context.Context, ids []string, by string) error {
 	var failed error
 	for _, id := range ids {
 		clean := func(ctx context.Context) error {
-			run, err := e.store.Run(ctx, id)
+			run, err := e.Run(ctx, id)
 			if errors.Is(err, store.ErrNotFound) {
 				return nil
 			}
