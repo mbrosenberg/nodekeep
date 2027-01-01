@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { api, Topic, useCall } from '../api'
 import { FileOrder } from '../gen/nodekeep/v1/file_pb'
 import { type At, toPath } from './file-path'
@@ -23,3 +24,14 @@ export const useFiles = (at: At | undefined, order: Order | undefined, search: s
     (signal) => api.listFiles({ folder: toPath(at ?? {}), order: FileOrder.NAME, ...(order && { order: orders[order].order, descending: orders[order].descending }), search, limit }, { signal }),
     { topics: [Topic.FILES, Topic.WORKLOADS], every: 60, enabled: at !== undefined, keep: true },
   )
+
+/** The node looks at all files in the folders to find out, so their sizes come later than the rest. */
+export const useFolderSizes = (at: At, names: string[]) =>
+  useQuery({
+    queryKey: ['folder-sizes', at.volume, at.folder, at.path, names],
+    queryFn: ({ signal }) => api.getFolderSizes({ folder: toPath(at), names }, { signal }),
+    enabled: names.length > 0,
+    staleTime: 60_000,
+    // The sizes that are known stay while somebody adds or removes one of the folders.
+    placeholderData: (before, query) => (query?.queryKey[1] === at.volume && query?.queryKey[2] === at.folder && query?.queryKey[3] === at.path ? before : undefined),
+  })

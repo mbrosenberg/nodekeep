@@ -9,13 +9,16 @@ import { Note } from '../ui/parts'
 import { type At, isSame } from './file-path'
 import { type Batch, doneOf, sizeOf, uploads, useUploads } from './uploads'
 
-/** The files that this page adds, also to other folders, and those that somebody has begun to add to this one. */
-export function UploadCards({ at, begun, again }: { at: At; begun: Upload[]; again: (upload: Upload) => void }) {
+/** Whether somebody has to do something before it goes on. */
+const isStuck = ({ state }: Batch) => state === 'asking' || state === 'stopped'
+
+/** What has to be decided about the files that this page adds, and those that somebody has begun to add to this folder. */
+export function StuckUploads({ at, begun, again }: { at: At; begun: Upload[]; again: (upload: Upload) => void }) {
   const batches = useUploads()
   const sent = new Set(batches.filter((batch) => isSame(batch.at, at)).flatMap(({ files }) => files.map(({ name }) => name)))
   return (
     <>
-      {batches.map((batch) => (
+      {batches.filter(isStuck).map((batch) => (
         <BatchCard key={batch.id} batch={batch} away={!isSame(batch.at, at)} />
       ))}
       {begun
@@ -25,6 +28,13 @@ export function UploadCards({ at, begun, again }: { at: At; begun: Upload[]; aga
         ))}
     </>
   )
+}
+
+/** The files that are on their way, also to other folders. Without any, there is what stands in their place. */
+export function LiveUploads({ at, children }: { at: At; children: ReactNode }) {
+  const live = useUploads().filter((batch) => !isStuck(batch))
+  if (live.length === 0) return children
+  return live.map((batch) => <BatchCard key={batch.id} batch={batch} away={!isSame(batch.at, at)} />)
 }
 
 interface CardProps {
