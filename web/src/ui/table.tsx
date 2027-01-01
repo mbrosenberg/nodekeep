@@ -45,6 +45,8 @@ export interface Group<T> {
   key: string
   title: string
   note?: ReactNode
+  /** What it says below the heads of some columns, by their titles. It takes the place of the note. */
+  facts?: Record<string, ReactNode>
   /** One without rows only has its title and its note. */
   rows: readonly T[]
   /** Whether somebody has to open it first. */
@@ -193,6 +195,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const kept = columns.reduce((sum, { width = 0, keep }) => sum + (keep ? width : 0), 0)
   const full = Math.min(space, shares)
   const shareOf = (width: number, keep?: boolean) => (keep ? width / full : (width / (shares - kept)) * (1 - kept / full))
+  const widthOf = ({ width = 0, keep }: Column<T> = { title: '', cell: () => null }) => shareOf(width, keep) * (space - (choice ? chooserWidth : 0))
   // What belongs to a row begins below its name.
   const before = columns.slice(0, Math.max(nameAt, 0))
   const isBelowName = space >= ranked[2] && before.length > 0 && shares > 0
@@ -322,7 +325,13 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
               }
               const title = (
                 <>
-                  <span className="font-semibold">{part.title}</span>
+                  <span className="font-semibold" style={part.facts && space >= wide ? { width: widthOf(columns[0]) - opener - 20 } : undefined}>{part.title}</span>
+                  {part.facts &&
+                    columns.slice(1).map((column) => (
+                      <span key={column.title} className="type-small text-bone-3 empty:@max-[640px]:hidden" style={space >= wide ? { width: widthOf(column) - 8 } : undefined}>
+                        {part.facts?.[column.title]}
+                      </span>
+                    ))}
                   {part.note !== undefined && <span className="type-small text-bone-3">{part.note}</span>}
                 </>
               )

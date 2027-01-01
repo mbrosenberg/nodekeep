@@ -55,7 +55,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addCounts(ctx, running.Store), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addCounts(ctx, running.Store), addRisk(ctx, running.Store), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -96,6 +96,23 @@ func addCounts(ctx context.Context, state *store.Store) error {
 		tally.Hours = append(tally.Hours, firewall.Hour{Start: start, Refused: attempts, Connections: map[string]uint64{"web": 20 + uint64(i*7%13), "dns": 90 + uint64(i*31%70), "ssh": uint64(i % 9 / 8)}}) //nolint:gosec // Small numbers.
 	}
 	return state.SaveFact(ctx, "firewall-tally", "@node", tally)
+}
+
+// addRisk has an example of the risk of the last weeks. It shows once somebody has scanned.
+func addRisk(ctx context.Context, state *store.Store) error {
+	now := time.Now()
+	day := func(ago int, risk, vulnerabilities int, others map[string]any) map[string]any {
+		maps.Copy(others, map[string]any{"at": now.AddDate(0, 0, -ago), "risk": risk, "vulnerabilities": vulnerabilities})
+		return others
+	}
+	return state.SaveFact(ctx, "days", "all", []map[string]any{
+		day(70, 34, 6, map[string]any{}),
+		day(45, 61, 9, map[string]any{"found": "CVE-2099-0701"}),
+		day(23, 55, 7, map[string]any{"patched": []string{"curl", "libxml2"}}),
+		day(14, 30, 6, map[string]any{"patched": []string{"openssl"}}),
+		day(8, 42, 7, map[string]any{"found": "CVE-2099-0201"}),
+		day(1, 42, 7, map[string]any{}),
+	})
 }
 
 // addFiles puts films on the disk of the system, which an app can read.

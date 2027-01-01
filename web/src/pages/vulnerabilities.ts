@@ -4,6 +4,9 @@ import { targetsOf } from './patches'
 /** All that the last scan has found. */
 export const useSecurity = (enabled = true) => useCall(['security'], (signal) => api.listVulnerabilities({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS], enabled })
 
+/** All that is known about one vulnerability. */
+export const useVulnerability = (id: string) => useCall(['vulnerability', id], (signal) => api.getVulnerability({ id }, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
+
 /** How much the last scan has found. */
 export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 

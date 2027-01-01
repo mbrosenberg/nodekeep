@@ -168,7 +168,7 @@ function vulnerabilitiesIn({ vulnerabilities, accepted }: ListVulnerabilitiesRes
   }
   return [
     ...[...packages].map(([name, ids]) => place({ title: name, kind: 'Package', detail: count(ids.size, 'CVE'), link: { to: '/security/cves', search: { text: name } } })),
-    ...[...ids].map(([id, packages]) => place({ title: id, kind: 'CVE', detail: [...packages].join(', ') || 'accepted', link: { to: '/security/cves/$id', params: { id } } })),
+    ...[...ids].map(([id, packages]) => place({ title: id, kind: 'CVE', detail: [...packages].join(', ') || 'accepted', link: { to: '/security/cves', search: packages.size > 0 ? { open: id } : { only: 'accepted', open: id } } })),
   ]
 }
 

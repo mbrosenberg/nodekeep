@@ -1,6 +1,6 @@
 import { Link, Navigate, useSearch } from '@tanstack/react-router'
 import { type ComponentProps, type ReactNode, useState } from 'react'
-import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
+import { type ListVulnerabilitiesResponse, type Patch, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
@@ -10,7 +10,7 @@ import { PatchButton, PlaceAction, ScanButton } from './patch-button'
 import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
 import { VersionNote } from './release-notes'
 import { nodeTarget } from './place-link'
-import { RiskBand, RiskMark } from './risk'
+import { RiskMark, RiskPlate } from './risk'
 import { type Package, packagesOf } from './security-groups'
 import { AcceptLink, CveLink } from './security-links'
 import { SeverityBar, SeverityLegend, SeverityMark } from './severity'
@@ -29,7 +29,7 @@ export function PlacePage() {
       title={target?.title ?? 'Security'}
       text={target?.image}
       path={path}
-      actions={target && <ScanButton target={target} />}
+      actions={target && <PlaceActions target={target} data={security.data} />}
     >
       {/* After an update, nothing runs with this image any more. */}
       <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Navigate to="/security" replace />)}</Load>
@@ -42,20 +42,41 @@ export function NodeSecurityPage() {
   const security = useSecurity()
   const target = security.data?.targets.find(({ id }) => id === nodeTarget)
   return (
-    <NodeFrame tab="Security" actions={<ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />}>
+    <NodeFrame tab="Security" actions={target ? <PlaceActions target={target} data={security.data} /> : <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />}>
       <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Start a scan to see what it has.</Empty>)}</Load>
     </NodeFrame>
+  )
+}
+
+/** The button that helps a place, if the page does not have to say what to think of before. */
+function mainAction(target: ScanTarget, patches: Patch[]) {
+  const { kind, patches: all } = stepFor(target, patches)
+  return kind === 'take over' || Boolean(all[0]?.harmless)
+}
+
+function PlaceActions({ target, data }: { target: ScanTarget; data?: ListVulnerabilitiesResponse }) {
+  const patches = data?.patches.filter((patch) => patch.target === target.id) ?? []
+  return (
+    <>
+      <ScanButton target={target} />
+      {mainAction(target, patches) && (
+        <span data-takes className="contents">
+          <PlaceAction target={target} patches={patches} />
+        </span>
+      )}
+    </>
   )
 }
 
 function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: ScanTarget }) {
   const patches = data.patches.filter((patch) => patch.target === target.id)
   const items = data.vulnerabilities.filter((item) => item.target === target.id)
+  const ids = new Set(items.map(({ id }) => id))
   const packages = packagesOf(items, indexOf(data).patches)
   const step = stepFor(target, patches)
   const { update } = target
   const [only, ...others] = step.patches
-  const button = step.kind === 'take over' || Boolean(only?.harmless)
+  const button = mainAction(target, patches)
   const [worst] = items
   const problem = target.problem && (
     <Note mark="look" title="It could not be scanned">
@@ -84,19 +105,26 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
   return (
     <>
       {problem}
-      <RiskBand
+      <RiskPlate
+        of={{ targets: [target], vulnerabilities: items, patches }}
         risk={target.risk}
         patched={target.patchedRisk}
-        why={
-          worst ? (
-            <>
+        facts={
+          worst
+            ? [
+                <>
+                  <strong className="text-bone-1 font-semibold">{ids.size}</strong> {ids.size === 1 ? 'CVE' : 'CVEs'} in {count(packages.length, 'package')}
+                </>,
+              ]
+            : ['No vulnerability is known.']
+        }
+        note={
+          worst && (
+            <span className="line-clamp-2">
               <CveLink id={worst.id} /> in {worst.package}: {reasonOf(worst, target)}
-            </>
-          ) : (
-            'No vulnerability.'
+            </span>
           )
         }
-        action={button && <PlaceAction target={target} patches={patches} />}
       />
       {newer}
       <Columns
@@ -188,7 +216,7 @@ function CveRow({ item }: { item: Vulnerability }) {
         {item.exploited ? <Status mark="wrong">Attacks are known</Status> : <span className="type-small text-bone-3">{likelihood(item) && `${likelihood(item)} in 30 days`}</span>}
       </span>
       <span className="flex shrink-0 justify-end md:w-20">
-        {!item.patchId && <AcceptLink id={item.id} />}
+        {!item.patchId && <AcceptLink ids={[item.id]} />}
       </span>
     </li>
   )

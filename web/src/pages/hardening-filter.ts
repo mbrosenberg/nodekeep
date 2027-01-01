@@ -1,18 +1,22 @@
 import { type HardeningRule, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { finds, searchText, wordsOf } from './security-filter'
 
+/** The rule that containers cannot harm the node. Its problems begin with the names of those that can. */
+export const containerRule = 'docker-power'
+
 /** Whether a rule waits for a fix or a decision. */
 export const isOpen = (rule: HardeningRule) => rule.state === HardeningState.OPEN
 
 const has = (state: HardeningState) => (rule: HardeningRule) => rule.state === state
 
-/** The rules that somebody can look at, by their state. The first one is there without a choice. */
+/** The rules that somebody can look at, by their state. Without a choice, those are there that are open. */
 export const stateFilters = [
+  { state: 'all', title: 'All', matches: () => true },
   { state: undefined, title: 'Open', matches: isOpen },
   { state: 'restart', title: 'After a restart', matches: has(HardeningState.RESTART) },
   { state: 'accepted', title: 'Accepted', matches: has(HardeningState.ACCEPTED) },
+  { state: 'holds', title: 'Holds', matches: has(HardeningState.FULFILLED) },
   { state: 'impossible', title: 'Not possible here', matches: has(HardeningState.IMPOSSIBLE) },
-  { state: 'all', title: 'All', matches: () => true },
 ] as const
 
 /** What the address says about the rules that the page shows. */
@@ -39,7 +43,10 @@ export const readHardeningFilter = ({ state, text, unfolded, closed }: Record<st
 })
 
 /** Whether somebody looks for some rules. Their groups begin unfolded, and the others are not there. */
-export const isSearch = ({ state, text }: HardeningFilter) => Boolean(text) || (state !== undefined && state !== 'all')
+export const isSearch = ({ text }: HardeningFilter) => Boolean(text)
+
+/** Whether the rules are in their groups. A list of one state is so short that each rule names its group. */
+export const isGrouped = ({ state }: HardeningFilter) => state === 'all'
 
 export const isUnfolded = (filter: HardeningFilter, group: string) => (isSearch(filter) ? !filter.closed?.includes(group) : (filter.unfolded?.includes(group) ?? false))
 
@@ -67,11 +74,19 @@ export function holding(rules: HardeningRule[]) {
   return { hold: possible.filter(has(HardeningState.FULFILLED)).length, of: possible.length }
 }
 
-/** What a fix of several rules does besides its changes, each once, with the titles of its rules. */
+/** What a fix of several rules does besides its changes, each once, with the groups of its rules. */
 export function effectsOf(rules: HardeningRule[]) {
-  const effects = new Map<string, string[]>()
-  for (const { title, effects: found } of rules) {
-    for (const effect of found) effects.set(effect, [...(effects.get(effect) ?? []), title])
+  const effects = new Map<string, Set<string>>()
+  for (const { group, effects: found } of rules) {
+    for (const effect of found) effects.set(effect, (effects.get(effect) ?? new Set()).add(group))
   }
-  return [...effects]
+  return [...effects].map(([effect, groups]) => ({ effect, groups: [...groups] }))
+}
+
+/** Returns what one line of a file is now and with the fix, or nothing if the fix changes more than that. */
+export function changeOf(lines: string[]) {
+  const [now, then, places] = ['-', '+', ''].map((sign) => lines.filter((line) => (sign === '' ? !/^[-+]/.test(line) : line.startsWith(sign))))
+  if (!now || !then || !places || now.length > 1 || then.length > 1 || places.length > 1) return
+  const [before, after] = [now[0]?.slice(1).trim(), then[0]?.slice(1).trim()]
+  return before || after ? { place: places[0], before, after } : undefined
 }

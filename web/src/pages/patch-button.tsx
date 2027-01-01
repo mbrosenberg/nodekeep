@@ -12,9 +12,9 @@ interface PatchButtonProps {
   explained?: boolean
 }
 
-/** Applies a patch. If it may be from somebody else, only the page that says why does that. */
+/** Applies a patch. If it may be from somebody else, only its open row does that, which says why. */
 export function PatchButton({ patch, then, explained }: PatchButtonProps) {
-  if (patch.doubt && !explained) return <ButtonLink word="Show" label={`Show ${patch.title}`} {...linkToPlace(patch.target)} />
+  if (patch.doubt && !explained) return <ButtonLink word="Show" label={`Show ${patch.title}`} to="/security/patches" search={{ open: patch.id }} />
   return <ChangeButton then={then} word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 

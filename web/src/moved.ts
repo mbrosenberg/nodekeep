@@ -43,6 +43,9 @@ export function newPlaceOf(pathname: string, search: Record<string, unknown>): P
   if (pathname === '/' && search.days !== undefined) return { to: '/nodes', search }
   // A secret opens in the list of all of them.
   if (pathname === '/secrets/edit') return { to: '/secrets', search: { open: `${textOf(search.path)}/${textOf(search.name)}` } }
+  // A vulnerability opens in the list of all of them, where somebody can accept it too.
+  const [, cve, accept] = /^\/security\/cves\/([^/]+)(\/accept)?\/?$/.exec(pathname) ?? []
+  if (cve && (accept || cve !== 'accept')) return accept ? { to: '/security/cves/accept', search: { ids: [decodeURIComponent(cve)] } } : { to: '/security/cves', search: { open: decodeURIComponent(cve) } }
   // A run is in the panel, over the history that has it too. Messages have such links.
   const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
   if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }
