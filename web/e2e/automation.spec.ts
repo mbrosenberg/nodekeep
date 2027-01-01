@@ -24,8 +24,8 @@ test('adds a job from a template in one form, runs it, changes it, and removes i
   await expect(section(page, 'When it runs')).toContainText('Every 12 hours. First')
   const saving = page.waitForRequest('**/PlanChange')
   await page.getByRole('button', { name: 'Save' }).click()
-  const { saveJob } = ((await saving).postDataJSON() as { change: { saveJob: { brings: { template: string } } } }).change
-  expect(saveJob.brings).toEqual({ template: 'restart-app' })
+  const { saveJob } = ((await saving).postDataJSON() as { change: { saveJob: { template: string } } }).change
+  expect(saveJob.template).toBe('restart-app')
   await receipt(page, 'Saved')
 
   const row = page.getByRole('row', { name: /^Restart Photos/ })
@@ -47,7 +47,9 @@ test('adds a job from a template in one form, runs it, changes it, and removes i
   const form = page.getByRole('form', { name: 'Change Restart Photos' })
   await form.getByRole('radio', { name: /^At a time/ }).check()
   await form.getByRole('combobox', { name: 'On' }).selectOption('Some days')
-  for (const day of ['Sun', 'Sat']) await form.getByRole('checkbox', { name: day }).setChecked(day === 'Sat')
+  // One day always stays.
+  await form.getByRole('checkbox', { name: 'Sat' }).check()
+  await form.getByRole('checkbox', { name: 'Sun' }).uncheck()
   await form.getByLabel('At', { exact: true }).fill('05:15')
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(section(page, 'When')).toContainText('Saturdays at 05:15')
