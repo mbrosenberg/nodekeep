@@ -1,11 +1,12 @@
 import { Link, useSearch } from '@tanstack/react-router'
+import type { ComponentProps } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
 import { ServiceState, ServiceVerdict } from '../gen/nodekeep/v1/node_pb'
 import { type ListVulnerabilitiesResponse, type ScanTarget, TargetKind } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
 import { count, listOf, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Ledger, type LedgerLine } from '../ui/ledger'
+import { Ledger, LedgerLine } from '../ui/ledger'
 import { Literals } from '../ui/literals'
 import { Empty, LongName, Section } from '../ui/parts'
 import { Strong } from '../ui/strip'
@@ -210,31 +211,33 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
+type Line = ComponentProps<typeof LedgerLine>
+
 /** What else protects the node. Each line is a fact of another page. */
 function OtherProtection({ data }: { data: ListVulnerabilitiesResponse }) {
   const hardening = useHardening().data
   const services = useServices().data?.services
-  const lines: (LedgerLine | false | undefined)[] = [hardening && hardeningLine(hardening.checkTime ? hardening.rules : undefined), services && servicesLine(services), hardening && isolationLine(hardening), signatureLine(data.targets), acceptedLine(data)]
+  const lines: (Line | false | undefined)[] = [hardening && hardeningLine(hardening.checkTime ? hardening.rules : undefined), services && servicesLine(services), hardening && isolationLine(hardening), signatureLine(data.targets), acceptedLine(data)]
   return (
     <Section title="Other protection">
-      <Ledger label="Other protection" lines={lines.filter((line) => line !== undefined && line !== false)} />
+      <Ledger label="Other protection">{lines.map((line) => line && <LedgerLine key={line.title} {...line} />)}</Ledger>
     </Section>
   )
 }
 
 type Services = NonNullable<ReturnType<typeof useServices>['data']>['services']
 
-function hardeningLine(rules?: HardeningRule[]): LedgerLine {
+function hardeningLine(rules?: HardeningRule[]): Line {
   const line = { title: 'Hardening', link: { to: '/security/hardening' } } as const
-  if (!rules) return { ...line, mark: 'better', text: 'Nobody has compared the node with the rules yet.', action: <ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} /> }
+  if (!rules) return { ...line, mark: 'better', children: 'Nobody has compared the node with the rules yet.', action: <ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} /> }
   const { hold, of } = holding(rules)
   const open = rules.filter(isOpen).length
   const fixable = rules.filter(canFix).length
-  if (open === 0) return { ...line, mark: 'good', text: hold === of ? `All ${of} rules hold.` : `${hold} of ${of} rules hold, and none is open.` }
+  if (open === 0) return { ...line, mark: 'good', children: hold === of ? `All ${of} rules hold.` : `${hold} of ${of} rules hold, and none is open.` }
   return {
     ...line,
     mark: 'better',
-    text: (
+    children: (
       <>
         {hold} of {of} rules hold. <Strong>{open}</Strong> {open === 1 ? 'is' : 'are'} open{fixable > 0 && `, and Nodekeep can fix ${open === 1 ? 'it' : `${fixable === open ? 'all' : fixable} of them`}`}.
       </>
@@ -243,48 +246,48 @@ function hardeningLine(rules?: HardeningRule[]): LedgerLine {
   }
 }
 
-function servicesLine(services: Services): LedgerLine {
+function servicesLine(services: Services): Line {
   const line = { title: 'Services', link: { to: '/nodes/services' } } as const
   const names = services.filter(({ state, verdict }) => state === ServiceState.RUNNING && verdict === ServiceVerdict.NOT_NEEDED).map(({ name }) => `\`${name}\``)
-  if (names.length === 0) return { ...line, mark: 'good', text: 'No service runs that nobody needs.' }
+  if (names.length === 0) return { ...line, mark: 'good', children: 'No service runs that nobody needs.' }
   return {
     ...line,
     mark: 'better',
-    text: <Literals>{`${someOf(names)} ${names.length === 1 ? 'runs, and nothing here needs it' : 'run, and nothing here needs them'}.`}</Literals>,
+    children: <Literals>{`${someOf(names)} ${names.length === 1 ? 'runs, and nothing here needs it' : 'run, and nothing here needs them'}.`}</Literals>,
     action: <ButtonLink word="Show" label="Show the services" to="/nodes/services" />,
   }
 }
 
 /** Says which containers could harm the node, as they are now. The rule about them is where somebody sees what to do. */
-function isolationLine({ containers, rules }: ListHardeningResponse): LedgerLine | undefined {
+function isolationLine({ containers, rules }: ListHardeningResponse): Line | undefined {
   if (containers.length === 0) return
   const line = { title: 'Isolation', link: { to: '/apps' } } as const
   const names = containers.filter(({ powers }) => powers.length > 0).map(({ name }) => name)
-  if (names.length === 0) return { ...line, mark: 'good', text: containers.length === 1 ? 'The only container next to the platform is shut off from the node.' : `All ${containers.length} containers next to the platform are shut off from the node.` }
+  if (names.length === 0) return { ...line, mark: 'good', children: containers.length === 1 ? 'The only container next to the platform is shut off from the node.' : `All ${containers.length} containers next to the platform are shut off from the node.` }
   const rule = rules.find(({ id }) => id === containerRule)
   const isAccepted = rule?.state === HardeningState.ACCEPTED
   return {
     ...line,
     mark: isAccepted ? 'off' : 'better',
-    text: `${listOf(names)} ${names.length === 1 ? 'has' : 'have'} more rights on the node than an app needs.`,
+    children: `${listOf(names)} ${names.length === 1 ? 'has' : 'have'} more rights on the node than an app needs.`,
     action: rule && <ButtonLink word="Show" label="Show the rule for containers" to="/security/hardening" search={{ state: isAccepted ? 'all' : undefined, open: rule.id }} />,
   }
 }
 
-function signatureLine(targets: ScanTarget[]): LedgerLine | undefined {
+function signatureLine(targets: ScanTarget[]): Line | undefined {
   const images = targets.filter(({ kind }) => kind !== TargetKind.NODE)
   const unsigned = images.filter(({ signers }) => signers.length === 0)
   if (images.length === 0) return
   const line = { title: 'Signatures', link: { to: '/storage/images' } } as const
-  if (unsigned.length === 0) return { ...line, mark: 'good', text: images.length === 1 ? 'The only image is signed by its maker.' : `All ${images.length} images are signed by their makers.` }
-  return { ...line, mark: 'none', text: `${images.length - unsigned.length} of ${images.length} images are signed by their makers. For the others, nobody can check who has made them.` }
+  if (unsigned.length === 0) return { ...line, mark: 'good', children: images.length === 1 ? 'The only image is signed by its maker.' : `All ${images.length} images are signed by their makers.` }
+  return { ...line, mark: 'none', children: `${images.length - unsigned.length} of ${images.length} images are signed by their makers. For the others, nobody can check who has made them.` }
 }
 
-function acceptedLine({ accepted }: ListVulnerabilitiesResponse): LedgerLine {
+function acceptedLine({ accepted }: ListVulnerabilitiesResponse): Line {
   const line = { title: 'Accepted', link: { to: '/security/cves', search: { only: 'accepted' } } } as const
-  if (accepted.length === 0) return { ...line, mark: 'none', text: 'No CVE is accepted.' }
+  if (accepted.length === 0) return { ...line, mark: 'none', children: 'No CVE is accepted.' }
   const { count: number, text } = acceptedText(accepted)
-  return { ...line, mark: 'off', text: `${count(number, 'CVE')} ${text}`, action: <ButtonLink word="Show" label="Show the accepted CVEs" to="/security/cves" search={{ only: 'accepted' }} /> }
+  return { ...line, mark: 'off', children: `${count(number, 'CVE')} ${text}`, action: <ButtonLink word="Show" label="Show the accepted CVEs" to="/security/cves" search={{ only: 'accepted' }} /> }
 }
 
 const spans = [
