@@ -37,6 +37,9 @@ type life struct {
 	killed chan struct{}
 	// programs are those that run.
 	programs sync.WaitGroup
+	// loops are what the agent does again and again until end.
+	loops sync.WaitGroup
+	end   context.CancelFunc
 
 	// watching lets watch learn about one call after the other.
 	watching sync.Mutex
@@ -99,6 +102,21 @@ func (l *life) dead() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// finish ends the loops and waits for them. Otherwise, a query of them could still write files of
+// the database after its end. After a kill, they never return, so that nobody waits for them.
+func (l *life) finish() {
+	l.end()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		l.loops.Wait()
+	}()
+	select {
+	case <-done:
+	case <-l.killed:
 	}
 }
 

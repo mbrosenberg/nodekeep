@@ -63,6 +63,29 @@ message Playbook {
   int32 task_count = 9;
   // Those that a job or a run can give another value.
   repeated PlaybookVariable variables = 10;
+  // Secrets that it names, such as "apps/shop/TOKEN".
+  repeated string secrets = 11;
+  // Whether it also works out the name of a secret while it runs. A copy of a file from GitHub
+  // does not get such a secret.
+  bool computes_secrets = 12;
+  // Absent if the playbook was written here.
+  PlaybookOrigin origin = 13;
+}
+
+// PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.
+message PlaybookOrigin {
+  // Page of the file on GitHub.
+  string url = 1;
+  // Last change of the file before the copy was made. Both are empty if somebody has changed the
+  // copy here, or if it is from an older version of Nodekeep.
+  string commit = 2;
+  google.protobuf.Timestamp commit_time = 3;
+  // When Nodekeep has last compared the copy with the file. Absent if it never could.
+  google.protobuf.Timestamp look_time = 4;
+  // When the file has changed since. Absent if there is nothing newer.
+  google.protobuf.Timestamp newer_time = 5;
+  // Why Nodekeep does not know whether there is something newer. Empty if it does.
+  string problem = 6;
 }
 
 message PlaybookCheck {
@@ -84,6 +107,36 @@ message GetPlaybookResponse {
   string content = 2;
   // All of its versions, the newest first.
   repeated PlaybookVersion versions = 3;
+  // What it does, in this order.
+  repeated PlaybookTask tasks = 4;
+  // Absent if there is nothing newer on GitHub, or for an older version.
+  NewerPlaybook newer = 5;
+}
+
+// NewerPlaybook is a file on GitHub that has changed since Nodekeep has copied it.
+message NewerPlaybook {
+  // UpdatePlaybook needs it.
+  string commit = 1;
+  google.protobuf.Timestamp commit_time = 2;
+  // The lines that differ, and three around each of them. Where numbers are missing, the lines are
+  // the same.
+  repeated ComparedLine lines = 3;
+  // How many of them differ.
+  int32 change_count = 4;
+  // Secrets that it reads and the copy does not. UpdatePlaybook needs them.
+  repeated string new_secrets = 5;
+  // Why it cannot run here. Empty if it can.
+  string problem = 6;
+  repeated string warnings = 7;
+}
+
+// ComparedLine is a line of two texts.
+message ComparedLine {
+  // Its number in the older text. Zero if only the newer one has it.
+  int32 before = 1;
+  // Its number in the newer text. Zero if only the older one has it.
+  int32 after = 2;
+  string text = 3;
 }
 
 message PlaybookVersion {
@@ -108,15 +161,73 @@ message ReadPlaybookResponse {
   string problem = 5;
   // What the user should look at.
   repeated string warnings = 6;
+  // Last change of the file on GitHub. SavePlaybook needs the commit.
+  string commit = 7;
+  google.protobuf.Timestamp commit_time = 8;
+  // Page of the file on GitHub. Empty for a text.
+  string url = 9;
+  // As in Playbook.
+  repeated string secrets = 10;
+  bool computes_secrets = 11;
 }
 
 message PlaybookTask {
   string title = 1;
   // Such as "nodekeep.core.app".
   string module = 2;
+  TaskEffect effect = 3;
+  // How long it waits at most for something. Zero if it does not, or if the text does not say it.
+  int32 wait_seconds = 4;
+}
+
+// TaskEffect says what happens to the work of a task if a later one fails.
+enum TaskEffect {
+  // It changes nothing that has to go back.
+  TASK_EFFECT_UNSPECIFIED = 0;
+  // Nodekeep takes it back.
+  TASK_EFFECT_GOES_BACK = 1;
+  // It cannot be taken back.
+  TASK_EFFECT_STAYS = 2;
 }
 
 message PlaybookVariable {
   string name = 1;
   string value = 2;
+}
+
+message ListRepositoryBranchesRequest {
+  // Repository on GitHub, by name or address. A public one needs no token.
+  string repository = 1;
+}
+
+message ListRepositoryBranchesResponse {
+  // Name of the repository, such as "example/ops".
+  string repository = 1;
+  // At most 100. The main one is first.
+  repeated string branches = 2;
+  // Whether there are more.
+  bool more = 3;
+}
+
+message ListRepositoryPlaybooksRequest {
+  // Without a branch, it is the main one.
+  AppSource source = 1;
+}
+
+message ListRepositoryPlaybooksResponse {
+  AppSource source = 1;
+  // By path.
+  repeated RepositoryPlaybook playbooks = 2;
+  // Why there can be others too, in a sentence. Empty if these are all.
+  string incomplete = 3;
+}
+
+// RepositoryPlaybook is a file in a repository that is a list of plays.
+message RepositoryPlaybook {
+  string path = 1;
+  // The name of its first play. It can be empty.
+  string title = 2;
+  int32 task_count = 3;
+  // Why it cannot run here. Empty if it can.
+  string problem = 4;
 }

@@ -550,9 +550,6 @@ func (s *service) tryDomainStep(user store.User, after platform.Settings, finish
 func (s *service) publicRecordSteps(before, after platform.Settings, token *replacedToken) []change.Step {
 	moves := before.Domain != after.Domain
 	old, names := before.PublicNames(), after.PublicNames()
-	without := func(all, others []string) []string {
-		return slices.DeleteFunc(slices.Clone(all), func(name string) bool { return slices.Contains(others, name) })
-	}
 	remove := func(ctx context.Context, run *change.Run, settings platform.Settings, names []string, token string) {
 		if err := s.Platform.RemovePublicRecords(ctx, settings, names, token); err != nil {
 			run.Warn("Nodekeep cannot remove what leads " + strings.Join(names, " and ") + " to your router. You can do it at Cloudflare: " + err.Error())

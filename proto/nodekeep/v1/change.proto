@@ -138,6 +138,7 @@ message Change {
     RestoreService restore_service = 105;
     RestoreKept restore_kept = 106;
     RemoveKept remove_kept = 107;
+    UpdatePlaybook update_playbook = 108;
   }
 }
 

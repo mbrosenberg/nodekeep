@@ -168,6 +168,8 @@ test('leads to the page above on a phone', async ({ page }) => {
   await signIn(page, '/containers/photos-web')
   await page.getByRole('link', { name: 'Back to Photos' }).click()
   await expect(page).toHaveURL('/apps/photos')
+  // Until the page is there, another link stands in for its own.
+  await expect(page.getByRole('heading', { level: 1, name: 'Photos' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to Apps' }).click()
   await expect(page).toHaveURL('/apps')
   await page.getByRole('link', { name: 'Back to Overview' }).click()

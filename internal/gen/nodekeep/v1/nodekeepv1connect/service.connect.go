@@ -174,6 +174,12 @@ const (
 	// NodekeepServiceReadPlaybookProcedure is the fully-qualified name of the NodekeepService's
 	// ReadPlaybook RPC.
 	NodekeepServiceReadPlaybookProcedure = "/nodekeep.v1.NodekeepService/ReadPlaybook"
+	// NodekeepServiceListRepositoryBranchesProcedure is the fully-qualified name of the
+	// NodekeepService's ListRepositoryBranches RPC.
+	NodekeepServiceListRepositoryBranchesProcedure = "/nodekeep.v1.NodekeepService/ListRepositoryBranches"
+	// NodekeepServiceListRepositoryPlaybooksProcedure is the fully-qualified name of the
+	// NodekeepService's ListRepositoryPlaybooks RPC.
+	NodekeepServiceListRepositoryPlaybooksProcedure = "/nodekeep.v1.NodekeepService/ListRepositoryPlaybooks"
 	// NodekeepServiceGetMessagesProcedure is the fully-qualified name of the NodekeepService's
 	// GetMessages RPC.
 	NodekeepServiceGetMessagesProcedure = "/nodekeep.v1.NodekeepService/GetMessages"
@@ -368,6 +374,10 @@ type NodekeepServiceClient interface {
 	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
 	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
+	// ListRepositoryBranches returns the branches of a repository on GitHub.
+	ListRepositoryBranches(context.Context, *connect.Request[v1.ListRepositoryBranchesRequest]) (*connect.Response[v1.ListRepositoryBranchesResponse], error)
+	// ListRepositoryPlaybooks finds the playbooks in a repository on GitHub.
+	ListRepositoryPlaybooks(context.Context, *connect.Request[v1.ListRepositoryPlaybooksRequest]) (*connect.Response[v1.ListRepositoryPlaybooksResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
 	// GetEmail returns the mail server, and the apps that send with it.
@@ -759,6 +769,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
 			connect.WithClientOptions(opts...),
 		),
+		listRepositoryBranches: connect.NewClient[v1.ListRepositoryBranchesRequest, v1.ListRepositoryBranchesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListRepositoryBranchesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositoryBranches")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listRepositoryPlaybooks: connect.NewClient[v1.ListRepositoryPlaybooksRequest, v1.ListRepositoryPlaybooksResponse](
+			httpClient,
+			baseURL+NodekeepServiceListRepositoryPlaybooksProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositoryPlaybooks")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getMessages: connect.NewClient[v1.GetMessagesRequest, v1.GetMessagesResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetMessagesProcedure,
@@ -973,83 +997,85 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // nodekeepServiceClient implements NodekeepServiceClient.
 type nodekeepServiceClient struct {
-	getSession          *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
-	getHealth           *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
-	listWorkloads       *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
-	getContainer        *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
-	listSamples         *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
-	streamLogs          *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
-	getApp              *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
-	getDatabaseUpgrade  *connect.Client[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse]
-	listAppVersions     *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
-	listImageTags       *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
-	listRepositories    *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
-	listAppTemplates    *connect.Client[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse]
-	draftApp            *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
-	checkCompose        *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
-	listSecrets         *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
-	getSecret           *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
-	getSecretAccess     *connect.Client[v1.GetSecretAccessRequest, v1.GetSecretAccessResponse]
-	listSecretReads     *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
-	getVault            *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
-	listImages          *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
-	listVolumes         *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
-	getVolumeSizes      *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
-	listFilePlaces      *connect.Client[v1.ListFilePlacesRequest, v1.ListFilePlacesResponse]
-	listFiles           *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
-	prepareDownload     *connect.Client[v1.PrepareDownloadRequest, v1.PrepareDownloadResponse]
-	findFiles           *connect.Client[v1.FindFilesRequest, v1.FindFilesResponse]
-	startUpload         *connect.Client[v1.StartUploadRequest, v1.StartUploadResponse]
-	writeUpload         *connect.Client[v1.WriteUploadRequest, v1.WriteUploadResponse]
-	finishUpload        *connect.Client[v1.FinishUploadRequest, v1.FinishUploadResponse]
-	cancelUpload        *connect.Client[v1.CancelUploadRequest, v1.CancelUploadResponse]
-	getNode             *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
-	listServices        *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
-	getStorage          *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
-	listKept            *connect.Client[v1.ListKeptRequest, v1.ListKeptResponse]
-	getAppSizes         *connect.Client[v1.GetAppSizesRequest, v1.GetAppSizesResponse]
-	getMoveOptions      *connect.Client[v1.GetMoveOptionsRequest, v1.GetMoveOptionsResponse]
-	getMoveSizes        *connect.Client[v1.GetMoveSizesRequest, v1.GetMoveSizesResponse]
-	getBackups          *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
-	getBackupOptions    *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
-	getBackupParts      *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
-	listBackupFiles     *connect.Client[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse]
-	downloadBackup      *connect.Client[v1.DownloadBackupRequest, v1.DownloadBackupResponse]
-	listJobs            *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
-	listPlaybooks       *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
-	getPlaybook         *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
-	readPlaybook        *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
-	getMessages         *connect.Client[v1.GetMessagesRequest, v1.GetMessagesResponse]
-	getEmail            *connect.Client[v1.GetEmailRequest, v1.GetEmailResponse]
-	listEmails          *connect.Client[v1.ListEmailsRequest, v1.ListEmailsResponse]
-	getRelease          *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
-	exportSettings      *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
-	listHistory         *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	getSecuritySummary  *connect.Client[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse]
-	listVulnerabilities *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
-	getVulnerability    *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
-	listHardening       *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
-	getNetwork          *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
-	getFirewall         *connect.Client[v1.GetFirewallRequest, v1.GetFirewallResponse]
-	getOutgoing         *connect.Client[v1.GetOutgoingRequest, v1.GetOutgoingResponse]
-	getVpn              *connect.Client[v1.GetVpnRequest, v1.GetVpnResponse]
-	lookUpName          *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
-	testRoute           *connect.Client[v1.TestRouteRequest, v1.TestRouteResponse]
-	listPeople          *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
-	listGroups          *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
-	listMyApps          *connect.Client[v1.ListMyAppsRequest, v1.ListMyAppsResponse]
-	planChange          *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
-	applyPlan           *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
-	findRelease         *connect.Client[v1.FindReleaseRequest, v1.FindReleaseResponse]
-	cancelRun           *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	keepRun             *connect.Client[v1.KeepRunRequest, v1.KeepRunResponse]
-	streamRun           *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
-	getRunResult        *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
-	streamTerminal      *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
-	writeTerminal       *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
-	getNodeTerminal     *connect.Client[v1.GetNodeTerminalRequest, v1.GetNodeTerminalResponse]
-	streamRecording     *connect.Client[v1.StreamRecordingRequest, v1.StreamRecordingResponse]
-	watchEvents         *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
+	getSession              *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	getHealth               *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
+	listWorkloads           *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
+	getContainer            *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
+	listSamples             *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
+	streamLogs              *connect.Client[v1.StreamLogsRequest, v1.StreamLogsResponse]
+	getApp                  *connect.Client[v1.GetAppRequest, v1.GetAppResponse]
+	getDatabaseUpgrade      *connect.Client[v1.GetDatabaseUpgradeRequest, v1.GetDatabaseUpgradeResponse]
+	listAppVersions         *connect.Client[v1.ListAppVersionsRequest, v1.ListAppVersionsResponse]
+	listImageTags           *connect.Client[v1.ListImageTagsRequest, v1.ListImageTagsResponse]
+	listRepositories        *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	listAppTemplates        *connect.Client[v1.ListAppTemplatesRequest, v1.ListAppTemplatesResponse]
+	draftApp                *connect.Client[v1.DraftAppRequest, v1.DraftAppResponse]
+	checkCompose            *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
+	listSecrets             *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
+	getSecret               *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
+	getSecretAccess         *connect.Client[v1.GetSecretAccessRequest, v1.GetSecretAccessResponse]
+	listSecretReads         *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
+	getVault                *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
+	listImages              *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
+	listVolumes             *connect.Client[v1.ListVolumesRequest, v1.ListVolumesResponse]
+	getVolumeSizes          *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
+	listFilePlaces          *connect.Client[v1.ListFilePlacesRequest, v1.ListFilePlacesResponse]
+	listFiles               *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
+	prepareDownload         *connect.Client[v1.PrepareDownloadRequest, v1.PrepareDownloadResponse]
+	findFiles               *connect.Client[v1.FindFilesRequest, v1.FindFilesResponse]
+	startUpload             *connect.Client[v1.StartUploadRequest, v1.StartUploadResponse]
+	writeUpload             *connect.Client[v1.WriteUploadRequest, v1.WriteUploadResponse]
+	finishUpload            *connect.Client[v1.FinishUploadRequest, v1.FinishUploadResponse]
+	cancelUpload            *connect.Client[v1.CancelUploadRequest, v1.CancelUploadResponse]
+	getNode                 *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
+	listServices            *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
+	getStorage              *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	listKept                *connect.Client[v1.ListKeptRequest, v1.ListKeptResponse]
+	getAppSizes             *connect.Client[v1.GetAppSizesRequest, v1.GetAppSizesResponse]
+	getMoveOptions          *connect.Client[v1.GetMoveOptionsRequest, v1.GetMoveOptionsResponse]
+	getMoveSizes            *connect.Client[v1.GetMoveSizesRequest, v1.GetMoveSizesResponse]
+	getBackups              *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
+	getBackupOptions        *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
+	getBackupParts          *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
+	listBackupFiles         *connect.Client[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse]
+	downloadBackup          *connect.Client[v1.DownloadBackupRequest, v1.DownloadBackupResponse]
+	listJobs                *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
+	listPlaybooks           *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
+	getPlaybook             *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
+	readPlaybook            *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
+	listRepositoryBranches  *connect.Client[v1.ListRepositoryBranchesRequest, v1.ListRepositoryBranchesResponse]
+	listRepositoryPlaybooks *connect.Client[v1.ListRepositoryPlaybooksRequest, v1.ListRepositoryPlaybooksResponse]
+	getMessages             *connect.Client[v1.GetMessagesRequest, v1.GetMessagesResponse]
+	getEmail                *connect.Client[v1.GetEmailRequest, v1.GetEmailResponse]
+	listEmails              *connect.Client[v1.ListEmailsRequest, v1.ListEmailsResponse]
+	getRelease              *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
+	exportSettings          *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
+	listHistory             *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getSecuritySummary      *connect.Client[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse]
+	listVulnerabilities     *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
+	getVulnerability        *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
+	listHardening           *connect.Client[v1.ListHardeningRequest, v1.ListHardeningResponse]
+	getNetwork              *connect.Client[v1.GetNetworkRequest, v1.GetNetworkResponse]
+	getFirewall             *connect.Client[v1.GetFirewallRequest, v1.GetFirewallResponse]
+	getOutgoing             *connect.Client[v1.GetOutgoingRequest, v1.GetOutgoingResponse]
+	getVpn                  *connect.Client[v1.GetVpnRequest, v1.GetVpnResponse]
+	lookUpName              *connect.Client[v1.LookUpNameRequest, v1.LookUpNameResponse]
+	testRoute               *connect.Client[v1.TestRouteRequest, v1.TestRouteResponse]
+	listPeople              *connect.Client[v1.ListPeopleRequest, v1.ListPeopleResponse]
+	listGroups              *connect.Client[v1.ListGroupsRequest, v1.ListGroupsResponse]
+	listMyApps              *connect.Client[v1.ListMyAppsRequest, v1.ListMyAppsResponse]
+	planChange              *connect.Client[v1.PlanChangeRequest, v1.PlanChangeResponse]
+	applyPlan               *connect.Client[v1.ApplyPlanRequest, v1.ApplyPlanResponse]
+	findRelease             *connect.Client[v1.FindReleaseRequest, v1.FindReleaseResponse]
+	cancelRun               *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	keepRun                 *connect.Client[v1.KeepRunRequest, v1.KeepRunResponse]
+	streamRun               *connect.Client[v1.StreamRunRequest, v1.StreamRunResponse]
+	getRunResult            *connect.Client[v1.GetRunResultRequest, v1.GetRunResultResponse]
+	streamTerminal          *connect.Client[v1.StreamTerminalRequest, v1.StreamTerminalResponse]
+	writeTerminal           *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
+	getNodeTerminal         *connect.Client[v1.GetNodeTerminalRequest, v1.GetNodeTerminalResponse]
+	streamRecording         *connect.Client[v1.StreamRecordingRequest, v1.StreamRecordingResponse]
+	watchEvents             *connect.Client[v1.WatchEventsRequest, v1.WatchEventsResponse]
 }
 
 // GetSession calls nodekeep.v1.NodekeepService.GetSession.
@@ -1280,6 +1306,16 @@ func (c *nodekeepServiceClient) GetPlaybook(ctx context.Context, req *connect.Re
 // ReadPlaybook calls nodekeep.v1.NodekeepService.ReadPlaybook.
 func (c *nodekeepServiceClient) ReadPlaybook(ctx context.Context, req *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error) {
 	return c.readPlaybook.CallUnary(ctx, req)
+}
+
+// ListRepositoryBranches calls nodekeep.v1.NodekeepService.ListRepositoryBranches.
+func (c *nodekeepServiceClient) ListRepositoryBranches(ctx context.Context, req *connect.Request[v1.ListRepositoryBranchesRequest]) (*connect.Response[v1.ListRepositoryBranchesResponse], error) {
+	return c.listRepositoryBranches.CallUnary(ctx, req)
+}
+
+// ListRepositoryPlaybooks calls nodekeep.v1.NodekeepService.ListRepositoryPlaybooks.
+func (c *nodekeepServiceClient) ListRepositoryPlaybooks(ctx context.Context, req *connect.Request[v1.ListRepositoryPlaybooksRequest]) (*connect.Response[v1.ListRepositoryPlaybooksResponse], error) {
+	return c.listRepositoryPlaybooks.CallUnary(ctx, req)
 }
 
 // GetMessages calls nodekeep.v1.NodekeepService.GetMessages.
@@ -1532,6 +1568,10 @@ type NodekeepServiceHandler interface {
 	GetPlaybook(context.Context, *connect.Request[v1.GetPlaybookRequest]) (*connect.Response[v1.GetPlaybookResponse], error)
 	// ReadPlaybook says what a text does as a playbook, and what is wrong with it.
 	ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error)
+	// ListRepositoryBranches returns the branches of a repository on GitHub.
+	ListRepositoryBranches(context.Context, *connect.Request[v1.ListRepositoryBranchesRequest]) (*connect.Response[v1.ListRepositoryBranchesResponse], error)
+	// ListRepositoryPlaybooks finds the playbooks in a repository on GitHub.
+	ListRepositoryPlaybooks(context.Context, *connect.Request[v1.ListRepositoryPlaybooksRequest]) (*connect.Response[v1.ListRepositoryPlaybooksResponse], error)
 	// GetMessages returns where messages go, and about what.
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
 	// GetEmail returns the mail server, and the apps that send with it.
@@ -1919,6 +1959,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithSchema(nodekeepServiceMethods.ByName("ReadPlaybook")),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceListRepositoryBranchesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListRepositoryBranchesProcedure,
+		svc.ListRepositoryBranches,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositoryBranches")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListRepositoryPlaybooksHandler := connect.NewUnaryHandler(
+		NodekeepServiceListRepositoryPlaybooksProcedure,
+		svc.ListRepositoryPlaybooks,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListRepositoryPlaybooks")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceGetMessagesHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetMessagesProcedure,
 		svc.GetMessages,
@@ -2222,6 +2276,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetPlaybookHandler.ServeHTTP(w, r)
 		case NodekeepServiceReadPlaybookProcedure:
 			nodekeepServiceReadPlaybookHandler.ServeHTTP(w, r)
+		case NodekeepServiceListRepositoryBranchesProcedure:
+			nodekeepServiceListRepositoryBranchesHandler.ServeHTTP(w, r)
+		case NodekeepServiceListRepositoryPlaybooksProcedure:
+			nodekeepServiceListRepositoryPlaybooksHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetMessagesProcedure:
 			nodekeepServiceGetMessagesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetEmailProcedure:
@@ -2475,6 +2533,14 @@ func (UnimplementedNodekeepServiceHandler) GetPlaybook(context.Context, *connect
 
 func (UnimplementedNodekeepServiceHandler) ReadPlaybook(context.Context, *connect.Request[v1.ReadPlaybookRequest]) (*connect.Response[v1.ReadPlaybookResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ReadPlaybook is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListRepositoryBranches(context.Context, *connect.Request[v1.ListRepositoryBranchesRequest]) (*connect.Response[v1.ListRepositoryBranchesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListRepositoryBranches is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListRepositoryPlaybooks(context.Context, *connect.Request[v1.ListRepositoryPlaybooksRequest]) (*connect.Response[v1.ListRepositoryPlaybooksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListRepositoryPlaybooks is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error) {

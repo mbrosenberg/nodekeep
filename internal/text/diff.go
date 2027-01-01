@@ -14,6 +14,53 @@ func Diff(before, after string) []string { return diff(lines(before), lines(afte
 // Same reports whether two texts have the same lines for Diff, which takes far less time.
 func Same(a, b string) bool { return slices.Equal(lines(a), lines(b)) }
 
+// Line is a line of two texts, with its number in each. A number is zero if that text does not have
+// the line.
+type Line struct {
+	Before, After int
+	Text          string
+}
+
+// Compare returns the lines that differ between two texts, and as many around them as context says.
+// changed is how many of them differ. An end of a line in another style is no difference.
+func Compare(before, after string, context int) (list []Line, changed int) {
+	all, until := align(split(before), split(after)), 0
+	for i, line := range all {
+		if line.same() {
+			continue
+		}
+		changed++
+		end := max(until, min(i+context+1, len(all)))
+		list = append(list, all[max(until, i-context):end]...)
+		until = end
+	}
+	return list, changed
+}
+
+func (l Line) same() bool { return l.Before > 0 && l.After > 0 }
+
+// align returns the lines of two texts in one list, where those that are the same are there once.
+func align(a, b []string) []Line {
+	var list []Line
+	next := 0
+	add := func(until int) {
+		for ; next < until; next++ {
+			list = append(list, Line{0, next + 1, b[next]})
+		}
+	}
+	for i, match := range matches(a, b) {
+		if match < 0 {
+			list = append(list, Line{i + 1, 0, a[i]})
+			continue
+		}
+		add(match)
+		next++
+		list = append(list, Line{i + 1, next, a[i]})
+	}
+	add(len(b))
+	return list
+}
+
 // Distance returns how many lines differ between two texts, together with those that Diff
 // leaves out because they only look different.
 func Distance(before, after string) int {
@@ -28,21 +75,15 @@ func split(text string) []string {
 
 func diff(a, b []string) []string {
 	var result []string
-	j := 0
-	add := func(until int) {
-		for ; j < until; j++ {
-			result = append(result, "+"+b[j])
+	for _, line := range align(a, b) {
+		switch {
+		case line.same():
+		case line.Before > 0:
+			result = append(result, "-"+line.Text)
+		default:
+			result = append(result, "+"+line.Text)
 		}
 	}
-	for i, match := range matches(a, b) {
-		if match < 0 {
-			result = append(result, "-"+a[i])
-			continue
-		}
-		add(match)
-		j++
-	}
-	add(len(b))
 	return result
 }
 
@@ -82,7 +123,8 @@ func Merge(before, after, own string) (merged string, conflicts []string) {
 }
 
 // matches returns for each line of a which one of b is the same in the longest common part of
-// both, or -1.
+// both, or -1. If too much differs, all lines between the first and the last one that does count as
+// different.
 func matches(a, b []string) []int {
 	result := make([]int, len(a))
 	for i := range result {
@@ -95,6 +137,9 @@ func matches(a, b []string) []int {
 	}
 	for ; enda > start && endb > start && a[enda-1] == b[endb-1]; enda, endb = enda-1, endb-1 {
 		result[enda-1] = endb - 1
+	}
+	if (enda-start)*(endb-start) > maxDiffLines*maxDiffLines {
+		return result
 	}
 	// common[i][j] is the length of the longest common part of what follows after i and j.
 	common := make([][]int, enda-start+1)

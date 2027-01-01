@@ -16,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -376,7 +377,14 @@ func TestEmailLimit(t *testing.T) {
 			t.Fatalf("the phone has %q", got)
 		}
 	}
-	// The count and what the user knows are there after a restart too.
+	// The count and what the user knows are there after a restart too. The agent notes what it has
+	// told only after the message has left.
+	b.eventually("the message is noted", func() bool {
+		told, err := store.OptionalFact[struct {
+			Security struct{ Limited map[string]time.Time }
+		}](t.Context(), s.Store, "told", "@node")
+		return err == nil && len(told.Security.Limited) == 1
+	})
 	s.restart(t)
 	b.eventually("the relay is back", func() bool { conn, err := s.DialRelay("photos-web"); return err == nil && conn.Close() == nil })
 	if err := s.SendAs("photos-web", "photos", password, "sam@example.com"); err != nil {

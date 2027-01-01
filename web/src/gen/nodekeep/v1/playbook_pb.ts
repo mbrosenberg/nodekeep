@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/playbook.proto.
  */
 export const file_nodekeep_v1_playbook: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9wbGF5Ym9vay5wcm90bxILbm9kZWtlZXAudjEicAoMU2F2ZVBsYXlib29rEgwKBG5hbWUYASABKAkSDwoHY29udGVudBgCIAEoCRImCgZzb3VyY2UYAyABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USDAoEcGF0aBgEIAEoCRILCgNuZXcYBSABKAgiHgoOUmVtb3ZlUGxheWJvb2sSDAoEbmFtZRgBIAEoCSKNAQoNQ2hlY2tQbGF5Ym9vaxIMCgRuYW1lGAEgASgJEjwKCXZhcmlhYmxlcxgCIAMoCzIpLm5vZGVrZWVwLnYxLkNoZWNrUGxheWJvb2suVmFyaWFibGVzRW50cnkaMAoOVmFyaWFibGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKJAQoLUnVuUGxheWJvb2sSDAoEbmFtZRgBIAEoCRI6Cgl2YXJpYWJsZXMYAiADKAsyJy5ub2Rla2VlcC52MS5SdW5QbGF5Ym9vay5WYXJpYWJsZXNFbnRyeRowCg5WYXJpYWJsZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_nodekeep_v1_app]);
+  fileDesc("Chpub2Rla2VlcC92MS9wbGF5Ym9vay5wcm90bxILbm9kZWtlZXAudjEiogEKDFNhdmVQbGF5Ym9vaxIMCgRuYW1lGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSJgoGc291cmNlGAMgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYBCABKAkSCwoDbmV3GAUgASgIEg4KBmNvbW1pdBgGIAEoCRIPCgdzZWNyZXRzGAcgAygJEg8KB3ZlcnNpb24YCCABKAUiPwoOVXBkYXRlUGxheWJvb2sSDAoEbmFtZRgBIAEoCRIOCgZjb21taXQYAiABKAkSDwoHc2VjcmV0cxgDIAMoCSIeCg5SZW1vdmVQbGF5Ym9vaxIMCgRuYW1lGAEgASgJIo0BCg1DaGVja1BsYXlib29rEgwKBG5hbWUYASABKAkSPAoJdmFyaWFibGVzGAIgAygLMikubm9kZWtlZXAudjEuQ2hlY2tQbGF5Ym9vay5WYXJpYWJsZXNFbnRyeRowCg5WYXJpYWJsZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIokBCgtSdW5QbGF5Ym9vaxIMCgRuYW1lGAEgASgJEjoKCXZhcmlhYmxlcxgCIAMoCzInLm5vZGVrZWVwLnYxLlJ1blBsYXlib29rLlZhcmlhYmxlc0VudHJ5GjAKDlZhcmlhYmxlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_nodekeep_v1_app]);
 
 /**
  * SavePlaybook adds a playbook or a new version of one.
@@ -46,6 +46,30 @@ export type SavePlaybook = Message<"nodekeep.v1.SavePlaybook"> & {
    * @generated from field: bool new = 5;
    */
   new: boolean;
+
+  /**
+   * The commit at which the user has seen the file. Nodekeep then gets the content from GitHub
+   * itself, and saves nothing if the file has changed since. With a content, the user has changed
+   * the file, and the commit only says on which one that is based.
+   *
+   * @generated from field: string commit = 6;
+   */
+  commit: string;
+
+  /**
+   * Secrets that the user lets the file read, such as "apps/shop/TOKEN". If it reads others that
+   * the version from before does not, it is not saved.
+   *
+   * @generated from field: repeated string secrets = 7;
+   */
+  secrets: string[];
+
+  /**
+   * An older version to take again. Everything else but the name is empty.
+   *
+   * @generated from field: int32 version = 8;
+   */
+  version: number;
 };
 
 /**
@@ -54,6 +78,39 @@ export type SavePlaybook = Message<"nodekeep.v1.SavePlaybook"> & {
  */
 export const SavePlaybookSchema: GenMessage<SavePlaybook> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_playbook, 0);
+
+/**
+ * UpdatePlaybook replaces the copy of a playbook with the newer file from GitHub.
+ *
+ * @generated from message nodekeep.v1.UpdatePlaybook
+ */
+export type UpdatePlaybook = Message<"nodekeep.v1.UpdatePlaybook"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The commit of the newer file that the user has seen.
+   *
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * Secrets that the user lets it read, besides those that the copy reads already.
+   *
+   * @generated from field: repeated string secrets = 3;
+   */
+  secrets: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.UpdatePlaybook.
+ * Use `create(UpdatePlaybookSchema)` to create a new message.
+ */
+export const UpdatePlaybookSchema: GenMessage<UpdatePlaybook> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_playbook, 1);
 
 /**
  * @generated from message nodekeep.v1.RemovePlaybook
@@ -70,7 +127,7 @@ export type RemovePlaybook = Message<"nodekeep.v1.RemovePlaybook"> & {
  * Use `create(RemovePlaybookSchema)` to create a new message.
  */
 export const RemovePlaybookSchema: GenMessage<RemovePlaybook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_playbook, 1);
+  messageDesc(file_nodekeep_v1_playbook, 2);
 
 /**
  * CheckPlaybook finds out what a playbook would change, and changes nothing.
@@ -94,7 +151,7 @@ export type CheckPlaybook = Message<"nodekeep.v1.CheckPlaybook"> & {
  * Use `create(CheckPlaybookSchema)` to create a new message.
  */
 export const CheckPlaybookSchema: GenMessage<CheckPlaybook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_playbook, 2);
+  messageDesc(file_nodekeep_v1_playbook, 3);
 
 /**
  * RunPlaybook performs a playbook. This version of it must have been checked before.
@@ -118,5 +175,5 @@ export type RunPlaybook = Message<"nodekeep.v1.RunPlaybook"> & {
  * Use `create(RunPlaybookSchema)` to create a new message.
  */
 export const RunPlaybookSchema: GenMessage<RunPlaybook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_playbook, 3);
+  messageDesc(file_nodekeep_v1_playbook, 4);
 

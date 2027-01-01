@@ -29,7 +29,16 @@ type SavePlaybook struct {
 	Source  *AppSource             `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	Path    string                 `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
 	// Whether there must be none with this name yet.
-	New           bool `protobuf:"varint,5,opt,name=new,proto3" json:"new,omitempty"`
+	New bool `protobuf:"varint,5,opt,name=new,proto3" json:"new,omitempty"`
+	// The commit at which the user has seen the file. Nodekeep then gets the content from GitHub
+	// itself, and saves nothing if the file has changed since. With a content, the user has changed
+	// the file, and the commit only says on which one that is based.
+	Commit string `protobuf:"bytes,6,opt,name=commit,proto3" json:"commit,omitempty"`
+	// Secrets that the user lets the file read, such as "apps/shop/TOKEN". If it reads others that
+	// the version from before does not, it is not saved.
+	Secrets []string `protobuf:"bytes,7,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	// An older version to take again. Everything else but the name is empty.
+	Version       int32 `protobuf:"varint,8,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -99,6 +108,90 @@ func (x *SavePlaybook) GetNew() bool {
 	return false
 }
 
+func (x *SavePlaybook) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *SavePlaybook) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+func (x *SavePlaybook) GetVersion() int32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// UpdatePlaybook replaces the copy of a playbook with the newer file from GitHub.
+type UpdatePlaybook struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The commit of the newer file that the user has seen.
+	Commit string `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	// Secrets that the user lets it read, besides those that the copy reads already.
+	Secrets       []string `protobuf:"bytes,3,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdatePlaybook) Reset() {
+	*x = UpdatePlaybook{}
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdatePlaybook) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdatePlaybook) ProtoMessage() {}
+
+func (x *UpdatePlaybook) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdatePlaybook.ProtoReflect.Descriptor instead.
+func (*UpdatePlaybook) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *UpdatePlaybook) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdatePlaybook) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *UpdatePlaybook) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
 type RemovePlaybook struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -108,7 +201,7 @@ type RemovePlaybook struct {
 
 func (x *RemovePlaybook) Reset() {
 	*x = RemovePlaybook{}
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[1]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -120,7 +213,7 @@ func (x *RemovePlaybook) String() string {
 func (*RemovePlaybook) ProtoMessage() {}
 
 func (x *RemovePlaybook) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[1]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -133,7 +226,7 @@ func (x *RemovePlaybook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemovePlaybook.ProtoReflect.Descriptor instead.
 func (*RemovePlaybook) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{1}
+	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RemovePlaybook) GetName() string {
@@ -154,7 +247,7 @@ type CheckPlaybook struct {
 
 func (x *CheckPlaybook) Reset() {
 	*x = CheckPlaybook{}
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -166,7 +259,7 @@ func (x *CheckPlaybook) String() string {
 func (*CheckPlaybook) ProtoMessage() {}
 
 func (x *CheckPlaybook) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -179,7 +272,7 @@ func (x *CheckPlaybook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckPlaybook.ProtoReflect.Descriptor instead.
 func (*CheckPlaybook) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CheckPlaybook) GetName() string {
@@ -207,7 +300,7 @@ type RunPlaybook struct {
 
 func (x *RunPlaybook) Reset() {
 	*x = RunPlaybook{}
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -219,7 +312,7 @@ func (x *RunPlaybook) String() string {
 func (*RunPlaybook) ProtoMessage() {}
 
 func (x *RunPlaybook) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_playbook_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_playbook_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -232,7 +325,7 @@ func (x *RunPlaybook) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPlaybook.ProtoReflect.Descriptor instead.
 func (*RunPlaybook) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_playbook_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *RunPlaybook) GetName() string {
@@ -253,13 +346,20 @@ var File_nodekeep_v1_playbook_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_playbook_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/playbook.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\"\x92\x01\n" +
+	"\x1anodekeep/v1/playbook.proto\x12\vnodekeep.v1\x1a\x15nodekeep/v1/app.proto\"\xde\x01\n" +
 	"\fSavePlaybook\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12.\n" +
 	"\x06source\x18\x03 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\x12\x10\n" +
-	"\x03new\x18\x05 \x01(\bR\x03new\"$\n" +
+	"\x03new\x18\x05 \x01(\bR\x03new\x12\x16\n" +
+	"\x06commit\x18\x06 \x01(\tR\x06commit\x12\x18\n" +
+	"\asecrets\x18\a \x03(\tR\asecrets\x12\x18\n" +
+	"\aversion\x18\b \x01(\x05R\aversion\"V\n" +
+	"\x0eUpdatePlaybook\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12\x18\n" +
+	"\asecrets\x18\x03 \x03(\tR\asecrets\"$\n" +
 	"\x0eRemovePlaybook\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\xaa\x01\n" +
 	"\rCheckPlaybook\x12\x12\n" +
@@ -287,20 +387,21 @@ func file_nodekeep_v1_playbook_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_playbook_proto_rawDescData
 }
 
-var file_nodekeep_v1_playbook_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_nodekeep_v1_playbook_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_nodekeep_v1_playbook_proto_goTypes = []any{
 	(*SavePlaybook)(nil),   // 0: nodekeep.v1.SavePlaybook
-	(*RemovePlaybook)(nil), // 1: nodekeep.v1.RemovePlaybook
-	(*CheckPlaybook)(nil),  // 2: nodekeep.v1.CheckPlaybook
-	(*RunPlaybook)(nil),    // 3: nodekeep.v1.RunPlaybook
-	nil,                    // 4: nodekeep.v1.CheckPlaybook.VariablesEntry
-	nil,                    // 5: nodekeep.v1.RunPlaybook.VariablesEntry
-	(*AppSource)(nil),      // 6: nodekeep.v1.AppSource
+	(*UpdatePlaybook)(nil), // 1: nodekeep.v1.UpdatePlaybook
+	(*RemovePlaybook)(nil), // 2: nodekeep.v1.RemovePlaybook
+	(*CheckPlaybook)(nil),  // 3: nodekeep.v1.CheckPlaybook
+	(*RunPlaybook)(nil),    // 4: nodekeep.v1.RunPlaybook
+	nil,                    // 5: nodekeep.v1.CheckPlaybook.VariablesEntry
+	nil,                    // 6: nodekeep.v1.RunPlaybook.VariablesEntry
+	(*AppSource)(nil),      // 7: nodekeep.v1.AppSource
 }
 var file_nodekeep_v1_playbook_proto_depIdxs = []int32{
-	6, // 0: nodekeep.v1.SavePlaybook.source:type_name -> nodekeep.v1.AppSource
-	4, // 1: nodekeep.v1.CheckPlaybook.variables:type_name -> nodekeep.v1.CheckPlaybook.VariablesEntry
-	5, // 2: nodekeep.v1.RunPlaybook.variables:type_name -> nodekeep.v1.RunPlaybook.VariablesEntry
+	7, // 0: nodekeep.v1.SavePlaybook.source:type_name -> nodekeep.v1.AppSource
+	5, // 1: nodekeep.v1.CheckPlaybook.variables:type_name -> nodekeep.v1.CheckPlaybook.VariablesEntry
+	6, // 2: nodekeep.v1.RunPlaybook.variables:type_name -> nodekeep.v1.RunPlaybook.VariablesEntry
 	3, // [3:3] is the sub-list for method output_type
 	3, // [3:3] is the sub-list for method input_type
 	3, // [3:3] is the sub-list for extension type_name
@@ -320,7 +421,7 @@ func file_nodekeep_v1_playbook_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_playbook_proto_rawDesc), len(file_nodekeep_v1_playbook_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

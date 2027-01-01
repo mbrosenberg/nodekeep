@@ -299,6 +299,8 @@ Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ans
 - **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
 - **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
 - **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.
+- **One from GitHub is a copy.** The agent stores the commit with it, and fetches the file itself instead of taking it from the browser. The hourly search for new versions looks for newer files, see [`playbookfiles.go`](../internal/agent/playbookfiles.go). As long as a branch has not changed, that takes one request for all playbooks from it. The user gets a newer file only by a change that names the commit they have seen.
+- **Repositories are untrusted.** The agent bounds how many files it reads, their size, and the time, and counts what aliases stand for before it writes them out. The token for GitHub goes only to `api.github.com`. If GitHub refuses it, the agent asks once more without it, so that public repositories still work. While a playbook from GitHub runs, its lookup gets only the secrets that the file names.
 
 One job runs at a time. If the node was off at its time, a job of Nodekeep starts as soon as it is back. One of yours does so up to an hour later, and otherwise waits for its next time.
 

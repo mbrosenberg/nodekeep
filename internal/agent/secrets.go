@@ -597,6 +597,9 @@ func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv
 	if vault.Hidden(path) {
 		return nil, vault.ErrNotFound
 	}
+	if err := s.mayRead(ctx, path+"/"+name); err != nil {
+		return nil, err
+	}
 	owners, err := s.secretOwners(ctx)
 	if err != nil {
 		return nil, err

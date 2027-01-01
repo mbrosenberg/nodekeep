@@ -2,16 +2,20 @@ package fake
 
 import (
 	"compress/gzip"
+	"crypto/sha1" //nolint:gosec // Git has it.
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // What the fakes accept as access to GitHub and to Cloudflare.
@@ -43,6 +47,8 @@ type Internet struct {
 	// Files are those of repositories, by "example/photos/compose.yaml". One that was different
 	// in a release has the name "example/photos@v1.0.0/compose.yaml" too.
 	Files map[string]string
+	// Changed is when a file has last changed, if it was not on 12 December 2026.
+	Changed map[string]time.Time
 	// Releases are the latest ones by repository.
 	Releases map[string]string
 	// Images are in registries, by "ghcr.io/example/photos".
@@ -73,6 +79,8 @@ type Internet struct {
 	mu sync.Mutex
 	// asked is how often somebody wanted to know who has signed an image.
 	asked int
+	// looks is how often somebody has asked GitHub about a repository, by its name.
+	looks map[string]int
 	// messages are those that have arrived.
 	messages []Message
 	// signs is how many signs of life have arrived.
@@ -110,14 +118,23 @@ volumes:
 // NewInternet returns some repositories, and the images of the apps.
 func NewInternet() *Internet {
 	return &Internet{
-		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{}, Attacked: []string{"CVE-2099-0101"}, Troubles: map[string]int{},
+		Address: "203.0.113.7", Newest: "1.1.0", Records: map[string]string{}, Attacked: []string{"CVE-2099-0101"}, Troubles: map[string]int{}, Changed: map[string]time.Time{},
 		Files: map[string]string{
-			"example/budget/compose.yaml":        "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
-			"example/budget/Dockerfile":          "FROM scratch\n",
-			"example/notes/Dockerfile":           "FROM scratch\n",
-			"example/photos/compose.yaml":        photos("2.4.1", "      TITLE: Family photos\n") + "  cache:\n",
-			"example/photos@v2.4.0/compose.yaml": photos("2.4.0", "      TITLE: Photos\n"),
-			"example/notes/deploy/release.yml":   "- name: Release the notes\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the notes\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
+			"example/budget/compose.yaml":                  "name: budget\nservices:\n  web:\n    build: .\n    ports: [\"8080:8080\"]\n    mem_limit: 256m\n    environment:\n      DATABASE_URL: postgres://budget:${DB_PASSWORD}@db/budget\n  db:\n    image: postgres:18.1\n    mem_limit: 256m\n    environment:\n      POSTGRES_USER: budget\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n    volumes: [data:/var/lib/postgresql]\nvolumes:\n  data:\n",
+			"example/budget/Dockerfile":                    "FROM scratch\n",
+			"example/notes/Dockerfile":                     "FROM scratch\n",
+			"example/photos/compose.yaml":                  photos("2.4.1", "      TITLE: Family photos\n") + "  cache:\n",
+			"example/photos@v2.4.0/compose.yaml":           photos("2.4.0", "      TITLE: Photos\n"),
+			"example/ops/README.md":                        "# Operations\n",
+			"example/ops/compose.yml":                      "services:\n  web:\n    image: ghcr.io/example/links:1.0.0\n",
+			"example/ops/.github/workflows/check.yml":      "on: push\n",
+			"example/ops/deploy/release.yml":               ReleaseRecipes,
+			"example/ops/deploy/restart-in-order.yml":      restartInOrder,
+			"example/ops/deploy/web-server.yml":            "- name: Set up the web server\n  hosts: web\n  roles: [nginx]\n",
+			"example/ops/maintenance/empty-import.yml":     emptyImport,
+			"example/ops/maintenance/renew-thumbnails.yml": renewThumbnails,
+			"example/ops/roles/nginx/tasks/main.yml":       "- name: Install it\n  ansible.builtin.package:\n    name: nginx\n",
+			"example/notes/deploy/release.yml":             "- name: Release the notes\n  hosts: localhost\n  vars:\n    release: newest\n  tasks:\n    - name: Update the notes\n      nodekeep.core.app:\n        name: photos\n        version: \"{{ release }}\"\n",
 		},
 		Releases: map[string]string{"example/budget": "v1.2.0", "example/photos": "v2.4.1"},
 		Images: map[string]Image{
@@ -148,6 +165,8 @@ func (n *Internet) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch r.URL.Host {
 	case "api.github.com":
 		n.github(answer, r)
+	case "raw.githubusercontent.com":
+		n.rawFile(answer, r)
 	case "github.com":
 		answer.Header().Set("Location", strings.Replace(r.URL.String(), "/latest", "/tag/v"+n.Newest, 1))
 		answer.WriteHeader(http.StatusFound)
@@ -312,7 +331,6 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 		return
 	}
-	private := func(name string) bool { return name == "example/budget" }
 	repository := func(name string) map[string]any {
 		return map[string]any{"full_name": name, "description": "An example", "private": private(name), "pushed_at": "2026-12-20T10:00:00Z", "default_branch": "main"}
 	}
@@ -322,7 +340,7 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"login": "example"})
 		return
 	case r.URL.Path == "/user/repos":
-		respond(w, http.StatusOK, []any{repository("example/budget"), repository("example/notes")})
+		respond(w, http.StatusOK, []any{repository("example/budget"), repository("example/notes"), repository("example/ops")})
 		return
 	}
 	parts := strings.SplitN(path, "/", 3)
@@ -331,6 +349,20 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := parts[0] + "/" + parts[1]
+	n.mu.Lock()
+	if n.looks == nil {
+		n.looks = map[string]int{}
+	}
+	n.looks[name]++
+	n.mu.Unlock()
+	if answer := n.history(name, parts, r.URL.Query()); answer != nil && (!private(name) || r.Header.Get("Authorization") != "") {
+		if text, ok := answer.(string); ok {
+			_, _ = w.Write([]byte(text))
+		} else {
+			respond(w, http.StatusOK, answer)
+		}
+		return
+	}
 	var files []map[string]string
 	for file := range n.Files {
 		if rest, ok := strings.CutPrefix(file, name+"/"); ok && !strings.Contains(rest, "/") {
@@ -345,7 +377,7 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 	switch file, isFile := strings.CutPrefix(rest, "contents/"); {
 	case isTag && slices.Contains(n.Images["ghcr.io/"+name].Tags, tag):
 		respond(w, http.StatusOK, map[string]string{"tag_name": "v" + tag})
-	case len(files) == 0, private(name) && r.Header.Get("Authorization") == "":
+	case !n.hasRepository(name), private(name) && r.Header.Get("Authorization") == "":
 		http.NotFound(w, r)
 	case rest == "":
 		respond(w, http.StatusOK, repository(name))
@@ -361,6 +393,90 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+
+// Looks returns how often somebody has asked GitHub about a repository.
+func (n *Internet) Looks(name string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.looks[name]
+}
+
+// mainFiles returns the files of a repository on its main branch, by path.
+func (n *Internet) mainFiles(name string) map[string]string {
+	files := map[string]string{}
+	for path, content := range n.Files {
+		if path, ok := strings.CutPrefix(path, name+"/"); ok {
+			files[path] = content
+		}
+	}
+	return files
+}
+
+func (n *Internet) hasRepository(name string) bool { return len(n.mainFiles(name)) > 0 }
+
+func gitID(content string) string { return fmt.Sprintf("%x", sha1.Sum([]byte(content))) } //nolint:gosec // Git has it.
+
+// history answers what GitHub tells of branches, commits, and trees, or with nil. Each repository
+// has the branches main and next, with the same files.
+func (n *Internet) history(name string, parts []string, query url.Values) any {
+	files := n.mainFiles(name)
+	if len(files) == 0 || len(parts) < 3 {
+		return nil
+	}
+	state := ""
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		state += path + gitID(files[path])
+	}
+	head := gitID(state)
+	switch rest := parts[2]; {
+	case rest == "branches":
+		return []map[string]string{{"name": "main"}, {"name": "next"}}
+	case rest == "commits/main" || rest == "commits/next":
+		return head
+	case rest == "commits":
+		path := query.Get("path")
+		content, ok := files[path]
+		if !ok {
+			return []any{}
+		}
+		at, ok := n.Changed[name+"/"+path]
+		if !ok {
+			at = time.Date(2026, 12, 12, 19, 40, 0, 0, time.UTC)
+		}
+		return []any{map[string]any{"sha": gitID(path + content), "commit": map[string]any{"committer": map[string]any{"date": at}}}}
+	case rest == "git/trees/"+head:
+		var tree []any
+		for _, path := range slices.Sorted(maps.Keys(files)) {
+			tree = append(tree, map[string]any{"path": path, "mode": "100644", "type": "blob", "sha": gitID(files[path]), "size": len(files[path])})
+		}
+		return map[string]any{"sha": head, "tree": tree, "truncated": false}
+	case strings.HasPrefix(rest, "git/blobs/"):
+		for _, content := range files {
+			if gitID(content) == strings.TrimPrefix(rest, "git/blobs/") {
+				return content
+			}
+		}
+	}
+	return nil
+}
+
+// rawFile answers for the files of public repositories, which needs no token.
+func (n *Internet) rawFile(w http.ResponseWriter, r *http.Request) {
+	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 4)
+	if r.Header.Get("Authorization") != "" {
+		http.Error(w, "the token must not come here", http.StatusBadRequest)
+		return
+	}
+	if len(parts) == 4 && !private(parts[0]+"/"+parts[1]) {
+		if content, ok := n.mainFiles(parts[0] + "/" + parts[1])[parts[3]]; ok {
+			_, _ = w.Write([]byte(content))
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
+func private(name string) bool { return name == "example/budget" }
 
 // imageDigest returns the digest of an image, such as "traefik:v3.8.3". Its name can have one
 // already.

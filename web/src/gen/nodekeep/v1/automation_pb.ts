@@ -2,8 +2,8 @@
 // @generated from file nodekeep/v1/automation.proto (package nodekeep.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { AppSource } from "./app_pb";
@@ -18,7 +18,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/automation.proto.
  */
 export const file_nodekeep_v1_automation: GenFile = /*@__PURE__*/
-  fileDesc("Chxub2Rla2VlcC92MS9hdXRvbWF0aW9uLnByb3RvEgtub2Rla2VlcC52MSIRCg9MaXN0Sm9ic1JlcXVlc3QiRQoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAubm9kZWtlZXAudjEuSm9iEhEKCXRpbWVfem9uZRgCIAEoCSKGAgoDSm9iEgwKBG5hbWUYASABKAkSKgoIc2V0dGluZ3MYAiABKAsyGC5ub2Rla2VlcC52MS5Kb2JTZXR0aW5ncxIQCghidWlsdF9pbhgDIAEoCBIMCgRkb2VzGAQgASgJEioKBnN0YXJ0cxgFIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbmV4dF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiCghsYXN0X3J1bhgHIAEoCzIQLm5vZGVrZWVwLnYxLlJ1bhIPCgdwcm9ibGVtGAggASgJEhUKDXNjaGVkdWxlX3RleHQYCSABKAkiFgoUTGlzdFBsYXlib29rc1JlcXVlc3QiQQoVTGlzdFBsYXlib29rc1Jlc3BvbnNlEigKCXBsYXlib29rcxgBIAMoCzIVLm5vZGVrZWVwLnYxLlBsYXlib29rIpcCCghQbGF5Ym9vaxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSJgoGc291cmNlGAQgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYBSABKAkSDAoEam9icxgGIAMoCRIpCgVjaGVjaxgHIAEoCzIaLm5vZGVrZWVwLnYxLlBsYXlib29rQ2hlY2sSIgoIbGFzdF9ydW4YCCABKAsyEC5ub2Rla2VlcC52MS5SdW4SEgoKdGFza19jb3VudBgJIAEoBRIwCgl2YXJpYWJsZXMYCiADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1ZhcmlhYmxlImEKDVBsYXlib29rQ2hlY2sSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMY2hhbmdlX2NvdW50GAIgASgFEhAKCGluX3BsYWNlGAMgASgIIjMKEkdldFBsYXlib29rUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUifwoTR2V0UGxheWJvb2tSZXNwb25zZRInCghwbGF5Ym9vaxgBIAEoCzIVLm5vZGVrZWVwLnYxLlBsYXlib29rEg8KB2NvbnRlbnQYAiABKAkSLgoIdmVyc2lvbnMYAyADKAsyHC5ub2Rla2VlcC52MS5QbGF5Ym9va1ZlcnNpb24iYQoPUGxheWJvb2tWZXJzaW9uEg4KBm51bWJlchgBIAEoBRIvCgtjcmVhdGVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFYWN0b3IYAyABKAkiXAoTUmVhZFBsYXlib29rUmVxdWVzdBIPCgdjb250ZW50GAEgASgJEiYKBnNvdXJjZRgCIAEoCzIWLm5vZGVrZWVwLnYxLkFwcFNvdXJjZRIMCgRwYXRoGAMgASgJIs4BChRSZWFkUGxheWJvb2tSZXNwb25zZRIPCgdjb250ZW50GAEgASgJEiYKBnNvdXJjZRgCIAEoCzIWLm5vZGVrZWVwLnYxLkFwcFNvdXJjZRIoCgV0YXNrcxgDIAMoCzIZLm5vZGVrZWVwLnYxLlBsYXlib29rVGFzaxIwCgl2YXJpYWJsZXMYBCADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1ZhcmlhYmxlEg8KB3Byb2JsZW0YBSABKAkSEAoId2FybmluZ3MYBiADKAkiLQoMUGxheWJvb2tUYXNrEg0KBXRpdGxlGAEgASgJEg4KBm1vZHVsZRgCIAEoCSIvChBQbGF5Ym9va1ZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_change, file_nodekeep_v1_job]);
+  fileDesc("Chxub2Rla2VlcC92MS9hdXRvbWF0aW9uLnByb3RvEgtub2Rla2VlcC52MSIRCg9MaXN0Sm9ic1JlcXVlc3QiRQoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAubm9kZWtlZXAudjEuSm9iEhEKCXRpbWVfem9uZRgCIAEoCSKGAgoDSm9iEgwKBG5hbWUYASABKAkSKgoIc2V0dGluZ3MYAiABKAsyGC5ub2Rla2VlcC52MS5Kb2JTZXR0aW5ncxIQCghidWlsdF9pbhgDIAEoCBIMCgRkb2VzGAQgASgJEioKBnN0YXJ0cxgFIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbmV4dF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiCghsYXN0X3J1bhgHIAEoCzIQLm5vZGVrZWVwLnYxLlJ1bhIPCgdwcm9ibGVtGAggASgJEhUKDXNjaGVkdWxlX3RleHQYCSABKAkiFgoUTGlzdFBsYXlib29rc1JlcXVlc3QiQQoVTGlzdFBsYXlib29rc1Jlc3BvbnNlEigKCXBsYXlib29rcxgBIAMoCzIVLm5vZGVrZWVwLnYxLlBsYXlib29rIu8CCghQbGF5Ym9vaxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSJgoGc291cmNlGAQgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYBSABKAkSDAoEam9icxgGIAMoCRIpCgVjaGVjaxgHIAEoCzIaLm5vZGVrZWVwLnYxLlBsYXlib29rQ2hlY2sSIgoIbGFzdF9ydW4YCCABKAsyEC5ub2Rla2VlcC52MS5SdW4SEgoKdGFza19jb3VudBgJIAEoBRIwCgl2YXJpYWJsZXMYCiADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1ZhcmlhYmxlEg8KB3NlY3JldHMYCyADKAkSGAoQY29tcHV0ZXNfc2VjcmV0cxgMIAEoCBIrCgZvcmlnaW4YDSABKAsyGy5ub2Rla2VlcC52MS5QbGF5Ym9va09yaWdpbiLOAQoOUGxheWJvb2tPcmlnaW4SCwoDdXJsGAEgASgJEg4KBmNvbW1pdBgCIAEoCRIvCgtjb21taXRfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbG9va190aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpuZXdlcl90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwcm9ibGVtGAYgASgJImEKDVBsYXlib29rQ2hlY2sSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMY2hhbmdlX2NvdW50GAIgASgFEhAKCGluX3BsYWNlGAMgASgIIjMKEkdldFBsYXlib29rUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUi1AEKE0dldFBsYXlib29rUmVzcG9uc2USJwoIcGxheWJvb2sYASABKAsyFS5ub2Rla2VlcC52MS5QbGF5Ym9vaxIPCgdjb250ZW50GAIgASgJEi4KCHZlcnNpb25zGAMgAygLMhwubm9kZWtlZXAudjEuUGxheWJvb2tWZXJzaW9uEigKBXRhc2tzGAQgAygLMhkubm9kZWtlZXAudjEuUGxheWJvb2tUYXNrEikKBW5ld2VyGAUgASgLMhoubm9kZWtlZXAudjEuTmV3ZXJQbGF5Ym9vayLIAQoNTmV3ZXJQbGF5Ym9vaxIOCgZjb21taXQYASABKAkSLwoLY29tbWl0X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEigKBWxpbmVzGAMgAygLMhkubm9kZWtlZXAudjEuQ29tcGFyZWRMaW5lEhQKDGNoYW5nZV9jb3VudBgEIAEoBRITCgtuZXdfc2VjcmV0cxgFIAMoCRIPCgdwcm9ibGVtGAYgASgJEhAKCHdhcm5pbmdzGAcgAygJIjsKDENvbXBhcmVkTGluZRIOCgZiZWZvcmUYASABKAUSDQoFYWZ0ZXIYAiABKAUSDAoEdGV4dBgDIAEoCSJhCg9QbGF5Ym9va1ZlcnNpb24SDgoGbnVtYmVyGAEgASgFEi8KC2NyZWF0ZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgDIAEoCSJcChNSZWFkUGxheWJvb2tSZXF1ZXN0Eg8KB2NvbnRlbnQYASABKAkSJgoGc291cmNlGAIgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYAyABKAkixwIKFFJlYWRQbGF5Ym9va1Jlc3BvbnNlEg8KB2NvbnRlbnQYASABKAkSJgoGc291cmNlGAIgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEigKBXRhc2tzGAMgAygLMhkubm9kZWtlZXAudjEuUGxheWJvb2tUYXNrEjAKCXZhcmlhYmxlcxgEIAMoCzIdLm5vZGVrZWVwLnYxLlBsYXlib29rVmFyaWFibGUSDwoHcHJvYmxlbRgFIAEoCRIQCgh3YXJuaW5ncxgGIAMoCRIOCgZjb21taXQYByABKAkSLwoLY29tbWl0X3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgsKA3VybBgJIAEoCRIPCgdzZWNyZXRzGAogAygJEhgKEGNvbXB1dGVzX3NlY3JldHMYCyABKAgibAoMUGxheWJvb2tUYXNrEg0KBXRpdGxlGAEgASgJEg4KBm1vZHVsZRgCIAEoCRInCgZlZmZlY3QYAyABKA4yFy5ub2Rla2VlcC52MS5UYXNrRWZmZWN0EhQKDHdhaXRfc2Vjb25kcxgEIAEoBSIvChBQbGF5Ym9va1ZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiMwodTGlzdFJlcG9zaXRvcnlCcmFuY2hlc1JlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCSJUCh5MaXN0UmVwb3NpdG9yeUJyYW5jaGVzUmVzcG9uc2USEgoKcmVwb3NpdG9yeRgBIAEoCRIQCghicmFuY2hlcxgCIAMoCRIMCgRtb3JlGAMgASgIIkgKHkxpc3RSZXBvc2l0b3J5UGxheWJvb2tzUmVxdWVzdBImCgZzb3VyY2UYASABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2UikQEKH0xpc3RSZXBvc2l0b3J5UGxheWJvb2tzUmVzcG9uc2USJgoGc291cmNlGAEgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEjIKCXBsYXlib29rcxgCIAMoCzIfLm5vZGVrZWVwLnYxLlJlcG9zaXRvcnlQbGF5Ym9vaxISCgppbmNvbXBsZXRlGAMgASgJIlYKElJlcG9zaXRvcnlQbGF5Ym9vaxIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJEhIKCnRhc2tfY291bnQYAyABKAUSDwoHcHJvYmxlbRgEIAEoCSpbCgpUYXNrRWZmZWN0EhsKF1RBU0tfRUZGRUNUX1VOU1BFQ0lGSUVEEAASGQoVVEFTS19FRkZFQ1RfR09FU19CQUNLEAESFQoRVEFTS19FRkZFQ1RfU1RBWVMQAkJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_change, file_nodekeep_v1_job]);
 
 /**
  * @generated from message nodekeep.v1.ListJobsRequest
@@ -231,6 +231,28 @@ export type Playbook = Message<"nodekeep.v1.Playbook"> & {
    * @generated from field: repeated nodekeep.v1.PlaybookVariable variables = 10;
    */
   variables: PlaybookVariable[];
+
+  /**
+   * Secrets that it names, such as "apps/shop/TOKEN".
+   *
+   * @generated from field: repeated string secrets = 11;
+   */
+  secrets: string[];
+
+  /**
+   * Whether it also works out the name of a secret while it runs. A copy of a file from GitHub
+   * does not get such a secret.
+   *
+   * @generated from field: bool computes_secrets = 12;
+   */
+  computesSecrets: boolean;
+
+  /**
+   * Absent if the playbook was written here.
+   *
+   * @generated from field: nodekeep.v1.PlaybookOrigin origin = 13;
+   */
+  origin?: PlaybookOrigin | undefined;
 };
 
 /**
@@ -239,6 +261,61 @@ export type Playbook = Message<"nodekeep.v1.Playbook"> & {
  */
 export const PlaybookSchema: GenMessage<Playbook> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_automation, 5);
+
+/**
+ * PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.
+ *
+ * @generated from message nodekeep.v1.PlaybookOrigin
+ */
+export type PlaybookOrigin = Message<"nodekeep.v1.PlaybookOrigin"> & {
+  /**
+   * Page of the file on GitHub.
+   *
+   * @generated from field: string url = 1;
+   */
+  url: string;
+
+  /**
+   * Last change of the file before the copy was made. Both are empty if somebody has changed the
+   * copy here, or if it is from an older version of Nodekeep.
+   *
+   * @generated from field: string commit = 2;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp commit_time = 3;
+   */
+  commitTime?: Timestamp | undefined;
+
+  /**
+   * When Nodekeep has last compared the copy with the file. Absent if it never could.
+   *
+   * @generated from field: google.protobuf.Timestamp look_time = 4;
+   */
+  lookTime?: Timestamp | undefined;
+
+  /**
+   * When the file has changed since. Absent if there is nothing newer.
+   *
+   * @generated from field: google.protobuf.Timestamp newer_time = 5;
+   */
+  newerTime?: Timestamp | undefined;
+
+  /**
+   * Why Nodekeep does not know whether there is something newer. Empty if it does.
+   *
+   * @generated from field: string problem = 6;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.PlaybookOrigin.
+ * Use `create(PlaybookOriginSchema)` to create a new message.
+ */
+export const PlaybookOriginSchema: GenMessage<PlaybookOrigin> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 6);
 
 /**
  * @generated from message nodekeep.v1.PlaybookCheck
@@ -269,7 +346,7 @@ export type PlaybookCheck = Message<"nodekeep.v1.PlaybookCheck"> & {
  * Use `create(PlaybookCheckSchema)` to create a new message.
  */
 export const PlaybookCheckSchema: GenMessage<PlaybookCheck> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 6);
+  messageDesc(file_nodekeep_v1_automation, 7);
 
 /**
  * @generated from message nodekeep.v1.GetPlaybookRequest
@@ -293,7 +370,7 @@ export type GetPlaybookRequest = Message<"nodekeep.v1.GetPlaybookRequest"> & {
  * Use `create(GetPlaybookRequestSchema)` to create a new message.
  */
 export const GetPlaybookRequestSchema: GenMessage<GetPlaybookRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 7);
+  messageDesc(file_nodekeep_v1_automation, 8);
 
 /**
  * @generated from message nodekeep.v1.GetPlaybookResponse
@@ -315,6 +392,20 @@ export type GetPlaybookResponse = Message<"nodekeep.v1.GetPlaybookResponse"> & {
    * @generated from field: repeated nodekeep.v1.PlaybookVersion versions = 3;
    */
   versions: PlaybookVersion[];
+
+  /**
+   * What it does, in this order.
+   *
+   * @generated from field: repeated nodekeep.v1.PlaybookTask tasks = 4;
+   */
+  tasks: PlaybookTask[];
+
+  /**
+   * Absent if there is nothing newer on GitHub, or for an older version.
+   *
+   * @generated from field: nodekeep.v1.NewerPlaybook newer = 5;
+   */
+  newer?: NewerPlaybook | undefined;
 };
 
 /**
@@ -322,7 +413,100 @@ export type GetPlaybookResponse = Message<"nodekeep.v1.GetPlaybookResponse"> & {
  * Use `create(GetPlaybookResponseSchema)` to create a new message.
  */
 export const GetPlaybookResponseSchema: GenMessage<GetPlaybookResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 8);
+  messageDesc(file_nodekeep_v1_automation, 9);
+
+/**
+ * NewerPlaybook is a file on GitHub that has changed since Nodekeep has copied it.
+ *
+ * @generated from message nodekeep.v1.NewerPlaybook
+ */
+export type NewerPlaybook = Message<"nodekeep.v1.NewerPlaybook"> & {
+  /**
+   * UpdatePlaybook needs it.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp commit_time = 2;
+   */
+  commitTime?: Timestamp | undefined;
+
+  /**
+   * The lines that differ, and three around each of them. Where numbers are missing, the lines are
+   * the same.
+   *
+   * @generated from field: repeated nodekeep.v1.ComparedLine lines = 3;
+   */
+  lines: ComparedLine[];
+
+  /**
+   * How many of them differ.
+   *
+   * @generated from field: int32 change_count = 4;
+   */
+  changeCount: number;
+
+  /**
+   * Secrets that it reads and the copy does not. UpdatePlaybook needs them.
+   *
+   * @generated from field: repeated string new_secrets = 5;
+   */
+  newSecrets: string[];
+
+  /**
+   * Why it cannot run here. Empty if it can.
+   *
+   * @generated from field: string problem = 6;
+   */
+  problem: string;
+
+  /**
+   * @generated from field: repeated string warnings = 7;
+   */
+  warnings: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.NewerPlaybook.
+ * Use `create(NewerPlaybookSchema)` to create a new message.
+ */
+export const NewerPlaybookSchema: GenMessage<NewerPlaybook> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 10);
+
+/**
+ * ComparedLine is a line of two texts.
+ *
+ * @generated from message nodekeep.v1.ComparedLine
+ */
+export type ComparedLine = Message<"nodekeep.v1.ComparedLine"> & {
+  /**
+   * Its number in the older text. Zero if only the newer one has it.
+   *
+   * @generated from field: int32 before = 1;
+   */
+  before: number;
+
+  /**
+   * Its number in the newer text. Zero if only the older one has it.
+   *
+   * @generated from field: int32 after = 2;
+   */
+  after: number;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.ComparedLine.
+ * Use `create(ComparedLineSchema)` to create a new message.
+ */
+export const ComparedLineSchema: GenMessage<ComparedLine> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 11);
 
 /**
  * @generated from message nodekeep.v1.PlaybookVersion
@@ -349,7 +533,7 @@ export type PlaybookVersion = Message<"nodekeep.v1.PlaybookVersion"> & {
  * Use `create(PlaybookVersionSchema)` to create a new message.
  */
 export const PlaybookVersionSchema: GenMessage<PlaybookVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 9);
+  messageDesc(file_nodekeep_v1_automation, 12);
 
 /**
  * ReadPlaybookRequest has the text of a playbook, or says where on GitHub it is.
@@ -378,7 +562,7 @@ export type ReadPlaybookRequest = Message<"nodekeep.v1.ReadPlaybookRequest"> & {
  * Use `create(ReadPlaybookRequestSchema)` to create a new message.
  */
 export const ReadPlaybookRequestSchema: GenMessage<ReadPlaybookRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 10);
+  messageDesc(file_nodekeep_v1_automation, 13);
 
 /**
  * @generated from message nodekeep.v1.ReadPlaybookResponse
@@ -417,6 +601,37 @@ export type ReadPlaybookResponse = Message<"nodekeep.v1.ReadPlaybookResponse"> &
    * @generated from field: repeated string warnings = 6;
    */
   warnings: string[];
+
+  /**
+   * Last change of the file on GitHub. SavePlaybook needs the commit.
+   *
+   * @generated from field: string commit = 7;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp commit_time = 8;
+   */
+  commitTime?: Timestamp | undefined;
+
+  /**
+   * Page of the file on GitHub. Empty for a text.
+   *
+   * @generated from field: string url = 9;
+   */
+  url: string;
+
+  /**
+   * As in Playbook.
+   *
+   * @generated from field: repeated string secrets = 10;
+   */
+  secrets: string[];
+
+  /**
+   * @generated from field: bool computes_secrets = 11;
+   */
+  computesSecrets: boolean;
 };
 
 /**
@@ -424,7 +639,7 @@ export type ReadPlaybookResponse = Message<"nodekeep.v1.ReadPlaybookResponse"> &
  * Use `create(ReadPlaybookResponseSchema)` to create a new message.
  */
 export const ReadPlaybookResponseSchema: GenMessage<ReadPlaybookResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 11);
+  messageDesc(file_nodekeep_v1_automation, 14);
 
 /**
  * @generated from message nodekeep.v1.PlaybookTask
@@ -441,6 +656,18 @@ export type PlaybookTask = Message<"nodekeep.v1.PlaybookTask"> & {
    * @generated from field: string module = 2;
    */
   module: string;
+
+  /**
+   * @generated from field: nodekeep.v1.TaskEffect effect = 3;
+   */
+  effect: TaskEffect;
+
+  /**
+   * How long it waits at most for something. Zero if it does not, or if the text does not say it.
+   *
+   * @generated from field: int32 wait_seconds = 4;
+   */
+  waitSeconds: number;
 };
 
 /**
@@ -448,7 +675,7 @@ export type PlaybookTask = Message<"nodekeep.v1.PlaybookTask"> & {
  * Use `create(PlaybookTaskSchema)` to create a new message.
  */
 export const PlaybookTaskSchema: GenMessage<PlaybookTask> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 12);
+  messageDesc(file_nodekeep_v1_automation, 15);
 
 /**
  * @generated from message nodekeep.v1.PlaybookVariable
@@ -470,5 +697,179 @@ export type PlaybookVariable = Message<"nodekeep.v1.PlaybookVariable"> & {
  * Use `create(PlaybookVariableSchema)` to create a new message.
  */
 export const PlaybookVariableSchema: GenMessage<PlaybookVariable> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 13);
+  messageDesc(file_nodekeep_v1_automation, 16);
+
+/**
+ * @generated from message nodekeep.v1.ListRepositoryBranchesRequest
+ */
+export type ListRepositoryBranchesRequest = Message<"nodekeep.v1.ListRepositoryBranchesRequest"> & {
+  /**
+   * Repository on GitHub, by name or address. A public one needs no token.
+   *
+   * @generated from field: string repository = 1;
+   */
+  repository: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListRepositoryBranchesRequest.
+ * Use `create(ListRepositoryBranchesRequestSchema)` to create a new message.
+ */
+export const ListRepositoryBranchesRequestSchema: GenMessage<ListRepositoryBranchesRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 17);
+
+/**
+ * @generated from message nodekeep.v1.ListRepositoryBranchesResponse
+ */
+export type ListRepositoryBranchesResponse = Message<"nodekeep.v1.ListRepositoryBranchesResponse"> & {
+  /**
+   * Name of the repository, such as "example/ops".
+   *
+   * @generated from field: string repository = 1;
+   */
+  repository: string;
+
+  /**
+   * At most 100. The main one is first.
+   *
+   * @generated from field: repeated string branches = 2;
+   */
+  branches: string[];
+
+  /**
+   * Whether there are more.
+   *
+   * @generated from field: bool more = 3;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListRepositoryBranchesResponse.
+ * Use `create(ListRepositoryBranchesResponseSchema)` to create a new message.
+ */
+export const ListRepositoryBranchesResponseSchema: GenMessage<ListRepositoryBranchesResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 18);
+
+/**
+ * @generated from message nodekeep.v1.ListRepositoryPlaybooksRequest
+ */
+export type ListRepositoryPlaybooksRequest = Message<"nodekeep.v1.ListRepositoryPlaybooksRequest"> & {
+  /**
+   * Without a branch, it is the main one.
+   *
+   * @generated from field: nodekeep.v1.AppSource source = 1;
+   */
+  source?: AppSource | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListRepositoryPlaybooksRequest.
+ * Use `create(ListRepositoryPlaybooksRequestSchema)` to create a new message.
+ */
+export const ListRepositoryPlaybooksRequestSchema: GenMessage<ListRepositoryPlaybooksRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 19);
+
+/**
+ * @generated from message nodekeep.v1.ListRepositoryPlaybooksResponse
+ */
+export type ListRepositoryPlaybooksResponse = Message<"nodekeep.v1.ListRepositoryPlaybooksResponse"> & {
+  /**
+   * @generated from field: nodekeep.v1.AppSource source = 1;
+   */
+  source?: AppSource | undefined;
+
+  /**
+   * By path.
+   *
+   * @generated from field: repeated nodekeep.v1.RepositoryPlaybook playbooks = 2;
+   */
+  playbooks: RepositoryPlaybook[];
+
+  /**
+   * Why there can be others too, in a sentence. Empty if these are all.
+   *
+   * @generated from field: string incomplete = 3;
+   */
+  incomplete: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.ListRepositoryPlaybooksResponse.
+ * Use `create(ListRepositoryPlaybooksResponseSchema)` to create a new message.
+ */
+export const ListRepositoryPlaybooksResponseSchema: GenMessage<ListRepositoryPlaybooksResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 20);
+
+/**
+ * RepositoryPlaybook is a file in a repository that is a list of plays.
+ *
+ * @generated from message nodekeep.v1.RepositoryPlaybook
+ */
+export type RepositoryPlaybook = Message<"nodekeep.v1.RepositoryPlaybook"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The name of its first play. It can be empty.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: int32 task_count = 3;
+   */
+  taskCount: number;
+
+  /**
+   * Why it cannot run here. Empty if it can.
+   *
+   * @generated from field: string problem = 4;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.RepositoryPlaybook.
+ * Use `create(RepositoryPlaybookSchema)` to create a new message.
+ */
+export const RepositoryPlaybookSchema: GenMessage<RepositoryPlaybook> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 21);
+
+/**
+ * TaskEffect says what happens to the work of a task if a later one fails.
+ *
+ * @generated from enum nodekeep.v1.TaskEffect
+ */
+export enum TaskEffect {
+  /**
+   * It changes nothing that has to go back.
+   *
+   * @generated from enum value: TASK_EFFECT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Nodekeep takes it back.
+   *
+   * @generated from enum value: TASK_EFFECT_GOES_BACK = 1;
+   */
+  GOES_BACK = 1,
+
+  /**
+   * It cannot be taken back.
+   *
+   * @generated from enum value: TASK_EFFECT_STAYS = 2;
+   */
+  STAYS = 2,
+}
+
+/**
+ * Describes the enum nodekeep.v1.TaskEffect.
+ */
+export const TaskEffectSchema: GenEnum<TaskEffect> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_automation, 0);
 

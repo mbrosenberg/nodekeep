@@ -535,7 +535,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 func setBack(plan *change.Plan, title string, before, after []string) {
 	plan.Restored = title + " runs as before."
 	// With several other images, no version is the one of the app.
-	gone := slices.DeleteFunc(slices.Clone(before), func(image string) bool { return slices.Contains(after, image) })
+	gone := without(before, after)
 	if len(gone) == 1 {
 		version := readImage(gone[0]).Version()
 		plan.Back, plan.Restored = "Go back to "+version, title+" runs with "+version+" again."

@@ -173,7 +173,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		s.waitForSocket()
 	}
 	life, dir := newLife(), s.dir
-	life.watch = watch
+	life.watch, life.end = watch, end
 	s.life = life
 	host := runner{s.Host, life}
 	engineSocket := filepath.Join(dir, "docker-"+change.NewID()[:8]+".sock")
@@ -216,7 +216,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	messenger.HTTP, messenger.Mail = internet, email.Sender{Dial: s.Mail.Dial, TLS: s.Mail.TLS}
 	collector := hostinfo.NewCollector()
 	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
-	go recorder.Run(alive)
+	life.loops.Go(func() { recorder.Run(alive) })
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
 	packages := debian.Packages{Runner: host}
 	backups := &backup.Backups{Store: s.Store, Docker: engine, Platform: services, Apps: hosted, Runner: host, CacheDir: filepath.Join(dir, "cache")}
@@ -251,7 +251,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		Scanner:  scanner,
 		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,
-		Messages: messenger, ListenEmail: s.relay.listen, RelayPause: 50 * time.Millisecond,
+		Messages: messenger, ListenEmail: s.relay.listener(life), RelayPause: 50 * time.Millisecond,
 		Updater:    &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
 		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck, TerminalPatience: s.terminalPatience,
 		System: node, Runner: host, Socket: s.Socket, TempDir: dir,
@@ -277,9 +277,9 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	}
 	go func() { _ = srv.Serve(agent.LimitPeers(listener, allowlist)) }()
 	life.stop = append(life.stop, func() { _ = srv.Close() })
-	go every(alive, changes.Retry)
-	go every(alive, backups.Wake)
-	go every(alive, srv.HoldEmail)
+	for _, do := range []func(context.Context) error{changes.Retry, backups.Wake, srv.HoldEmail} {
+		life.loops.Go(func() { every(alive, do) })
+	}
 	return nil
 }
 
@@ -470,6 +470,7 @@ func (s *Stack) Close() {
 		if s.changes != nil {
 			s.changes.Close(context.Background())
 		}
+		s.life.finish()
 		s.life.kill()
 	}
 	for i := len(s.stop) - 1; i >= 0; i-- {

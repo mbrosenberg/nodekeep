@@ -42,10 +42,20 @@ func (s *Store) SaveDocument(ctx context.Context, document Document) (version in
 	return version, nil
 }
 
-func addVersion(ctx context.Context, tx *sql.Tx, document Document) (int, error) {
+// latestVersion returns the newest version of a document, also of one that was removed. It has the
+// number zero if there never was one.
+func latestVersion(ctx context.Context, tx *sql.Tx, kind, name string) (Document, error) {
 	latest, err := scanDocument(tx.QueryRowContext(ctx, `
-		SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, document.Kind, document.Name).Scan)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		SELECT `+documentColumns+` FROM documents WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`, kind, name).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return latest, err
+}
+
+func addVersion(ctx context.Context, tx *sql.Tx, document Document) (int, error) {
+	latest, err := latestVersion(ctx, tx, document.Kind, document.Name)
+	if err != nil {
 		return 0, err
 	}
 	if latest.Version > 0 && latest.Content == document.Content && latest.Removed == document.Removed {
@@ -176,6 +186,31 @@ func Save(ctx context.Context, s *Store, actor, kind, name string, value any) er
 	}
 	_, err = s.SaveDocument(ctx, Document{Kind: kind, Name: name, Actor: actor, Content: string(content)})
 	return err
+}
+
+// SaveWith is Save together with what the node knows about the new version, whose number findings
+// gets. It saves either all or nothing.
+func SaveWith(ctx context.Context, s *Store, actor, kind, name string, value any, findings func(version int) []Finding) error {
+	content, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	err = write(ctx, s.db, func(tx *sql.Tx) error {
+		version, err := addVersion(ctx, tx, Document{Kind: kind, Name: name, Actor: actor, Content: string(content)})
+		if err != nil {
+			return err
+		}
+		for _, finding := range findings(version) {
+			if err := finding.save(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("save document: %w", err)
+	}
+	return nil
 }
 
 // SaveAll is Save for several documents of a kind, by name. It saves either all or none.

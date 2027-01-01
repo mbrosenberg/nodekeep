@@ -8,18 +8,38 @@ import (
 	"time"
 )
 
-// SaveFact stores what the node has found out about something. Unlike a document, it has no
-// earlier versions.
-func (s *Store) SaveFact(ctx context.Context, kind, name string, value any) error {
-	content, err := json.Marshal(value)
+// Finding is something that the node has found out.
+type Finding struct {
+	Kind, Name string
+	Value      any
+}
+
+func (f Finding) save(ctx context.Context, tx *sql.Tx) error {
+	content, err := json.Marshal(f.Value)
 	if err != nil {
 		return err
 	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO facts (kind, name, found_at, content) VALUES (?, ?, ?, ?)
+		ON CONFLICT (kind, name) DO UPDATE SET found_at = excluded.found_at, content = excluded.content`,
+		f.Kind, f.Name, time.Now().UnixMicro(), string(content))
+	return err
+}
+
+// SaveFact stores what the node has found out about something. Unlike a document, it has no
+// earlier versions.
+func (s *Store) SaveFact(ctx context.Context, kind, name string, value any) error {
+	return write(ctx, s.db, func(tx *sql.Tx) error { return Finding{kind, name, value}.save(ctx, tx) })
+}
+
+// SaveFactOf is SaveFact for what the node has found out about a document. It stores nothing if
+// the document has another version by now.
+func (s *Store) SaveFactOf(ctx context.Context, document Document, kind string, value any) error {
 	return write(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO facts (kind, name, found_at, content) VALUES (?, ?, ?, ?)
-			ON CONFLICT (kind, name) DO UPDATE SET found_at = excluded.found_at, content = excluded.content`,
-			kind, name, time.Now().UnixMicro(), string(content))
-		return err
+		latest, err := latestVersion(ctx, tx, document.Kind, document.Name)
+		if err != nil || latest.Version != document.Version {
+			return err
+		}
+		return Finding{kind, document.Name, value}.save(ctx, tx)
 	})
 }
 

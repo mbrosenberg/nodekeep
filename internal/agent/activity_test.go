@@ -51,6 +51,9 @@ func TestSubjectsOf(t *testing.T) {
 			&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Items: []string{"@node", "photos"}}}},
 			[]string{backupLock}, "NODE, WORKLOAD photos",
 		},
+		"a playbook": {
+			&nodekeepv1.Change{Change: &nodekeepv1.Change_UpdatePlaybook{UpdatePlaybook: &nodekeepv1.UpdatePlaybook{Name: "release"}}}, nil, "PLAYBOOK release",
+		},
 		"a terminal of the node": {
 			&nodekeepv1.Change{Change: &nodekeepv1.Change_OpenTerminal{OpenTerminal: &nodekeepv1.OpenTerminal{Node: true}}}, nil, "NODE",
 		},

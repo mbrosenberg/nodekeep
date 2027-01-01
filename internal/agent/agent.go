@@ -151,7 +151,11 @@ type service struct {
 	folderSizes folderSizes
 	relay       relayState
 	uploads     uploads
-	daemons     *daemons.Daemons
+	// found are the playbooks in repositories that somebody has looked at, and secretLimits what
+	// those that run may read.
+	found        foundPlaybooks
+	secretLimits secretLimits
+	daemons      *daemons.Daemons
 	// packagesSeen and packagesLearned are stamps of the packages. Only LearnServices uses them.
 	packagesSeen, packagesLearned string
 	// keeping is locked while a removed thing gets another state, or more files.

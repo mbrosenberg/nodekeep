@@ -22,6 +22,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// TaskEffect says what happens to the work of a task if a later one fails.
+type TaskEffect int32
+
+const (
+	// It changes nothing that has to go back.
+	TaskEffect_TASK_EFFECT_UNSPECIFIED TaskEffect = 0
+	// Nodekeep takes it back.
+	TaskEffect_TASK_EFFECT_GOES_BACK TaskEffect = 1
+	// It cannot be taken back.
+	TaskEffect_TASK_EFFECT_STAYS TaskEffect = 2
+)
+
+// Enum value maps for TaskEffect.
+var (
+	TaskEffect_name = map[int32]string{
+		0: "TASK_EFFECT_UNSPECIFIED",
+		1: "TASK_EFFECT_GOES_BACK",
+		2: "TASK_EFFECT_STAYS",
+	}
+	TaskEffect_value = map[string]int32{
+		"TASK_EFFECT_UNSPECIFIED": 0,
+		"TASK_EFFECT_GOES_BACK":   1,
+		"TASK_EFFECT_STAYS":       2,
+	}
+)
+
+func (x TaskEffect) Enum() *TaskEffect {
+	p := new(TaskEffect)
+	*p = x
+	return p
+}
+
+func (x TaskEffect) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TaskEffect) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_automation_proto_enumTypes[0].Descriptor()
+}
+
+func (TaskEffect) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_automation_proto_enumTypes[0]
+}
+
+func (x TaskEffect) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TaskEffect.Descriptor instead.
+func (TaskEffect) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{0}
+}
+
 type ListJobsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -327,7 +380,14 @@ type Playbook struct {
 	LastRun   *Run  `protobuf:"bytes,8,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
 	TaskCount int32 `protobuf:"varint,9,opt,name=task_count,json=taskCount,proto3" json:"task_count,omitempty"`
 	// Those that a job or a run can give another value.
-	Variables     []*PlaybookVariable `protobuf:"bytes,10,rep,name=variables,proto3" json:"variables,omitempty"`
+	Variables []*PlaybookVariable `protobuf:"bytes,10,rep,name=variables,proto3" json:"variables,omitempty"`
+	// Secrets that it names, such as "apps/shop/TOKEN".
+	Secrets []string `protobuf:"bytes,11,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	// Whether it also works out the name of a secret while it runs. A copy of a file from GitHub
+	// does not get such a secret.
+	ComputesSecrets bool `protobuf:"varint,12,opt,name=computes_secrets,json=computesSecrets,proto3" json:"computes_secrets,omitempty"`
+	// Absent if the playbook was written here.
+	Origin        *PlaybookOrigin `protobuf:"bytes,13,opt,name=origin,proto3" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -432,6 +492,118 @@ func (x *Playbook) GetVariables() []*PlaybookVariable {
 	return nil
 }
 
+func (x *Playbook) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+func (x *Playbook) GetComputesSecrets() bool {
+	if x != nil {
+		return x.ComputesSecrets
+	}
+	return false
+}
+
+func (x *Playbook) GetOrigin() *PlaybookOrigin {
+	if x != nil {
+		return x.Origin
+	}
+	return nil
+}
+
+// PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.
+type PlaybookOrigin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Page of the file on GitHub.
+	Url string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	// Last change of the file before the copy was made. Both are empty if somebody has changed the
+	// copy here, or if it is from an older version of Nodekeep.
+	Commit     string                 `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
+	CommitTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
+	// When Nodekeep has last compared the copy with the file. Absent if it never could.
+	LookTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=look_time,json=lookTime,proto3" json:"look_time,omitempty"`
+	// When the file has changed since. Absent if there is nothing newer.
+	NewerTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=newer_time,json=newerTime,proto3" json:"newer_time,omitempty"`
+	// Why Nodekeep does not know whether there is something newer. Empty if it does.
+	Problem       string `protobuf:"bytes,6,opt,name=problem,proto3" json:"problem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybookOrigin) Reset() {
+	*x = PlaybookOrigin{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybookOrigin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybookOrigin) ProtoMessage() {}
+
+func (x *PlaybookOrigin) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybookOrigin.ProtoReflect.Descriptor instead.
+func (*PlaybookOrigin) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PlaybookOrigin) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *PlaybookOrigin) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *PlaybookOrigin) GetCommitTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CommitTime
+	}
+	return nil
+}
+
+func (x *PlaybookOrigin) GetLookTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LookTime
+	}
+	return nil
+}
+
+func (x *PlaybookOrigin) GetNewerTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NewerTime
+	}
+	return nil
+}
+
+func (x *PlaybookOrigin) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
 type PlaybookCheck struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
@@ -445,7 +617,7 @@ type PlaybookCheck struct {
 
 func (x *PlaybookCheck) Reset() {
 	*x = PlaybookCheck{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -457,7 +629,7 @@ func (x *PlaybookCheck) String() string {
 func (*PlaybookCheck) ProtoMessage() {}
 
 func (x *PlaybookCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -470,7 +642,7 @@ func (x *PlaybookCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookCheck.ProtoReflect.Descriptor instead.
 func (*PlaybookCheck) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *PlaybookCheck) GetTime() *timestamppb.Timestamp {
@@ -505,7 +677,7 @@ type GetPlaybookRequest struct {
 
 func (x *GetPlaybookRequest) Reset() {
 	*x = GetPlaybookRequest{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -517,7 +689,7 @@ func (x *GetPlaybookRequest) String() string {
 func (*GetPlaybookRequest) ProtoMessage() {}
 
 func (x *GetPlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -530,7 +702,7 @@ func (x *GetPlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaybookRequest.ProtoReflect.Descriptor instead.
 func (*GetPlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetPlaybookRequest) GetName() string {
@@ -552,14 +724,18 @@ type GetPlaybookResponse struct {
 	Playbook *Playbook              `protobuf:"bytes,1,opt,name=playbook,proto3" json:"playbook,omitempty"`
 	Content  string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
 	// All of its versions, the newest first.
-	Versions      []*PlaybookVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	Versions []*PlaybookVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	// What it does, in this order.
+	Tasks []*PlaybookTask `protobuf:"bytes,4,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	// Absent if there is nothing newer on GitHub, or for an older version.
+	Newer         *NewerPlaybook `protobuf:"bytes,5,opt,name=newer,proto3" json:"newer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetPlaybookResponse) Reset() {
 	*x = GetPlaybookResponse{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -571,7 +747,7 @@ func (x *GetPlaybookResponse) String() string {
 func (*GetPlaybookResponse) ProtoMessage() {}
 
 func (x *GetPlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -584,7 +760,7 @@ func (x *GetPlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlaybookResponse.ProtoReflect.Descriptor instead.
 func (*GetPlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetPlaybookResponse) GetPlaybook() *Playbook {
@@ -608,6 +784,182 @@ func (x *GetPlaybookResponse) GetVersions() []*PlaybookVersion {
 	return nil
 }
 
+func (x *GetPlaybookResponse) GetTasks() []*PlaybookTask {
+	if x != nil {
+		return x.Tasks
+	}
+	return nil
+}
+
+func (x *GetPlaybookResponse) GetNewer() *NewerPlaybook {
+	if x != nil {
+		return x.Newer
+	}
+	return nil
+}
+
+// NewerPlaybook is a file on GitHub that has changed since Nodekeep has copied it.
+type NewerPlaybook struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// UpdatePlaybook needs it.
+	Commit     string                 `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
+	CommitTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
+	// The lines that differ, and three around each of them. Where numbers are missing, the lines are
+	// the same.
+	Lines []*ComparedLine `protobuf:"bytes,3,rep,name=lines,proto3" json:"lines,omitempty"`
+	// How many of them differ.
+	ChangeCount int32 `protobuf:"varint,4,opt,name=change_count,json=changeCount,proto3" json:"change_count,omitempty"`
+	// Secrets that it reads and the copy does not. UpdatePlaybook needs them.
+	NewSecrets []string `protobuf:"bytes,5,rep,name=new_secrets,json=newSecrets,proto3" json:"new_secrets,omitempty"`
+	// Why it cannot run here. Empty if it can.
+	Problem       string   `protobuf:"bytes,6,opt,name=problem,proto3" json:"problem,omitempty"`
+	Warnings      []string `protobuf:"bytes,7,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NewerPlaybook) Reset() {
+	*x = NewerPlaybook{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NewerPlaybook) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NewerPlaybook) ProtoMessage() {}
+
+func (x *NewerPlaybook) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NewerPlaybook.ProtoReflect.Descriptor instead.
+func (*NewerPlaybook) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *NewerPlaybook) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *NewerPlaybook) GetCommitTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CommitTime
+	}
+	return nil
+}
+
+func (x *NewerPlaybook) GetLines() []*ComparedLine {
+	if x != nil {
+		return x.Lines
+	}
+	return nil
+}
+
+func (x *NewerPlaybook) GetChangeCount() int32 {
+	if x != nil {
+		return x.ChangeCount
+	}
+	return 0
+}
+
+func (x *NewerPlaybook) GetNewSecrets() []string {
+	if x != nil {
+		return x.NewSecrets
+	}
+	return nil
+}
+
+func (x *NewerPlaybook) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *NewerPlaybook) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+// ComparedLine is a line of two texts.
+type ComparedLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its number in the older text. Zero if only the newer one has it.
+	Before int32 `protobuf:"varint,1,opt,name=before,proto3" json:"before,omitempty"`
+	// Its number in the newer text. Zero if only the older one has it.
+	After         int32  `protobuf:"varint,2,opt,name=after,proto3" json:"after,omitempty"`
+	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComparedLine) Reset() {
+	*x = ComparedLine{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComparedLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComparedLine) ProtoMessage() {}
+
+func (x *ComparedLine) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComparedLine.ProtoReflect.Descriptor instead.
+func (*ComparedLine) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ComparedLine) GetBefore() int32 {
+	if x != nil {
+		return x.Before
+	}
+	return 0
+}
+
+func (x *ComparedLine) GetAfter() int32 {
+	if x != nil {
+		return x.After
+	}
+	return 0
+}
+
+func (x *ComparedLine) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type PlaybookVersion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Number        int32                  `protobuf:"varint,1,opt,name=number,proto3" json:"number,omitempty"`
@@ -619,7 +971,7 @@ type PlaybookVersion struct {
 
 func (x *PlaybookVersion) Reset() {
 	*x = PlaybookVersion{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -631,7 +983,7 @@ func (x *PlaybookVersion) String() string {
 func (*PlaybookVersion) ProtoMessage() {}
 
 func (x *PlaybookVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -644,7 +996,7 @@ func (x *PlaybookVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookVersion.ProtoReflect.Descriptor instead.
 func (*PlaybookVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PlaybookVersion) GetNumber() int32 {
@@ -680,7 +1032,7 @@ type ReadPlaybookRequest struct {
 
 func (x *ReadPlaybookRequest) Reset() {
 	*x = ReadPlaybookRequest{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -692,7 +1044,7 @@ func (x *ReadPlaybookRequest) String() string {
 func (*ReadPlaybookRequest) ProtoMessage() {}
 
 func (x *ReadPlaybookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -705,7 +1057,7 @@ func (x *ReadPlaybookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadPlaybookRequest.ProtoReflect.Descriptor instead.
 func (*ReadPlaybookRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ReadPlaybookRequest) GetContent() string {
@@ -738,14 +1090,22 @@ type ReadPlaybookResponse struct {
 	// Why it cannot run. Empty if it can.
 	Problem string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
 	// What the user should look at.
-	Warnings      []string `protobuf:"bytes,6,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Warnings []string `protobuf:"bytes,6,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// Last change of the file on GitHub. SavePlaybook needs the commit.
+	Commit     string                 `protobuf:"bytes,7,opt,name=commit,proto3" json:"commit,omitempty"`
+	CommitTime *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=commit_time,json=commitTime,proto3" json:"commit_time,omitempty"`
+	// Page of the file on GitHub. Empty for a text.
+	Url string `protobuf:"bytes,9,opt,name=url,proto3" json:"url,omitempty"`
+	// As in Playbook.
+	Secrets         []string `protobuf:"bytes,10,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	ComputesSecrets bool     `protobuf:"varint,11,opt,name=computes_secrets,json=computesSecrets,proto3" json:"computes_secrets,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReadPlaybookResponse) Reset() {
 	*x = ReadPlaybookResponse{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +1117,7 @@ func (x *ReadPlaybookResponse) String() string {
 func (*ReadPlaybookResponse) ProtoMessage() {}
 
 func (x *ReadPlaybookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +1130,7 @@ func (x *ReadPlaybookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadPlaybookResponse.ProtoReflect.Descriptor instead.
 func (*ReadPlaybookResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReadPlaybookResponse) GetContent() string {
@@ -815,18 +1175,56 @@ func (x *ReadPlaybookResponse) GetWarnings() []string {
 	return nil
 }
 
+func (x *ReadPlaybookResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *ReadPlaybookResponse) GetCommitTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CommitTime
+	}
+	return nil
+}
+
+func (x *ReadPlaybookResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ReadPlaybookResponse) GetSecrets() []string {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+func (x *ReadPlaybookResponse) GetComputesSecrets() bool {
+	if x != nil {
+		return x.ComputesSecrets
+	}
+	return false
+}
+
 type PlaybookTask struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Title string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	// Such as "nodekeep.core.app".
-	Module        string `protobuf:"bytes,2,opt,name=module,proto3" json:"module,omitempty"`
+	Module string     `protobuf:"bytes,2,opt,name=module,proto3" json:"module,omitempty"`
+	Effect TaskEffect `protobuf:"varint,3,opt,name=effect,proto3,enum=nodekeep.v1.TaskEffect" json:"effect,omitempty"`
+	// How long it waits at most for something. Zero if it does not, or if the text does not say it.
+	WaitSeconds   int32 `protobuf:"varint,4,opt,name=wait_seconds,json=waitSeconds,proto3" json:"wait_seconds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlaybookTask) Reset() {
 	*x = PlaybookTask{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -838,7 +1236,7 @@ func (x *PlaybookTask) String() string {
 func (*PlaybookTask) ProtoMessage() {}
 
 func (x *PlaybookTask) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -851,7 +1249,7 @@ func (x *PlaybookTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookTask.ProtoReflect.Descriptor instead.
 func (*PlaybookTask) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PlaybookTask) GetTitle() string {
@@ -868,6 +1266,20 @@ func (x *PlaybookTask) GetModule() string {
 	return ""
 }
 
+func (x *PlaybookTask) GetEffect() TaskEffect {
+	if x != nil {
+		return x.Effect
+	}
+	return TaskEffect_TASK_EFFECT_UNSPECIFIED
+}
+
+func (x *PlaybookTask) GetWaitSeconds() int32 {
+	if x != nil {
+		return x.WaitSeconds
+	}
+	return 0
+}
+
 type PlaybookVariable struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -878,7 +1290,7 @@ type PlaybookVariable struct {
 
 func (x *PlaybookVariable) Reset() {
 	*x = PlaybookVariable{}
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +1302,7 @@ func (x *PlaybookVariable) String() string {
 func (*PlaybookVariable) ProtoMessage() {}
 
 func (x *PlaybookVariable) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_automation_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +1315,7 @@ func (x *PlaybookVariable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybookVariable.ProtoReflect.Descriptor instead.
 func (*PlaybookVariable) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PlaybookVariable) GetName() string {
@@ -916,6 +1328,292 @@ func (x *PlaybookVariable) GetName() string {
 func (x *PlaybookVariable) GetValue() string {
 	if x != nil {
 		return x.Value
+	}
+	return ""
+}
+
+type ListRepositoryBranchesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Repository on GitHub, by name or address. A public one needs no token.
+	Repository    string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRepositoryBranchesRequest) Reset() {
+	*x = ListRepositoryBranchesRequest{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRepositoryBranchesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRepositoryBranchesRequest) ProtoMessage() {}
+
+func (x *ListRepositoryBranchesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRepositoryBranchesRequest.ProtoReflect.Descriptor instead.
+func (*ListRepositoryBranchesRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ListRepositoryBranchesRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+type ListRepositoryBranchesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the repository, such as "example/ops".
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// At most 100. The main one is first.
+	Branches []string `protobuf:"bytes,2,rep,name=branches,proto3" json:"branches,omitempty"`
+	// Whether there are more.
+	More          bool `protobuf:"varint,3,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRepositoryBranchesResponse) Reset() {
+	*x = ListRepositoryBranchesResponse{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRepositoryBranchesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRepositoryBranchesResponse) ProtoMessage() {}
+
+func (x *ListRepositoryBranchesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRepositoryBranchesResponse.ProtoReflect.Descriptor instead.
+func (*ListRepositoryBranchesResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ListRepositoryBranchesResponse) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ListRepositoryBranchesResponse) GetBranches() []string {
+	if x != nil {
+		return x.Branches
+	}
+	return nil
+}
+
+func (x *ListRepositoryBranchesResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+type ListRepositoryPlaybooksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Without a branch, it is the main one.
+	Source        *AppSource `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRepositoryPlaybooksRequest) Reset() {
+	*x = ListRepositoryPlaybooksRequest{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRepositoryPlaybooksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRepositoryPlaybooksRequest) ProtoMessage() {}
+
+func (x *ListRepositoryPlaybooksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRepositoryPlaybooksRequest.ProtoReflect.Descriptor instead.
+func (*ListRepositoryPlaybooksRequest) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ListRepositoryPlaybooksRequest) GetSource() *AppSource {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+type ListRepositoryPlaybooksResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Source *AppSource             `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	// By path.
+	Playbooks []*RepositoryPlaybook `protobuf:"bytes,2,rep,name=playbooks,proto3" json:"playbooks,omitempty"`
+	// Why there can be others too, in a sentence. Empty if these are all.
+	Incomplete    string `protobuf:"bytes,3,opt,name=incomplete,proto3" json:"incomplete,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRepositoryPlaybooksResponse) Reset() {
+	*x = ListRepositoryPlaybooksResponse{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRepositoryPlaybooksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRepositoryPlaybooksResponse) ProtoMessage() {}
+
+func (x *ListRepositoryPlaybooksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRepositoryPlaybooksResponse.ProtoReflect.Descriptor instead.
+func (*ListRepositoryPlaybooksResponse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ListRepositoryPlaybooksResponse) GetSource() *AppSource {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *ListRepositoryPlaybooksResponse) GetPlaybooks() []*RepositoryPlaybook {
+	if x != nil {
+		return x.Playbooks
+	}
+	return nil
+}
+
+func (x *ListRepositoryPlaybooksResponse) GetIncomplete() string {
+	if x != nil {
+		return x.Incomplete
+	}
+	return ""
+}
+
+// RepositoryPlaybook is a file in a repository that is a list of plays.
+type RepositoryPlaybook struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The name of its first play. It can be empty.
+	Title     string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	TaskCount int32  `protobuf:"varint,3,opt,name=task_count,json=taskCount,proto3" json:"task_count,omitempty"`
+	// Why it cannot run here. Empty if it can.
+	Problem       string `protobuf:"bytes,4,opt,name=problem,proto3" json:"problem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryPlaybook) Reset() {
+	*x = RepositoryPlaybook{}
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryPlaybook) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryPlaybook) ProtoMessage() {}
+
+func (x *RepositoryPlaybook) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_automation_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryPlaybook.ProtoReflect.Descriptor instead.
+func (*RepositoryPlaybook) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_automation_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *RepositoryPlaybook) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *RepositoryPlaybook) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *RepositoryPlaybook) GetTaskCount() int32 {
+	if x != nil {
+		return x.TaskCount
+	}
+	return 0
+}
+
+func (x *RepositoryPlaybook) GetProblem() string {
+	if x != nil {
+		return x.Problem
 	}
 	return ""
 }
@@ -941,7 +1639,7 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\rschedule_text\x18\t \x01(\tR\fscheduleText\"\x16\n" +
 	"\x14ListPlaybooksRequest\"L\n" +
 	"\x15ListPlaybooksResponse\x123\n" +
-	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\xed\x02\n" +
+	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\xe7\x03\n" +
 	"\bPlaybook\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
@@ -954,18 +1652,46 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\n" +
 	"task_count\x18\t \x01(\x05R\ttaskCount\x12;\n" +
 	"\tvariables\x18\n" +
-	" \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\"}\n" +
+	" \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\x12\x18\n" +
+	"\asecrets\x18\v \x03(\tR\asecrets\x12)\n" +
+	"\x10computes_secrets\x18\f \x01(\bR\x0fcomputesSecrets\x123\n" +
+	"\x06origin\x18\r \x01(\v2\x1b.nodekeep.v1.PlaybookOriginR\x06origin\"\x85\x02\n" +
+	"\x0ePlaybookOrigin\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
+	"\x06commit\x18\x02 \x01(\tR\x06commit\x12;\n" +
+	"\vcommit_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"commitTime\x127\n" +
+	"\tlook_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\blookTime\x129\n" +
+	"\n" +
+	"newer_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tnewerTime\x12\x18\n" +
+	"\aproblem\x18\x06 \x01(\tR\aproblem\"}\n" +
 	"\rPlaybookCheck\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12!\n" +
 	"\fchange_count\x18\x02 \x01(\x05R\vchangeCount\x12\x19\n" +
 	"\bin_place\x18\x03 \x01(\bR\ainPlace\"B\n" +
 	"\x12GetPlaybookRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x05R\aversion\"\x9c\x01\n" +
+	"\aversion\x18\x02 \x01(\x05R\aversion\"\xff\x01\n" +
 	"\x13GetPlaybookResponse\x121\n" +
 	"\bplaybook\x18\x01 \x01(\v2\x15.nodekeep.v1.PlaybookR\bplaybook\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x128\n" +
-	"\bversions\x18\x03 \x03(\v2\x1c.nodekeep.v1.PlaybookVersionR\bversions\"|\n" +
+	"\bversions\x18\x03 \x03(\v2\x1c.nodekeep.v1.PlaybookVersionR\bversions\x12/\n" +
+	"\x05tasks\x18\x04 \x03(\v2\x19.nodekeep.v1.PlaybookTaskR\x05tasks\x120\n" +
+	"\x05newer\x18\x05 \x01(\v2\x1a.nodekeep.v1.NewerPlaybookR\x05newer\"\x8f\x02\n" +
+	"\rNewerPlaybook\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12;\n" +
+	"\vcommit_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"commitTime\x12/\n" +
+	"\x05lines\x18\x03 \x03(\v2\x19.nodekeep.v1.ComparedLineR\x05lines\x12!\n" +
+	"\fchange_count\x18\x04 \x01(\x05R\vchangeCount\x12\x1f\n" +
+	"\vnew_secrets\x18\x05 \x03(\tR\n" +
+	"newSecrets\x12\x18\n" +
+	"\aproblem\x18\x06 \x01(\tR\aproblem\x12\x1a\n" +
+	"\bwarnings\x18\a \x03(\tR\bwarnings\"P\n" +
+	"\fComparedLine\x12\x16\n" +
+	"\x06before\x18\x01 \x01(\x05R\x06before\x12\x14\n" +
+	"\x05after\x18\x02 \x01(\x05R\x05after\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"|\n" +
 	"\x0fPlaybookVersion\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\x05R\x06number\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -974,20 +1700,58 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x13ReadPlaybookRequest\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12.\n" +
 	"\x06source\x18\x02 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12\x12\n" +
-	"\x04path\x18\x03 \x01(\tR\x04path\"\x84\x02\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"\xb0\x03\n" +
 	"\x14ReadPlaybookResponse\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12.\n" +
 	"\x06source\x18\x02 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12/\n" +
 	"\x05tasks\x18\x03 \x03(\v2\x19.nodekeep.v1.PlaybookTaskR\x05tasks\x12;\n" +
 	"\tvariables\x18\x04 \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\x12\x18\n" +
 	"\aproblem\x18\x05 \x01(\tR\aproblem\x12\x1a\n" +
-	"\bwarnings\x18\x06 \x03(\tR\bwarnings\"<\n" +
+	"\bwarnings\x18\x06 \x03(\tR\bwarnings\x12\x16\n" +
+	"\x06commit\x18\a \x01(\tR\x06commit\x12;\n" +
+	"\vcommit_time\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"commitTime\x12\x10\n" +
+	"\x03url\x18\t \x01(\tR\x03url\x12\x18\n" +
+	"\asecrets\x18\n" +
+	" \x03(\tR\asecrets\x12)\n" +
+	"\x10computes_secrets\x18\v \x01(\bR\x0fcomputesSecrets\"\x90\x01\n" +
 	"\fPlaybookTask\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
-	"\x06module\x18\x02 \x01(\tR\x06module\"<\n" +
+	"\x06module\x18\x02 \x01(\tR\x06module\x12/\n" +
+	"\x06effect\x18\x03 \x01(\x0e2\x17.nodekeep.v1.TaskEffectR\x06effect\x12!\n" +
+	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\"<\n" +
 	"\x10PlaybookVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05valueBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x05value\x18\x02 \x01(\tR\x05value\"?\n" +
+	"\x1dListRepositoryBranchesRequest\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\"p\n" +
+	"\x1eListRepositoryBranchesResponse\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\x12\x1a\n" +
+	"\bbranches\x18\x02 \x03(\tR\bbranches\x12\x12\n" +
+	"\x04more\x18\x03 \x01(\bR\x04more\"P\n" +
+	"\x1eListRepositoryPlaybooksRequest\x12.\n" +
+	"\x06source\x18\x01 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\"\xb0\x01\n" +
+	"\x1fListRepositoryPlaybooksResponse\x12.\n" +
+	"\x06source\x18\x01 \x01(\v2\x16.nodekeep.v1.AppSourceR\x06source\x12=\n" +
+	"\tplaybooks\x18\x02 \x03(\v2\x1f.nodekeep.v1.RepositoryPlaybookR\tplaybooks\x12\x1e\n" +
+	"\n" +
+	"incomplete\x18\x03 \x01(\tR\n" +
+	"incomplete\"w\n" +
+	"\x12RepositoryPlaybook\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"task_count\x18\x03 \x01(\x05R\ttaskCount\x12\x18\n" +
+	"\aproblem\x18\x04 \x01(\tR\aproblem*[\n" +
+	"\n" +
+	"TaskEffect\x12\x1b\n" +
+	"\x17TASK_EFFECT_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15TASK_EFFECT_GOES_BACK\x10\x01\x12\x15\n" +
+	"\x11TASK_EFFECT_STAYS\x10\x02BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_automation_proto_rawDescOnce sync.Once
@@ -1001,51 +1765,74 @@ func file_nodekeep_v1_automation_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_automation_proto_rawDescData
 }
 
-var file_nodekeep_v1_automation_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_nodekeep_v1_automation_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_nodekeep_v1_automation_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_nodekeep_v1_automation_proto_goTypes = []any{
-	(*ListJobsRequest)(nil),       // 0: nodekeep.v1.ListJobsRequest
-	(*ListJobsResponse)(nil),      // 1: nodekeep.v1.ListJobsResponse
-	(*Job)(nil),                   // 2: nodekeep.v1.Job
-	(*ListPlaybooksRequest)(nil),  // 3: nodekeep.v1.ListPlaybooksRequest
-	(*ListPlaybooksResponse)(nil), // 4: nodekeep.v1.ListPlaybooksResponse
-	(*Playbook)(nil),              // 5: nodekeep.v1.Playbook
-	(*PlaybookCheck)(nil),         // 6: nodekeep.v1.PlaybookCheck
-	(*GetPlaybookRequest)(nil),    // 7: nodekeep.v1.GetPlaybookRequest
-	(*GetPlaybookResponse)(nil),   // 8: nodekeep.v1.GetPlaybookResponse
-	(*PlaybookVersion)(nil),       // 9: nodekeep.v1.PlaybookVersion
-	(*ReadPlaybookRequest)(nil),   // 10: nodekeep.v1.ReadPlaybookRequest
-	(*ReadPlaybookResponse)(nil),  // 11: nodekeep.v1.ReadPlaybookResponse
-	(*PlaybookTask)(nil),          // 12: nodekeep.v1.PlaybookTask
-	(*PlaybookVariable)(nil),      // 13: nodekeep.v1.PlaybookVariable
-	(*JobSettings)(nil),           // 14: nodekeep.v1.JobSettings
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
-	(*Run)(nil),                   // 16: nodekeep.v1.Run
-	(*AppSource)(nil),             // 17: nodekeep.v1.AppSource
+	(TaskEffect)(0),                         // 0: nodekeep.v1.TaskEffect
+	(*ListJobsRequest)(nil),                 // 1: nodekeep.v1.ListJobsRequest
+	(*ListJobsResponse)(nil),                // 2: nodekeep.v1.ListJobsResponse
+	(*Job)(nil),                             // 3: nodekeep.v1.Job
+	(*ListPlaybooksRequest)(nil),            // 4: nodekeep.v1.ListPlaybooksRequest
+	(*ListPlaybooksResponse)(nil),           // 5: nodekeep.v1.ListPlaybooksResponse
+	(*Playbook)(nil),                        // 6: nodekeep.v1.Playbook
+	(*PlaybookOrigin)(nil),                  // 7: nodekeep.v1.PlaybookOrigin
+	(*PlaybookCheck)(nil),                   // 8: nodekeep.v1.PlaybookCheck
+	(*GetPlaybookRequest)(nil),              // 9: nodekeep.v1.GetPlaybookRequest
+	(*GetPlaybookResponse)(nil),             // 10: nodekeep.v1.GetPlaybookResponse
+	(*NewerPlaybook)(nil),                   // 11: nodekeep.v1.NewerPlaybook
+	(*ComparedLine)(nil),                    // 12: nodekeep.v1.ComparedLine
+	(*PlaybookVersion)(nil),                 // 13: nodekeep.v1.PlaybookVersion
+	(*ReadPlaybookRequest)(nil),             // 14: nodekeep.v1.ReadPlaybookRequest
+	(*ReadPlaybookResponse)(nil),            // 15: nodekeep.v1.ReadPlaybookResponse
+	(*PlaybookTask)(nil),                    // 16: nodekeep.v1.PlaybookTask
+	(*PlaybookVariable)(nil),                // 17: nodekeep.v1.PlaybookVariable
+	(*ListRepositoryBranchesRequest)(nil),   // 18: nodekeep.v1.ListRepositoryBranchesRequest
+	(*ListRepositoryBranchesResponse)(nil),  // 19: nodekeep.v1.ListRepositoryBranchesResponse
+	(*ListRepositoryPlaybooksRequest)(nil),  // 20: nodekeep.v1.ListRepositoryPlaybooksRequest
+	(*ListRepositoryPlaybooksResponse)(nil), // 21: nodekeep.v1.ListRepositoryPlaybooksResponse
+	(*RepositoryPlaybook)(nil),              // 22: nodekeep.v1.RepositoryPlaybook
+	(*JobSettings)(nil),                     // 23: nodekeep.v1.JobSettings
+	(*timestamppb.Timestamp)(nil),           // 24: google.protobuf.Timestamp
+	(*Run)(nil),                             // 25: nodekeep.v1.Run
+	(*AppSource)(nil),                       // 26: nodekeep.v1.AppSource
 }
 var file_nodekeep_v1_automation_proto_depIdxs = []int32{
-	2,  // 0: nodekeep.v1.ListJobsResponse.jobs:type_name -> nodekeep.v1.Job
-	14, // 1: nodekeep.v1.Job.settings:type_name -> nodekeep.v1.JobSettings
-	15, // 2: nodekeep.v1.Job.starts:type_name -> google.protobuf.Timestamp
-	15, // 3: nodekeep.v1.Job.next_time:type_name -> google.protobuf.Timestamp
-	16, // 4: nodekeep.v1.Job.last_run:type_name -> nodekeep.v1.Run
-	5,  // 5: nodekeep.v1.ListPlaybooksResponse.playbooks:type_name -> nodekeep.v1.Playbook
-	17, // 6: nodekeep.v1.Playbook.source:type_name -> nodekeep.v1.AppSource
-	6,  // 7: nodekeep.v1.Playbook.check:type_name -> nodekeep.v1.PlaybookCheck
-	16, // 8: nodekeep.v1.Playbook.last_run:type_name -> nodekeep.v1.Run
-	13, // 9: nodekeep.v1.Playbook.variables:type_name -> nodekeep.v1.PlaybookVariable
-	15, // 10: nodekeep.v1.PlaybookCheck.time:type_name -> google.protobuf.Timestamp
-	5,  // 11: nodekeep.v1.GetPlaybookResponse.playbook:type_name -> nodekeep.v1.Playbook
-	9,  // 12: nodekeep.v1.GetPlaybookResponse.versions:type_name -> nodekeep.v1.PlaybookVersion
-	15, // 13: nodekeep.v1.PlaybookVersion.create_time:type_name -> google.protobuf.Timestamp
-	17, // 14: nodekeep.v1.ReadPlaybookRequest.source:type_name -> nodekeep.v1.AppSource
-	17, // 15: nodekeep.v1.ReadPlaybookResponse.source:type_name -> nodekeep.v1.AppSource
-	12, // 16: nodekeep.v1.ReadPlaybookResponse.tasks:type_name -> nodekeep.v1.PlaybookTask
-	13, // 17: nodekeep.v1.ReadPlaybookResponse.variables:type_name -> nodekeep.v1.PlaybookVariable
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	3,  // 0: nodekeep.v1.ListJobsResponse.jobs:type_name -> nodekeep.v1.Job
+	23, // 1: nodekeep.v1.Job.settings:type_name -> nodekeep.v1.JobSettings
+	24, // 2: nodekeep.v1.Job.starts:type_name -> google.protobuf.Timestamp
+	24, // 3: nodekeep.v1.Job.next_time:type_name -> google.protobuf.Timestamp
+	25, // 4: nodekeep.v1.Job.last_run:type_name -> nodekeep.v1.Run
+	6,  // 5: nodekeep.v1.ListPlaybooksResponse.playbooks:type_name -> nodekeep.v1.Playbook
+	26, // 6: nodekeep.v1.Playbook.source:type_name -> nodekeep.v1.AppSource
+	8,  // 7: nodekeep.v1.Playbook.check:type_name -> nodekeep.v1.PlaybookCheck
+	25, // 8: nodekeep.v1.Playbook.last_run:type_name -> nodekeep.v1.Run
+	17, // 9: nodekeep.v1.Playbook.variables:type_name -> nodekeep.v1.PlaybookVariable
+	7,  // 10: nodekeep.v1.Playbook.origin:type_name -> nodekeep.v1.PlaybookOrigin
+	24, // 11: nodekeep.v1.PlaybookOrigin.commit_time:type_name -> google.protobuf.Timestamp
+	24, // 12: nodekeep.v1.PlaybookOrigin.look_time:type_name -> google.protobuf.Timestamp
+	24, // 13: nodekeep.v1.PlaybookOrigin.newer_time:type_name -> google.protobuf.Timestamp
+	24, // 14: nodekeep.v1.PlaybookCheck.time:type_name -> google.protobuf.Timestamp
+	6,  // 15: nodekeep.v1.GetPlaybookResponse.playbook:type_name -> nodekeep.v1.Playbook
+	13, // 16: nodekeep.v1.GetPlaybookResponse.versions:type_name -> nodekeep.v1.PlaybookVersion
+	16, // 17: nodekeep.v1.GetPlaybookResponse.tasks:type_name -> nodekeep.v1.PlaybookTask
+	11, // 18: nodekeep.v1.GetPlaybookResponse.newer:type_name -> nodekeep.v1.NewerPlaybook
+	24, // 19: nodekeep.v1.NewerPlaybook.commit_time:type_name -> google.protobuf.Timestamp
+	12, // 20: nodekeep.v1.NewerPlaybook.lines:type_name -> nodekeep.v1.ComparedLine
+	24, // 21: nodekeep.v1.PlaybookVersion.create_time:type_name -> google.protobuf.Timestamp
+	26, // 22: nodekeep.v1.ReadPlaybookRequest.source:type_name -> nodekeep.v1.AppSource
+	26, // 23: nodekeep.v1.ReadPlaybookResponse.source:type_name -> nodekeep.v1.AppSource
+	16, // 24: nodekeep.v1.ReadPlaybookResponse.tasks:type_name -> nodekeep.v1.PlaybookTask
+	17, // 25: nodekeep.v1.ReadPlaybookResponse.variables:type_name -> nodekeep.v1.PlaybookVariable
+	24, // 26: nodekeep.v1.ReadPlaybookResponse.commit_time:type_name -> google.protobuf.Timestamp
+	0,  // 27: nodekeep.v1.PlaybookTask.effect:type_name -> nodekeep.v1.TaskEffect
+	26, // 28: nodekeep.v1.ListRepositoryPlaybooksRequest.source:type_name -> nodekeep.v1.AppSource
+	26, // 29: nodekeep.v1.ListRepositoryPlaybooksResponse.source:type_name -> nodekeep.v1.AppSource
+	22, // 30: nodekeep.v1.ListRepositoryPlaybooksResponse.playbooks:type_name -> nodekeep.v1.RepositoryPlaybook
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_automation_proto_init() }
@@ -1061,13 +1848,14 @@ func file_nodekeep_v1_automation_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_automation_proto_rawDesc), len(file_nodekeep_v1_automation_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   14,
+			NumEnums:      1,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_nodekeep_v1_automation_proto_goTypes,
 		DependencyIndexes: file_nodekeep_v1_automation_proto_depIdxs,
+		EnumInfos:         file_nodekeep_v1_automation_proto_enumTypes,
 		MessageInfos:      file_nodekeep_v1_automation_proto_msgTypes,
 	}.Build()
 	File_nodekeep_v1_automation_proto = out.File

@@ -2,9 +2,11 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
+  await page.route('**/ListPlaybooks', (route) => route.fulfill({ json: {} }))
   await signIn(page, '/automation/job')
   await expect(page.getByText('Add a playbook first')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
+  await page.unroute('**/ListPlaybooks')
   await page.getByRole('link', { name: 'Add playbook' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Update photos')
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('update-photos')
@@ -34,6 +36,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await page.goto('/automation')
   await page.getByRole('link', { name: 'Add job' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Photos on Sunday')
+  await page.getByRole('combobox', { name: 'Playbook' }).selectOption('update-photos')
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) await page.getByRole('checkbox', { name: day }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the job Photos on Sunday')
@@ -62,7 +65,12 @@ test('takes a playbook from GitHub', async ({ page }) => {
   await page.getByRole('textbox', { name: 'File' }).fill('deploy/release.yml')
   await page.getByRole('button', { name: 'Open the playbook' }).click()
   await expect(page.getByRole('region', { name: 'Order' })).toContainText('Update the notes')
+  const saving = page.waitForRequest('**/PlanChange')
   await page.getByRole('button', { name: 'Save' }).click()
+  // The agent gets the file itself, and limits it to the secrets that it names.
+  const { savePlaybook } = ((await saving).postDataJSON() as { change: { savePlaybook: { commit: string; content?: string } } }).change
+  expect(savePlaybook.commit).toMatch(/^[0-9a-f]{40}$/)
+  expect(savePlaybook.content).toBeUndefined()
   await ended(page, 'Save the playbook release')
   await ok(page)
   await expect(page.getByRole('region', { name: 'About' })).toContainText('example/notes, deploy/release.yml in main')
@@ -76,6 +84,38 @@ test('takes a playbook from GitHub', async ({ page }) => {
   await expect(file).toHaveValue(/# checked/)
   await page.getByRole('button', { name: 'Remove release' }).click()
   await ended(page, 'Remove the playbook release')
+})
+
+test('shows the secrets of a newer file, and brings an older version back', async ({ page }) => {
+  await signIn(page, '/automation/playbook')
+  await page.getByRole('textbox', { name: 'Name' }).fill('recipes')
+  await page.getByRole('radio', { name: /^Take it from GitHub/ }).check()
+  await page.getByRole('textbox', { name: 'Repository' }).fill('example/ops')
+  await page.getByRole('textbox', { name: 'File' }).fill('deploy/release.yml')
+  await page.getByRole('button', { name: 'Open the playbook' }).click()
+  await expect(page.getByRole('region', { name: 'Secrets that it reads' })).toContainText('apps/recipes/DEPLOY_TOKEN')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save the playbook recipes')
+  await ok(page)
+  const file = page.getByRole('textbox', { name: 'Playbook' })
+  const text = await file.inputValue()
+  await file.fill(text + '\n# mine\n')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save the playbook recipes')
+  await ok(page)
+  await expect(file).toHaveValue(/# mine/)
+  // The file of GitHub comes back with the button Update, or as the version from before.
+  await page.getByRole('button', { name: 'Update recipes from GitHub' }).click()
+  await expect(file).toHaveValue(text)
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()
+  await page.goto('/automation/playbook?name=recipes&version=1')
+  await expect(page.getByText('This is version 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Save the playbook recipes')
+  await ok(page)
+  await expect(file).toHaveValue(text)
+  await page.getByRole('button', { name: 'Remove recipes' }).click()
+  await ended(page, 'Remove the playbook recipes')
 })
 
 test('turns a job of Nodekeep off, and on again', async ({ page }) => {

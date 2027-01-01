@@ -35,14 +35,21 @@ func (r *relay) end() {
 	}
 }
 
-func (r *relay) listen(_ context.Context, address netip.AddrPort) (net.Listener, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.busy {
-		return nil, errors.New("address already in use")
+// listener lets one agent listen, but not any more when it is dead. Otherwise, the emails for the
+// next agent would go to it.
+func (r *relay) listener(life *life) func(context.Context, netip.AddrPort) (net.Listener, error) {
+	return func(_ context.Context, address netip.AddrPort) (net.Listener, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if life.dead() {
+			return nil, errKilled
+		}
+		if r.busy {
+			return nil, errors.New("address already in use")
+		}
+		r.at = &door{address: address, visitors: make(chan net.Conn), closed: make(chan struct{})}
+		return r.at, nil
 	}
-	r.at = &door{address: address, visitors: make(chan net.Conn), closed: make(chan struct{})}
-	return r.at, nil
 }
 
 // door is a listener without a socket.

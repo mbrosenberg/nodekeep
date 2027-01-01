@@ -513,7 +513,7 @@ func attackedNews(attacked map[string]scan.Finding, places map[string][]string, 
 // worst ones first.
 func unknownOf(findings map[string]scan.Finding, known []string) (all, fresh []string) {
 	all = slices.Sorted(maps.Keys(findings))
-	fresh = slices.DeleteFunc(slices.Clone(all), func(id string) bool { return slices.Contains(known, id) })
+	fresh = without(all, known)
 	slices.SortStableFunc(fresh, func(a, b string) int { return int(findings[b].Severity) - int(findings[a].Severity) })
 	return all, fresh
 }

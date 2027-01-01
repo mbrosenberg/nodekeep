@@ -337,6 +337,61 @@ func TestDocuments(t *testing.T) {
 	}
 }
 
+// TestFactsOfDocuments checks that what is known about a document is that of its version.
+func TestFactsOfDocuments(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	fact := func(name string) string {
+		t.Helper()
+		value, err := OptionalFact[string](ctx, store, "seen", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	save := func(text string) error {
+		return SaveWith(ctx, store, "Alex", "playbook", "release", text, func(version int) []Finding {
+			return []Finding{{"seen", "release", fmt.Sprintf("%s %d", text, version)}}
+		})
+	}
+	if err := save("one"); err != nil || fact("release") != "one 1" {
+		t.Errorf("SaveWith() = %v, fact %q", err, fact("release"))
+	}
+	first, err := store.Document(ctx, "playbook", "release", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveFactOf(ctx, first, "seen", "looked"); err != nil || fact("release") != "looked" {
+		t.Errorf("SaveFactOf() = %v, fact %q", err, fact("release"))
+	}
+
+	// It saves either both or nothing.
+	if _, err := store.db.Exec("CREATE TRIGGER full BEFORE UPDATE ON facts BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := save("two"); err == nil {
+		t.Error("SaveWith() works although the disk is full")
+	}
+	if _, err := store.db.Exec("DROP TRIGGER full"); err != nil {
+		t.Fatal(err)
+	}
+	if text, version, err := Load[string](ctx, store, "playbook", "release"); err != nil || text != "one" || version != 1 || fact("release") != "looked" {
+		t.Errorf("Load() = %q, %d, %v, fact %q", text, version, err, fact("release"))
+	}
+
+	// Who has looked at an older version comes too late.
+	if err := errors.Join(save("two"), store.SaveFactOf(ctx, first, "seen", "late")); err != nil || fact("release") != "two 2" {
+		t.Errorf("fact = %q, %v", fact("release"), err)
+	}
+	second, err := store.Document(ctx, "playbook", "release", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(Remove(ctx, store, "Alex", "playbook", "release"), store.SaveFactOf(ctx, second, "seen", "late")); err != nil || fact("release") != "two 2" {
+		t.Errorf("fact of a removed document = %q, %v", fact("release"), err)
+	}
+}
+
 func TestAuditChain(t *testing.T) {
 	store, _ := open(t)
 	if count, err := store.VerifyAudit(t.Context()); count != 0 || err != nil {
