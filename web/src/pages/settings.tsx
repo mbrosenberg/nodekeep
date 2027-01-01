@@ -67,7 +67,7 @@ function Messages({ messages: { settings, kinds, problem, problemTime, signOfLif
       }
     >
       {problem && (
-        <Note tone="high" title={`A message has not arrived${problemTime ? ` ${when(problemTime)}` : ''}`}>
+        <Note mark="look" title={`A message has not arrived${problemTime ? ` ${when(problemTime)}` : ''}`}>
           {problem}
         </Note>
       )}
@@ -76,7 +76,7 @@ function Messages({ messages: { settings, kinds, problem, problemTime, signOfLif
           ...(settings.pushAddress ? [['Phone', settings.pushAddress] as [string, ReactNode]] : []),
           ...(settings.emailTo ? [['Email', settings.emailTo] as [string, ReactNode]] : []),
           on ? ['About', wanted.length > 0 ? wanted.map(({ title }) => title).join(', ') : 'Only what your playbooks send'] : ['Phone and email', 'Off'],
-          ...(settings.signOfLifeAddress ? [['Sign of life', signOfLifeProblem ? <Status tone="high">Does not work</Status> : settings.signOfLifeAddress] as [string, ReactNode]] : []),
+          ...(settings.signOfLifeAddress ? [['Sign of life', signOfLifeProblem ? <Status mark="look">Does not work</Status> : settings.signOfLifeAddress] as [string, ReactNode]] : []),
         ]}
       />
     </Section>

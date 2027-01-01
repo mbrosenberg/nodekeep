@@ -116,9 +116,9 @@ function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseP
             <CodeField label="compose.yaml" value={compose} onChange={(compose) => onChange({ compose })} />
           </Section>
         )}
-        <div className="flex gap-3">
-          <Button word="Cancel" onClick={cancel} />
+        <div className="flex gap-2">
           <Button word="Continue" submit disabled={!chosen[kind].trim() || busy} />
+          <Button word="Cancel" onClick={cancel} />
         </div>
       </form>
       <GitHubAccess needs={tokensFor(kind, chosen[kind])} error={error} />
@@ -128,7 +128,7 @@ function Choose({ chosen, onChange, onSwitch, onContinue, busy, error }: ChooseP
 
 function FileButton({ onText }: { onText: (text: string) => void }) {
   return (
-    <label className="font-sans">
+    <label>
       <span className="sr-only">Choose file</span>
       <input type="file" accept=".yaml,.yml" onChange={(event) => void event.target.files?.[0]?.text().then(onText)} />
     </label>
@@ -199,18 +199,18 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
     <Page title={`Set up ${app.title}`} path={[{ title: 'Apps', link: { to: '/apps' } }]} text={draft.limits || (app.source && `From ${app.source.repository} on GitHub`)}>
       {draft.workflow && (
         <>
-          <Note tone="high" title="The repository has no image yet">
+          <Note mark="look" title="The repository has no image yet">
             <p>Add this file as .github/workflows/image.yaml to the repository, and publish a release. GitHub then builds the image, and you can add the app. A private image also needs the token for private images.</p>
-            <pre tabIndex={0} aria-label="Workflow" className="border-line bg-log mt-3 max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs">
+            <pre tabIndex={0} aria-label="Workflow" className="plate type-mono-small mt-3 max-h-80 overflow-auto p-3">
               {draft.workflow}
             </pre>
           </Note>
           <GitHubAccess needs={['images']} />
         </>
       )}
-      <form onSubmit={save} className="flex flex-col gap-6">
+      <form onSubmit={save} className="flex flex-col gap-10">
         {draft.replaces.length > 0 && (
-          <Note tone="calm" title={`The app takes the place of ${draft.replaces.join(', ')}`}>
+          <Note mark="none" title={`The app takes the place of ${draft.replaces.join(', ')}`}>
             It uses the same volumes. If it does not work, Nodekeep starts the old {draft.replaces.length > 1 ? 'containers' : 'container'} again.
           </Note>
         )}
@@ -234,9 +234,7 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
           </Section>
         )}
         <Section title="Address">
-          <div className="card">
-            <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={(address) => change({ address })} />
-          </div>
+          <Toggle title="People open it in the browser" text="Nodekeep creates the address and its certificate." checked={address} onChange={(address) => change({ address })} />
           {address && <RouteFields route={shown} onChange={(route) => change({ route })} services={found?.services ?? []} />}
         </Section>
         {address && (
@@ -246,14 +244,12 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
         )}
         {opens.length > 0 && (
           <Section title="Ports of the node">
-            <div className="card">
-              <Toggle
-                title={`Let it open ${opens.join(', ')} on the node`}
-                text="Not needed for the browser. Whoever uses these ports gets past the sign-in."
-                checked={keepPorts}
-                onChange={(keepPorts) => change({ keepPorts })}
-              />
-            </div>
+            <Toggle
+              title={`Let it open ${opens.join(', ')} on the node`}
+              text="Not needed for the browser. Whoever uses these ports gets past the sign-in."
+              checked={keepPorts}
+              onChange={(keepPorts) => change({ keepPorts })}
+            />
           </Section>
         )}
         <Section title="compose.yaml" note="You can change it before the first start">
@@ -262,10 +258,10 @@ function SetUpApp({ app, draft, template, takeOver, savedBy: chosenBy, onBack }:
             <div className="flex min-w-0 flex-col gap-6">{found && <Findings composition={found} missing={false} />}</div>
           </div>
         </Section>
-        <div className="flex gap-3">
-          <Button word="Cancel" onClick={cancel} />
-          <Button word="Back" onClick={onBack} />
+        <div className="flex gap-2">
           <Button word="Save" submit disabled={!found || found.error !== '' || propose.isPending} />
+          <Button word="Back" onClick={onBack} />
+          <Button word="Cancel" onClick={cancel} />
         </div>
       </form>
     </Page>

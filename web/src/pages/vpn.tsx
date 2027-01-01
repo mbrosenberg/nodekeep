@@ -5,22 +5,22 @@ import { ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { when } from '../ui/format'
 import { Columns, Facts, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
-import type { Tone } from '../ui/tone'
+import type { MarkKind } from '../ui/mark'
 import { useNow } from '../ui/use-now'
 import { useVpn } from './use-vpn'
 
 const machines = 'https://login.tailscale.com/admin/machines'
 const dns = 'https://login.tailscale.com/admin/dns'
 
-const states: Record<VpnState, { tone: Tone; text: string }> = {
-  [VpnState.UNSPECIFIED]: { tone: 'muted', text: 'unknown' },
-  [VpnState.MISSING]: { tone: 'muted', text: 'off' },
-  [VpnState.BROKEN]: { tone: 'critical', text: 'does not work' },
-  [VpnState.SIGNED_OUT]: { tone: 'high', text: 'signed out' },
-  [VpnState.UNAPPROVED]: { tone: 'high', text: 'not approved yet' },
-  [VpnState.OFF]: { tone: 'muted', text: 'off' },
-  [VpnState.CONNECTING]: { tone: 'running', text: 'connecting' },
-  [VpnState.ON]: { tone: 'good', text: 'on' },
+const states: Record<VpnState, { mark: MarkKind; text: string }> = {
+  [VpnState.UNSPECIFIED]: { mark: 'none', text: 'unknown' },
+  [VpnState.MISSING]: { mark: 'off', text: 'off' },
+  [VpnState.BROKEN]: { mark: 'wrong', text: 'does not work' },
+  [VpnState.SIGNED_OUT]: { mark: 'look', text: 'signed out' },
+  [VpnState.UNAPPROVED]: { mark: 'look', text: 'not approved yet' },
+  [VpnState.OFF]: { mark: 'off', text: 'off' },
+  [VpnState.CONNECTING]: { mark: 'running', text: 'connecting' },
+  [VpnState.ON]: { mark: 'good', text: 'on' },
 }
 
 export function VpnPage() {
@@ -31,7 +31,7 @@ export function VpnPage() {
     <Page
       title="VPN"
       text="How your own devices reach the node when they are not at home."
-      status={state && <Status tone={state.tone}>{state.text}</Status>}
+      status={state && <Status mark={state.mark}>{state.text}</Status>}
       actions={data?.managed && !data.runId && <Changes state={data.state} />}
     >
       <Load from={vpn}>
@@ -69,21 +69,21 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
   const turnOn = <ChangeButton word="Turn on" subject="the VPN" change={on} />
   if (runId) {
     return (
-      <Note tone="calm" title="The VPN is changing" action={<ButtonLink word="Show" label="Show the run" to="/runs/$id" params={{ id: runId }} />}>
+      <Note mark="none" title="The VPN is changing" action={<ButtonLink word="Show" label="Show the run" to="/runs/$id" params={{ id: runId }} />}>
         The run may wait for you to sign the node in.
       </Note>
     )
   }
   if (state === VpnState.MISSING) {
     return (
-      <Note tone="calm" title="Your devices can reach the apps from anywhere" action={turnOn}>
+      <Note mark="none" title="Your devices can reach the apps from anywhere" action={turnOn}>
         Nodekeep installs Tailscale for that. Your router needs no open port. You need an account of Tailscale, and a free one is enough.
       </Note>
     )
   }
   if (!managed) {
     return (
-      <Note tone="calm" title="Nodekeep has not set up this Tailscale" action={<ChangeButton word="Take over" subject="Tailscale" change={on} />}>
+      <Note mark="none" title="Nodekeep has not set up this Tailscale" action={<ChangeButton word="Take over" subject="Tailscale" change={on} />}>
         Nodekeep can lead its devices to the apps. The other routes of the node stay. Nodekeep turns off the automatic updates of Tailscale, and its DNS on this node.
         {state !== VpnState.ON && ' It also turns Tailscale on.'}
       </Note>
@@ -98,7 +98,7 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
       )
     case VpnState.SIGNED_OUT:
       return (
-        <Note tone="high" title="Somebody has to sign the node in" action={<ChangeButton word="Renew" subject="the sign-in" change={{ case: 'renewVpn', value: {} }} />}>
+        <Note mark="look" title="Somebody has to sign the node in" action={<ChangeButton word="Renew" subject="the sign-in" change={{ case: 'renewVpn', value: {} }} />}>
           Until then, your devices do not reach it over the VPN.
         </Note>
       )
@@ -110,7 +110,7 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
       )
     case VpnState.OFF:
       return (
-        <Note tone="calm" title="Your devices do not reach the node over the VPN" action={turnOn}>
+        <Note mark="none" title="Your devices do not reach the node over the VPN" action={turnOn}>
           {vpn.signInEndTime && timestampMs(vpn.signInEndTime) < now ? 'Its sign-in has ended, so somebody has to sign it in again.' : 'The node stays signed in.'}
         </Note>
       )
@@ -145,7 +145,7 @@ function Steps({ vpn: { name, homeAddress, domain, routeAllowed, namesMissing } 
 
 function Step({ title, href, children }: { title: string; href: string; children: ReactNode }) {
   return (
-    <Note tone="high" title={title} action={<ServerLink word="Open" href={href} label={`Open Tailscale: ${title}`} away />}>
+    <Note mark="look" title={title} action={<ServerLink word="Open" href={href} label={`Open Tailscale: ${title}`} away />}>
       {children}
     </Note>
   )
@@ -156,7 +156,7 @@ function Value({ name, value }: { name: string; value: string }) {
     <>
       <dt>{name}</dt>
       <dd className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <code className="text-ink break-all">{value}</code>
+        <code className="text-bone-1 break-all">{value}</code>
         <CopyButton text={value} label={name} />
       </dd>
     </>
@@ -171,10 +171,10 @@ function ThisNode({ vpn: { name, address, account, network, signInEndTime, signI
     ['Address', address],
     ['Account', account],
     ['Network', network],
-    [ended ? 'Sign-in ended' : 'Sign-in ends', signInEndTime && (signInEndsSoon ? <Status tone="high">{when(signInEndTime)}</Status> : when(signInEndTime))],
+    [ended ? 'Sign-in ended' : 'Sign-in ends', signInEndTime && (signInEndsSoon ? <Status mark="look">{when(signInEndTime)}</Status> : when(signInEndTime))],
   ]
   return (
-    <Section title="This node" actions={managed && state === VpnState.ON && signInEndTime && !runId && <ChangeButton quiet word="Renew" subject="the sign-in" change={{ case: 'renewVpn', value: {} }} />}>
+    <Section title="This node" actions={managed && state === VpnState.ON && signInEndTime && !runId && <ChangeButton word="Renew" subject="the sign-in" change={{ case: 'renewVpn', value: {} }} />}>
       <Facts facts={facts.filter(([, value]) => value)} />
     </Section>
   )
@@ -207,15 +207,15 @@ function Devices({ devices, account: own }: { devices: VpnDevice[]; account: str
             cell: ({ name, account }) => (
               <span className="max-md:break-all">
                 {name}
-                {account && account !== own && <span className="text-muted block">{account}</span>}
+                {account && account !== own && <span className="text-bone-3 block">{account}</span>}
               </span>
             ),
           },
-          { title: 'Address', cell: ({ address }) => address },
+          { title: 'Address', cell: ({ address }) => <span className="type-mono">{address}</span> },
           { title: 'System', wide: true, cell: ({ system }) => systems[system] ?? system },
           {
             title: 'State',
-            cell: ({ online, lastTime }) => (online ? <Status tone="good">online</Status> : <Status tone="muted">{lastTime ? `last online ${when(lastTime)}` : 'offline'}</Status>),
+            cell: ({ online, lastTime }) => (online ? <Status mark="good">online</Status> : <Status mark="off">{lastTime ? `last online ${when(lastTime)}` : 'offline'}</Status>),
           },
         ]}
       />

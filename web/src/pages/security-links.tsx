@@ -4,7 +4,7 @@ import { ButtonLink } from '../ui/action'
 
 export function CveLink({ id }: { id: string }) {
   return (
-    <Link to="/security/cves/$id" params={{ id }} className="link font-semibold">
+    <Link to="/security/cves/$id" params={{ id }} className="link type-mono">
       {id}
     </Link>
   )
@@ -12,7 +12,7 @@ export function CveLink({ id }: { id: string }) {
 
 export function PlaceLink({ target }: { target: ScanTarget }) {
   return (
-    <Link to="/security/place" search={{ id: target.id }} className="link font-semibold wrap-anywhere">
+    <Link to="/security/place" search={{ id: target.id }} className="link font-medium wrap-anywhere">
       {target.title}
     </Link>
   )

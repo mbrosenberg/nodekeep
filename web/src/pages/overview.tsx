@@ -6,9 +6,8 @@ import type { GetSecuritySummaryResponse } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink } from '../ui/action'
 import { count, number, when } from '../ui/format'
-import { Empty, Load, Page, Section } from '../ui/parts'
-import type { Tone } from '../ui/tone'
-import { toneTexts } from '../ui/tone'
+import { Empty, Load, Page, Rows, Section } from '../ui/parts'
+import { Mark, type MarkKind } from '../ui/mark'
 import { stateOf } from './container-state'
 import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
@@ -17,7 +16,7 @@ import { HealthNotes } from './health-notes'
 import { Entry } from './history'
 import { MovedNote } from './moved-note'
 import { RestartNote } from './restart-note'
-import { toneOfRisk } from './risk-look'
+import { markOfRisk } from './risk-look'
 import { Usage } from './usage'
 import { newestOf, testedOf, useBackups } from './use-backups'
 import { useFirewall } from './use-firewall'
@@ -45,7 +44,7 @@ export function OverviewPage() {
 interface Fact {
   value: string
   text: string
-  tone?: Tone
+  mark?: MarkKind
 }
 
 function Strip() {
@@ -56,7 +55,7 @@ function Strip() {
   const health = useHealth().data
   const state = health && hardware(health.problems)
   return (
-    <div className="card grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+    <div className="border-rule-2 grid grid-cols-2 gap-x-6 border-y md:grid-cols-3 xl:grid-cols-6">
       <Tile title="Containers" link={{ to: '/apps' }} fact={workloads && containers(workloads)} />
       <Tile title="Risk" link={{ to: '/security' }} fact={security && risk(security)} />
       <Tile title="Patches" link={{ to: '/security/patches' }} fact={security && patches(security)} />
@@ -69,10 +68,13 @@ function Strip() {
 
 function Tile({ title, link, fact }: { title: string; link: LinkProps; fact?: Fact }) {
   return (
-    <Link {...link} className="border-line hover:bg-raised -mt-px -ml-px flex min-h-26 flex-col gap-0.5 border-t border-l px-4 py-3">
-      <span className="text-muted text-xs">{title}</span>
-      <span className={`font-sans text-xl font-semibold ${fact?.tone ? toneTexts[fact.tone] : ''}`}>{fact?.value ?? '…'}</span>
-      <span className="text-muted text-xs">{fact?.text}</span>
+    <Link {...link} className="group flex flex-col gap-1 py-4">
+      <span className="type-small text-bone-3 group-hover:text-bone-1">{title}</span>
+      <span className="type-figure-small flex items-center gap-2">
+        {fact?.mark && <Mark kind={fact.mark} />}
+        {fact?.value ?? '…'}
+      </span>
+      <span className="type-small text-bone-3">{fact?.text}</span>
     </Link>
   )
 }
@@ -81,13 +83,13 @@ function containers(workloads: ListWorkloadsResponse): Fact {
   const all = allContainers(workloads)
   const broken = [
     ...[...workloads.platform, ...workloads.apps].filter(({ problem }) => problem).map(({ title }) => title),
-    ...workloads.unmanaged.filter((container) => stateOf(container).tone === 'critical').map(({ name }) => name),
+    ...workloads.unmanaged.filter((container) => stateOf(container).mark === 'wrong').map(({ name }) => name),
   ]
-  const stopped = all.filter((container) => stateOf(container).tone === 'muted').length
+  const stopped = all.filter((container) => stateOf(container).mark === 'off').length
   return {
     value: `${all.length - stopped} of ${all.length}`,
     text: broken[0] ? `${broken[0]}${broken.length > 1 ? ` and ${broken.length - 1} more do` : ' does'} not work` : stopped > 0 ? `${stopped} stopped` : 'All of them run',
-    tone: broken.length > 0 ? 'critical' : undefined,
+    mark: broken.length > 0 ? 'wrong' : undefined,
   }
 }
 
@@ -96,7 +98,7 @@ function risk({ totals, scanTime }: GetSecuritySummaryResponse): Fact {
   return {
     value: `${totals.risk} of 100`,
     text: `${count(totals.vulnerabilities, 'CVE')}, ${number(totals.fixable)} with a patch`,
-    tone: toneOfRisk(totals.risk),
+    mark: markOfRisk(totals.risk),
   }
 }
 
@@ -107,24 +109,24 @@ function patches({ nodePatches, containerPatches, scanTime }: GetSecuritySummary
 }
 
 function wall({ on, refused }: GetFirewallResponse): Fact {
-  if (!on) return { value: 'Off', text: 'Every open port can be reached', tone: 'high' }
+  if (!on) return { value: 'Off', text: 'Every open port can be reached', mark: 'look' }
   return { value: 'On', text: refused.length === 0 ? 'Nobody was refused today' : `${count(refused.length, 'visitor')} refused today` }
 }
 
 function lastBackup(backups: GetBackupsResponse): Fact {
-  if (!backups.target) return { value: 'None', text: 'Choose where backups go', tone: 'high' }
+  if (!backups.target) return { value: 'None', text: 'Choose where backups go', mark: 'look' }
   const newest = newestOf(backups.items)
   const value = newest?.createTime ? when(newest.createTime) : 'None'
   const failed = backups.items.find((item) => item.problem)
   // The test of one item says nothing about the others.
   const broken = backups.items.find((item) => testedOf([item])?.testProblem)
-  if (backups.problem) return { value, text: 'They cannot be read', tone: 'critical' }
-  if (failed) return { value, text: `The one of ${failed.title} has failed`, tone: 'critical' }
-  if (backups.second?.problem) return { value, text: 'The copies are not up to date', tone: 'critical' }
-  if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, tone: 'critical' }
+  if (backups.problem) return { value, text: 'They cannot be read', mark: 'wrong' }
+  if (failed) return { value, text: `The one of ${failed.title} has failed`, mark: 'wrong' }
+  if (backups.second?.problem) return { value, text: 'The copies are not up to date', mark: 'wrong' }
+  if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, mark: 'wrong' }
   const overdue = backups.items.find((item) => item.overdue)
-  if (overdue) return { value, text: `The one of ${overdue.title} is too old`, tone: 'high' }
-  if (!newest?.createTime) return { value: 'None', text: 'The first one is tonight', tone: 'high' }
+  if (overdue) return { value, text: `The one of ${overdue.title} is too old`, mark: 'look' }
+  if (!newest?.createTime) return { value: 'None', text: 'The first one is tonight', mark: 'look' }
   return { value, text: testedOf(backups.items) ? 'A restore was tested' : 'Not tested yet' }
 }
 
@@ -133,7 +135,7 @@ function Changes() {
   const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
   return (
     <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
-      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <ul className="card">{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</ul>)}</Load>
+      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <Rows label="What changed">{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</Rows>)}</Load>
     </Section>
   )
 }

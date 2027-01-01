@@ -18,9 +18,7 @@ export function DeviceFields({ route, onChange, domain }: DeviceFieldsProps) {
         <TextField title="Port" numeric value={route.port} onChange={(port) => change({ port: port.replace(/\D/g, '') })} required />
         <TextField title="Name" value={route.title} onChange={(title) => change({ title })} placeholder={route.host.split('.')[0]} hint="On the page with your apps." />
       </Fields>
-      <div className="card">
-        <Toggle title="The device speaks HTTPS itself" text="It has a certificate of its own. Nodekeep remembers it, and tells you if it changes." checked={route.https} onChange={(https) => change({ https })} />
-      </div>
+      <Toggle title="The device speaks HTTPS itself" text="It has a certificate of its own. Nodekeep remembers it, and tells you if it changes." checked={route.https} onChange={(https) => change({ https })} />
     </>
   )
 }

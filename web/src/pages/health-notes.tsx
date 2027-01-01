@@ -13,7 +13,7 @@ export const CleanUpNode = () => <ChangeButton word="Clean up" subject="the node
 /** Says what is wrong with the node itself, while that is so. */
 export function HealthNotes() {
   return useHealth().data?.problems.map((problem) => (
-    <Note key={`${problem.kind} ${problem.title}`} tone={looks[problem.kind].tone} title={problem.title} action={<Help problem={problem} />}>
+    <Note key={`${problem.kind} ${problem.title}`} mark={looks[problem.kind].mark} title={problem.title} action={<Help problem={problem} />}>
       {problem.text}
     </Note>
   ))

@@ -24,9 +24,7 @@ export function RouteFields({ route, onChange, services, example }: RouteFieldsP
         />
         <TextField title="Port in the container" numeric value={route.port} onChange={(port) => change({ port: port.replace(/\D/g, '') })} required />
       </Fields>
-      <div className="card">
-        <Toggle title="The container speaks HTTPS itself" text="Only a few do. Its certificate is not checked." checked={route.https} onChange={(https) => change({ https })} />
-      </div>
+      <Toggle title="The container speaks HTTPS itself" text="Only a few do. Its certificate is not checked." checked={route.https} onChange={(https) => change({ https })} />
     </>
   )
 }

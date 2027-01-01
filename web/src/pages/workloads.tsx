@@ -32,7 +32,7 @@ const containersOf = (row: Row) => (row.container ? [row.container] : row.worklo
 /** The name of a workload leads to its page. For a service with one container, that is the container. */
 function Name({ workload }: { workload: Workload }) {
   const only = workload.containers.length === 1 ? workload.containers[0] : undefined
-  const look = 'link font-semibold'
+  const look = 'link type-name'
   if (!workload.description) {
     return (
       <Link to="/apps/$name" params={{ name: workload.name }} className={look}>
@@ -40,7 +40,7 @@ function Name({ workload }: { workload: Workload }) {
       </Link>
     )
   }
-  if (!only) return <span className="font-semibold">{workload.title}</span>
+  if (!only) return <span className="type-name">{workload.title}</span>
   return (
     <Link to="/containers/$name" params={{ name: only.name }} className={look}>
       {workload.title}
@@ -54,7 +54,7 @@ function About({ workload: { description, containers, routes } }: { workload: Wo
   if (containers.length === 1) return <LongName>{containers[0]?.image ?? ''}</LongName>
   return (
     <>
-      {routes[0] && <LongName>{`${routes[0].host}, `}</LongName>}
+      {routes[0] && <><LongName>{routes[0].host}</LongName>, </>}
       <span className="whitespace-nowrap">{count(containers.length, 'container')}</span>
     </>
   )
@@ -71,11 +71,11 @@ const columns = (kind: string): Column<Row>[] => [
       ) : (
         <span className="block">
           <Name workload={workload} />
-          <span className="text-muted block">
+          <span className="text-bone-3 block">
             <About workload={workload} />
           </span>
           {workload.sourceChanged && (
-            <Link to="/apps/$name/compose" params={{ name: workload.name }} search={{ repository: true }} className="link text-primary font-sans">
+            <Link to="/apps/$name/compose" params={{ name: workload.name }} search={{ repository: true }} className="link">
               compose.yaml has changed in its repository
             </Link>
           )}
@@ -86,7 +86,7 @@ const columns = (kind: string): Column<Row>[] => [
     title: 'State',
     cell: (row) => {
       const state = row.container ? stateOf(row.container) : stateOfAll(row.workload)
-      return <Status tone={state.tone}>{state.text}</Status>
+      return <Status mark={state.mark}>{state.text}</Status>
     },
   },
   {

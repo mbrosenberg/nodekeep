@@ -1,5 +1,6 @@
 import { api, Topic, useCall } from '../api'
-import { Empty, Load, Page } from '../ui/parts'
+import { Icon } from '../ui/icons'
+import { Empty, Load, Page, Rows } from '../ui/parts'
 import { addressOf } from './routes'
 
 /** The apps that whoever is signed in can open. */
@@ -12,21 +13,22 @@ export function StartPage() {
           apps.length === 0 ? (
             <Empty>There is none that you can open yet.</Empty>
           ) : (
-            <ul aria-label="Your apps" className="grid gap-3 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))]">
+            <Rows label="Your apps">
               {apps.map(({ title, host }) => (
                 <li key={host}>
-                  <a href={addressOf(host)} className="card hover:border-muted flex items-center gap-4 px-4 py-3.5">
-                    <span aria-hidden="true" className="bg-soft text-primary flex size-10 flex-none items-center justify-center rounded-lg font-sans text-lg font-semibold uppercase">
+                  <a href={addressOf(host)} className="hover:bg-ground-2 -mx-3 flex items-center gap-4 px-3 py-3">
+                    <span aria-hidden="true" className="bg-ground-3 text-bone-2 type-name flex size-9 flex-none items-center justify-center rounded-md uppercase">
                       {[...title][0]}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block truncate font-sans text-[15px] font-semibold">{title}</span>
-                      <span className="text-muted block truncate text-xs">{host}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="type-name block truncate">{title}</span>
+                      <span className="type-mono text-bone-3 block truncate">{host}</span>
                     </span>
+                    <Icon name="out" className="text-bone-3" />
                   </a>
                 </li>
               ))}
-            </ul>
+            </Rows>
           )
         }
       </Load>

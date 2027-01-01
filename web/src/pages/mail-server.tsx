@@ -3,7 +3,7 @@ import type { GetEmailResponse } from '../gen/nodekeep/v1/email_pb'
 import { ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
-import { Lines, Load, Page } from '../ui/parts'
+import { Rows, Load, Page } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { useEmail } from './use-email'
 import { useNetwork } from './use-network'
@@ -56,14 +56,14 @@ function MailServerForm({ email: { server } }: { email: GetEmailResponse }) {
         <TextField title="Password" secret value={password} onChange={(password) => change({ password })} hint={kept ? 'Leave it empty to keep the one of today.' : 'OpenBao keeps it.'} />
         <TextField title="Sender" value={from} onChange={(from) => change({ from })} required placeholder="node@example.com" hint="The address of this account" />
       </Fields>
-      <Lines>
+      <Rows>
         <Toggle
           title="Each app sends from its own address"
           text="Only if the mail server may send from every address of a domain. Otherwise, the apps send from the address above, with their name."
           checked={own}
           onChange={(own) => change({ own, appDomain: appDomain || network?.settings?.domain || '' })}
         />
-      </Lines>
+      </Rows>
       {own && (
         <Fields>
           <TextField title="Domain" value={appDomain} onChange={(appDomain) => change({ appDomain })} required hint={`An app then sends as photos@${appDomain.trim() || 'example.com'}.`} />

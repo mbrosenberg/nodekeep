@@ -1,231 +1,130 @@
-// Icons are drawn on a grid of 24, with lines only.
+// Icons are drawn on a grid of 16, with square ends and corners. A kind of thing has one icon everywhere.
 const paths = {
-  alert: (
-    <>
-      <path d="M12 4l9 16H3zM12 10v4M12 17h.01" />
-    </>
-  ),
   apps: (
     <>
-      <rect x="4" y="4" width="7" height="7" rx="1.5" />
-      <rect x="13" y="4" width="7" height="7" rx="1.5" />
-      <rect x="4" y="13" width="7" height="7" rx="1.5" />
-      <rect x="13" y="13" width="7" height="7" rx="1.5" />
+      <rect x="2.75" y="2.75" width="3.5" height="3.5" />
+      <rect x="9.75" y="2.75" width="3.5" height="3.5" />
+      <rect x="2.75" y="9.75" width="3.5" height="3.5" />
+      <rect x="9.75" y="9.75" width="3.5" height="3.5" />
     </>
   ),
-  arrow: (
+  archive: (
     <>
-      <path d="M9 6l6 6-6 6" />
+      <rect x="2.75" y="2.75" width="10.5" height="3" />
+      <path d="M3.75 5.75v7.5h8.5v-7.5M6.5 9h3" />
     </>
   ),
-  automation: (
+  arrow: <path d="M2 8h11M9 4l4 4-4 4" />,
+  bin: <path d="M2.5 4.5h11M6 4.5V2.75h4V4.5M4 4.5v8.75h8V4.5" />,
+  box: (
     <>
-      <circle cx="6" cy="5" r="2" />
-      <circle cx="6" cy="19" r="2" />
-      <circle cx="18" cy="12" r="2" />
-      <path d="M8 5c5 0 3 7 8 7M8 19c5 0 3-7 8-7" />
+      <rect x="2.75" y="4.75" width="10.5" height="7.5" />
+      <path d="M2.75 7.5h10.5" />
     </>
   ),
-  backups: (
+  check: <path d="M3 8.5l3.25 3.25L13 5" />,
+  chevron: <path d="M6 3.5L10.5 8 6 12.5" />,
+  close: <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />,
+  drum: (
     <>
-      <path d="M4 12a8 8 0 1 0 3-6.2" />
-      <path d="M4 4v4h4" />
-      <path d="M12 8v4l3 2" />
+      <ellipse cx="8" cy="4.25" rx="5.25" ry="1.75" />
+      <path d="M2.75 4.25v7.5c0 1 2.35 1.75 5.25 1.75s5.25-.75 5.25-1.75v-7.5M2.75 8c0 1 2.35 1.75 5.25 1.75S13.25 9 13.25 8" />
     </>
   ),
-  check: (
-    <>
-      <path d="M5 12l5 5 9-10" />
-    </>
-  ),
-  clock: (
-    <>
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 8v4l3 2" />
-    </>
-  ),
-  close: (
-    <>
-      <path d="M6 6l12 12M18 6L6 18" />
-    </>
-  ),
-  disk: (
-    <>
-      <path d="M4 14l3-8h10l3 8M4 14h16v5H4zM16.5 16.500h.01" />
-    </>
-  ),
-  down: (
-    <>
-      <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
-    </>
-  ),
-  file: (
-    <>
-      <path d="M6 3h8l4 4v14H6zM14 3v4h4" />
-    </>
-  ),
-  firewall: (
-    <>
-      <path d="M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v5M15 10v4.500M9 14.500V19" />
-    </>
-  ),
-  folder: (
-    <>
-      <path d="M3 6h6l2 2h10v11H3z" />
-    </>
-  ),
-  github: (
-    <>
-      <path d="M7 4v12M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM17 8c0 5-10 3-10 8" />
-    </>
-  ),
+  folder: <path d="M2.75 4.75h4l1 2h5.5v5.5H2.75z" />,
+  gauge: <path d="M2 11.25h12M2.75 11.25a5.25 5.25 0 0 1 10.5 0M8 11.25l2.75-4.75" />,
   globe: (
     <>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M3.5 12h17M12 3.500c3 3 3 14 0 17M12 3.500c-3 3-3 14 0 17" />
-    </>
-  ),
-  history: (
-    <>
-      <path d="M5 6h14M5 12h14M5 18h9" />
-    </>
-  ),
-  image: (
-    <>
-      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.500l8 4.5 8-4.500M12 12v9" />
+      <circle cx="8" cy="8" r="5.25" />
+      <ellipse cx="8" cy="8" rx="2.25" ry="5.25" />
+      <path d="M2.75 8h10.5" />
     </>
   ),
   key: (
     <>
-      <circle cx="8" cy="12" r="4" />
-      <path d="M12 12h8M17 12v3" />
+      <circle cx="5" cy="8" r="2.25" />
+      <path d="M7.25 8H14M12 8v2.75" />
     </>
   ),
-  layers: (
+  layers: <path d="M8 2.5l5.5 2.75L8 8 2.5 5.25zM2.5 8L8 10.75 13.5 8M2.5 10.75L8 13.5l5.5-2.75" />,
+  list: <path d="M6 4h8M6 8h8M6 12h8M2 4h1.5M2 8h1.5M2 12h1.5" />,
+  mesh: (
     <>
-      <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />
-    </>
-  ),
-  lock: (
-    <>
-      <rect x="5" y="11" width="14" height="9" rx="1.5" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </>
-  ),
-  monitor: (
-    <>
-      <rect x="4" y="5" width="16" height="11" rx="1.5" />
-      <path d="M9 20h6M12 16v4" />
+      <circle cx="8" cy="4" r="1.75" />
+      <circle cx="3.75" cy="12" r="1.75" />
+      <circle cx="12.25" cy="12" r="1.75" />
+      <path d="M7.25 5.75L4.5 10.25M8.75 5.75l2.75 4.5" />
     </>
   ),
   more: (
     <>
-      <circle cx="5.5" cy="12" r="1" />
-      <circle cx="12" cy="12" r="1" />
-      <circle cx="18.5" cy="12" r="1" />
+      <rect x="2" y="7" width="2" height="2" fill="currentColor" stroke="none" />
+      <rect x="7" y="7" width="2" height="2" fill="currentColor" stroke="none" />
+      <rect x="12" y="7" width="2" height="2" fill="currentColor" stroke="none" />
     </>
   ),
-  network: (
+  out: <path d="M6.5 3.75H3.75v8.5h8.5V9.5M9 2.75h4.25V7M13.25 2.75l-5.5 5.5" />,
+  page: (
     <>
-      <circle cx="12" cy="5" r="2" />
-      <circle cx="5" cy="18" r="2" />
-      <circle cx="19" cy="18" r="2" />
-      <path d="M12 7v5M12 12l-6 4.500M12 12l6 4.5" />
+      <rect x="3.75" y="2.75" width="8.5" height="10.5" />
+      <path d="M6 6.25h4M6 9.25h4" />
     </>
   ),
-  open: (
+  person: (
     <>
-      <path d="M8 16L17 7M9 7h8v8" />
+      <circle cx="8" cy="5" r="2.25" />
+      <path d="M3.25 14v-3.25h9.5V14" />
     </>
   ),
-  overview: (
-    <>
-      <path d="M4 12h4l2-6 4 12 2-6h4" />
-    </>
-  ),
-  play: (
-    <>
-      <path d="M8 5l11 7-11 7z" />
-    </>
-  ),
-  plus: (
-    <>
-      <path d="M12 5v14M5 12h14" />
-    </>
-  ),
-  power: (
-    <>
-      <path d="M12 3v9" />
-      <path d="M7 6.5a8 8 0 1010 0" />
-    </>
-  ),
-  restart: (
-    <>
-      <path d="M20 12a8 8 0 1 1-3-6.2" />
-      <path d="M20 4v4h-4" />
-    </>
-  ),
-  right: (
-    <>
-      <path d="M4 12h16M14 6l6 6-6 6" />
-    </>
-  ),
+  play: <path d="M5 3.5v9L12.5 8z" />,
+  plus: <path d="M8 3v10M3 8h10" />,
+  restart: <path d="M12.5 5.25A5.25 5.25 0 1 0 13.25 8M13.25 2v3.5h-3.5" />,
   route: (
     <>
-      <circle cx="6" cy="18" r="2" />
-      <circle cx="18" cy="6" r="2" />
-      <path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" />
+      <rect x="2.75" y="9.75" width="3.5" height="3.5" />
+      <rect x="9.75" y="2.75" width="3.5" height="3.5" />
+      <path d="M6.25 11.5h5.25V6.25" />
+    </>
+  ),
+  screen: (
+    <>
+      <rect x="2.75" y="3.25" width="10.5" height="7.5" />
+      <path d="M5.5 13.25h5M8 10.75v2.5" />
     </>
   ),
   search: (
     <>
-      <circle cx="11" cy="11" r="6" />
-      <path d="M16 16l4 4" />
+      <circle cx="7" cy="7" r="4.25" />
+      <path d="M10.25 10.25l3.5 3.5" />
     </>
   ),
-  security: (
+  shield: <path d="M3.25 3.25h9.5V8L8 13.25 3.25 8z" />,
+  sliders: (
     <>
-      <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
+      <path d="M2 5h7M12 5h2M2 11h2M7 11h7" />
+      <rect x="9.25" y="3.75" width="2.5" height="2.5" />
+      <rect x="4.25" y="9.75" width="2.5" height="2.5" />
     </>
   ),
-  server: (
+  steps: (
     <>
-      <rect x="4" y="5" width="16" height="6" rx="1.5" />
-      <rect x="4" y="13" width="16" height="6" rx="1.5" />
-      <path d="M8 8h.01M8 16h.01" />
+      <rect x="2.75" y="2.75" width="3.5" height="3.5" />
+      <rect x="9.75" y="9.75" width="3.5" height="3.5" />
+      <path d="M6.25 4.5h5.25v5.25" />
     </>
   ),
-  settings: (
+  stop: <rect x="4" y="4" width="8" height="8" />,
+  units: (
     <>
-      <path d="M5 8h8M17 8h2M5 16h2M11 16h8" />
-      <circle cx="15" cy="8" r="2" />
-      <circle cx="9" cy="16" r="2" />
+      <rect x="2.75" y="3.25" width="10.5" height="3.5" />
+      <rect x="2.75" y="9.25" width="10.5" height="3.5" />
+      <path d="M4.5 5H6M4.5 11H6" />
     </>
   ),
-  stop: (
+  wall: (
     <>
-      <rect x="6" y="6" width="12" height="12" rx="1.5" />
-    </>
-  ),
-  terminal: (
-    <>
-      <path d="M5 7l5 5-5 5M12 18h7" />
-    </>
-  ),
-  trash: (
-    <>
-      <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />
-    </>
-  ),
-  undo: (
-    <>
-      <path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3" />
-    </>
-  ),
-  users: (
-    <>
-      <circle cx="9" cy="8" r="3" />
-      <path d="M3.5 19c0-3.5 2.5-5.5 5.5-5.500s5.5 2 5.5 5.500M15.5 5.500a3 3 0 0 1 0 5M17 13.800c2 .7 3.5 2.5 3.5 5.2" />
+      <rect x="2.75" y="3.25" width="10.5" height="9.5" />
+      <path d="M2.75 6.5h10.5M2.75 9.5h10.5M8 3.25V6.5M5.25 6.5v3M10.75 6.5v3M8 9.5v3.25" />
     </>
   ),
 }
@@ -234,18 +133,7 @@ export type IconName = keyof typeof paths
 
 export function Icon({ name, size = 16, className = '' }: { name: IconName; size?: number; className?: string }) {
   return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`flex-none ${className}`}
-    >
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className={`flex-none ${className}`}>
       {paths[name]}
     </svg>
   )

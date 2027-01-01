@@ -22,10 +22,10 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 export function CopyText({ text, label, title, children }: CopyTextProps) {
   return (
     <>
-      {title && <p className="text-muted font-sans">{title}</p>}
-      <div className="border-line bg-log flex flex-wrap items-center gap-4 rounded-[10px] border px-4 py-3">
+      {title && <p className="type-sentence text-bone-2">{title}</p>}
+      <div className="plate flex flex-wrap items-center gap-4 px-4 py-3">
         {children}
-        <code className="max-h-[60vh] min-w-0 flex-1 basis-60 overflow-auto break-all whitespace-pre-wrap">{text}</code>
+        <code className="type-mono max-h-[60vh] min-w-0 flex-1 basis-60 overflow-auto break-all whitespace-pre-wrap">{text}</code>
         <CopyButton text={text} label={label} />
       </div>
     </>

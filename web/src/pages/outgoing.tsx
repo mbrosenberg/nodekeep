@@ -24,7 +24,7 @@ export function OutgoingConnections({ app }: { app: App }) {
           )}
           {data.freeContainers.length > 0 && (
             <Note
-              tone="high"
+              mark="look"
               title={`No limit holds for ${data.freeContainers.join(', ')}`}
               action={<ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: app.name }} />}
             >
@@ -77,7 +77,7 @@ function Limit({ app, data: { outgoing, connections } }: { app: App; data: GetOu
           </Fields>
         )}
         {(draft.mode !== saved || (only && draft.text !== start.text)) && (
-          <div className="flex gap-3">
+          <div className="flex gap-2">
             <Button word="Save" submit disabled={propose.isPending || (only && draft.text.trim() === '')} />
           </div>
         )}
@@ -87,9 +87,9 @@ function Limit({ app, data: { outgoing, connections } }: { app: App; data: GetOu
 }
 
 function StateOf({ connection: { allowed, refused }, on }: { connection: OutgoingConnection; on: boolean }) {
-  if (allowed) return <Status tone="good">allowed</Status>
-  if (!on) return <Status tone="high">open</Status>
-  return refused > 0n ? <Status tone="critical">refused</Status> : <Status tone="muted">closed</Status>
+  if (allowed) return <Status mark="good">allowed</Status>
+  if (!on) return <Status mark="look">open</Status>
+  return refused > 0n ? <Status mark="wrong">refused</Status> : <Status mark="off">closed</Status>
 }
 
 function Connections({ app, data: { outgoing, connections, firewallOn } }: { app: App; data: GetOutgoingResponse }) {
@@ -110,7 +110,7 @@ function Connections({ app, data: { outgoing, connections, firewallOn } }: { app
             cell: (connection) => (
               <>
                 <LongName>{titleOf(connection)}</LongName>
-                {connection.names.length > 0 && <span className="text-muted block break-all">{connection.address}</span>}
+                {connection.names.length > 0 && <span className="text-bone-3 block break-all">{connection.address}</span>}
               </>
             ),
           },

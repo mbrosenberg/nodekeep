@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
-import { Icon } from './icons'
+import { IconButton } from './icon-button'
+import { Mark } from './mark'
 import { NoticeContext } from './notice-context'
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
@@ -9,11 +10,10 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       {children}
       <div role="alert" className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-xl md:bottom-6">
         {text && (
-          <div className="border-critical bg-critical-bg flex items-center gap-3 rounded-[10px] border px-4 py-2.5 font-sans text-sm">
+          <div className="raised type-sentence flex items-center gap-3 py-2 pr-2 pl-4">
+            <Mark kind="wrong" />
             <span className="flex-1">{text}</span>
-            <button type="button" aria-label="Close" onClick={() => setText('')} className="flex size-8 items-center justify-center">
-              <Icon name="close" />
-            </button>
+            <IconButton icon="close" title="Close" onClick={() => setText('')} />
           </div>
         )}
       </div>
