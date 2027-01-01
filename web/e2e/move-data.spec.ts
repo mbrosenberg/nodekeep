@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { choose, ended, ok, signIn } from './node'
 
 test('moves the data of an app to another disk, and back', async ({ page }) => {
   await signIn(page, '/storage')
@@ -10,7 +10,7 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await ended(page, 'Use the USB disk as media')
   await ok(page)
 
-  await page.getByRole('link', { name: 'Move data from System' }).click()
+  await choose(page, 'System', 'Move data from System')
   const photos = page.getByRole('checkbox', { name: /^Photos/ })
   await photos.check()
   await expect(photos).toHaveAccessibleName(/^Photos.* of database/)
@@ -29,9 +29,15 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   // The disk has the data now, and the other one an old copy.
   const media = page.getByRole('row', { name: /Example Films/ })
   await expect(media).toContainText('Photos')
-  await expect(media.getByRole('button', { name: 'Remove Media' })).toHaveCount(0)
   await expect(page.getByText('Old copies of moved data')).toBeVisible()
-  await media.getByRole('link', { name: 'Move data from Media' }).click()
+  await media.getByRole('button', { name: 'More for Media' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Remove Media' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Move data from Media' }).click()
+  await expect(page.getByRole('checkbox', { name: /^Photos/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+
+  // A row leads there with its app.
+  await page.getByRole('link', { name: 'Move data of Photos' }).click()
   await expect(page.getByRole('checkbox', { name: /^Photos/ })).toBeChecked()
   await page.getByRole('button', { name: 'Cancel' }).click()
 
@@ -39,7 +45,7 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo Move the data of Photos to Media' }).first().click()
   await ended(page, 'Undo: Move the data of Photos to Media')
   await page.goto('/storage')
-  await page.getByRole('button', { name: 'Remove Media' }).click()
+  await choose(page, 'Media', 'Remove Media')
   await ended(page, 'Remove the disk media')
 })
 
@@ -119,7 +125,7 @@ test('goes on with the old copy of a disk that is gone', async ({ page }) => {
     }),
   )
   await signIn(page, '/storage')
-  const media = page.getByRole('row', { name: /^Media/ })
+  const media = page.getByRole('row', { name: /^(Details of )?Media/ })
   await expect(media).toContainText('Nodekeep has an old copy of Photos from 4 January')
   await expect(media.getByRole('button', { name: 'Remove Media' })).toHaveCount(0)
   const wanted = async (name: string) => {

@@ -54,7 +54,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addFiles(running), addImages(ctx, running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -114,6 +114,34 @@ func addFiles(running *stack.Stack) error {
 	}
 	running.Engine.Mount("photos-web", "/srv/library/films")
 	return nil
+}
+
+// addImages has the older versions of some images, and one that somebody has built here.
+func addImages(ctx context.Context, running *stack.Stack) error {
+	const day = 24 * time.Hour
+	now, used := time.Now(), map[string]time.Time{}
+	running.Engine.Sizes, running.Engine.Made = map[string]uint64{"ghcr.io/example/photos:2.4.0": 1454 << 20}, map[string]time.Time{}
+	for _, image := range []struct {
+		name       string
+		size       uint64
+		made, used time.Duration
+	}{
+		{"ghcr.io/example/photos:2.3.2", 1444 << 20, 50 * day, 20 * day},
+		{"ghcr.io/example/photos:2.3.1", 1443 << 20, 93 * day, 42 * day},
+		{"ghcr.io/example/photos:2.2.0", 1423 << 20, 120 * day, 91 * day},
+		{"ghcr.io/example/tools:0.3.0", 612 << 20, 400 * day, 180 * day},
+		{"nodekeep-server:1.17.0", 281 << 20, 32 * day, 11 * day},
+		{"nodekeep-server:1.16.3", 277 << 20, 60 * day, 32 * day},
+		{"recipes-dev:local", 310 << 20, 27 * day, 26 * day},
+	} {
+		if !slices.Contains(running.Engine.Images, image.name) {
+			running.Engine.Images = append(running.Engine.Images, image.name)
+		}
+		running.Engine.Sizes[image.name], running.Engine.Made[image.name] = image.size, now.Add(-image.made)
+		used[fake.ImageID(image.name)] = now.Add(-image.used)
+	}
+	running.Engine.Built = append(running.Engine.Built, "recipes-dev:local")
+	return running.Store.SaveFact(ctx, "images-used", "all", used)
 }
 
 // removeService removes a service that the node does not need, so that somebody can bring it back.
