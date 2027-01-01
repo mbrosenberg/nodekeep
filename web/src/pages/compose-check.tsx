@@ -38,7 +38,7 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
               <Line key={variable.name} mark="look" className="py-2.5">
                 {variable.name} has no value yet.{' '}
                 {app && variable.signOn ? (
-                  <Link to="/apps/$name/configuration" params={{ name: app }} className="link">
+                  <Link to="/apps/$name/network" params={{ name: app }} hash="sign-on" className="link">
                     Turn on the single sign-on
                   </Link>
                 ) : (

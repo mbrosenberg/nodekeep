@@ -21,7 +21,10 @@ type program struct {
 	// settings are the folders with what the program and its users have stored. What dpkg knows of is
 	// in the package.
 	settings []string
-	// judge finds out who needs it. It is nil if system.NeededBySystem knows that.
+	// fixed is the answer for a program that does its work without anybody who asks it. It holds
+	// whatever else there is on the node.
+	fixed Answer
+	// judge finds out who needs it. It is nil if fixed or system.NeededBySystem says that.
 	judge func(*look) (Answer, error)
 }
 
@@ -37,11 +40,6 @@ func find(service string) *program {
 // nothing matches no package.
 var nothing = regexp.MustCompile(`^$`)
 
-// always is for programs that do their work without anybody who asks them.
-func always(verdict Verdict, reason string, users ...string) func(*look) (Answer, error) {
-	return func(*look) (Answer, error) { return Answer{verdict, reason, users}, nil }
-}
-
 // programs are filled by init, because their checks look for the services of others.
 var programs []program
 
@@ -49,6 +47,9 @@ func init() {
 	is := func(names string) *regexp.Regexp { return regexp.MustCompile(`^(` + names + `)$`) }
 	simple := func(names, purpose, about string, judge func(*look) (Answer, error)) program {
 		return program{services: is(names), purpose: purpose, about: about, kin: nothing, judge: judge}
+	}
+	steady := func(names, purpose, about, reason, user string) program {
+		return program{services: is(names), purpose: purpose, about: about, kin: nothing, fixed: Answer{InUse, reason, []string{user}}}
 	}
 	basic := func(names, purpose, about string) program { return simple(names, purpose, about, nil) }
 	sambaSettings := []string{"/etc/samba", "/var/lib/samba"}
@@ -111,12 +112,14 @@ func init() {
 			}
 			return unknown("The node is in no VPN, but somebody has installed it"), nil
 		}),
-		simple(`unattended-upgrades`, "Installs patches of Debian by itself", "It installs patches of Debian without asking anybody.", always(InUse, "Debian gets patches by itself", "The patches of Debian")),
-		simple(`rsyslog`, "Writes the log files in /var/log", "rsyslog. It writes what the programs of the node say into files.", always(InUse, "It writes the log files", "The files in /var/log")),
-		simple(`auditd`, "Records who changes important files", "The audit of Linux. It records who changes important files, and which commands run with the rights of root.", always(InUse, "It keeps records for the hardening", "The hardening")),
-		simple(`fail2ban|crowdsec`, "Keeps attackers out", "It blocks addresses that try many passwords.", always(InUse, "It keeps attackers out", "The security of the node")),
-		simple(`smartd|smartmontools`, "Watches the disks", "It asks the disks how they are. Nodekeep does that too, but needs the package.", always(InUse, "It watches the disks", "The disks")),
-		simple(`qemu-guest-agent|open-vm-tools|vboxadd.*|hv-.*`, "Talks to the computer that runs this machine", "This node is a virtual machine. The computer that runs it asks this program, for example before it shuts the machine down.", always(InUse, "The computer that runs this machine asks it", "The computer that runs this machine")),
+		steady(`unattended-upgrades`, "Installs patches of Debian by itself", "It installs patches of Debian without asking anybody.", "Debian gets patches by itself", "The patches of Debian"),
+		steady(`rsyslog`, "Writes the log files in /var/log", "rsyslog. It writes what the programs of the node say into files.", "It writes the log files", "The files in /var/log"),
+		steady(`auditd`, "Records who changes important files", "The audit of Linux. It records who changes important files, and which commands run with the rights of root.", "It keeps records for the hardening", "The hardening"),
+		steady(`fail2ban|crowdsec.*`, "Keeps attackers out", "It blocks addresses that try many passwords.", "It keeps attackers out", "The security of the node"),
+		steady(`clamav-.*|clamd|clamonacc`, "Looks for malware", "ClamAV. It compares files with the patterns of known malware.", "It looks for malware", "The security of the node"),
+		steady(`usbguard`, "Lets only known USB devices in", "USBGuard. It decides which USB devices may connect to the node.", "It keeps unknown USB devices out", "The security of the node"),
+		steady(`smartd|smartmontools`, "Watches the disks", "It asks the disks how they are. Nodekeep does that too, but needs the package.", "It watches the disks", "The disks"),
+		steady(`qemu-guest-agent|open-vm-tools|vboxadd.*|hv-.*`, "Talks to the computer that runs this machine", "This node is a virtual machine. The computer that runs it asks this program, for example before it shuts the machine down.", "The computer that runs this machine asks it", "The computer that runs this machine"),
 	}
 }
 

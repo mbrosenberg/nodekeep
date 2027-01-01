@@ -14,11 +14,19 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 )
 
+// warmth counts up too, but the sensor says nothing in every other minute.
+func warmth(minute int) float32 {
+	if minute%2 == 1 {
+		return 0
+	}
+	return float32(40 + minute%10)
+}
+
 // fill lets a recorder take a sample every minute, whose CPU use counts up.
 func fill(r *Recorder, from time.Time, minutes int) {
 	for minute := range minutes {
 		at := from.Add(time.Duration(minute) * time.Minute)
-		if r.add(at, use{"": {at, float32(minute % 10), 100}, "photos-web": {at, 1, uint64(minute % 10)}}) >= saveAfter {
+		if r.add(at, use{"": {at, float32(minute % 10), 100, warmth(minute)}, "photos-web": {at, 1, uint64(minute % 10), 0}}) >= saveAfter {
 			r.save()
 		}
 	}
@@ -32,7 +40,7 @@ func TestAverages(t *testing.T) {
 		t.Errorf("%d samples of a day", len(got))
 	}
 	got := r.Of(7 * Day)
-	if len(got) < 3*24*6-1 || len(got) > 3*24*6+1 || !got[0].Time.Equal(start) || got[0].CPU != 4.5 || got[0].Memory != 100 {
+	if len(got) < 3*24*6-1 || len(got) > 3*24*6+1 || !got[0].Time.Equal(start) || got[0].CPU != 4.5 || got[0].Memory != 100 || got[0].Temperature != 44 {
 		t.Errorf("%d samples of a week, first %+v", len(got), got[0])
 	}
 	if got[len(got)-1].CPU != 9 {
@@ -51,7 +59,7 @@ func TestAverages(t *testing.T) {
 	if err := next.load(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if got := next.Of(Month); len(got) != 3*24*6 || !got[0].Time.Equal(start) {
+	if got := next.Of(Month); len(got) != 3*24*6 || !got[0].Time.Equal(start) || got[0].Temperature != 44 {
 		t.Errorf("%d averages after a restart, first %+v", len(got), got[0])
 	}
 	if got := next.Of(Day); len(got) < 24*6-1 || len(got) > 24*6 {
@@ -64,9 +72,9 @@ func TestTogether(t *testing.T) {
 	start := time.Now().Add(-2 * Day).Truncate(averaged)
 	for minute := range 2 * 24 * 60 {
 		at := start.Add(time.Duration(minute) * time.Minute)
-		fresh := use{"": {at, 99, 9999}, "photos-web": {at, 2, 100}}
+		fresh := use{"": {at, 99, 9999, 50}, "photos-web": {at, 2, 100, 0}}
 		if minute < 24*60+30 { // It has stopped, and nothing else has.
-			fresh["photos-db"] = Sample{at, 1, 50}
+			fresh["photos-db"] = Sample{at, 1, 50, 0}
 		}
 		r.add(at, fresh)
 	}
@@ -76,7 +84,7 @@ func TestTogether(t *testing.T) {
 			t.Errorf("the samples of %v are not in their order", last)
 		}
 		for _, sample := range got {
-			want := Sample{sample.Time, 3, 150}
+			want := Sample{sample.Time, 3, 150, 0}
 			if !sample.Time.Before(start.Add(Day + 30*time.Minute)) {
 				want.CPU, want.Memory = 2, 100
 			}
@@ -96,10 +104,10 @@ func TestTogether(t *testing.T) {
 func TestSlowDocker(t *testing.T) {
 	r := &Recorder{}
 	now := time.Now()
-	r.add(now.Add(-time.Minute), use{"photos-web": {now.Add(-time.Minute), 2, 100}, "photos-db": {now.Add(-time.Minute), 1, 50}})
+	r.add(now.Add(-time.Minute), use{"photos-web": {now.Add(-time.Minute), 2, 100, 0}, "photos-db": {now.Add(-time.Minute), 1, 50, 0}})
 	memory := uint64(120)
 	got := r.used(now, []docker.Container{{Name: "photos-web", State: "running", MemoryBytes: &memory}, {Name: "photos-db", State: "running"}, {Name: "wiki", State: "running"}})
-	if want := (use{"photos-web": {now, 0, 120}, "photos-db": {now, 1, 50}}); !maps.Equal(got, want) {
+	if want := (use{"photos-web": {now, 0, 120, 0}, "photos-db": {now, 1, 50, 0}}); !maps.Equal(got, want) {
 		t.Errorf("used() = %+v, want %+v", got, want)
 	}
 	if got := r.used(now, []docker.Container{{Name: "photos-db", State: "exited"}}); len(got) != 0 {
@@ -204,7 +212,7 @@ func TestMerge(t *testing.T) {
 		samples = append(samples, sample)
 	}
 	got := Merge(samples, 2*time.Hour)
-	want := []Sample{{start, 50, 100}, {start.Add(2 * time.Hour), 0, 100}, {start.Add(4 * time.Hour), 0, 100}}
+	want := []Sample{{start, 50, 100, 0}, {start.Add(2 * time.Hour), 0, 100, 0}, {start.Add(4 * time.Hour), 0, 100, 0}}
 	if !slices.Equal(got, want) {
 		t.Errorf("merged = %+v, want %+v", got, want)
 	}

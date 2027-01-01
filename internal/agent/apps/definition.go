@@ -49,8 +49,11 @@ type Mount struct {
 	Target string
 	// Volume is what the file calls the volume. It is empty for a folder.
 	Volume string
+	// Folder is the one of the node, without any links. It is empty for a volume.
+	Folder string
 	// Part tells that it is not all of the volume.
-	Part bool
+	Part     bool
+	ReadOnly bool
 }
 
 // Mount returns the one in which a folder of the container is, or nil.
@@ -489,9 +492,12 @@ func define(app string, data []byte, dir string, places places, local func() []n
 				}
 				folders = []string{filepath.Clean(folder)}
 			}
-			seen := Mount{Target: filepath.Clean(volume.Target), Part: volume.Volume.Subpath != ""}
-			if volume.Type == "volume" {
+			seen := Mount{Target: filepath.Clean(volume.Target), Part: volume.Volume.Subpath != "", ReadOnly: volume.ReadOnly}
+			switch volume.Type {
+			case "volume":
 				seen.Volume = volume.Source
+			case "bind":
+				seen.Folder = resolve(folders[0])
 			}
 			if volume.Source != "" {
 				service.Mounts = append(service.Mounts, seen)

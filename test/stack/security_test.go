@@ -82,6 +82,15 @@ func TestSummary(t *testing.T) {
 		int(got.GetNodePatches()+got.GetContainerPatches()) != len(all.GetPatches()) || len(got.GetTargets()) != len(all.GetTargets()) || got.GetScanTime() == nil {
 		t.Errorf("summary = %v", got)
 	}
+	var patches, closed int32
+	for _, patch := range all.GetPatches() {
+		if patch.GetTarget() == "@node" && patch.GetHarmless() {
+			patches, closed = patches+1, closed+patch.GetCritical()+patch.GetHigh()+patch.GetMedium()+patch.GetLow()
+		}
+	}
+	if patches == 0 || got.GetNodeClosingPatches() != patches || got.GetNodeClosed() != closed {
+		t.Errorf("%d patches close %d on the node, want %d and %d", got.GetNodeClosingPatches(), got.GetNodeClosed(), patches, closed)
+	}
 }
 
 func TestScan(t *testing.T) {

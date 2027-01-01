@@ -75,7 +75,7 @@ export function HistoryPage() {
   return (
     <Page title="History" text={`Who changed what, and how to take it back.${history.data && !problem ? ' Nobody has altered it.' : ''}`}>
       {problem && (
-        <Note title="Somebody has altered the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
+        <Note title="Somebody has altered the history" action={<ButtonLink word="Show log" to="/nodes/log" search={{ service: 'nodekeep-agent' }} />}>
           Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
         </Note>
       )}

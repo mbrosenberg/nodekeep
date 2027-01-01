@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { BackupItem, GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
 import type { About } from '../runs'
@@ -48,7 +49,13 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
               title: 'What',
               cell: (item) => (
                 <>
-                  {item.title}
+                  {item.present && item.name !== '@node' ? (
+                    <Link to="/apps/$name/data" params={{ name: item.name }} hash="backups" className="link">
+                      {item.title}
+                    </Link>
+                  ) : (
+                    item.title
+                  )}
                   {!item.present && <span className="second-line">Removed</span>}
                   {item.name === '@node' && <span className="second-line">Settings, people, and secrets</span>}
                 </>

@@ -136,6 +136,18 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_AUTOMATION)
 		}
 	}
+	release := all && request.GetVersionsOnly()
+	if release { // Its versions do not come from a registry.
+		plan.Steps = append(plan.Steps, change.Step{Title: "Look for a new Nodekeep", Do: func(ctx context.Context, run *change.Run) error {
+			if err := s.findRelease(ctx); ctx.Err() != nil {
+				return ctx.Err()
+			} else if err != nil {
+				run.Warn("Nodekeep: " + err.Error())
+				unknown = append(unknown, "Nodekeep itself")
+			}
+			return nil
+		}})
+	}
 	look := s.Apps.Registry.Look()
 	step("Look for new images", images, func(ctx context.Context, target *target, run *change.Run) error {
 		return s.findImage(ctx, look, target, !request.GetVersionsOnly(), run)
@@ -145,7 +157,7 @@ func (s *service) planScan(ctx context.Context, _ store.User, c *nodekeepv1.Chan
 			if err := s.Store.SaveFact(ctx, factLooked, "all", time.Now().UTC()); err != nil {
 				return err
 			}
-			return s.summarizeVersions(ctx, chosen, unknown, run)
+			return s.summarizeVersions(ctx, chosen, unknown, release, run)
 		}})
 		return plan, nil
 	}
@@ -600,14 +612,23 @@ func (s *service) findThreats(ctx context.Context) error {
 	return errors.Join(err, s.Store.SaveFact(ctx, factThreats, "all", threats))
 }
 
-// summarizeVersions says which newer versions there are for some targets. Nodekeep could not
-// ask about the unknown ones.
-func (s *service) summarizeVersions(ctx context.Context, targets []*target, unknown []string, run *change.Run) error {
+// summarizeVersions says which newer versions there are for some targets, and with release also for
+// Nodekeep. It could not ask about the unknown ones.
+func (s *service) summarizeVersions(ctx context.Context, targets []*target, unknown []string, release bool, run *change.Run) error {
 	view, err := s.security(ctx)
 	if err != nil {
 		return err
 	}
 	var found, unclear []string
+	if release {
+		newer, err := s.newerRelease(ctx)
+		if err != nil {
+			return err
+		}
+		if newer.Version != "" {
+			found = append(found, "Nodekeep "+newer.Version)
+		}
+	}
 	for _, wanted := range targets {
 		target := view.target(wanted.id)
 		switch {

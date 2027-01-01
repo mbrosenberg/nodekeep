@@ -9,18 +9,25 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 )
 
-// findUpstream looks for a newer Compose file in the repository of an app.
+// findUpstream looks for a newer Compose file in the repository of an app. Without a repository, it
+// only keeps what is known of the one before, because an undo can lead back there.
 func (s *service) findUpstream(ctx context.Context, name string, run *change.Run) error {
 	app, _, err := s.Apps.Load(ctx, name)
-	if errors.Is(err, store.ErrNotFound) || err == nil && app.Source.Repository == "" {
+	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	known, err := store.OptionalFact[apps.Upstream](ctx, s.Store, factUpstream, name)
+	known, err := s.upstreamOf(ctx, name)
 	if err != nil {
 		return err
+	}
+	if app.Source.Repository == "" {
+		if known.From.Repository == "" {
+			return nil
+		}
+		return s.Store.SaveFact(ctx, factUpstream, name, known)
 	}
 	found, err := s.Apps.LookUpstream(ctx, app, known)
 	if err != nil {
@@ -33,11 +40,14 @@ func (s *service) findUpstream(ctx context.Context, name string, run *change.Run
 	return s.Store.SaveFact(ctx, factUpstream, name, found)
 }
 
-// rememberUpstream looks at the repository of a new app, so that later scans know what is new
-// there. An app that had the name before can have left something else.
-func (s *service) rememberUpstream(name string) change.Step {
+// rememberUpstream looks at the repository of an app, so that later scans know what is new there. An
+// app that had the name of a new one before can have left something else.
+func (s *service) rememberUpstream(name string, isNew bool) change.Step {
 	return change.Step{Title: "Remember the Compose file of the repository", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
-		err := s.Store.RemoveFact(ctx, factUpstream, name)
+		var err error
+		if isNew {
+			err = s.Store.RemoveFact(ctx, factUpstream, name)
+		}
 		if err == nil {
 			err = s.findUpstream(ctx, name, run)
 		}
@@ -62,8 +72,13 @@ func (s *service) changedSources(ctx context.Context) (map[string]bool, error) {
 	return changed, err
 }
 
+// upstreamOf returns what the last look at the repository of an app has found.
+func (s *service) upstreamOf(ctx context.Context, name string) (apps.Upstream, error) {
+	return store.OptionalFact[apps.Upstream](ctx, s.Store, factUpstream, name)
+}
+
 // sourceChange returns what is new in the repository of an app, or nil.
 func (s *service) sourceChange(ctx context.Context, name string, app apps.App) (*apps.SourceChange, error) {
-	upstream, err := store.OptionalFact[apps.Upstream](ctx, s.Store, factUpstream, name)
+	upstream, err := s.upstreamOf(ctx, name)
 	return upstream.Change(app), err
 }

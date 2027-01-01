@@ -1,7 +1,7 @@
 import type { Patch, ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import type { Then } from '../ui/way-back'
-import { linkToPlace } from './place-link'
+import { linkToTarget } from './place-link'
 import { offered, stepFor, together } from './patches'
 import { totalOf } from './severity-names'
 
@@ -48,6 +48,6 @@ export function PlaceAction({ target, patches }: { target: ScanTarget; patches: 
   if (step.kind === 'scan') return <ScanButton target={target} />
   if (step.kind === 'take over') return <ButtonLink word="Take over" label={`Take over ${target.containers[0]}`} to="/add-app" search={{ container: target.containers[0] }} />
   // Its page says what to think of before.
-  if (step.patches[0]?.major && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} {...linkToPlace(target.id)} />
+  if (step.patches[0]?.major && !step.patches[0].harmless) return <ButtonLink word="Show" label={`Show ${target.title}`} {...linkToTarget(target)} />
   return <PatchAll subject={target.title} patches={step.patches} />
 }

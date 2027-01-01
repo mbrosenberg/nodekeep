@@ -1,4 +1,4 @@
-import { useSearch } from '@tanstack/react-router'
+import { type LinkProps, useParams, useSearch } from '@tanstack/react-router'
 import type { SecretOwner } from '../gen/nodekeep/v1/secret_pb'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField } from '../ui/form'
@@ -16,16 +16,29 @@ const ways = [
 
 type Way = (typeof ways)[number]['value']
 
+interface Asked {
+  path?: string
+  name?: string
+}
+
+/** Where the form was opened: on the page of an app, or in the list of all secrets. */
+function useParent(open?: string): LinkProps {
+  const { name } = useParams({ strict: false }) as { name?: string }
+  return name ? { to: '/apps/$name/settings', params: { name }, search: { open }, hash: 'secrets' } : { to: '/secrets', search: { open } }
+}
+
 export function AddSecret() {
-  const { path, name } = useSearch({ from: '/secrets/add' })
+  const { path, name }: Asked = useSearch({ strict: false })
+  const { name: app } = useParams({ strict: false }) as { name?: string }
   const secrets = useSecrets().data
-  return secrets && <SecretForm key={`${path} ${name}`} owners={secrets.owners} initial={path} name={name} />
+  const own = app && `apps/${app}`
+  return secrets && <SecretForm key={`${path} ${name}`} owners={own ? secrets.owners.filter((owner) => owner.path === own) : secrets.owners} initial={own || path} name={name} />
 }
 
 function SecretForm({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
   const { draft, change, savedBy, failed } = useDraft('secret', { path: initial, name: asked ?? '', way: 'own' as Way, value: '', file: '' })
   const { name, way, value, file } = draft
-  const form = useForm({ to: '/secrets' }, { savedBy, failed }, 'Add secret')
+  const form = useForm(useParent(), { savedBy, failed }, 'Add secret')
   // The list can still change, and the form shows the first of it.
   const owner = owners.find(({ path }) => path === draft.path) ?? owners[0]
   const path = owner?.path ?? ''
@@ -37,7 +50,7 @@ function SecretForm({ owners, initial, name: asked }: { owners: SecretOwner[]; i
   return (
     <PanelForm title="Add secret" form={form} disabled={!ready} onSubmit={() => form.propose.mutate({ case: 'setSecrets', value: { path, values } })}>
       <Fields>
-        <SelectField title="Belongs to" value={path} onChange={(path) => change({ path })} options={owners.map((owner) => [owner.path, owner.title])} />
+        {owners.length > 1 && <SelectField title="Belongs to" value={path} onChange={(path) => change({ path })} options={owners.map((owner) => [owner.path, owner.title])} />}
         {!fixed && chosen !== 'file' && <TextField title="Name" value={name} onChange={(name) => change({ name })} placeholder="DB_PASSWORD" hint="As the app expects it" required />}
       </Fields>
       {!fixed && <Choice label="Value" options={[...ways]} value={way} onChange={(way) => change({ way })} />}
@@ -61,13 +74,17 @@ function SecretForm({ owners, initial, name: asked }: { owners: SecretOwner[]; i
 
 /** Gives a secret another value. */
 export function ChangeSecret() {
-  const { path, name } = useSearch({ from: '/secrets/change' })
+  const { path: asked = '', name = '' }: Asked = useSearch({ strict: false })
+  const { name: app } = useParams({ strict: false }) as { name?: string }
+  // On the page of an app, no link can lead to the secret of something else.
+  const path = app ? `apps/${app}` : asked
+  const owner = useSecrets().data?.owners.find((owner) => owner.path === path)?.title
   const { draft, change, savedBy, failed } = useDraft(`value of ${path}/${name}`, { way: 'own' as 'own' | 'random', value: '' })
   const { way, value } = draft
-  const form = useForm({ to: '/secrets', search: { open: keyOfSecret({ path, name }) } }, { savedBy, failed })
+  const form = useForm(useParent(keyOfSecret({ path, name })), { savedBy, failed })
   const save = () => form.propose.mutate({ case: 'setSecrets', value: { path, values: [{ name, value: way === 'random' ? '' : value }] } })
   return (
-    <PanelForm title={`Change ${name}`} form={form} disabled={way === 'own' && !value} onSubmit={save}>
+    <PanelForm title={owner ? `Change ${name} of ${owner}` : `Change ${name}`} form={form} disabled={way === 'own' && !value} onSubmit={save}>
       {/* Nodekeep cannot make up what someone else gives out. */}
       {isOfApp({ path }) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={(way) => change({ way })} />}
       {way === 'own' && <TextField title="New value" value={value} onChange={(value) => change({ value })} secret required />}

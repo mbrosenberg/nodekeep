@@ -1,25 +1,25 @@
 import { Link, useSearch } from '@tanstack/react-router'
 import type { ComponentProps } from 'react'
-import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
+import { HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
 import { ServiceState, ServiceVerdict } from '../gen/nodekeep/v1/node_pb'
 import { type ListVulnerabilitiesResponse, type ScanTarget, TargetKind } from '../gen/nodekeep/v1/security_pb'
-import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
+import { Actions, Button, ButtonLink, Filters } from '../ui/action'
 import { count, listOf, when } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Ledger, LedgerLine } from '../ui/ledger'
 import { Literals } from '../ui/literals'
 import { Empty, LongName, Section } from '../ui/parts'
-import { Strong } from '../ui/strip'
 import { StepChart } from '../ui/step-chart'
 import { Table } from '../ui/table'
 import { FoldLine, NameLink } from '../ui/table-parts'
 import { TreeMap } from '../ui/tree-map'
 import { useShow } from '../ui/way-back'
-import { canFix, containerRule, holding, isOpen } from './hardening-filter'
+import { containerRule } from './hardening-filter'
+import { HardeningLine } from './hardening-line'
 import { PlaceAction } from './patch-button'
 import { acceptedText, patchTextOf, someOf } from './patch-texts'
 import { reaches } from './patches'
-import { linkToPlace, placeKinds } from './place-link'
+import { linkToTarget, placeKinds } from './place-link'
 import { RiskMark, RiskPlate } from './risk'
 import { riskDays } from './risk-days'
 import { lookOfRisk } from './risk-look'
@@ -121,7 +121,7 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
           label="Where they are"
           fields={found.map((target) => {
             const { text } = patchTextOf(target, patchesOf(target))
-            return { id: target.id, link: linkToPlace(target.id), size: target.risk, title: target.title, text: placeKinds[target.kind].title, note: attacked.has(target.id) ? `${text}. Attacks are known.` : text, value: <RiskMark large risk={target.risk} /> }
+            return { id: target.id, link: linkToTarget(target), size: target.risk, title: target.title, text: placeKinds[target.kind].title, note: attacked.has(target.id) ? `${text}. Attacks are known.` : text, value: <RiskMark large risk={target.risk} /> }
           })}
           rest={
             clean.length + unknown.length > 0 && (
@@ -151,7 +151,7 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
                     <span className="flex gap-2">
                       <Icon name={placeKinds[target.kind].icon} className="text-bone-3 mt-0.5" />
                       <span className="min-w-0">
-                        <NameLink {...linkToPlace(target.id)}>{target.title}</NameLink>
+                        <NameLink {...linkToTarget(target)}>{target.title}</NameLink>
                         <span className="second-line">
                           {placeKinds[target.kind].title}
                           {target.image ? <LongName className="ml-1.5">{target.image}</LongName> : ` with ${count(target.packages, 'package')}`}
@@ -217,34 +217,18 @@ type Line = ComponentProps<typeof LedgerLine>
 function OtherProtection({ data }: { data: ListVulnerabilitiesResponse }) {
   const hardening = useHardening().data
   const services = useServices().data?.services
-  const lines: (Line | false | undefined)[] = [hardening && hardeningLine(hardening.checkTime ? hardening.rules : undefined), services && servicesLine(services), hardening && isolationLine(hardening), signatureLine(data.targets), acceptedLine(data)]
+  const lines: (Line | false | undefined)[] = [services && servicesLine(services), hardening && isolationLine(hardening), signatureLine(data.targets), acceptedLine(data)]
   return (
     <Section title="Other protection">
-      <Ledger label="Other protection">{lines.map((line) => line && <LedgerLine key={line.title} {...line} />)}</Ledger>
+      <Ledger label="Other protection">
+        {hardening && <HardeningLine hardening={hardening} />}
+        {lines.map((line) => line && <LedgerLine key={line.title} {...line} />)}
+      </Ledger>
     </Section>
   )
 }
 
 type Services = NonNullable<ReturnType<typeof useServices>['data']>['services']
-
-function hardeningLine(rules?: HardeningRule[]): Line {
-  const line = { title: 'Hardening', link: { to: '/security/hardening' } } as const
-  if (!rules) return { ...line, mark: 'better', children: 'Nobody has compared the node with the rules yet.', action: <ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} /> }
-  const { hold, of } = holding(rules)
-  const open = rules.filter(isOpen).length
-  const fixable = rules.filter(canFix).length
-  if (open === 0) return { ...line, mark: 'good', children: hold === of ? `All ${of} rules hold.` : `${hold} of ${of} rules hold, and none is open.` }
-  return {
-    ...line,
-    mark: 'better',
-    children: (
-      <>
-        {hold} of {of} rules hold. <Strong>{open}</Strong> {open === 1 ? 'is' : 'are'} open{fixable > 0 && `, and Nodekeep can fix ${open === 1 ? 'it' : `${fixable === open ? 'all' : fixable} of them`}`}.
-      </>
-    ),
-    action: <ButtonLink word="Show" label="Show the open rules" to="/security/hardening" />,
-  }
-}
 
 function servicesLine(services: Services): Line {
   const line = { title: 'Services', link: { to: '/nodes/services' } } as const

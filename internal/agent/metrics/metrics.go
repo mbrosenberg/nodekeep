@@ -33,6 +33,9 @@ type Sample struct {
 	Time   time.Time
 	CPU    float32 // percent
 	Memory uint64  // bytes
+	// Temperature of the processor in degrees Celsius. Only the node has it, and it is zero without
+	// a sensor.
+	Temperature float32
 }
 
 // use is what the containers have used at one time, by their names. The one of the node has
@@ -42,7 +45,10 @@ type use map[string]Sample
 // Recorder takes the samples.
 type Recorder struct {
 	Docker *docker.Client
-	Host   *host.Collector
+	// Host measures from one sample to the next, so nobody else can ask it.
+	Host *host.Collector
+	// Temperature returns that of the processor, or nil without a sensor.
+	Temperature func() *float64
 	// File keeps the averages.
 	File string
 
@@ -65,14 +71,21 @@ type sum struct {
 	cpu    float32
 	memory uint64
 	number uint64
+	// heat is that of the samples that have a temperature, and warm is how many these are.
+	heat float32
+	warm uint64
 }
 
 func (s sum) plus(sample Sample) sum {
-	return sum{s.cpu + sample.CPU, s.memory + sample.Memory, s.number + 1}
+	s.cpu, s.memory, s.number = s.cpu+sample.CPU, s.memory+sample.Memory, s.number+1
+	if sample.Temperature > 0 {
+		s.heat, s.warm = s.heat+sample.Temperature, s.warm+1
+	}
+	return s
 }
 
 func (s sum) average(at time.Time) Sample {
-	return Sample{at, s.cpu / float32(s.number), s.memory / s.number}
+	return Sample{at, s.cpu / float32(s.number), s.memory / s.number, s.heat / float32(max(1, s.warm))}
 }
 
 // Run takes samples until ctx is done.
@@ -120,9 +133,18 @@ func (r *Recorder) take(ctx context.Context) use {
 	containers, _ := r.Docker.Containers(ctx)
 	fresh := r.used(now, containers)
 	if err == nil {
-		fresh[""] = Sample{now, float32(status.CPUPercent), status.Memory.Total - status.Memory.Available}
+		fresh[""] = SampleOf(now, status, r.Temperature())
 	}
 	return fresh
+}
+
+// SampleOf returns what the node uses at a time.
+func SampleOf(at time.Time, status host.Status, temperature *float64) Sample {
+	sample := Sample{Time: at, CPU: float32(status.CPUPercent), Memory: status.Memory.Total - status.Memory.Available}
+	if temperature != nil {
+		sample.Temperature = float32(*temperature)
+	}
+	return sample
 }
 
 // used returns the use of containers.
@@ -136,7 +158,7 @@ func (r *Recorder) used(now time.Time, containers []docker.Container) use {
 			// several containers had suddenly used less.
 			if series := r.samples[container.Name]; container.State == "running" && len(series) > 0 {
 				last := series[len(series)-1]
-				fresh[container.Name] = Sample{now, last.CPU, last.Memory}
+				fresh[container.Name] = Sample{Time: now, CPU: last.CPU, Memory: last.Memory}
 			}
 			continue
 		}
@@ -204,7 +226,7 @@ func (r *Recorder) finish() {
 	average := record{At: r.started.Unix(), Use: map[string]measured{}}
 	for name, sum := range r.current {
 		sample := sum.average(r.started)
-		average.Use[name] = measured{sample.CPU, sample.Memory}
+		average.Use[name] = measured{sample.CPU, sample.Memory, sample.Temperature}
 	}
 	r.current = nil
 	r.remember(average)
@@ -217,7 +239,7 @@ func (r *Recorder) remember(average record) {
 		r.averages = map[string][]Sample{}
 	}
 	for name, used := range average.Use {
-		r.averages[name] = append(r.averages[name], Sample{time.Unix(average.At, 0), used.CPU, used.Memory})
+		r.averages[name] = append(r.averages[name], Sample{time.Unix(average.At, 0), used.CPU, used.Memory, used.Temperature})
 	}
 }
 
@@ -249,7 +271,7 @@ func together(all map[string][]Sample, names []string) []Sample {
 	for _, name := range names {
 		for _, sample := range all[name] {
 			at := sample.Time.UnixNano() // Samples of different containers that belong together have the same time.
-			sums[at] = Sample{sample.Time, sums[at].CPU + sample.CPU, sums[at].Memory + sample.Memory}
+			sums[at] = Sample{Time: sample.Time, CPU: sums[at].CPU + sample.CPU, Memory: sums[at].Memory + sample.Memory}
 		}
 	}
 	return slices.SortedFunc(maps.Values(sums), func(a, b Sample) int { return a.Time.Compare(b.Time) })

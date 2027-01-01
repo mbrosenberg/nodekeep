@@ -34,7 +34,7 @@ func (b *browser) node() *nodekeepv1.GetNodeResponse {
 func TestNode(t *testing.T) {
 	s, b := admin(t)
 	node := b.node()
-	if node.GetHostName() != "nodekeep" || node.GetModel() != "Raspberry Pi 4 Model B Rev 1.5" || node.GetTimeZone() != "Europe/Zurich" || node.GetNetwork().GetNow().GetAddress() != "192.168.1.20/24" || node.GetNetwork().GetBlocked() != "" || math.Round(node.GetTemperatureCelsius()) != 48 {
+	if node.GetHostName() != "nodekeep" || node.GetModel() != "Raspberry Pi 4 Model B Rev 1.5" || node.GetTimeZone() != "Europe/Zurich" || node.GetNetwork().GetNow().GetAddress() != "192.168.1.20/24" || node.GetNetwork().GetBlocked() != "" || !node.GetWatchesPower() {
 		t.Errorf("node = %v", node)
 	}
 	changed := func(name, zone string) *nodekeepv1.Change {
@@ -299,6 +299,10 @@ func TestLoad(t *testing.T) {
 		if since := time.Since(got[0].GetTime().AsTime()); since > time.Duration(want)*24*time.Hour+time.Minute || since < time.Duration(want)*24*time.Hour-2*time.Hour {
 			t.Errorf("the samples of %d days begin %v ago, want %d days", days, since, want)
 		}
+	}
+	old, now := samples(30)[0], samples(30)
+	if old.GetTemperatureCelsius() < 44 || math.Round(float64(now[len(now)-1].GetTemperatureCelsius())) != 48 || samples(7, "photos-web")[0].TemperatureCelsius != nil {
+		t.Errorf("the temperature was %v and is %v", old, now[len(now)-1])
 	}
 	app, web, database := samples(7, "photos-web", "photos-db"), samples(7, "photos-web"), samples(7, "photos-db")
 	// The means of the load are rounded, each for itself.

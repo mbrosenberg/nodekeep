@@ -34,7 +34,7 @@ function Editor({ current, repository }: EditorProps) {
   const news = repository ? app.sourceChange : undefined
   const start = news?.compose ?? app.compose
   const { draft: { text }, change, savedBy } = useDraft('compose', { text: start })
-  const link = { to: '/apps/$name/configuration', params: { name: app.name } } as const
+  const link = { to: '/apps/$name/settings', params: { name: app.name } } as const
   const { propose, cancel } = useForm(link, { savedBy: (run) => {
     savedBy(run)
     appSavedBy(run)

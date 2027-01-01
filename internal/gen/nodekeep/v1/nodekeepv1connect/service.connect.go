@@ -159,9 +159,6 @@ const (
 	// NodekeepServiceGetBackupOptionsProcedure is the fully-qualified name of the NodekeepService's
 	// GetBackupOptions RPC.
 	NodekeepServiceGetBackupOptionsProcedure = "/nodekeep.v1.NodekeepService/GetBackupOptions"
-	// NodekeepServiceGetBackupPartsProcedure is the fully-qualified name of the NodekeepService's
-	// GetBackupParts RPC.
-	NodekeepServiceGetBackupPartsProcedure = "/nodekeep.v1.NodekeepService/GetBackupParts"
 	// NodekeepServiceListBackupFilesProcedure is the fully-qualified name of the NodekeepService's
 	// ListBackupFiles RPC.
 	NodekeepServiceListBackupFilesProcedure = "/nodekeep.v1.NodekeepService/ListBackupFiles"
@@ -379,8 +376,6 @@ type NodekeepServiceClient interface {
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
-	// GetBackupParts returns the volumes and folders of an app.
-	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
 	// ListBackupFiles returns what is in a backup of an app.
 	ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error)
 	// DownloadBackup returns a file or a folder of a backup. The history shows it.
@@ -761,13 +756,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
-		getBackupParts: connect.NewClient[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse](
-			httpClient,
-			baseURL+NodekeepServiceGetBackupPartsProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupParts")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
 		listBackupFiles: connect.NewClient[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse](
 			httpClient,
 			baseURL+NodekeepServiceListBackupFilesProcedure,
@@ -1098,7 +1086,6 @@ type nodekeepServiceClient struct {
 	getMoveSizes            *connect.Client[v1.GetMoveSizesRequest, v1.GetMoveSizesResponse]
 	getBackups              *connect.Client[v1.GetBackupsRequest, v1.GetBackupsResponse]
 	getBackupOptions        *connect.Client[v1.GetBackupOptionsRequest, v1.GetBackupOptionsResponse]
-	getBackupParts          *connect.Client[v1.GetBackupPartsRequest, v1.GetBackupPartsResponse]
 	listBackupFiles         *connect.Client[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse]
 	downloadBackup          *connect.Client[v1.DownloadBackupRequest, v1.DownloadBackupResponse]
 	listJobs                *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
@@ -1346,11 +1333,6 @@ func (c *nodekeepServiceClient) GetBackups(ctx context.Context, req *connect.Req
 // GetBackupOptions calls nodekeep.v1.NodekeepService.GetBackupOptions.
 func (c *nodekeepServiceClient) GetBackupOptions(ctx context.Context, req *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error) {
 	return c.getBackupOptions.CallUnary(ctx, req)
-}
-
-// GetBackupParts calls nodekeep.v1.NodekeepService.GetBackupParts.
-func (c *nodekeepServiceClient) GetBackupParts(ctx context.Context, req *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
-	return c.getBackupParts.CallUnary(ctx, req)
 }
 
 // ListBackupFiles calls nodekeep.v1.NodekeepService.ListBackupFiles.
@@ -1648,8 +1630,6 @@ type NodekeepServiceHandler interface {
 	GetBackups(context.Context, *connect.Request[v1.GetBackupsRequest]) (*connect.Response[v1.GetBackupsResponse], error)
 	// GetBackupOptions returns what the user needs to choose where backups go.
 	GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error)
-	// GetBackupParts returns the volumes and folders of an app.
-	GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error)
 	// ListBackupFiles returns what is in a backup of an app.
 	ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error)
 	// DownloadBackup returns a file or a folder of a backup. The history shows it.
@@ -2026,13 +2006,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceGetBackupPartsHandler := connect.NewUnaryHandler(
-		NodekeepServiceGetBackupPartsProcedure,
-		svc.GetBackupParts,
-		connect.WithSchema(nodekeepServiceMethods.ByName("GetBackupParts")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
-	)
 	nodekeepServiceListBackupFilesHandler := connect.NewUnaryHandler(
 		NodekeepServiceListBackupFilesProcedure,
 		svc.ListBackupFiles,
@@ -2401,8 +2374,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetBackupsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetBackupOptionsProcedure:
 			nodekeepServiceGetBackupOptionsHandler.ServeHTTP(w, r)
-		case NodekeepServiceGetBackupPartsProcedure:
-			nodekeepServiceGetBackupPartsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListBackupFilesProcedure:
 			nodekeepServiceListBackupFilesHandler.ServeHTTP(w, r)
 		case NodekeepServiceDownloadBackupProcedure:
@@ -2658,10 +2629,6 @@ func (UnimplementedNodekeepServiceHandler) GetBackups(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetBackupOptions(context.Context, *connect.Request[v1.GetBackupOptionsRequest]) (*connect.Response[v1.GetBackupOptionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupOptions is not implemented"))
-}
-
-func (UnimplementedNodekeepServiceHandler) GetBackupParts(context.Context, *connect.Request[v1.GetBackupPartsRequest]) (*connect.Response[v1.GetBackupPartsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetBackupParts is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListBackupFiles(context.Context, *connect.Request[v1.ListBackupFilesRequest]) (*connect.Response[v1.ListBackupFilesResponse], error) {

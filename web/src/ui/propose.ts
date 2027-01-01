@@ -144,14 +144,13 @@ async function finish(router: AnyRouter, id: string, { then, place, receipt }: {
     }
     return run
   }
-  if (isSavedBy(id)) {
-    // The form begins with what is saved, and not with what was there before.
-    await queries.invalidateQueries({ type: 'active' }, { cancelRefetch: false })
-    forgetSaved(id)
-  }
+  // The form begins with what is saved, and not with what was there before.
+  if (isSavedBy(id)) await queries.invalidateQueries({ type: 'active' }, { cancelRefetch: false })
   if (receipt !== undefined) leaveReceipt(receipt, run, !isHere())
   // The panel goes on to show the run, unless a form in it has just been saved.
   if (then && isHere()) await goOn(router, then, isRunShown(router) && (receipt === undefined || !hasForm()) ? id : undefined)
+  // Only now: a form that begins anew before that would take the run for an old one, and close it.
+  forgetSaved(id)
   return run
 }
 

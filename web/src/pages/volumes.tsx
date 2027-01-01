@@ -46,7 +46,7 @@ export function VolumesPage() {
                     <Actions about={{ kind: SubjectKind.VOLUME, name: volume.name }}>
                       {volume.hasFiles && (
                         <span className="mr-2 last:mr-0">
-                          <ButtonLink word="Show files" kind="link" label={`Show files of ${name}`} to="/storage/files" search={{ volume: volume.name }} />
+                          <ButtonLink word="Show files" label={`Show files of ${name}`} to="/storage/files" search={{ volume: volume.name }} />
                         </span>
                       )}
                       {unused(volume) && <ChangeButton word="Remove" subject={name} change={{ case: 'removeVolume', value: { name: volume.name } }} />}

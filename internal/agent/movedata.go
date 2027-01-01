@@ -964,6 +964,11 @@ func (f *folderSizes) of(ctx context.Context, path string, age time.Duration, co
 	return bytes, err
 }
 
+// folderSize returns how large a folder is, or was a few minutes ago.
+func (s *service) folderSize(ctx context.Context, path string) (uint64, error) {
+	return s.folderSizes.of(ctx, path, volumeSizesAge, func(ctx context.Context) (uint64, error) { return s.sizeOf(ctx, path) })
+}
+
 func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetMoveSizesRequest]) (*connect.Response[nodekeepv1.GetMoveSizesResponse], error) {
 	look, err := s.lookAtData(ctx, false)
 	if err != nil {
@@ -981,7 +986,7 @@ func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv
 				sizes[part.path] = size
 				continue
 			}
-			size, err := s.folderSizes.of(ctx, part.path, volumeSizesAge, func(ctx context.Context) (uint64, error) { return s.sizeOf(ctx, part.path) })
+			size, err := s.folderSize(ctx, part.path)
 			if err == nil {
 				sizes[part.path] = size
 			}

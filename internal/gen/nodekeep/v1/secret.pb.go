@@ -1257,9 +1257,16 @@ func (x *ShowSecret) GetName() string {
 type SetSecretAccess struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	App   string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
-	// Empty to let Nodekeep hand the secrets over.
-	Services      []string `protobuf:"bytes,2,rep,name=services,proto3" json:"services,omitempty"`
-	CanWrite      bool     `protobuf:"varint,3,opt,name=can_write,json=canWrite,proto3" json:"can_write,omitempty"`
+	// All of them. Empty to let Nodekeep hand the secrets over.
+	Services []string `protobuf:"bytes,2,rep,name=services,proto3" json:"services,omitempty"`
+	CanWrite bool     `protobuf:"varint,3,opt,name=can_write,json=canWrite,proto3" json:"can_write,omitempty"`
+	// Turns only one thing on or off, whatever the others are by then. services is not used.
+	//
+	// Types that are valid to be assigned to Only:
+	//
+	//	*SetSecretAccess_Service
+	//	*SetSecretAccess_Write
+	Only          isSetSecretAccess_Only `protobuf_oneof:"only"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1315,6 +1322,101 @@ func (x *SetSecretAccess) GetCanWrite() bool {
 	return false
 }
 
+func (x *SetSecretAccess) GetOnly() isSetSecretAccess_Only {
+	if x != nil {
+		return x.Only
+	}
+	return nil
+}
+
+func (x *SetSecretAccess) GetService() *ServiceAccess {
+	if x != nil {
+		if x, ok := x.Only.(*SetSecretAccess_Service); ok {
+			return x.Service
+		}
+	}
+	return nil
+}
+
+func (x *SetSecretAccess) GetWrite() bool {
+	if x != nil {
+		if x, ok := x.Only.(*SetSecretAccess_Write); ok {
+			return x.Write
+		}
+	}
+	return false
+}
+
+type isSetSecretAccess_Only interface {
+	isSetSecretAccess_Only()
+}
+
+type SetSecretAccess_Service struct {
+	// can_write gives a service that is turned on also the right to change secrets.
+	Service *ServiceAccess `protobuf:"bytes,4,opt,name=service,proto3,oneof"`
+}
+
+type SetSecretAccess_Write struct {
+	Write bool `protobuf:"varint,5,opt,name=write,proto3,oneof"`
+}
+
+func (*SetSecretAccess_Service) isSetSecretAccess_Only() {}
+
+func (*SetSecretAccess_Write) isSetSecretAccess_Only() {}
+
+// ServiceAccess says whether a service asks OpenBao itself.
+type ServiceAccess struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	On            bool                   `protobuf:"varint,2,opt,name=on,proto3" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ServiceAccess) Reset() {
+	*x = ServiceAccess{}
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ServiceAccess) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ServiceAccess) ProtoMessage() {}
+
+func (x *ServiceAccess) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ServiceAccess.ProtoReflect.Descriptor instead.
+func (*ServiceAccess) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ServiceAccess) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ServiceAccess) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
 // RenewAccess replaces the credentials with which an app or Nodekeep signs in to OpenBao.
 type RenewAccess struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1326,7 +1428,7 @@ type RenewAccess struct {
 
 func (x *RenewAccess) Reset() {
 	*x = RenewAccess{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1338,7 +1440,7 @@ func (x *RenewAccess) String() string {
 func (*RenewAccess) ProtoMessage() {}
 
 func (x *RenewAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1351,7 +1453,7 @@ func (x *RenewAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewAccess.ProtoReflect.Descriptor instead.
 func (*RenewAccess) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RenewAccess) GetApp() string {
@@ -1370,7 +1472,7 @@ type ShowRecoveryKey struct {
 
 func (x *ShowRecoveryKey) Reset() {
 	*x = ShowRecoveryKey{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1382,7 +1484,7 @@ func (x *ShowRecoveryKey) String() string {
 func (*ShowRecoveryKey) ProtoMessage() {}
 
 func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1395,7 +1497,7 @@ func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowRecoveryKey.ProtoReflect.Descriptor instead.
 func (*ShowRecoveryKey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{22}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{23}
 }
 
 var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
@@ -1490,11 +1592,17 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\n" +
 	"ShowSecret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\\\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xb4\x01\n" +
 	"\x0fSetSecretAccess\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\x12\x1a\n" +
 	"\bservices\x18\x02 \x03(\tR\bservices\x12\x1b\n" +
-	"\tcan_write\x18\x03 \x01(\bR\bcanWrite\"\x1f\n" +
+	"\tcan_write\x18\x03 \x01(\bR\bcanWrite\x126\n" +
+	"\aservice\x18\x04 \x01(\v2\x1a.nodekeep.v1.ServiceAccessH\x00R\aservice\x12\x16\n" +
+	"\x05write\x18\x05 \x01(\bH\x00R\x05writeB\x06\n" +
+	"\x04only\"3\n" +
+	"\rServiceAccess\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02on\x18\x02 \x01(\bR\x02on\"\x1f\n" +
 	"\vRenewAccess\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"\x11\n" +
 	"\x0fShowRecoveryKeyBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
@@ -1511,7 +1619,7 @@ func file_nodekeep_v1_secret_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_secret_proto_rawDescData
 }
 
-var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*ListSecretsRequest)(nil),      // 0: nodekeep.v1.ListSecretsRequest
 	(*ListSecretsResponse)(nil),     // 1: nodekeep.v1.ListSecretsResponse
@@ -1534,31 +1642,33 @@ var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*RestoreSecret)(nil),           // 18: nodekeep.v1.RestoreSecret
 	(*ShowSecret)(nil),              // 19: nodekeep.v1.ShowSecret
 	(*SetSecretAccess)(nil),         // 20: nodekeep.v1.SetSecretAccess
-	(*RenewAccess)(nil),             // 21: nodekeep.v1.RenewAccess
-	(*ShowRecoveryKey)(nil),         // 22: nodekeep.v1.ShowRecoveryKey
-	(*timestamppb.Timestamp)(nil),   // 23: google.protobuf.Timestamp
-	(*SecretValue)(nil),             // 24: nodekeep.v1.SecretValue
+	(*ServiceAccess)(nil),           // 21: nodekeep.v1.ServiceAccess
+	(*RenewAccess)(nil),             // 22: nodekeep.v1.RenewAccess
+	(*ShowRecoveryKey)(nil),         // 23: nodekeep.v1.ShowRecoveryKey
+	(*timestamppb.Timestamp)(nil),   // 24: google.protobuf.Timestamp
+	(*SecretValue)(nil),             // 25: nodekeep.v1.SecretValue
 }
 var file_nodekeep_v1_secret_proto_depIdxs = []int32{
 	3,  // 0: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
 	2,  // 1: nodekeep.v1.ListSecretsResponse.owners:type_name -> nodekeep.v1.SecretOwner
-	23, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
-	23, // 3: nodekeep.v1.Secret.read_time:type_name -> google.protobuf.Timestamp
+	24, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
+	24, // 3: nodekeep.v1.Secret.read_time:type_name -> google.protobuf.Timestamp
 	3,  // 4: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
 	7,  // 5: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
-	23, // 6: nodekeep.v1.GetSecretResponse.read_start_time:type_name -> google.protobuf.Timestamp
+	24, // 6: nodekeep.v1.GetSecretResponse.read_start_time:type_name -> google.protobuf.Timestamp
 	6,  // 7: nodekeep.v1.GetSecretResponse.uses:type_name -> nodekeep.v1.SecretUse
-	23, // 8: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
+	24, // 8: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
 	10, // 9: nodekeep.v1.GetSecretAccessResponse.access:type_name -> nodekeep.v1.SecretAccess
-	23, // 10: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
+	24, // 10: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
 	13, // 11: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
-	23, // 12: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
-	24, // 13: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	24, // 12: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
+	25, // 13: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
+	21, // 14: nodekeep.v1.SetSecretAccess.service:type_name -> nodekeep.v1.ServiceAccess
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_secret_proto_init() }
@@ -1568,13 +1678,17 @@ func file_nodekeep_v1_secret_proto_init() {
 	}
 	file_nodekeep_v1_app_proto_init()
 	file_nodekeep_v1_secret_proto_msgTypes[1].OneofWrappers = []any{}
+	file_nodekeep_v1_secret_proto_msgTypes[20].OneofWrappers = []any{
+		(*SetSecretAccess_Service)(nil),
+		(*SetSecretAccess_Write)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_secret_proto_rawDesc), len(file_nodekeep_v1_secret_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

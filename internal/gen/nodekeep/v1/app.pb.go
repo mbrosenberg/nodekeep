@@ -41,7 +41,12 @@ type App struct {
 	// Absent if the Compose file in the repository is still the one that the app comes from.
 	SourceChange *SourceChange `protobuf:"bytes,9,opt,name=source_change,json=sourceChange,proto3" json:"source_change,omitempty"`
 	// Its databases whose data Nodekeep can move to a newer version.
-	Databases     []*AppDatabase `protobuf:"bytes,10,rep,name=databases,proto3" json:"databases,omitempty"`
+	Databases []*AppDatabase `protobuf:"bytes,10,rep,name=databases,proto3" json:"databases,omitempty"`
+	// Where it keeps its data. Folders of the system that it only reads are not among them.
+	Volumes []*AppVolume `protobuf:"bytes,11,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	// When the version that runs was made, and by whom.
+	VersionTime   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=version_time,json=versionTime,proto3" json:"version_time,omitempty"`
+	VersionActor  string                 `protobuf:"bytes,13,opt,name=version_actor,json=versionActor,proto3" json:"version_actor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -146,6 +151,187 @@ func (x *App) GetDatabases() []*AppDatabase {
 	return nil
 }
 
+func (x *App) GetVolumes() []*AppVolume {
+	if x != nil {
+		return x.Volumes
+	}
+	return nil
+}
+
+func (x *App) GetVersionTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.VersionTime
+	}
+	return nil
+}
+
+func (x *App) GetVersionActor() string {
+	if x != nil {
+		return x.VersionActor
+	}
+	return ""
+}
+
+// AppVolume is a volume or a folder of the node that an app uses.
+type AppVolume struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the volume, or path of the folder.
+	Name   string          `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Folder bool            `protobuf:"varint,2,opt,name=folder,proto3" json:"folder,omitempty"`
+	Uses   []*AppVolumeUse `protobuf:"bytes,3,rep,name=uses,proto3" json:"uses,omitempty"`
+	// Whether the user wants no backup of it.
+	Skipped bool `protobuf:"varint,4,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	// Why Nodekeep cannot back it up. Empty if it can.
+	Problem string `protobuf:"bytes,5,opt,name=problem,proto3" json:"problem,omitempty"`
+	// Whether it is a part of the folder of the app, which each backup has.
+	AlwaysSaved bool `protobuf:"varint,6,opt,name=always_saved,json=alwaysSaved,proto3" json:"always_saved,omitempty"`
+	// Whether it is a volume for which neither the Compose file nor the image has a name.
+	Unnamed       bool `protobuf:"varint,7,opt,name=unnamed,proto3" json:"unnamed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppVolume) Reset() {
+	*x = AppVolume{}
+	mi := &file_nodekeep_v1_app_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppVolume) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppVolume) ProtoMessage() {}
+
+func (x *AppVolume) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_app_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppVolume.ProtoReflect.Descriptor instead.
+func (*AppVolume) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AppVolume) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AppVolume) GetFolder() bool {
+	if x != nil {
+		return x.Folder
+	}
+	return false
+}
+
+func (x *AppVolume) GetUses() []*AppVolumeUse {
+	if x != nil {
+		return x.Uses
+	}
+	return nil
+}
+
+func (x *AppVolume) GetSkipped() bool {
+	if x != nil {
+		return x.Skipped
+	}
+	return false
+}
+
+func (x *AppVolume) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *AppVolume) GetAlwaysSaved() bool {
+	if x != nil {
+		return x.AlwaysSaved
+	}
+	return false
+}
+
+func (x *AppVolume) GetUnnamed() bool {
+	if x != nil {
+		return x.Unnamed
+	}
+	return false
+}
+
+type AppVolumeUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of the container.
+	Container string `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	// Where the container sees it. Empty if nobody knows.
+	Target        string `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	ReadOnly      bool   `protobuf:"varint,3,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AppVolumeUse) Reset() {
+	*x = AppVolumeUse{}
+	mi := &file_nodekeep_v1_app_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppVolumeUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppVolumeUse) ProtoMessage() {}
+
+func (x *AppVolumeUse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_app_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppVolumeUse.ProtoReflect.Descriptor instead.
+func (*AppVolumeUse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *AppVolumeUse) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *AppVolumeUse) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *AppVolumeUse) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
 // SourceChange is a newer Compose file in the repository of an app.
 type SourceChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -164,7 +350,7 @@ type SourceChange struct {
 
 func (x *SourceChange) Reset() {
 	*x = SourceChange{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[1]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -176,7 +362,7 @@ func (x *SourceChange) String() string {
 func (*SourceChange) ProtoMessage() {}
 
 func (x *SourceChange) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[1]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -189,7 +375,7 @@ func (x *SourceChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceChange.ProtoReflect.Descriptor instead.
 func (*SourceChange) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{1}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SourceChange) GetId() string {
@@ -245,7 +431,7 @@ type SignOn struct {
 
 func (x *SignOn) Reset() {
 	*x = SignOn{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -257,7 +443,7 @@ func (x *SignOn) String() string {
 func (*SignOn) ProtoMessage() {}
 
 func (x *SignOn) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -270,7 +456,7 @@ func (x *SignOn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOn.ProtoReflect.Descriptor instead.
 func (*SignOn) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SignOn) GetCallbacks() []string {
@@ -312,7 +498,7 @@ type SetSignOn struct {
 
 func (x *SetSignOn) Reset() {
 	*x = SetSignOn{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -324,7 +510,7 @@ func (x *SetSignOn) String() string {
 func (*SetSignOn) ProtoMessage() {}
 
 func (x *SetSignOn) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -337,7 +523,7 @@ func (x *SetSignOn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSignOn.ProtoReflect.Descriptor instead.
 func (*SetSignOn) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SetSignOn) GetApp() string {
@@ -364,7 +550,7 @@ type RemoveSignOn struct {
 
 func (x *RemoveSignOn) Reset() {
 	*x = RemoveSignOn{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -376,7 +562,7 @@ func (x *RemoveSignOn) String() string {
 func (*RemoveSignOn) ProtoMessage() {}
 
 func (x *RemoveSignOn) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -389,7 +575,7 @@ func (x *RemoveSignOn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSignOn.ProtoReflect.Descriptor instead.
 func (*RemoveSignOn) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RemoveSignOn) GetApp() string {
@@ -409,7 +595,7 @@ type RenewSignOn struct {
 
 func (x *RenewSignOn) Reset() {
 	*x = RenewSignOn{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +607,7 @@ func (x *RenewSignOn) String() string {
 func (*RenewSignOn) ProtoMessage() {}
 
 func (x *RenewSignOn) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +620,7 @@ func (x *RenewSignOn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewSignOn.ProtoReflect.Descriptor instead.
 func (*RenewSignOn) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *RenewSignOn) GetApp() string {
@@ -450,14 +636,18 @@ type AppSource struct {
 	// Repository on GitHub, such as "example/photos".
 	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	// Name of the release, or of the branch.
-	Ref           string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Ref string `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	// Name of the Compose file there. Empty if Nodekeep has not looked yet.
+	File string `protobuf:"bytes,3,opt,name=file,proto3" json:"file,omitempty"`
+	// Whether the app follows the releases of the repository, and not its branch.
+	Releases      bool `protobuf:"varint,4,opt,name=releases,proto3" json:"releases,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AppSource) Reset() {
 	*x = AppSource{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -469,7 +659,7 @@ func (x *AppSource) String() string {
 func (*AppSource) ProtoMessage() {}
 
 func (x *AppSource) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -482,7 +672,7 @@ func (x *AppSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppSource.ProtoReflect.Descriptor instead.
 func (*AppSource) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AppSource) GetRepository() string {
@@ -495,6 +685,75 @@ func (x *AppSource) GetRepository() string {
 func (x *AppSource) GetRef() string {
 	if x != nil {
 		return x.Ref
+	}
+	return ""
+}
+
+func (x *AppSource) GetFile() string {
+	if x != nil {
+		return x.File
+	}
+	return ""
+}
+
+func (x *AppSource) GetReleases() bool {
+	if x != nil {
+		return x.Releases
+	}
+	return false
+}
+
+// SetAppSource changes the repository whose Compose file an app is compared with. The app keeps its own
+// file, and the next step shows what differs.
+type SetAppSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Name or address of the repository on GitHub. Empty if the app follows none any more.
+	Repository    string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetAppSource) Reset() {
+	*x = SetAppSource{}
+	mi := &file_nodekeep_v1_app_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetAppSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetAppSource) ProtoMessage() {}
+
+func (x *SetAppSource) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_app_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetAppSource.ProtoReflect.Descriptor instead.
+func (*SetAppSource) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *SetAppSource) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SetAppSource) GetRepository() string {
+	if x != nil {
+		return x.Repository
 	}
 	return ""
 }
@@ -515,7 +774,7 @@ type Composition struct {
 
 func (x *Composition) Reset() {
 	*x = Composition{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -527,7 +786,7 @@ func (x *Composition) String() string {
 func (*Composition) ProtoMessage() {}
 
 func (x *Composition) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -540,7 +799,7 @@ func (x *Composition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Composition.ProtoReflect.Descriptor instead.
 func (*Composition) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Composition) GetError() string {
@@ -586,13 +845,17 @@ type AppService struct {
 	Ports []int32 `protobuf:"varint,6,rep,packed,name=ports,proto3" json:"ports,omitempty"`
 	// Ports of the node that lead to it, past Traefik.
 	PublishedPorts []string `protobuf:"bytes,7,rep,name=published_ports,json=publishedPorts,proto3" json:"published_ports,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Variables of its container whose value has one of the app in it, such as a secret.
+	VariableUses []*VariableUse `protobuf:"bytes,8,rep,name=variable_uses,json=variableUses,proto3" json:"variable_uses,omitempty"`
+	// Since when the app has this version of the image. Absent for a file that is not saved.
+	SinceTime     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AppService) Reset() {
 	*x = AppService{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -604,7 +867,7 @@ func (x *AppService) String() string {
 func (*AppService) ProtoMessage() {}
 
 func (x *AppService) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -617,7 +880,7 @@ func (x *AppService) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppService.ProtoReflect.Descriptor instead.
 func (*AppService) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AppService) GetName() string {
@@ -669,6 +932,83 @@ func (x *AppService) GetPublishedPorts() []string {
 	return nil
 }
 
+func (x *AppService) GetVariableUses() []*VariableUse {
+	if x != nil {
+		return x.VariableUses
+	}
+	return nil
+}
+
+func (x *AppService) GetSinceTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SinceTime
+	}
+	return nil
+}
+
+type VariableUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the container calls it.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What the Compose file says, such as "postgres://photos:${DB_PASSWORD}@db".
+	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// Names of the variables of the app in it, such as DB_PASSWORD.
+	Variables     []string `protobuf:"bytes,3,rep,name=variables,proto3" json:"variables,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VariableUse) Reset() {
+	*x = VariableUse{}
+	mi := &file_nodekeep_v1_app_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VariableUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VariableUse) ProtoMessage() {}
+
+func (x *VariableUse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_app_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VariableUse.ProtoReflect.Descriptor instead.
+func (*VariableUse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *VariableUse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *VariableUse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *VariableUse) GetVariables() []string {
+	if x != nil {
+		return x.Variables
+	}
+	return nil
+}
+
 type Setting struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -679,7 +1019,7 @@ type Setting struct {
 
 func (x *Setting) Reset() {
 	*x = Setting{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -691,7 +1031,7 @@ func (x *Setting) String() string {
 func (*Setting) ProtoMessage() {}
 
 func (x *Setting) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -704,7 +1044,7 @@ func (x *Setting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Setting.ProtoReflect.Descriptor instead.
 func (*Setting) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Setting) GetName() string {
@@ -734,7 +1074,7 @@ type Variable struct {
 
 func (x *Variable) Reset() {
 	*x = Variable{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -746,7 +1086,7 @@ func (x *Variable) String() string {
 func (*Variable) ProtoMessage() {}
 
 func (x *Variable) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -759,7 +1099,7 @@ func (x *Variable) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Variable.ProtoReflect.Descriptor instead.
 func (*Variable) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Variable) GetName() string {
@@ -792,7 +1132,7 @@ type GetAppRequest struct {
 
 func (x *GetAppRequest) Reset() {
 	*x = GetAppRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -804,7 +1144,7 @@ func (x *GetAppRequest) String() string {
 func (*GetAppRequest) ProtoMessage() {}
 
 func (x *GetAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -817,7 +1157,7 @@ func (x *GetAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAppRequest.ProtoReflect.Descriptor instead.
 func (*GetAppRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetAppRequest) GetName() string {
@@ -836,7 +1176,7 @@ type GetAppResponse struct {
 
 func (x *GetAppResponse) Reset() {
 	*x = GetAppResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -848,7 +1188,7 @@ func (x *GetAppResponse) String() string {
 func (*GetAppResponse) ProtoMessage() {}
 
 func (x *GetAppResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -861,7 +1201,7 @@ func (x *GetAppResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAppResponse.ProtoReflect.Descriptor instead.
 func (*GetAppResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetAppResponse) GetApp() *App {
@@ -882,7 +1222,7 @@ type CheckComposeRequest struct {
 
 func (x *CheckComposeRequest) Reset() {
 	*x = CheckComposeRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -894,7 +1234,7 @@ func (x *CheckComposeRequest) String() string {
 func (*CheckComposeRequest) ProtoMessage() {}
 
 func (x *CheckComposeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -907,7 +1247,7 @@ func (x *CheckComposeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckComposeRequest.ProtoReflect.Descriptor instead.
 func (*CheckComposeRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CheckComposeRequest) GetName() string {
@@ -933,7 +1273,7 @@ type CheckComposeResponse struct {
 
 func (x *CheckComposeResponse) Reset() {
 	*x = CheckComposeResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -945,7 +1285,7 @@ func (x *CheckComposeResponse) String() string {
 func (*CheckComposeResponse) ProtoMessage() {}
 
 func (x *CheckComposeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -958,7 +1298,7 @@ func (x *CheckComposeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckComposeResponse.ProtoReflect.Descriptor instead.
 func (*CheckComposeResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CheckComposeResponse) GetComposition() *Composition {
@@ -979,7 +1319,7 @@ type ListImageTagsRequest struct {
 
 func (x *ListImageTagsRequest) Reset() {
 	*x = ListImageTagsRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1331,7 @@ func (x *ListImageTagsRequest) String() string {
 func (*ListImageTagsRequest) ProtoMessage() {}
 
 func (x *ListImageTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1344,7 @@ func (x *ListImageTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImageTagsRequest.ProtoReflect.Descriptor instead.
 func (*ListImageTagsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListImageTagsRequest) GetApp() string {
@@ -1037,7 +1377,7 @@ type ListImageTagsResponse struct {
 
 func (x *ListImageTagsResponse) Reset() {
 	*x = ListImageTagsResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1389,7 @@ func (x *ListImageTagsResponse) String() string {
 func (*ListImageTagsResponse) ProtoMessage() {}
 
 func (x *ListImageTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1402,7 @@ func (x *ListImageTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImageTagsResponse.ProtoReflect.Descriptor instead.
 func (*ListImageTagsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListImageTagsResponse) GetImage() string {
@@ -1102,7 +1442,7 @@ type ListAppVersionsRequest struct {
 
 func (x *ListAppVersionsRequest) Reset() {
 	*x = ListAppVersionsRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1454,7 @@ func (x *ListAppVersionsRequest) String() string {
 func (*ListAppVersionsRequest) ProtoMessage() {}
 
 func (x *ListAppVersionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1467,7 @@ func (x *ListAppVersionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppVersionsRequest.ProtoReflect.Descriptor instead.
 func (*ListAppVersionsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListAppVersionsRequest) GetName() string {
@@ -1147,7 +1487,7 @@ type ListAppVersionsResponse struct {
 
 func (x *ListAppVersionsResponse) Reset() {
 	*x = ListAppVersionsResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1159,7 +1499,7 @@ func (x *ListAppVersionsResponse) String() string {
 func (*ListAppVersionsResponse) ProtoMessage() {}
 
 func (x *ListAppVersionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1172,7 +1512,7 @@ func (x *ListAppVersionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppVersionsResponse.ProtoReflect.Descriptor instead.
 func (*ListAppVersionsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListAppVersionsResponse) GetVersions() []*AppVersion {
@@ -1196,7 +1536,7 @@ type AppVersion struct {
 
 func (x *AppVersion) Reset() {
 	*x = AppVersion{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1208,7 +1548,7 @@ func (x *AppVersion) String() string {
 func (*AppVersion) ProtoMessage() {}
 
 func (x *AppVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1221,7 +1561,7 @@ func (x *AppVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppVersion.ProtoReflect.Descriptor instead.
 func (*AppVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AppVersion) GetVersion() int32 {
@@ -1267,7 +1607,7 @@ type ListRepositoriesRequest struct {
 
 func (x *ListRepositoriesRequest) Reset() {
 	*x = ListRepositoriesRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1279,7 +1619,7 @@ func (x *ListRepositoriesRequest) String() string {
 func (*ListRepositoriesRequest) ProtoMessage() {}
 
 func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1292,7 +1632,7 @@ func (x *ListRepositoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesRequest.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{24}
 }
 
 type ListRepositoriesResponse struct {
@@ -1312,7 +1652,7 @@ type ListRepositoriesResponse struct {
 
 func (x *ListRepositoriesResponse) Reset() {
 	*x = ListRepositoriesResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1324,7 +1664,7 @@ func (x *ListRepositoriesResponse) String() string {
 func (*ListRepositoriesResponse) ProtoMessage() {}
 
 func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1337,7 +1677,7 @@ func (x *ListRepositoriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRepositoriesResponse.ProtoReflect.Descriptor instead.
 func (*ListRepositoriesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListRepositoriesResponse) GetConnected() bool {
@@ -1389,7 +1729,7 @@ type Repository struct {
 
 func (x *Repository) Reset() {
 	*x = Repository{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1401,7 +1741,7 @@ func (x *Repository) String() string {
 func (*Repository) ProtoMessage() {}
 
 func (x *Repository) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[22]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1414,7 +1754,7 @@ func (x *Repository) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Repository.ProtoReflect.Descriptor instead.
 func (*Repository) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{22}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Repository) GetName() string {
@@ -1453,7 +1793,7 @@ type ListAppTemplatesRequest struct {
 
 func (x *ListAppTemplatesRequest) Reset() {
 	*x = ListAppTemplatesRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1465,7 +1805,7 @@ func (x *ListAppTemplatesRequest) String() string {
 func (*ListAppTemplatesRequest) ProtoMessage() {}
 
 func (x *ListAppTemplatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[23]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1478,7 +1818,7 @@ func (x *ListAppTemplatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppTemplatesRequest.ProtoReflect.Descriptor instead.
 func (*ListAppTemplatesRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{23}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{27}
 }
 
 type ListAppTemplatesResponse struct {
@@ -1491,7 +1831,7 @@ type ListAppTemplatesResponse struct {
 
 func (x *ListAppTemplatesResponse) Reset() {
 	*x = ListAppTemplatesResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1503,7 +1843,7 @@ func (x *ListAppTemplatesResponse) String() string {
 func (*ListAppTemplatesResponse) ProtoMessage() {}
 
 func (x *ListAppTemplatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[24]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1516,7 +1856,7 @@ func (x *ListAppTemplatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAppTemplatesResponse.ProtoReflect.Descriptor instead.
 func (*ListAppTemplatesResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{24}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListAppTemplatesResponse) GetTemplates() []*AppTemplate {
@@ -1539,7 +1879,7 @@ type AppTemplate struct {
 
 func (x *AppTemplate) Reset() {
 	*x = AppTemplate{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +1891,7 @@ func (x *AppTemplate) String() string {
 func (*AppTemplate) ProtoMessage() {}
 
 func (x *AppTemplate) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[25]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +1904,7 @@ func (x *AppTemplate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppTemplate.ProtoReflect.Descriptor instead.
 func (*AppTemplate) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{25}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *AppTemplate) GetName() string {
@@ -1604,7 +1944,7 @@ type DraftAppRequest struct {
 
 func (x *DraftAppRequest) Reset() {
 	*x = DraftAppRequest{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1616,7 +1956,7 @@ func (x *DraftAppRequest) String() string {
 func (*DraftAppRequest) ProtoMessage() {}
 
 func (x *DraftAppRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[26]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1629,7 +1969,7 @@ func (x *DraftAppRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftAppRequest.ProtoReflect.Descriptor instead.
 func (*DraftAppRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{26}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DraftAppRequest) GetSource() isDraftAppRequest_Source {
@@ -1739,7 +2079,7 @@ type DraftAppResponse struct {
 
 func (x *DraftAppResponse) Reset() {
 	*x = DraftAppResponse{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[27]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +2091,7 @@ func (x *DraftAppResponse) String() string {
 func (*DraftAppResponse) ProtoMessage() {}
 
 func (x *DraftAppResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[27]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +2104,7 @@ func (x *DraftAppResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftAppResponse.ProtoReflect.Descriptor instead.
 func (*DraftAppResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{27}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DraftAppResponse) GetApp() *App {
@@ -1820,7 +2160,7 @@ type AddApp struct {
 
 func (x *AddApp) Reset() {
 	*x = AddApp{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[28]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1832,7 +2172,7 @@ func (x *AddApp) String() string {
 func (*AddApp) ProtoMessage() {}
 
 func (x *AddApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[28]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1845,7 +2185,7 @@ func (x *AddApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddApp.ProtoReflect.Descriptor instead.
 func (*AddApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{28}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *AddApp) GetName() string {
@@ -1933,7 +2273,7 @@ type EditApp struct {
 
 func (x *EditApp) Reset() {
 	*x = EditApp{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[29]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1945,7 +2285,7 @@ func (x *EditApp) String() string {
 func (*EditApp) ProtoMessage() {}
 
 func (x *EditApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[29]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1958,7 +2298,7 @@ func (x *EditApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditApp.ProtoReflect.Descriptor instead.
 func (*EditApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{29}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *EditApp) GetName() string {
@@ -2003,7 +2343,7 @@ type ConfigureApp struct {
 
 func (x *ConfigureApp) Reset() {
 	*x = ConfigureApp{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[30]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2015,7 +2355,7 @@ func (x *ConfigureApp) String() string {
 func (*ConfigureApp) ProtoMessage() {}
 
 func (x *ConfigureApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[30]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2028,7 +2368,7 @@ func (x *ConfigureApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureApp.ProtoReflect.Descriptor instead.
 func (*ConfigureApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{30}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ConfigureApp) GetName() string {
@@ -2064,7 +2404,7 @@ type ServiceSettings struct {
 
 func (x *ServiceSettings) Reset() {
 	*x = ServiceSettings{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[31]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2076,7 +2416,7 @@ func (x *ServiceSettings) String() string {
 func (*ServiceSettings) ProtoMessage() {}
 
 func (x *ServiceSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[31]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2089,7 +2429,7 @@ func (x *ServiceSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceSettings.ProtoReflect.Descriptor instead.
 func (*ServiceSettings) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{31}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ServiceSettings) GetService() string {
@@ -2124,7 +2464,7 @@ type RestoreAppVersion struct {
 
 func (x *RestoreAppVersion) Reset() {
 	*x = RestoreAppVersion{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[32]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2136,7 +2476,7 @@ func (x *RestoreAppVersion) String() string {
 func (*RestoreAppVersion) ProtoMessage() {}
 
 func (x *RestoreAppVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[32]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2149,7 +2489,7 @@ func (x *RestoreAppVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreAppVersion.ProtoReflect.Descriptor instead.
 func (*RestoreAppVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{32}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RestoreAppVersion) GetName() string {
@@ -2180,7 +2520,7 @@ type RemoveApp struct {
 
 func (x *RemoveApp) Reset() {
 	*x = RemoveApp{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[33]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2192,7 +2532,7 @@ func (x *RemoveApp) String() string {
 func (*RemoveApp) ProtoMessage() {}
 
 func (x *RemoveApp) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[33]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2205,7 +2545,7 @@ func (x *RemoveApp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveApp.ProtoReflect.Descriptor instead.
 func (*RemoveApp) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{33}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RemoveApp) GetName() string {
@@ -2234,7 +2574,7 @@ type SecretValue struct {
 
 func (x *SecretValue) Reset() {
 	*x = SecretValue{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[34]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2586,7 @@ func (x *SecretValue) String() string {
 func (*SecretValue) ProtoMessage() {}
 
 func (x *SecretValue) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[34]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2599,7 @@ func (x *SecretValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretValue.ProtoReflect.Descriptor instead.
 func (*SecretValue) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{34}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SecretValue) GetName() string {
@@ -2288,7 +2628,7 @@ type UpdateWorkloads struct {
 
 func (x *UpdateWorkloads) Reset() {
 	*x = UpdateWorkloads{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[35]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2300,7 +2640,7 @@ func (x *UpdateWorkloads) String() string {
 func (*UpdateWorkloads) ProtoMessage() {}
 
 func (x *UpdateWorkloads) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[35]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2313,7 +2653,7 @@ func (x *UpdateWorkloads) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkloads.ProtoReflect.Descriptor instead.
 func (*UpdateWorkloads) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{35}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UpdateWorkloads) GetNames() []string {
@@ -2338,7 +2678,7 @@ type SetAppVersion struct {
 
 func (x *SetAppVersion) Reset() {
 	*x = SetAppVersion{}
-	mi := &file_nodekeep_v1_app_proto_msgTypes[36]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2350,7 +2690,7 @@ func (x *SetAppVersion) String() string {
 func (*SetAppVersion) ProtoMessage() {}
 
 func (x *SetAppVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_app_proto_msgTypes[36]
+	mi := &file_nodekeep_v1_app_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2363,7 +2703,7 @@ func (x *SetAppVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAppVersion.ProtoReflect.Descriptor instead.
 func (*SetAppVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{36}
+	return file_nodekeep_v1_app_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SetAppVersion) GetApp() string {
@@ -2391,7 +2731,7 @@ var File_nodekeep_v1_app_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\n" +
-	"\x15nodekeep/v1/app.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/database.proto\x1a\x17nodekeep/v1/route.proto\"\xa1\x03\n" +
+	"\x15nodekeep/v1/app.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/database.proto\x1a\x17nodekeep/v1/route.proto\"\xb7\x04\n" +
 	"\x03App\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12.\n" +
@@ -2403,7 +2743,22 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\asign_on\x18\b \x01(\v2\x13.nodekeep.v1.SignOnR\x06signOn\x12>\n" +
 	"\rsource_change\x18\t \x01(\v2\x19.nodekeep.v1.SourceChangeR\fsourceChange\x126\n" +
 	"\tdatabases\x18\n" +
-	" \x03(\v2\x18.nodekeep.v1.AppDatabaseR\tdatabases\"\x82\x01\n" +
+	" \x03(\v2\x18.nodekeep.v1.AppDatabaseR\tdatabases\x120\n" +
+	"\avolumes\x18\v \x03(\v2\x16.nodekeep.v1.AppVolumeR\avolumes\x12=\n" +
+	"\fversion_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vversionTime\x12#\n" +
+	"\rversion_actor\x18\r \x01(\tR\fversionActor\"\xd7\x01\n" +
+	"\tAppVolume\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06folder\x18\x02 \x01(\bR\x06folder\x12-\n" +
+	"\x04uses\x18\x03 \x03(\v2\x19.nodekeep.v1.AppVolumeUseR\x04uses\x12\x18\n" +
+	"\askipped\x18\x04 \x01(\bR\askipped\x12\x18\n" +
+	"\aproblem\x18\x05 \x01(\tR\aproblem\x12!\n" +
+	"\falways_saved\x18\x06 \x01(\bR\valwaysSaved\x12\x18\n" +
+	"\aunnamed\x18\a \x01(\bR\aunnamed\"a\n" +
+	"\fAppVolumeUse\x12\x1c\n" +
+	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x16\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\x12\x1b\n" +
+	"\tread_only\x18\x03 \x01(\bR\breadOnly\"\x82\x01\n" +
 	"\fSourceChange\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x18\n" +
@@ -2421,17 +2776,24 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\fRemoveSignOn\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"\x1f\n" +
 	"\vRenewSignOn\x12\x10\n" +
-	"\x03app\x18\x01 \x01(\tR\x03app\"=\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\"m\n" +
 	"\tAppSource\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
 	"repository\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xa9\x01\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x12\n" +
+	"\x04file\x18\x03 \x01(\tR\x04file\x12\x1a\n" +
+	"\breleases\x18\x04 \x01(\bR\breleases\"B\n" +
+	"\fSetAppSource\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\"\xa9\x01\n" +
 	"\vComposition\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x123\n" +
 	"\bservices\x18\x02 \x03(\v2\x17.nodekeep.v1.AppServiceR\bservices\x123\n" +
 	"\tvariables\x18\x03 \x03(\v2\x15.nodekeep.v1.VariableR\tvariables\x12\x1a\n" +
-	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"\xf3\x01\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\"\xed\x02\n" +
 	"\n" +
 	"AppService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
@@ -2440,7 +2802,14 @@ const file_nodekeep_v1_app_proto_rawDesc = "" +
 	"\x12memory_limit_bytes\x18\x04 \x01(\x04R\x10memoryLimitBytes\x120\n" +
 	"\bsettings\x18\x05 \x03(\v2\x14.nodekeep.v1.SettingR\bsettings\x12\x14\n" +
 	"\x05ports\x18\x06 \x03(\x05R\x05ports\x12'\n" +
-	"\x0fpublished_ports\x18\a \x03(\tR\x0epublishedPorts\"3\n" +
+	"\x0fpublished_ports\x18\a \x03(\tR\x0epublishedPorts\x12=\n" +
+	"\rvariable_uses\x18\b \x03(\v2\x18.nodekeep.v1.VariableUseR\fvariableUses\x129\n" +
+	"\n" +
+	"since_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\"S\n" +
+	"\vVariableUse\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1c\n" +
+	"\tvariables\x18\x03 \x03(\tR\tvariables\"3\n" +
 	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"T\n" +
@@ -2567,78 +2936,87 @@ func file_nodekeep_v1_app_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_app_proto_rawDescData
 }
 
-var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_nodekeep_v1_app_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_nodekeep_v1_app_proto_goTypes = []any{
 	(*App)(nil),                      // 0: nodekeep.v1.App
-	(*SourceChange)(nil),             // 1: nodekeep.v1.SourceChange
-	(*SignOn)(nil),                   // 2: nodekeep.v1.SignOn
-	(*SetSignOn)(nil),                // 3: nodekeep.v1.SetSignOn
-	(*RemoveSignOn)(nil),             // 4: nodekeep.v1.RemoveSignOn
-	(*RenewSignOn)(nil),              // 5: nodekeep.v1.RenewSignOn
-	(*AppSource)(nil),                // 6: nodekeep.v1.AppSource
-	(*Composition)(nil),              // 7: nodekeep.v1.Composition
-	(*AppService)(nil),               // 8: nodekeep.v1.AppService
-	(*Setting)(nil),                  // 9: nodekeep.v1.Setting
-	(*Variable)(nil),                 // 10: nodekeep.v1.Variable
-	(*GetAppRequest)(nil),            // 11: nodekeep.v1.GetAppRequest
-	(*GetAppResponse)(nil),           // 12: nodekeep.v1.GetAppResponse
-	(*CheckComposeRequest)(nil),      // 13: nodekeep.v1.CheckComposeRequest
-	(*CheckComposeResponse)(nil),     // 14: nodekeep.v1.CheckComposeResponse
-	(*ListImageTagsRequest)(nil),     // 15: nodekeep.v1.ListImageTagsRequest
-	(*ListImageTagsResponse)(nil),    // 16: nodekeep.v1.ListImageTagsResponse
-	(*ListAppVersionsRequest)(nil),   // 17: nodekeep.v1.ListAppVersionsRequest
-	(*ListAppVersionsResponse)(nil),  // 18: nodekeep.v1.ListAppVersionsResponse
-	(*AppVersion)(nil),               // 19: nodekeep.v1.AppVersion
-	(*ListRepositoriesRequest)(nil),  // 20: nodekeep.v1.ListRepositoriesRequest
-	(*ListRepositoriesResponse)(nil), // 21: nodekeep.v1.ListRepositoriesResponse
-	(*Repository)(nil),               // 22: nodekeep.v1.Repository
-	(*ListAppTemplatesRequest)(nil),  // 23: nodekeep.v1.ListAppTemplatesRequest
-	(*ListAppTemplatesResponse)(nil), // 24: nodekeep.v1.ListAppTemplatesResponse
-	(*AppTemplate)(nil),              // 25: nodekeep.v1.AppTemplate
-	(*DraftAppRequest)(nil),          // 26: nodekeep.v1.DraftAppRequest
-	(*DraftAppResponse)(nil),         // 27: nodekeep.v1.DraftAppResponse
-	(*AddApp)(nil),                   // 28: nodekeep.v1.AddApp
-	(*EditApp)(nil),                  // 29: nodekeep.v1.EditApp
-	(*ConfigureApp)(nil),             // 30: nodekeep.v1.ConfigureApp
-	(*ServiceSettings)(nil),          // 31: nodekeep.v1.ServiceSettings
-	(*RestoreAppVersion)(nil),        // 32: nodekeep.v1.RestoreAppVersion
-	(*RemoveApp)(nil),                // 33: nodekeep.v1.RemoveApp
-	(*SecretValue)(nil),              // 34: nodekeep.v1.SecretValue
-	(*UpdateWorkloads)(nil),          // 35: nodekeep.v1.UpdateWorkloads
-	(*SetAppVersion)(nil),            // 36: nodekeep.v1.SetAppVersion
-	(*Route)(nil),                    // 37: nodekeep.v1.Route
-	(*AppDatabase)(nil),              // 38: nodekeep.v1.AppDatabase
-	(*timestamppb.Timestamp)(nil),    // 39: google.protobuf.Timestamp
+	(*AppVolume)(nil),                // 1: nodekeep.v1.AppVolume
+	(*AppVolumeUse)(nil),             // 2: nodekeep.v1.AppVolumeUse
+	(*SourceChange)(nil),             // 3: nodekeep.v1.SourceChange
+	(*SignOn)(nil),                   // 4: nodekeep.v1.SignOn
+	(*SetSignOn)(nil),                // 5: nodekeep.v1.SetSignOn
+	(*RemoveSignOn)(nil),             // 6: nodekeep.v1.RemoveSignOn
+	(*RenewSignOn)(nil),              // 7: nodekeep.v1.RenewSignOn
+	(*AppSource)(nil),                // 8: nodekeep.v1.AppSource
+	(*SetAppSource)(nil),             // 9: nodekeep.v1.SetAppSource
+	(*Composition)(nil),              // 10: nodekeep.v1.Composition
+	(*AppService)(nil),               // 11: nodekeep.v1.AppService
+	(*VariableUse)(nil),              // 12: nodekeep.v1.VariableUse
+	(*Setting)(nil),                  // 13: nodekeep.v1.Setting
+	(*Variable)(nil),                 // 14: nodekeep.v1.Variable
+	(*GetAppRequest)(nil),            // 15: nodekeep.v1.GetAppRequest
+	(*GetAppResponse)(nil),           // 16: nodekeep.v1.GetAppResponse
+	(*CheckComposeRequest)(nil),      // 17: nodekeep.v1.CheckComposeRequest
+	(*CheckComposeResponse)(nil),     // 18: nodekeep.v1.CheckComposeResponse
+	(*ListImageTagsRequest)(nil),     // 19: nodekeep.v1.ListImageTagsRequest
+	(*ListImageTagsResponse)(nil),    // 20: nodekeep.v1.ListImageTagsResponse
+	(*ListAppVersionsRequest)(nil),   // 21: nodekeep.v1.ListAppVersionsRequest
+	(*ListAppVersionsResponse)(nil),  // 22: nodekeep.v1.ListAppVersionsResponse
+	(*AppVersion)(nil),               // 23: nodekeep.v1.AppVersion
+	(*ListRepositoriesRequest)(nil),  // 24: nodekeep.v1.ListRepositoriesRequest
+	(*ListRepositoriesResponse)(nil), // 25: nodekeep.v1.ListRepositoriesResponse
+	(*Repository)(nil),               // 26: nodekeep.v1.Repository
+	(*ListAppTemplatesRequest)(nil),  // 27: nodekeep.v1.ListAppTemplatesRequest
+	(*ListAppTemplatesResponse)(nil), // 28: nodekeep.v1.ListAppTemplatesResponse
+	(*AppTemplate)(nil),              // 29: nodekeep.v1.AppTemplate
+	(*DraftAppRequest)(nil),          // 30: nodekeep.v1.DraftAppRequest
+	(*DraftAppResponse)(nil),         // 31: nodekeep.v1.DraftAppResponse
+	(*AddApp)(nil),                   // 32: nodekeep.v1.AddApp
+	(*EditApp)(nil),                  // 33: nodekeep.v1.EditApp
+	(*ConfigureApp)(nil),             // 34: nodekeep.v1.ConfigureApp
+	(*ServiceSettings)(nil),          // 35: nodekeep.v1.ServiceSettings
+	(*RestoreAppVersion)(nil),        // 36: nodekeep.v1.RestoreAppVersion
+	(*RemoveApp)(nil),                // 37: nodekeep.v1.RemoveApp
+	(*SecretValue)(nil),              // 38: nodekeep.v1.SecretValue
+	(*UpdateWorkloads)(nil),          // 39: nodekeep.v1.UpdateWorkloads
+	(*SetAppVersion)(nil),            // 40: nodekeep.v1.SetAppVersion
+	(*Route)(nil),                    // 41: nodekeep.v1.Route
+	(*AppDatabase)(nil),              // 42: nodekeep.v1.AppDatabase
+	(*timestamppb.Timestamp)(nil),    // 43: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_app_proto_depIdxs = []int32{
-	6,  // 0: nodekeep.v1.App.source:type_name -> nodekeep.v1.AppSource
-	7,  // 1: nodekeep.v1.App.composition:type_name -> nodekeep.v1.Composition
-	37, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
-	2,  // 3: nodekeep.v1.App.sign_on:type_name -> nodekeep.v1.SignOn
-	1,  // 4: nodekeep.v1.App.source_change:type_name -> nodekeep.v1.SourceChange
-	38, // 5: nodekeep.v1.App.databases:type_name -> nodekeep.v1.AppDatabase
-	9,  // 6: nodekeep.v1.SignOn.variables:type_name -> nodekeep.v1.Setting
-	8,  // 7: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
-	10, // 8: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
-	9,  // 9: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
-	0,  // 10: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
-	7,  // 11: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
-	19, // 12: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
-	39, // 13: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
-	22, // 14: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
-	39, // 15: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
-	25, // 16: nodekeep.v1.ListAppTemplatesResponse.templates:type_name -> nodekeep.v1.AppTemplate
-	0,  // 17: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
-	6,  // 18: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
-	34, // 19: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
-	37, // 20: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
-	31, // 21: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
-	9,  // 22: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	8,  // 0: nodekeep.v1.App.source:type_name -> nodekeep.v1.AppSource
+	10, // 1: nodekeep.v1.App.composition:type_name -> nodekeep.v1.Composition
+	41, // 2: nodekeep.v1.App.routes:type_name -> nodekeep.v1.Route
+	4,  // 3: nodekeep.v1.App.sign_on:type_name -> nodekeep.v1.SignOn
+	3,  // 4: nodekeep.v1.App.source_change:type_name -> nodekeep.v1.SourceChange
+	42, // 5: nodekeep.v1.App.databases:type_name -> nodekeep.v1.AppDatabase
+	1,  // 6: nodekeep.v1.App.volumes:type_name -> nodekeep.v1.AppVolume
+	43, // 7: nodekeep.v1.App.version_time:type_name -> google.protobuf.Timestamp
+	2,  // 8: nodekeep.v1.AppVolume.uses:type_name -> nodekeep.v1.AppVolumeUse
+	13, // 9: nodekeep.v1.SignOn.variables:type_name -> nodekeep.v1.Setting
+	11, // 10: nodekeep.v1.Composition.services:type_name -> nodekeep.v1.AppService
+	14, // 11: nodekeep.v1.Composition.variables:type_name -> nodekeep.v1.Variable
+	13, // 12: nodekeep.v1.AppService.settings:type_name -> nodekeep.v1.Setting
+	12, // 13: nodekeep.v1.AppService.variable_uses:type_name -> nodekeep.v1.VariableUse
+	43, // 14: nodekeep.v1.AppService.since_time:type_name -> google.protobuf.Timestamp
+	0,  // 15: nodekeep.v1.GetAppResponse.app:type_name -> nodekeep.v1.App
+	10, // 16: nodekeep.v1.CheckComposeResponse.composition:type_name -> nodekeep.v1.Composition
+	23, // 17: nodekeep.v1.ListAppVersionsResponse.versions:type_name -> nodekeep.v1.AppVersion
+	43, // 18: nodekeep.v1.AppVersion.create_time:type_name -> google.protobuf.Timestamp
+	26, // 19: nodekeep.v1.ListRepositoriesResponse.repositories:type_name -> nodekeep.v1.Repository
+	43, // 20: nodekeep.v1.Repository.push_time:type_name -> google.protobuf.Timestamp
+	29, // 21: nodekeep.v1.ListAppTemplatesResponse.templates:type_name -> nodekeep.v1.AppTemplate
+	0,  // 22: nodekeep.v1.DraftAppResponse.app:type_name -> nodekeep.v1.App
+	8,  // 23: nodekeep.v1.AddApp.source:type_name -> nodekeep.v1.AppSource
+	38, // 24: nodekeep.v1.AddApp.values:type_name -> nodekeep.v1.SecretValue
+	41, // 25: nodekeep.v1.AddApp.route:type_name -> nodekeep.v1.Route
+	35, // 26: nodekeep.v1.ConfigureApp.services:type_name -> nodekeep.v1.ServiceSettings
+	13, // 27: nodekeep.v1.ServiceSettings.settings:type_name -> nodekeep.v1.Setting
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_app_proto_init() }
@@ -2648,21 +3026,21 @@ func file_nodekeep_v1_app_proto_init() {
 	}
 	file_nodekeep_v1_database_proto_init()
 	file_nodekeep_v1_route_proto_init()
-	file_nodekeep_v1_app_proto_msgTypes[26].OneofWrappers = []any{
+	file_nodekeep_v1_app_proto_msgTypes[30].OneofWrappers = []any{
 		(*DraftAppRequest_Repository)(nil),
 		(*DraftAppRequest_Image)(nil),
 		(*DraftAppRequest_Compose)(nil),
 		(*DraftAppRequest_Container)(nil),
 		(*DraftAppRequest_Template)(nil),
 	}
-	file_nodekeep_v1_app_proto_msgTypes[31].OneofWrappers = []any{}
+	file_nodekeep_v1_app_proto_msgTypes[35].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_app_proto_rawDesc), len(file_nodekeep_v1_app_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   37,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -13,6 +13,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -80,12 +81,53 @@ type volumeSizes struct {
 
 const volumeSizesAge = 10 * time.Minute
 
-func (s *service) GetVolumeSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetVolumeSizesRequest]) (*connect.Response[nodekeepv1.GetVolumeSizesResponse], error) {
-	sizes, err := s.sizesOfVolumes(ctx)
+func (s *service) GetVolumeSizes(ctx context.Context, req *connect.Request[nodekeepv1.GetVolumeSizesRequest]) (*connect.Response[nodekeepv1.GetVolumeSizesResponse], error) {
+	var sizes map[string]uint64
+	var err error
+	if app := req.Msg.GetApp(); app != "" {
+		sizes, err = s.sizesOfApp(ctx, app)
+	} else {
+		sizes, err = s.sizesOfVolumes(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&nodekeepv1.GetVolumeSizesResponse{Sizes: sizes}), nil
+}
+
+// sizesOfApp returns how large the volumes and the folders of an app are, without a look at those of the
+// others. Folders of the system are missing, because it takes long to look at all of their files.
+func (s *service) sizesOfApp(ctx context.Context, name string) (map[string]uint64, error) {
+	app, _, err := s.loadApp(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	definition, err := s.Apps.Definition(ctx, name, app)
+	if err != nil {
+		return nil, err
+	}
+	sizes := map[string]uint64{}
+	for _, volume := range definition.Volumes {
+		found, err := s.Docker.Volume(ctx, volume.Name)
+		if err != nil || found.Folder == "" { // It does not exist yet, or its files are not on this node.
+			continue
+		}
+		if size, err := s.folderSize(ctx, found.Folder); err == nil {
+			sizes[volume.Name] = size
+		}
+	}
+	for _, service := range definition.Services {
+		for _, mount := range service.Mounts {
+			own := host.Within(mount.Folder, s.Platform.Compose.Path(name))
+			if mount.Folder == "" || !own && s.ofNode(mount.Folder) {
+				continue
+			}
+			if size, err := s.folderSize(ctx, mount.Folder); err == nil {
+				sizes[mount.Folder] = size
+			}
+		}
+	}
+	return sizes, nil
 }
 
 func (s *service) sizesOfVolumes(ctx context.Context) (map[string]uint64, error) {

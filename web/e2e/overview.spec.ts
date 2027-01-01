@@ -43,8 +43,9 @@ test('the load over a longer time is at the node', async ({ page }) => {
   await expect(load.getByRole('button', { name: '24 hours' })).toHaveAttribute('aria-pressed', 'true')
   await load.getByRole('button', { name: '30 days' }).click()
   await expect(page).toHaveURL('/nodes?days=30')
-  // The first and the last day below both charts.
-  await expect(load.getByText(/^\d+ [A-Z][a-z]+$/)).toHaveCount(4)
+  // Some days stand below each of the three charts, and no hours.
+  await expect(load.getByText(/^\d+ [A-Z][a-z]+$/).nth(5)).toBeVisible()
+  await expect(load.getByText(/^\d\d:\d\d$/)).toHaveCount(0)
   await expect(load.getByRole('img', { name: /^CPU: now / })).toBeVisible()
   // The address from before leads there too.
   await page.goto('/?days=30')

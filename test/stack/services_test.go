@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -369,6 +370,83 @@ func TestServiceOfRemovedVolume(t *testing.T) {
 	b.must(removeVolume("films"))
 	b.must(removeKept(b.onlyKept().GetId()))
 	needs()
+}
+
+// TestUnneededServices checks that the overview knows what can go, and only that.
+func TestUnneededServices(t *testing.T) {
+	_, b := ready(t)
+	unneeded := b.overview().GetServices().GetUnneeded()
+	for _, item := range b.services().GetServices() {
+		if want := item.GetVerdict() == notNeeded && item.GetRemoval().GetBlocked() == ""; slices.Contains(unneeded, item.GetName()) != want {
+			t.Errorf("unneeded = %v, but %s is %v", unneeded, item.GetName(), item.GetVerdict())
+		}
+	}
+	if !slices.Contains(unneeded, "smbd") {
+		t.Fatalf("unneeded = %v, want smbd too", unneeded)
+	}
+	b.must(removeService("smbd"))
+	if left := b.overview(); left.GetServices() == nil || slices.Contains(left.GetServices().GetUnneeded(), "smbd") {
+		t.Errorf("services = %v after smbd has gone", left.GetServices())
+	}
+}
+
+// TestServicesOfTheOverview checks that the overview counts the same as the list says.
+func TestServicesOfTheOverview(t *testing.T) {
+	s, b := ready(t)
+	s.Host.Hold("bluez")
+	s.Host.FailService("fancontrol.service", true)
+	want := &nodekeepv1.ServicesOverview{Failed: []string{"fancontrol"}}
+	for _, item := range b.services().GetServices() {
+		switch item.GetVerdict() {
+		case notNeeded:
+			if item.GetRemoval().GetBlocked() == "" {
+				want.Unneeded = append(want.Unneeded, item.GetName())
+			} else {
+				want.UnneededStaying++
+			}
+		case unknown:
+			want.Unknown++
+		}
+		if item.GetState() == nodekeepv1.ServiceState_SERVICE_STATE_RUNNING {
+			want.Running++
+		}
+		if len(item.GetPorts()) > 0 {
+			want.Listening++
+		}
+	}
+	got := b.overview().GetServices()
+	slices.Sort(got.GetUnneeded())
+	slices.Sort(want.GetUnneeded())
+	if want.GetUnneededStaying() == 0 || want.GetUnknown() == 0 || want.GetListening() == 0 || !proto.Equal(got, want) {
+		t.Errorf("services = %v, want %v", got, want)
+	}
+	// Nobody has done it here, and the next look at the health of the node finds it out.
+	s.Host.FailService("fancontrol.service", false)
+	b.health()
+	if got := b.overview().GetServices(); len(got.GetFailed()) != 0 || got.GetRunning() != want.GetRunning()+1 {
+		t.Errorf("services = %v after all work again", got)
+	}
+}
+
+// TestServicesWithoutDocker has a node on which nobody can say what the apps need. That says nothing
+// against a service.
+func TestServicesWithoutDocker(t *testing.T) {
+	s, b := ready(t)
+	s.Engine.Starting.Store(true)
+	for name, want := range map[string]nodekeepv1.ServiceVerdict{
+		"smbd": nodekeepv1.ServiceVerdict_SERVICE_VERDICT_UNCHECKED, "ssh": needed,
+	} {
+		if item := b.service(name); item.GetVerdict() != want || item.GetRemoval() != nil || item.GetPackageUnknown() || item.GetPortsUnknown() {
+			t.Errorf("%s = %v, want %v", name, item, want)
+		}
+	}
+	if len(b.service("smbd").GetPorts()) == 0 {
+		t.Error("nobody says any more that smbd listens")
+	}
+	b.refused(removeService("smbd"))
+	if got := b.overview().GetServices(); got == nil || len(got.GetUnneeded()) != 0 || got.GetUnknown() == 0 {
+		t.Errorf("services = %v, want none that nobody needs", got)
+	}
 }
 
 // TestLearnServices asks apt ahead, so that nobody waits for it.

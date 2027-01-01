@@ -56,6 +56,12 @@ export function duration(milliseconds: number): string {
   return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`
 }
 
+/** Returns for example "for 41 days", or "since today 03:40" for what has not lasted a day yet. */
+export function lasting(since: Timestamp): string {
+  const days = Math.floor((Date.now() - timestampMs(since)) / 86_400_000)
+  return days < 1 ? `since ${when(since)}` : `for ${count(days, 'day')}`
+}
+
 /** Returns for example "84 ms", for an answer. */
 export const milliseconds = (time: Duration) => `${Math.max(1, Math.round(durationMs(time)))} ms`
 
@@ -115,13 +121,6 @@ export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
 
 /** Returns for example "today 03:40", or "12 December" for what is so old that nobody needs the time. */
 export const lately = (at: Timestamp) => (/^\d/.test(dayInText(at)) ? dayInText(at) : when(at))
-
-/** Returns a round number that is not less than value. */
-export function ceiling(value: number): number {
-  if (value <= 0) return 1
-  const power = 10 ** Math.floor(Math.log10(value))
-  return [1, 2, 5, 10].map((step) => step * power).find((step) => step >= value) ?? value
-}
 
 /** Missing values count as zero. */
 export const sum = (values: (number | undefined)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0)

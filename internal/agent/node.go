@@ -83,7 +83,7 @@ func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.Get
 	name, release := s.Host.Name()
 	response := &nodekeepv1.GetNodeResponse{
 		HostName: cmp.Or(s.System.Name(), name), Model: s.System.Model(), OperatingSystem: release, Architecture: runtime.GOARCH,
-		CpuCount: int32(runtime.NumCPU()), TimeZone: s.System.TimeZone(), TemperatureCelsius: s.System.Temperature(), //nolint:gosec // No computer has that many.
+		CpuCount: int32(runtime.NumCPU()), TimeZone: s.System.TimeZone(), WatchesPower: s.System.WatchesPower(), //nolint:gosec // No computer has that many.
 	}
 	response.Kernel, _ = s.Host.Kernel()
 	if memory, err := s.Host.Memory(); err == nil {

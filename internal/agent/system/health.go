@@ -62,30 +62,45 @@ const (
 	hadLowVoltage = 1 << 16
 )
 
-// Strained tells when a Raspberry Pi has got too little voltage since a time, and whether its
-// processor runs slower because of the heat. Other computers never say so.
-func (s *System) Strained(ctx context.Context, since time.Time) (dips []time.Time, heat bool, err error) {
-	var tells, low bool
+// WatchesPower reports whether the computer says when it gets too little voltage.
+func (s *System) WatchesPower() bool { return s.voltageAlarm() != "" || len(s.throttleStates()) > 0 }
+
+// voltageAlarm returns where the kernel says that the voltage is low, or nothing.
+func (s *System) voltageAlarm() string {
 	monitors, _ := filepath.Glob(s.path("/sys/class/hwmon/hwmon*"))
 	for _, monitor := range monitors {
 		if content(monitor, "name") == "rpi_volt" {
-			tells, low = true, content(monitor, "in0_lcrit_alarm") == "1"
+			return filepath.Join(monitor, "in0_lcrit_alarm")
 		}
 	}
+	return ""
+}
+
+// throttleStates returns the files with what the firmware of a Raspberry Pi says.
+func (s *System) throttleStates() []string {
+	var files []string
 	for _, pattern := range []string{"/sys/devices/platform/*/*/get_throttled", "/sys/devices/platform/*/get_throttled"} {
-		files, _ := filepath.Glob(s.path(pattern))
-		for _, file := range files {
-			state, _ := strconv.ParseUint(strings.TrimPrefix(content(file), "0x"), 16, 64)
-			tells = true
-			if state&(lowVoltage|hadLowVoltage) != 0 {
-				low = true
-			} else if state&throttled != 0 { // It is slower without enough voltage too.
-				heat = true
-			}
-		}
+		found, _ := filepath.Glob(s.path(pattern))
+		files = append(files, found...)
 	}
-	if !tells {
+	return files
+}
+
+// Strained tells when a Raspberry Pi has got too little voltage since a time, and whether its
+// processor runs slower because of the heat. Other computers never say so.
+func (s *System) Strained(ctx context.Context, since time.Time) (dips []time.Time, heat bool, err error) {
+	alarm, states := s.voltageAlarm(), s.throttleStates()
+	if alarm == "" && len(states) == 0 {
 		return nil, false, nil
+	}
+	low := alarm != "" && content(alarm) == "1"
+	for _, file := range states {
+		state, _ := strconv.ParseUint(strings.TrimPrefix(content(file), "0x"), 16, 64)
+		if state&(lowVoltage|hadLowVoltage) != 0 {
+			low = true
+		} else if state&throttled != 0 { // It is slower without enough voltage too.
+			heat = true
+		}
 	}
 	// The voltage is low for a moment, and the sensor forgets that after two seconds.
 	err = s.kernelLog(ctx, "(?i)under-?voltage detected", func(at time.Time, _ string) { dips = append(dips, at) },

@@ -27,6 +27,8 @@ message GetOverviewResponse {
   AutomationOverview automation = 8;
   StorageOverview storage = 9;
   NodeOverview node = 10;
+  // Absent too while apt needs long to say what belongs together.
+  ServicesOverview services = 11;
 }
 
 message AppsOverview {
@@ -223,4 +225,20 @@ message NodeOverview {
   int32 cpu_count = 10;
   // Whether Docker does not say how the apps and the services of the platform are.
   bool without_docker = 11;
+}
+
+// ServicesOverview is about the services of the operating system.
+message ServicesOverview {
+  // Names of those that nobody needs, and that RemoveService can remove.
+  repeated string unneeded = 1;
+  // How many nobody needs either, but have to stay, for example because Debian holds their package.
+  int32 unneeded_staying = 2;
+  // How many there are of which Nodekeep cannot say whether somebody needs them.
+  int32 unknown = 3;
+  int32 running = 4;
+  // How many others could reach.
+  int32 listening = 5;
+  // Whether nobody could find out which ones others could reach.
+  bool ports_unknown = 6;
+  repeated string failed = 7;
 }

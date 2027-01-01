@@ -54,7 +54,7 @@ test('sends the emails of Nodekeep and of the apps through one mail server', asy
   await ended(page, 'Test the emails of Photos')
   await ok(page)
   await expect(page.getByRole('table', { name: 'Emails' })).toContainText('1 recipient')
-  await page.getByRole('navigation', { name: 'Path' }).getByRole('link', { name: 'Email' }).click()
+  await page.goto('/settings/email')
   await expect(row(page, 'Photos')).toContainText('may send')
   await expect(row(page, 'Photos')).toContainText('handed over')
 
@@ -89,8 +89,8 @@ test('sends the emails of Nodekeep and of the apps through one mail server', asy
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Turn off the limit for emails')
 
-  await page.goto('/apps/mealie/configuration')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/mealie/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Mealie' }).click()
   await ended(page, 'Remove Mealie')
 

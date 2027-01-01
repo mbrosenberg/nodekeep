@@ -82,6 +82,10 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	planned, err := s.plannedBackups(ctx)
+	if err != nil {
+		return nil, err
+	}
 	gone := slices.DeleteFunc(slices.Sorted(maps.Keys(saved)), func(name string) bool { return slices.Contains(items, name) })
 	for _, name := range slices.Concat(items, gone) {
 		item := &nodekeepv1.BackupItem{Name: name, Title: backupTitle(name, all[name]), Present: slices.Contains(items, name)}
@@ -93,6 +97,9 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 			item.Backups = append(item.Backups, result)
 		}
 		item.Overdue = item.Present && overdue(saved[name], deadline)
+		if item.GetPresent() && planned != nil {
+			item.Missed = new(missed(saved[name], planned, s.localTime()))
+		}
 		if failure, ok := status.Failures[name]; ok && item.Present {
 			item.Problem, item.ProblemTime = text.Sentence(failure.Problem), timestamppb.New(failure.At)
 		}
@@ -110,20 +117,78 @@ const (
 	oldBackup   = 7 * 24 * time.Hour
 )
 
-// backupDeadline returns the time since when everything should have a new backup. It is zero
-// if there was no time for that since the job or the place of the backups has changed.
-func (s *service) backupDeadline(ctx context.Context) (time.Time, error) {
+// backupJob returns the job for the backups, and since when it and the place of the backups are as
+// they are now.
+func (s *service) backupJob(ctx context.Context) (job, time.Time, error) {
 	job, err := s.job(ctx, jobBackup)
 	if err != nil {
-		return time.Time{}, err
+		return job, time.Time{}, err
 	}
 	changed, err := s.Backups.TargetSince(ctx)
 	if err != nil {
-		return time.Time{}, err
+		return job, time.Time{}, err
 	}
-	if saved, err := s.Store.Document(ctx, kindJob, jobBackup, 0); err == nil && saved.CreatedAt.After(changed) {
+	saved, err := s.Store.Document(ctx, kindJob, jobBackup, 0)
+	if errors.Is(err, store.ErrNotFound) {
+		err = nil
+	} else if err == nil && saved.CreatedAt.After(changed) {
 		changed = saved.CreatedAt
-	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+	}
+	return job, changed, err
+}
+
+// countedDays is for how many days each of them has a backup of its own. Of older backups, only one of
+// each week stays.
+const countedDays = 13
+
+// plannedBackups returns when the job for the backups had to run on each of the last days, and on the
+// next one. It is nil if the job is off, or has no times.
+func (s *service) plannedBackups(ctx context.Context) ([]time.Time, error) {
+	job, changed, err := s.backupJob(ctx)
+	if err != nil || !job.On {
+		return nil, err
+	}
+	now := s.localTime()
+	next := job.Schedule.Next(now)
+	if next.IsZero() { // It waits for something else than a time.
+		return nil, nil
+	}
+	first := now.AddDate(0, 0, -countedDays)
+	if first.Before(changed) {
+		first = changed.In(now.Location())
+	}
+	return append(job.Schedule.Between(first, now), next), nil
+}
+
+// missed counts the days of planned on which, and until the next one, there was no backup. Those before
+// the first backup do not count, and neither does today, because its backup can still come.
+func missed(saved []backup.Backup, planned []time.Time, now time.Time) int32 {
+	dayOf := func(at time.Time) time.Time {
+		year, month, day := at.Date()
+		return time.Date(year, month, day, 0, 0, 0, 0, at.Location())
+	}
+	var days []time.Time
+	for _, at := range planned {
+		if day := dayOf(at); len(days) == 0 || day.After(days[len(days)-1]) {
+			days = append(days, day)
+		}
+	}
+	var count int32
+	for i := 0; i+1 < len(days) && days[i].Before(dayOf(now)); i++ {
+		isThere := slices.ContainsFunc(saved, func(b backup.Backup) bool { return !b.At.Before(days[i]) && b.At.Before(days[i+1]) })
+		isNew := !slices.ContainsFunc(saved, func(b backup.Backup) bool { return b.At.Before(days[i]) })
+		if !isThere && !isNew {
+			count++
+		}
+	}
+	return count
+}
+
+// backupDeadline returns the time since when everything should have a new backup. It is zero
+// if there was no time for that since the job or the place of the backups has changed.
+func (s *service) backupDeadline(ctx context.Context) (time.Time, error) {
+	job, changed, err := s.backupJob(ctx)
+	if err != nil {
 		return time.Time{}, err
 	}
 	now := s.localTime()
@@ -285,24 +350,16 @@ func (s *service) disksForBackups(ctx context.Context) ([]system.FileSystem, err
 	return systems, err
 }
 
-func (s *service) GetBackupParts(ctx context.Context, req *connect.Request[nodekeepv1.GetBackupPartsRequest]) (*connect.Response[nodekeepv1.GetBackupPartsResponse], error) {
-	_, parts, err := s.backupParts(ctx, req.Msg.GetApp())
-	if err != nil {
-		return nil, err
-	}
-	response := &nodekeepv1.GetBackupPartsResponse{}
-	for _, part := range parts {
-		response.Parts = append(response.Parts, &nodekeepv1.BackupPart{Name: part.Name, Folder: part.Key == "", Skipped: part.Skipped, Problem: part.Problem})
-	}
-	return connect.NewResponse(response), nil
-}
-
 func (s *service) backupParts(ctx context.Context, name string) (apps.App, []backup.Part, error) {
 	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
 		return app, nil, err
 	}
-	parts, err := s.Backups.Parts(ctx, name, app)
+	definition, err := s.Apps.Definition(ctx, name, app)
+	if err != nil {
+		return app, nil, err
+	}
+	parts, err := s.Backups.Parts(ctx, name, definition)
 	return app, parts, err
 }
 
@@ -623,28 +680,27 @@ func (s *service) planSwapTargets(ctx context.Context, user store.User, _ *nodek
 }
 
 func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	name, wanted := c.GetSkipBackupParts().GetApp(), c.GetSkipBackupParts().GetParts()
+	request := c.GetSkipBackupParts()
+	name, wanted, skip := request.GetApp(), request.GetPart(), request.GetSkip()
 	app, parts, err := s.backupParts(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	plan := backupPlan("Choose what the backups of " + app.Title + " contain")
-	plan.Summary = "The next backup of " + app.Title + " contains what you have chosen."
-	contained := map[bool]string{true: "Not in the backup", false: "In the backup"}
-	for _, part := range parts {
-		skip := slices.Contains(wanted, part.Name)
-		plan.Differences = append(plan.Differences, differences([3]string{part.Name, contained[part.Skipped], contained[skip]})...)
-		if skip && !part.Skipped {
-			plan.Warnings = append(plan.Warnings, "Nobody can bring back "+part.Name+" if it gets lost.")
-		}
+	i := slices.IndexFunc(parts, func(p backup.Part) bool { return p.Name == wanted })
+	if i < 0 {
+		return nil, fault.Newf("%s does not have %s.", app.Title, wanted)
 	}
-	for _, part := range wanted {
-		if !slices.ContainsFunc(parts, func(p backup.Part) bool { return p.Name == part }) {
-			return nil, fault.Newf("%s does not have %s.", app.Title, part)
-		}
-	}
-	if len(plan.Differences) == 0 {
+	if parts[i].Skipped == skip {
 		return nil, change.ErrNothing
+	}
+	plan := backupPlan("Choose what the backups of " + app.Title + " contain")
+	plan.Summary = "The next backup of " + app.Title + " contains " + wanted + "."
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: name, Part: wanted, Skip: !skip}}}
+	contained := map[bool]string{true: "Not in the backup", false: "In the backup"}
+	plan.Differences = differences([3]string{wanted, contained[!skip], contained[skip]})
+	if skip {
+		plan.Summary = "The next backup of " + app.Title + " leaves out " + wanted + "."
+		plan.Warnings = []string{"Nobody can bring back " + wanted + " if it gets lost."}
 	}
 	left := func(parts []backup.Part) []string {
 		var names []string
@@ -655,6 +711,10 @@ func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekee
 		}
 		return names
 	}
+	after := slices.DeleteFunc(left(parts), func(part string) bool { return part == wanted })
+	if skip {
+		after = append(after, wanted)
+	}
 	plan.Steps = []change.Step{{Title: "Save the choice", Check: func(ctx context.Context) error {
 		_, now, err := s.backupParts(ctx, name)
 		if err == nil && !slices.Equal(left(now), left(parts)) {
@@ -662,7 +722,7 @@ func (s *service) planSkipParts(ctx context.Context, user store.User, c *nodekee
 		}
 		return err
 	}, Do: func(ctx context.Context, _ *change.Run) error {
-		return s.Backups.Skip(ctx, user.Actor(), name, wanted)
+		return s.Backups.Skip(ctx, user.Actor(), name, after)
 	}}}
 	return plan, nil
 }

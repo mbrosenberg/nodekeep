@@ -106,6 +106,13 @@ test('says that a tunnel leads to an address for home', async ({ page }) => {
   await expect(page.getByRole('row').filter({ hasText: 'photos.home.example.dev' })).toContainText('Refused a tunnel')
   await page.getByRole('link', { name: 'Change photos.home.example.dev' }).click()
   await expect(page.getByText(/^Somebody came through a tunnel/)).toBeVisible()
+  // The page of the app says it once, and marks the tab.
+  await page.goto('/apps/photos')
+  const tab = page.getByRole('navigation', { name: 'Photos', exact: true }).getByRole('link', { name: /^Network/ })
+  await expect(tab).toHaveAccessibleName(/^Network \(.+\)$/)
+  await tab.click()
+  await expect(page.getByText(/^Somebody came through a tunnel/)).toBeVisible()
+  await expect(page.getByText('Refused a tunnel')).toHaveCount(0)
   // Nodekeep itself has another page for that.
   await page.goto('/network/addresses')
   await page.getByRole('link', { name: 'Change id.home.example.dev' }).click()

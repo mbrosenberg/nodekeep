@@ -84,7 +84,7 @@ function Apps({ email: { apps, problem } }: { email: GetEmailResponse }) {
             title: 'App',
             cell: ({ app, title, about }) => (
               <>
-                <Link to="/settings/email/$app" params={{ app }} className="link">
+                <Link to="/apps/$name/network" params={{ name: app }} hash="email" className="link">
                   {title}
                 </Link>
                 {about && <span className="second-line">{about}</span>}
@@ -130,7 +130,7 @@ function EmailActions({ app: { app, title, on, known, variables } }: { app: Emai
   if (known && variables.length > 0) {
     return <ChangeButton word="Turn on" subject={`the emails of ${title}`} change={{ case: 'setAppEmail', value: { part: { case: 'app', value: { app, on: true, variables } } } }} />
   }
-  return <ButtonLink word="Turn on" label={`Turn on the emails of ${title}`} to="/settings/email/$app" params={{ app }} />
+  return <ButtonLink word="Turn on" label={`Turn on the emails of ${title}`} to="/apps/$name/network" params={{ name: app }} hash="email" />
 }
 
 function Limit({ limit }: { limit: number }) {

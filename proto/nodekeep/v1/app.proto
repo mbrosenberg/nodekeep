@@ -27,6 +27,35 @@ message App {
   SourceChange source_change = 9;
   // Its databases whose data Nodekeep can move to a newer version.
   repeated AppDatabase databases = 10;
+  // Where it keeps its data. Folders of the system that it only reads are not among them.
+  repeated AppVolume volumes = 11;
+  // When the version that runs was made, and by whom.
+  google.protobuf.Timestamp version_time = 12;
+  string version_actor = 13;
+}
+
+// AppVolume is a volume or a folder of the node that an app uses.
+message AppVolume {
+  // Name of the volume, or path of the folder.
+  string name = 1;
+  bool folder = 2;
+  repeated AppVolumeUse uses = 3;
+  // Whether the user wants no backup of it.
+  bool skipped = 4;
+  // Why Nodekeep cannot back it up. Empty if it can.
+  string problem = 5;
+  // Whether it is a part of the folder of the app, which each backup has.
+  bool always_saved = 6;
+  // Whether it is a volume for which neither the Compose file nor the image has a name.
+  bool unnamed = 7;
+}
+
+message AppVolumeUse {
+  // Name of the container.
+  string container = 1;
+  // Where the container sees it. Empty if nobody knows.
+  string target = 2;
+  bool read_only = 3;
 }
 
 // SourceChange is a newer Compose file in the repository of an app.
@@ -77,6 +106,18 @@ message AppSource {
   string repository = 1;
   // Name of the release, or of the branch.
   string ref = 2;
+  // Name of the Compose file there. Empty if Nodekeep has not looked yet.
+  string file = 3;
+  // Whether the app follows the releases of the repository, and not its branch.
+  bool releases = 4;
+}
+
+// SetAppSource changes the repository whose Compose file an app is compared with. The app keeps its own
+// file, and the next step shows what differs.
+message SetAppSource {
+  string name = 1;
+  // Name or address of the repository on GitHub. Empty if the app follows none any more.
+  string repository = 2;
 }
 
 // Composition is what a Compose file describes.
@@ -104,6 +145,19 @@ message AppService {
   repeated int32 ports = 6;
   // Ports of the node that lead to it, past Traefik.
   repeated string published_ports = 7;
+  // Variables of its container whose value has one of the app in it, such as a secret.
+  repeated VariableUse variable_uses = 8;
+  // Since when the app has this version of the image. Absent for a file that is not saved.
+  google.protobuf.Timestamp since_time = 9;
+}
+
+message VariableUse {
+  // What the container calls it.
+  string name = 1;
+  // What the Compose file says, such as "postgres://photos:${DB_PASSWORD}@db".
+  string text = 2;
+  // Names of the variables of the app in it, such as DB_PASSWORD.
+  repeated string variables = 3;
 }
 
 message Setting {

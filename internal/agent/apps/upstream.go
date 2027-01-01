@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/text"
@@ -20,15 +22,45 @@ type Upstream struct {
 	From Source `json:"from"`
 	Base string `json:"base"`
 	// Ref is where the newest file is.
-	Ref     string `json:"ref"`
-	Compose string `json:"compose"`
+	Ref string `json:"ref"`
+	// Releases tells that it is a release, and not a branch. File is the name of the file there.
+	Releases bool   `json:"releases,omitempty"`
+	File     string `json:"file,omitempty"`
+	Compose  string `json:"compose"`
 	// Images are those of the services that the newest file builds.
 	Images map[string]string `json:"images,omitempty"`
+	// Left is what the user has known of other repositories that the app followed before, by their
+	// names. An undo can lead back to one.
+	Left map[string]Origin `json:"left,omitempty"`
+}
+
+// Origin is where the user has got an app, and the file there.
+type Origin struct {
+	From Source `json:"from"`
+	Base string `json:"base"`
+}
+
+// in returns what is known about a repository, which can be another one than before.
+func (u Upstream) in(repository string) Upstream {
+	if u.From.Repository == repository {
+		return u
+	}
+	left := maps.Clone(u.Left)
+	if left == nil {
+		left = map[string]Origin{}
+	}
+	if u.From.Repository != "" {
+		left[u.From.Repository] = Origin{From: u.From, Base: u.Base}
+	}
+	again := left[repository]
+	delete(left, repository)
+	return Upstream{From: again.From, Base: again.Base, Left: left}
 }
 
 // LookUpstream looks for the newest Compose file of an app. known is what it has found before.
 func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstream, error) {
 	name := app.Source.Repository
+	known = known.in(name)
 	source, release, err := a.newest(ctx, name)
 	if err != nil {
 		return Upstream{}, err
@@ -37,14 +69,14 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 	if own := app.Source.Ref; registry.IsVersion(release) && registry.After(release, []string{own}) != (registry.Newer{}) {
 		source.Ref, release = own, own
 	}
-	found := Upstream{From: Source{Repository: name, Ref: app.Source.Ref}, Ref: source.Ref}
-	if release != "" && known.From.Repository == name && known.Ref == release {
+	found := Upstream{From: Source{Repository: name, Ref: app.Source.Ref}, Ref: source.Ref, Releases: release != "", Left: known.Left}
+	if release != "" && known.File != "" && known.Ref == release {
 		// The file of a release stays the same, and without a token GitHub answers only a few
 		// requests in an hour.
-		found.Compose = known.Compose
+		found.Compose, found.File = known.Compose, known.File
 	}
 	if found.Compose == "" {
-		if found.Compose, err = a.composeFile(ctx, name, found.Ref); err != nil {
+		if found.Compose, found.File, err = a.composeFile(ctx, name, found.Ref); err != nil {
 			return Upstream{}, err
 		}
 	}
@@ -64,7 +96,7 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 		found.Base = found.Compose
 	default:
 		// Without the older file, for example because its branch is gone, nobody can say what is new.
-		if found.Base, err = a.composeFile(ctx, name, found.From.Ref); err != nil {
+		if found.Base, _, err = a.composeFile(ctx, name, found.From.Ref); err != nil {
 			return Upstream{}, err
 		}
 		found.Base = cmp.Or(found.Base, found.Compose)
@@ -83,14 +115,32 @@ func (a *Apps) LookUpstream(ctx context.Context, app App, known Upstream) (Upstr
 	return found, err
 }
 
-// composeFile returns the Compose file at the top of a repository, or an empty text.
-func (a *Apps) composeFile(ctx context.Context, name, ref string) (string, error) {
+// composeFile returns the Compose file at the top of a repository and its name, or empty texts.
+func (a *Apps) composeFile(ctx context.Context, name, ref string) (content, file string, err error) {
 	files, err := a.GitHub.Files(ctx, name, ref)
-	file := composeIn(files)
+	file = composeIn(files)
 	if err != nil || file == "" {
-		return "", err
+		return "", "", err
 	}
-	return a.GitHub.File(ctx, name, file, ref)
+	content, err = a.GitHub.File(ctx, name, file, ref)
+	return content, file, err
+}
+
+// SourceIn returns the newest source in a repository, which must have a Compose file.
+func (a *Apps) SourceIn(ctx context.Context, repository string) (Source, error) {
+	name, err := github.Name(repository)
+	if err != nil {
+		return Source{}, err
+	}
+	source, _, err := a.newest(ctx, name)
+	if err != nil {
+		return Source{}, err
+	}
+	content, _, err := a.composeFile(ctx, name, source.Ref)
+	if err == nil && content == "" {
+		err = fault.Newf("%s has no Compose file", name)
+	}
+	return source, err
 }
 
 // SourceChange is what is new in the Compose file in the repository of an app.

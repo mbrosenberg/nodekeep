@@ -12,7 +12,7 @@ test('has one menu, and says in it where the open page belongs', async ({ page }
   const current = menu.locator('[aria-current=page]')
   for (const [path, name] of [
     ['/', 'Overview'], ['/add-app', 'Apps'], ['/containers/photos-web', 'Apps'], ['/containers/traefik', 'Nodes'], ['/network/firewall/rule', 'Network'], ['/people/groups', 'People'], ['/secrets/add', 'Secrets'],
-    ['/security/cves?open=CVE-2099-0101', 'Security'], ['/storage/files', 'Storage'], ['/nodes/services/ssh', 'Nodes'], ['/settings/email', 'Settings'],
+    ['/security/cves?open=CVE-2099-0101', 'Security'], ['/storage/files', 'Storage'], ['/nodes/services?open=ssh', 'Nodes'], ['/settings/email', 'Settings'],
   ] as const) {
     await page.goto(path)
     await expect(current, path).toHaveText(named(name))
@@ -27,7 +27,7 @@ test('leads from every old address to the new place', async ({ page }) => {
     ['/routing', '/network/addresses'], ['/routing/address?host=photos.home.example.dev', '/network/address?host=photos.home.example.dev'], ['/routing/domain', '/network/domain'], ['/dns', '/network/names'],
     ['/firewall', '/network/firewall'], ['/firewall/blocked', '/network/firewall#blocked'], ['/firewall/rule', '/network/firewall/rule'], ['/vpn', '/network/vpn'],
     ['/secrets/access', '/apps'], ['/secrets/reads', '/history?show=secrets'], ['/secrets/vault', '/containers/openbao'],
-    ['/security/accepted', '/security/cves?only=accepted'], ['/security/place?id=%40node', '/nodes/security'], ['/security/cves/CVE-2099-0101', '/security/cves?open=CVE-2099-0101'], ['/nodes/storage', '/storage'], ['/nodes/storage/move?volume=photos_data', '/storage/move?volume=photos_data'],
+    ['/security/accepted', '/security/cves?only=accepted'], ['/security/place?id=%40node', '/nodes/security'], ['/security/cves/CVE-2099-0101', '/security/cves?open=CVE-2099-0101'], ['/nodes/storage', '/storage'], ['/nodes/services/ssh', '/nodes/services?open=ssh'], ['/nodes/storage/move?volume=photos_data', '/storage/move?volume=photos_data'],
   ] as const) {
     await page.goto(old)
     await expect(page, old).toHaveURL(now)

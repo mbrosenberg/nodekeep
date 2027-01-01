@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { NodeServiceSchema, ServiceState } from '../gen/nodekeep/v1/node_pb'
 import { ContainerHealth, ContainerSchema, ContainerState } from '../gen/nodekeep/v1/workload_pb'
-import { neededOf, neededOfService, partOf, powerOf, powerOfService } from './offers'
+import { neededOf, partOf, powerOf, powerOfService } from './offers'
 
 const { RUNNING, RESTARTING, EXITED } = ContainerState
 const words = (...containers: { state: ContainerState; failed?: boolean }[]) =>
@@ -36,12 +36,10 @@ test('has in a row only what its state calls for, and the rest in its menu', () 
   expect(rowOf(true, { state: RUNNING })).toEqual([['Restart'], ['Stop']])
 })
 
-test('has in the row of a service only what its state calls for', () => {
-  const rowOf = (state: ServiceState) => {
-    const service = create(NodeServiceSchema, { name: 'ssh', state, canRestart: true, canStop: true })
-    return (['row', 'menu'] as const).map((part) => partOf(powerOfService(service), part, neededOfService(service)).map(({ word }) => word))
-  }
-  expect(rowOf(ServiceState.RUNNING)).toEqual([[], ['Restart', 'Stop']])
-  expect(rowOf(ServiceState.STOPPED)).toEqual([['Start'], []])
-  expect(rowOf(ServiceState.FAILED)).toEqual([['Restart'], ['Stop']])
+test('offers for a service only what its state and its rights allow', () => {
+  const wordsOf = (state: ServiceState, canStop = true) => powerOfService(create(NodeServiceSchema, { name: 'ssh', state, canRestart: true, canStop })).map(({ word }) => word)
+  expect(wordsOf(ServiceState.RUNNING)).toEqual(['Restart', 'Stop'])
+  expect(wordsOf(ServiceState.RUNNING, false)).toEqual(['Restart'])
+  expect(wordsOf(ServiceState.STOPPED)).toEqual(['Start'])
+  expect(wordsOf(ServiceState.FAILED)).toEqual(['Restart', 'Stop'])
 })

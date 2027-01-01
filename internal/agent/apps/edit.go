@@ -612,6 +612,31 @@ func (f *File) VariablesFrom(service, name string) []string {
 	return names
 }
 
+// VariableUse is a variable in the container of a service whose value has one of the app in it.
+type VariableUse struct {
+	Name string
+	// Text is what the file says, and Variables are those of the app in it.
+	Text      string
+	Variables []string
+}
+
+// VariableUses returns the variables in the container of a service whose value has one of the app in it.
+func (f *File) VariableUses(service string) []VariableUse {
+	var uses []VariableUse
+	f.environment(service, func(name, text string) {
+		use := VariableUse{Name: name, Text: text}
+		for _, item := range references(text) {
+			if !slices.Contains(use.Variables, item.Name) {
+				use.Variables = append(use.Variables, item.Name)
+			}
+		}
+		if len(use.Variables) > 0 {
+			uses = append(uses, use)
+		}
+	})
+	return uses
+}
+
 // Uses returns the names of the variables that a service gets. all is true if it gets
 // every one, as the file .env.
 func (f *File) Uses(service string) (names []string, all bool) {

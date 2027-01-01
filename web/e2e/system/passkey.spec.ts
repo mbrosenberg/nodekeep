@@ -96,35 +96,37 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await updateNodekeep(page)
 
   await page.goto('https://home.example.test/nodes/system')
+  await page.getByRole('link', { name: 'Change the name and the time zone' }).click()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
   // It is not night there, so no job begins in the middle of the test.
   await page.getByRole('combobox', { name: 'Time zone' }).selectOption(new Date().getUTCHours() < 12 ? 'Asia/Tokyo' : 'Europe/Lisbon')
-  await page.getByRole('button', { name: 'Save name and time' }).click()
+  await node.panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the node')
   await page.goto('https://home.example.test/nodes/system')
-  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('cellar')
+  await expect(page.getByRole('region', { name: 'Name and time' })).toContainText('cellar')
   // The test in a container cannot change its network.
-  const address = page.getByRole('combobox', { name: 'Address' })
+  const address = page.getByRole('link', { name: 'Change the address of the node' })
   if (await address.isVisible()) {
-    await address.selectOption('Fixed')
-    await page.getByRole('button', { name: 'Save network' }).click()
+    await address.click()
+    await page.getByRole('combobox', { name: 'Address' }).selectOption('Fixed')
+    await node.panelOf(page).getByRole('button', { name: 'Save' }).click()
     await ended(page, 'Change the address of the node')
   }
   await page.goto('https://home.example.test/nodes')
-  await page.getByRole('button', { name: 'Restart the node' }).click()
+  await node.choose(page, 'cellar', 'Restart the node')
   await ended(page, 'Restart the node')
   await expect(node.panelOf(page).getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
 /** Signs in to an app at the real Pocket ID, as the app itself would do it. */
 async function signOnToApp(page: Page) {
-  const configuration = 'https://home.example.test/apps/whoami/configuration'
-  await page.goto(configuration)
+  const network = 'https://home.example.test/apps/whoami/network'
+  await page.goto(network)
   await page.getByRole('textbox', { name: 'Callbacks' }).fill('/callback')
   await page.getByRole('button', { name: 'Turn on the single sign-on' }).click()
   await ended(page, 'Turn on the single sign-on of Whoami')
   const secret = async () => {
-    await page.goto(configuration)
+    await page.goto(network)
     await page.getByRole('button', { name: 'Show value of OIDC_CLIENT_SECRET' }).click()
     await ended(page, 'Show OIDC_CLIENT_SECRET of Whoami')
     return node.panelOf(page).locator('code').innerText()
@@ -154,7 +156,7 @@ async function signOnToApp(page: Page) {
   }
   const first = await secret()
   expect(await signInWith(first)).toBe('alex-example')
-  await page.goto(configuration)
+  await page.goto(network)
   await page.getByRole('button', { name: 'Renew the secret of Whoami' }).click()
   await ended(page, 'Renew the secret of the single sign-on of Whoami')
   expect(await signInWith(first)).toBe('invalid_client')
@@ -251,11 +253,10 @@ async function renewAccess(page: Page) {
   await page.goto('https://home.example.test/containers/openbao')
   await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
   await ended(page, 'Renew the access of Nodekeep to OpenBao')
-  await page.goto('https://home.example.test/apps/whoami/configuration')
-  await page.getByRole('region', { name: 'Access to OpenBao' }).getByRole('checkbox', { name: /^whoami asks/ }).check()
-  await page.getByRole('button', { name: 'Save the access of Whoami' }).click()
+  await page.goto('https://home.example.test/apps/whoami/settings')
+  await page.getByRole('switch', { name: /^whoami.* reads OpenBao itself$/ }).click()
   await ended(page, 'Let Whoami read OpenBao')
-  await page.goto('https://home.example.test/apps/whoami/configuration')
+  await page.goto('https://home.example.test/apps/whoami/settings')
   await page.getByRole('button', { name: 'Renew the access of Whoami' }).click()
   await ended(page, 'Renew the access of Whoami to OpenBao')
 }
@@ -347,7 +348,7 @@ async function takeDisk(page: Page, serial: string) {
 
 /** Lets an app connect to one name only. guest.sh tests what it reaches. */
 async function limitNotes(page: Page) {
-  await page.goto('https://home.example.test/apps/notes/connections')
+  await page.goto('https://home.example.test/apps/notes/network')
   await page.getByRole('radio', { name: /^Only these/ }).check()
   await page.getByRole('textbox', { name: 'Destinations' }).fill('deb.debian.org 80')
   await page.getByRole('button', { name: 'Save' }).click()
@@ -361,7 +362,7 @@ async function updateNodekeep(page: Page) {
     await page.getByRole('button', { name: 'Update Nodekeep' }).click()
     await ended(page, /^Update Nodekeep to/, status)
   }
-  const version = page.getByRole('region', { name: 'Nodekeep' }).getByText(/^Version [^ ]+$/)
+  const version = page.getByRole('row', { name: /^Nodekeep/ }).getByText(/^\d+\.\d+\.\d+[^ ]*$/).first()
   await page.goto('https://home.example.test/nodes/platform')
   const old = await version.innerText()
   await update('failed')

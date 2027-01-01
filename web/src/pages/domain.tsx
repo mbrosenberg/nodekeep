@@ -113,7 +113,7 @@ function Outside({ network, settings }: { network: GetNetworkResponse; settings:
       </Section>
       <Section title="Certificate today">
         {served?.overdue && (
-          <Note title="It should have been renewed already" action={<ButtonLink word="Open logs" to="/containers/$name/logs" params={{ name: 'traefik' }} />}>
+          <Note title="It should have been renewed already" action={<ButtonLink word="Show log" to="/containers/$name/logs" params={{ name: 'traefik' }} />}>
             The log of Traefik says why that does not work.
           </Note>
         )}

@@ -12,7 +12,7 @@ export function HealthNotes() {
     .data?.node?.problems.filter(({ kind }) => ofNode.includes(kind))
     .map(({ kind, title, text }) => (
       // Only somebody at the node can help with its power.
-      <Note key={kind} mark="look" title={title} action={kind !== Kind.POWER && <ButtonLink word="Show" label="Show the apps" to="/apps" />}>
+      <Note key={kind} inline mark="look" title={title} action={kind !== Kind.POWER && <ButtonLink word="Show" label="Show the apps" to="/apps" />}>
         {text}
       </Note>
     ))

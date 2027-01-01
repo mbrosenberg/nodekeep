@@ -1,15 +1,15 @@
 import { create } from '@bufbuild/protobuf'
 import { Outlet } from '@tanstack/react-router'
-import { type FormEvent, useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { type GetNodeResponse, NodeAddressingSchema, type NodeNetwork, type NodeUser, type SshKey } from '../gen/nodekeep/v1/node_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, SelectField, TextField } from '../ui/form'
+import { SelectField, TextField } from '../ui/form'
 import { PanelForm } from '../ui/panel-form'
 import { Facts, Load, Note, Section } from '../ui/parts'
 import { Table } from '../ui/table'
-import { useForm, usePropose } from '../ui/propose'
-import { NodeFrame } from './node'
+import { useForm } from '../ui/propose'
+import { NodeFrame } from './node-frame'
 import { RestartNode } from './restart-note'
 import { useNode } from './use-node'
 
@@ -19,10 +19,8 @@ export function SystemPage() {
       <Load from={useNode()}>
         {(node) => (
           <>
-            <div className="grid items-start gap-10 lg:grid-cols-2">
-              <NameAndTime key={`${node.hostName} ${node.timeZone}`} node={node} />
-              {node.network && <Network key={JSON.stringify([node.network.now, node.network.next])} network={node.network} />}
-            </div>
+            <NameAndTime node={node} />
+            {node.network && <Address network={node.network} />}
             <SignIns node={node} />
           </>
         )}
@@ -32,35 +30,52 @@ export function SystemPage() {
   )
 }
 
-function NameAndTime({ node }: { node: GetNodeResponse }) {
-  const { draft, change, savedBy } = useDraft('name and time', { name: node.hostName, zone: node.timeZone })
-  const { name, zone } = draft
-  const propose = usePropose(undefined, savedBy)
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'changeNode', value: { hostName: name, timeZone: zone } })
-  }
-  // The browser does not have to know the one of today.
-  const zones = useMemo(() => [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', node.timeZone])].sort().map((zone): [string, string] => [zone, zone.replaceAll('_', ' ')]), [node.timeZone])
+function NameAndTime({ node: { hostName, timeZone } }: { node: GetNodeResponse }) {
   return (
-    <Section title="Name and time">
-      <form onSubmit={save} className="flex flex-col gap-4">
-        <Fields>
-          <TextField title="Name" value={name} onChange={(name) => change({ name })} required hint="Your router and other devices show it" />
-          <SelectField title="Time zone" value={zone} onChange={(zone) => change({ zone })} options={zones} />
-        </Fields>
-        <Button word="Save" label="Save name and time" submit className="self-start" disabled={propose.isPending} />
-      </form>
+    <Section title="Name and time" actions={<ButtonLink word="Change" label="Change the name and the time zone" to="/nodes/system/name" resetScroll={false} />}>
+      <Facts
+        facts={[
+          ['Name', hostName],
+          ['Time zone', titleOfZone(timeZone)],
+        ]}
+      />
     </Section>
   )
 }
 
-function Network({ network }: { network: NodeNetwork }) {
-  const { now, next, blocked } = network
+const titleOfZone = (zone: string) => zone.replaceAll('_', ' ')
+
+export function NamePanel() {
+  const node = useNode().data
+  return node && <NameForm node={node} />
+}
+
+function NameForm({ node }: { node: GetNodeResponse }) {
+  const { draft, change, savedBy, failed } = useDraft('name and time', { name: node.hostName, zone: node.timeZone })
+  const { name, zone } = draft
+  const form = useForm({ to: '/nodes/system' }, { savedBy, failed }, 'Save')
+  // The browser does not have to know the one of today.
+  const zones = useMemo(() => [...new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', node.timeZone])].sort().map((zone): [string, string] => [zone, titleOfZone(zone)]), [node.timeZone])
   return (
-    <Section title="Network at home">
-      {blocked && <Facts facts={[['Address', now?.address], ['Router', now?.router], ['Change it', blocked]]} />}
-      {!blocked && !next && <NetworkForm network={network} />}
+    <PanelForm title="Name and time" form={form} onSubmit={() => form.propose.mutate({ case: 'changeNode', value: { hostName: name, timeZone: zone } })}>
+      <TextField title="Name" value={name} onChange={(name) => change({ name })} required hint="Your router and other devices show it" />
+      <SelectField title="Time zone" value={zone} onChange={(zone) => change({ zone })} options={zones} />
+    </PanelForm>
+  )
+}
+
+const mono = (text?: string) => <span className="type-mono">{text || 'None'}</span>
+
+function Address({ network: { now, next, blocked, interface: name } }: { network: NodeNetwork }) {
+  const facts: [string, ReactNode][] = [
+    ['Address', mono(now?.address)],
+    ['Comes from', now?.automatic ? 'The router' : 'This node, where it is fixed'],
+    ['Router', mono(now?.router)],
+    ['Interface', mono(name)],
+  ]
+  if (blocked) facts.push(['Change it', blocked])
+  return (
+    <Section title="Address at home" actions={!blocked && !next && <ButtonLink word="Change" label="Change the address of the node" to="/nodes/system/address" resetScroll={false} />}>
       {!blocked && next && (
         <Note
           mark="look"
@@ -75,43 +90,39 @@ function Network({ network }: { network: NodeNetwork }) {
           Until then, {now?.address} works too, but not as a DNS server. If the node does not reach the router afterwards, it goes back by itself.
         </Note>
       )}
+      <Facts facts={facts} />
     </Section>
   )
 }
 
-function NetworkForm({ network: { now, interface: name } }: { network: NodeNetwork }) {
-  const { draft, change, savedBy } = useDraft('network', { fixed: !now?.automatic, address: now?.address ?? '', router: now?.router ?? '' })
+export function AddressPanel() {
+  const network = useNode().data?.network
+  return network && <AddressForm network={network} />
+}
+
+function AddressForm({ network: { now } }: { network: NodeNetwork }) {
+  const { draft, change, savedBy, failed } = useDraft('network', { fixed: !now?.automatic, address: now?.address ?? '', router: now?.router ?? '' })
   const { fixed, address, router } = draft
-  const propose = usePropose(undefined, savedBy)
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'changeNodeAddress', value: { addressing: create(NodeAddressingSchema, fixed ? { address, router } : { automatic: true }) } })
-  }
+  const form = useForm({ to: '/nodes/system' }, { savedBy, failed }, 'Save')
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      <Fields>
-        <SelectField
-          title="Address"
-          value={fixed ? 'fixed' : 'automatic'}
-          onChange={(value) => change({ fixed: value === 'fixed' })}
-          options={[
-            ['automatic', 'From the router'],
-            ['fixed', 'Fixed'],
-          ]}
-        />
-        {fixed ? (
-          <>
-            <TextField title="IPv4 address" value={address} onChange={(address) => change({ address })} required hint="With the length of the network, such as /24" />
-            <TextField title="Router" value={router} onChange={(router) => change({ router })} required />
-          </>
-        ) : (
-          <p className="type-sentence text-bone-2 self-end pb-2">
-            {now?.address} today, over {name}
-          </p>
-        )}
-      </Fields>
-      <Button word="Save" label="Save network" submit className="self-start" disabled={propose.isPending} />
-    </form>
+    <PanelForm title="Address at home" form={form} onSubmit={() => form.propose.mutate({ case: 'changeNodeAddress', value: { addressing: create(NodeAddressingSchema, fixed ? { address, router } : { automatic: true }) } })}>
+      <SelectField
+        title="Address"
+        value={fixed ? 'fixed' : 'automatic'}
+        onChange={(value) => change({ fixed: value === 'fixed' })}
+        options={[
+          ['automatic', 'From the router'],
+          ['fixed', 'Fixed'],
+        ]}
+      />
+      {fixed && (
+        <>
+          <TextField title="IPv4 address" value={address} onChange={(address) => change({ address })} required mono hint="With the length of the network, such as /24" />
+          <TextField title="Router" value={router} onChange={(router) => change({ router })} required mono />
+        </>
+      )}
+      <p className="text-bone-3">It changes with the next restart of the node. If the node does not reach the router then, it goes back by itself.</p>
+    </PanelForm>
   )
 }
 
@@ -119,9 +130,10 @@ function SignIns({ node }: { node: GetNodeResponse }) {
   // A user without a key has a row too, and so do keys that nobody can read.
   const rows = node.users.flatMap((user): { user: NodeUser; key?: SshKey }[] => [...user.keys.map((key) => ({ user, key })), ...(user.keys.length === 0 || user.unreadable ? [{ user }] : [])])
   return (
-    <Section title="Who can sign in over SSH" note="For emergencies" actions={<ButtonLink word="Add key" to="/nodes/system/add-key" resetScroll={false} />}>
+    <Section title="Who can sign in over SSH" note={<span className="max-md:hidden">For emergencies</span>} actions={<ButtonLink word="Add key" to="/nodes/system/add-key" resetScroll={false} />}>
       <Table
         label="Keys"
+        compact
         rows={rows}
         rowKey={({ user, key }) => user.name + (key?.fingerprint ?? '')}
         empty="Nobody has an account."

@@ -115,7 +115,7 @@ var Services = []Service{
 	{CoreDNS, "CoreDNS", "Names at home", "coredns/coredns:1.15.0", "coredns", 0, false, false, false},
 	{PocketID, "Pocket ID", "People and sign-in", "ghcr.io/pocket-id/pocket-id:v3.5.0", "pocket-id", pocketUID, true, false, true},
 	{Traefik, "Traefik", "Addresses and certificates", "traefik:v3.8.3", "traefik", traefikUID, true, true, false},
-	{Nodekeep, "Nodekeep", "This interface", "", "nodekeep-server", ServerUID, true, true, false},
+	{Nodekeep, "Nodekeep", "This interface and its agent", "", "nodekeep-server", ServerUID, true, true, false},
 }
 
 // Find returns the service with a name.

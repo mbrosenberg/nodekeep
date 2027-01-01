@@ -1,14 +1,11 @@
 import { useParams, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
-import { api, Topic, useCall } from '../api'
-import type { Backup, BackupItem, BackupPart } from '../gen/nodekeep/v1/backup_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import type { Backup, BackupItem } from '../gen/nodekeep/v1/backup_pb'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
-import { useDraft } from '../ui/draft'
-import { Choice, Toggle } from '../ui/form'
+import { Choice } from '../ui/form'
 import { bytes, when } from '../ui/format'
-import { Columns, Empty, Facts, Rows, Load, Page, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { Columns, Empty, Facts, Load, Page, Section } from '../ui/parts'
 import { useShow } from '../ui/way-back'
 import { testOf, useBackups } from './use-backups'
 
@@ -22,7 +19,6 @@ export function RestorePage() {
         return (
           <Page title={`Restore ${title}`} name={title} path={[{ title: 'Backups', link: { to: '/backups' } }]}>
             {item?.backups.length ? <Restore key={item.name} item={item} /> : <Empty>There is no backup of {title}.</Empty>}
-            {item?.present && item.name !== '@node' && <Parts app={item} />}
           </Page>
         )
       }}
@@ -88,40 +84,3 @@ function Restore({ item }: { item: BackupItem }) {
 const installCommand = 'curl -fsSL https://github.com/mbrosenberg/nodekeep/releases/latest/download/install.sh | sudo bash -s -- --restore'
 
 const noteOf = (backup: Backup) => [backup.beforeChange && 'Made before a change', backup.testProblem ? 'Test failed' : backup.testTime && 'Tested'].filter(Boolean).join(', ')
-
-/** What the next backups of an app contain. */
-function Parts({ app }: { app: BackupItem }) {
-  const parts = useCall(['backup-parts', app.name], (signal) => api.getBackupParts({ app: app.name }, { signal }), { topics: [Topic.BACKUPS, Topic.WORKLOADS] })
-  return <Load from={parts}>{({ parts }) => (parts.length > 0 ? <PartsForm key={JSON.stringify([app.name, parts])} app={app} parts={parts} /> : null)}</Load>
-}
-
-function PartsForm({ app, parts }: { app: BackupItem; parts: BackupPart[] }) {
-  const { draft, change, savedBy } = useDraft('parts', { skipped: parts.filter((part) => part.skipped).map((part) => part.name) })
-  // A new Compose file may have dropped a part.
-  const skipped = draft.skipped.filter((name) => parts.some((part) => part.name === name))
-  const propose = usePropose(undefined, savedBy)
-  const changed = parts.some((part) => part.skipped !== skipped.includes(part.name))
-  return (
-    <Section title="What the next backups contain" note="The secrets and the compose.yaml are always in it">
-      <Rows>
-        {parts.map((part) =>
-          part.problem ? (
-            <div key={part.name} className="py-2.5">
-              {part.name}
-              <span className="second-line">Not in the backup. {part.problem}</span>
-            </div>
-          ) : (
-            <Toggle
-              key={part.name}
-              title={part.name}
-              text={part.folder ? 'Folder of the node' : 'Volume'}
-              checked={!skipped.includes(part.name)}
-              onChange={(checked) => change({ skipped: checked ? skipped.filter((name) => name !== part.name) : [...skipped, part.name] })}
-            />
-          ),
-        )}
-      </Rows>
-      {changed && <Button word="Save" label="Save what the backups contain" className="self-start" disabled={propose.isPending} onClick={() => propose.mutate({ case: 'skipBackupParts', value: { app: app.name, parts: skipped } })} />}
-    </Section>
-  )
-}

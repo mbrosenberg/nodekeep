@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -515,12 +516,17 @@ func (s *service) lookAtServices(ctx context.Context, l *look) error {
 		}
 		since[name] = at
 	}
+	// The lists say it at once, and the message only if it lasts. The first look is no change, because
+	// nobody has an older answer.
+	if l.failed != nil && !maps.EqualFunc(l.failed, since, func(time.Time, time.Time) bool { return true }) {
+		s.Events.Publish(nodekeepv1.Topic_TOPIC_NODE)
+	}
 	l.failed = since
 	if len(of) == 0 {
 		l.good[keyServices] = true
 		return nil
 	}
-	message := messages.Message{Title: "The service " + failed[0] + " has failed", Text: "Its log says why.", Link: "/nodes/services/" + failed[0]}
+	message := messages.Message{Title: "The service " + failed[0] + " has failed", Text: "Its log says why.", Link: "/nodes/services?open=" + url.QueryEscape(failed[0])}
 	if len(failed) > 1 {
 		message = messages.Message{Title: text.Count(len(failed), "service has", "services have") + " failed", Text: text.List(failed) + ". Their logs say why.", Link: "/nodes/services"}
 	}

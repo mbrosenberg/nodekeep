@@ -90,7 +90,7 @@ Nodekeep encrypts the backups with a key that it has made itself, and then shows
 
 Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
 
-The page of an app shows its last backup, and whether a test could restore it. To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
+**Data** on the page of an app shows its backups, and whether a test could restore the last one. A switch at each volume leaves it out of the next backups, such as one with films that you have elsewhere. To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
 
 If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
 
@@ -175,7 +175,13 @@ A log begins with its last lines. `Find in the log` looks through everything tha
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, and read its log. `Restart` and `Shut down` are there too. Only the power button brings the node back after `Shut down`.
+Nodes shows how busy and how hot the node is, over a day, a week, or a month. `Scan`, `Restart`, and `Shut down` are in the menu beside its name. Only the power button brings the node back after `Shut down`. The rest has a tab:
+
+- **Platform** has what your apps need: Nodekeep itself, and the services for secrets, names, people, and addresses. Each has its own `Update`, `Restart`, and log.
+- **Services** has the programs of Debian, see [Remove a service that you do not need](#remove-a-service-that-you-do-not-need).
+- **Security** has the patches and the vulnerabilities of the node, and how well Debian is protected.
+- **System** changes the name, the time zone, and the address, and has the keys for SSH.
+- **Log** is the log of the node, and **Terminal** is a [shell](#terminal) on it.
 
 The Overview has a line for each part of Nodekeep, which says how that part is, with the button that helps if something is not right. The menu has the same signs: a red square is something that does not work or is dangerous now, and an orange triangle is something to look at soon. The line of Storage tells of a disk that is about to fail or nearly full. That of Nodes tells of heat, too little memory, a weak power supply, or a service that has failed. Above the lines is the last day: how busy the node was, and what happened at the same time.
 
@@ -183,13 +189,14 @@ Storage, Disks shows the health of the disks, and what uses the space. `Clean up
 
 ### Remove a service that you do not need
 
-Debian comes with programs that may have nothing to do on your node, such as one for printers. Each of them can have vulnerabilities, and some wait for other devices in your network. Nodekeep looks who needs each service: an app, a shared folder, a printer, a paired device, a task, or another service.
+Debian comes with programs that may have nothing to do on your node, such as one for printers. Each of them can have vulnerabilities, and some wait for other devices in your network. Nodekeep looks who needs each service: an app, a shared folder, a printer, a paired device, a task, or another service. Under **Nodes → Services**, open one to see what it is, who needs it, what it listens on, and what `Remove` would do.
 
 - **Not needed here** means that Nodekeep has looked everywhere, and nobody uses it. `Remove` removes its package with those that only it needs.
 - **Unknown** means that Nodekeep cannot find out. You can stop such a service, and see whether something is missing.
+- **Not checked** means that a check did not work this time, for example because Docker does not answer. Leave the service as it is, and look again later.
 - **In use** and **Needed** services stay.
 
-Nodekeep keeps the packages and settings of a removed service for 30 days. Until then, `Undo` brings it back as it was, also without the internet. If a part of Debian that it needs has got a patch since and the node is offline, that part goes back to the older version too. The run then tells you to apply the patch again.
+Nodekeep keeps the packages and settings of a removed service for 30 days. Until then, `Undo` brings it back as it was, also without the internet. `Restore` below the list does the same. If a part of Debian that it needs has got a patch since and the node is offline, that part goes back to the older version too. The run then tells you to apply the patch again.
 
 ### Terminal
 

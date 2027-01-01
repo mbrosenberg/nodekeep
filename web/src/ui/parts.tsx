@@ -57,6 +57,8 @@ export interface PageProps {
   status?: ReactNode
   /** How it is, in a line of its own below the title. A run that changes it comes before that. */
   state?: ReactNode
+  /** What somebody should know about it, in a line or two. */
+  notices?: ReactNode
   /** What the page shows. Its header says what a run does with that. */
   about?: About
   actions?: ReactNode
@@ -65,7 +67,7 @@ export interface PageProps {
   children: ReactNode
 }
 
-export function Page({ title, tab, text, name, path, status, state, about, actions, more, children }: PageProps) {
+export function Page({ title, tab, text, name, path, status, state, notices, about, actions, more, children }: PageProps) {
   const run = useRunAbout(about)
   const line = use(PhoneLine)
   const above = path?.at(-1)
@@ -85,15 +87,20 @@ export function Page({ title, tab, text, name, path, status, state, about, actio
             {state === undefined && (run ? <LiveLine run={run} /> : status)}
           </div>
           {state !== undefined && (
-            <div className="type-sentence text-bone-2 flex min-h-5 flex-wrap items-baseline gap-x-4 gap-y-0.5 max-md:mt-0.5">
+            <div className="type-sentence text-bone-2 mt-1 flex min-h-5 flex-wrap items-baseline gap-x-4 gap-y-0.5">
               {run && <LiveLine run={run} />}
               {state}
+            </div>
+          )}
+          {notices && (
+            <div data-notices className="mt-2.5 flex flex-col gap-2 empty:hidden">
+              {notices}
             </div>
           )}
           {text && <p className="type-sentence text-bone-2 mt-1">{text}</p>}
         </div>
         <LiveContext value={run !== undefined}>
-          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative' : ''} ${more || state !== undefined ? 'max-md:w-full' : ''}`}>
+          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative' : ''} ${more ? 'max-md:w-full' : state !== undefined ? 'max-md:has-[>:nth-child(2)]:w-full' : ''}`}>
             <LostDoings />
             {actions}
             {more && <More label={`More for ${title}`}>{more}</More>}
@@ -110,17 +117,20 @@ interface EntryPageProps extends Omit<PageProps, 'title' | 'tab' | 'path' | 'nam
   tab: string
   /** What it is called, if that is not the name of the entry. */
   title?: string
+  /** What matters most about it, above its parts. */
+  facts?: ReactNode
   counts?: Record<string, number | undefined>
   /** What the links to the other parts keep of the address. */
   search?: object
 }
 
 /** A page of an entry of the menu that has several parts. */
-export function EntryPage({ entry, title = entries[entry].title, counts, search, children, ...page }: EntryPageProps) {
+export function EntryPage({ entry, title = entries[entry].title, facts, counts, search, children, ...page }: EntryPageProps) {
   const markOf = useMarks()
   const tabs = tabsOf(entry).map((tab) => (search ? { ...tab, link: { ...tab.link, search } as LinkProps } : tab))
   return (
     <Page title={title} {...page}>
+      {facts}
       <Tabs label={entries[entry].title} tabs={tabs} current={page.tab} counts={counts} markOf={(tab) => markOf(entry, tab)} />
       {children}
     </Page>
@@ -204,7 +214,7 @@ const arrive: RefCallback<HTMLElement> = (section) => {
 /** A title with a line below it, and what belongs to it. */
 export function Section({ id, title, note, actions, children }: SectionProps) {
   return (
-    <section ref={arrive} id={id} aria-label={title} className="flex min-w-0 scroll-mt-16 flex-col [main>&:not(:first-child)]:mt-4">
+    <section ref={arrive} id={id} aria-label={title} className="flex min-w-0 scroll-mt-16 flex-col [main>:not(nav)+&]:mt-4">
       <RowContext value>
         <div className="border-rule-2 flex min-h-[43px] flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
           <h2 className="type-heading">{title}</h2>
@@ -338,24 +348,34 @@ export function Empty({ action, children }: { action?: ReactNode; children: Reac
 interface NoteProps {
   /** The first part of it, without a full stop. */
   title: string
+  /** Ends the sentence of the title. */
+  rest?: ReactNode
   children?: ReactNode
   action?: ReactNode
   mark?: MarkKind
+  /** Whether the action comes right after the text, and not at the edge of the page. */
+  inline?: boolean
 }
 
 /** Something that the user has to know, in a line, with what to do about it. */
-export function Note({ title, children, action, mark = 'wrong' }: NoteProps) {
+export function Note({ title, children, action, mark = 'wrong', inline, rest }: NoteProps) {
   return (
     <div className="type-sentence flex flex-wrap items-start gap-x-5 gap-y-2">
-      <div className="text-bone-2 flex min-w-0 flex-1 basis-80 items-baseline gap-2.5">
+      <div className={`text-bone-2 flex min-w-0 items-baseline gap-2.5 ${inline ? '' : 'flex-1 basis-80'}`}>
         <Mark kind={mark} />
         <div className="min-w-0 break-words">
           <span className="text-bone-1 font-medium">{title}</span>
-          {children ? (/[.?!]$/.test(title) ? ' ' : '. ') : null}
+          {rest && <> {rest}</>}
+          {children ? (rest || /[.?!]$/.test(title) ? ' ' : '. ') : null}
           {children}
+          {inline && action && (
+            <RowContext value>
+              <Slot className="ml-3 inline-flex gap-2">{action}</Slot>
+            </RowContext>
+          )}
         </div>
       </div>
-      {action && (
+      {action && !inline && (
         <RowContext value>
           <Slot className="flex flex-wrap items-center gap-2 max-md:pl-4 md:-my-1">{action}</Slot>
         </RowContext>

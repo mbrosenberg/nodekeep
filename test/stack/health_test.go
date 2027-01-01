@@ -251,7 +251,9 @@ func TestFullDisks(t *testing.T) {
 func TestStrainedNode(t *testing.T) {
 	s, b := withMessages(t)
 	s.Host.FailService("smbd.service", true)
-	s.expect(b, "The service smbd has failed")
+	if got := s.look(b); len(got) != 1 || got[0].Title != "The service smbd has failed" || got[0].Link != s.page("/nodes/services?open=smbd") {
+		t.Errorf("the phone has %+v", got)
+	}
 	s.Host.FailService("fancontrol.service", true)
 	s.expect(b, "2 services have failed")
 	s.Host.FailService("smbd.service", false)

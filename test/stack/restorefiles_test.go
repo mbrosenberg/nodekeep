@@ -410,7 +410,7 @@ func TestStrangeNames(t *testing.T) {
 // TestNoDumpOfSkippedData leaves out a database whose data the user wants in no backup.
 func TestNoDumpOfSkippedData(t *testing.T) {
 	_, b, _ := withBackups(t)
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Part: "photos_data", Skip: true}}})
 	b.must(backUp("photos"))
 	parts, err := b.backupFiles(b.saved("photos")[0].GetId(), "", "")
 	if err != nil || slices.ContainsFunc(parts, func(f *nodekeepv1.BackupFile) bool {

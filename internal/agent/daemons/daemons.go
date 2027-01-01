@@ -5,6 +5,7 @@ package daemons
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,9 +25,11 @@ import (
 // Verdict is whether the node needs a service. What can go comes first.
 type Verdict int
 
-// The verdicts. NotNeeded is only for what Nodekeep has checked. Everything else is Unknown.
+// The verdicts. NotNeeded is only for what Nodekeep has checked. Unchecked is for what it could not
+// check this time, and may be able to the next time. Everything else is Unknown.
 const (
 	NotNeeded Verdict = iota + 1
+	Unchecked
 	Unknown
 	InUse
 	Needed
@@ -74,12 +77,15 @@ type Daemon struct {
 	// Purpose says in a few words what it does, and About in sentences. Both are empty for a program
 	// that Nodekeep does not know.
 	Purpose, About string
-	// Package is empty if the service comes from none.
+	// Package is empty if the service comes from none, or if PackageUnknown.
 	Package debian.Package
+	// PackageUnknown tells that Debian did not say what belongs to which package.
+	PackageUnknown bool
 	// Installed is when this version of the package has come. It is zero if nobody knows.
 	Installed time.Time
-	// Ports are those that others could reach.
-	Ports []system.Socket
+	// Ports are those that others could reach. If PortsUnknown, there can be more.
+	Ports        []system.Socket
+	PortsUnknown bool
 	// Removal is what goes away with the service if nobody needs it, or nil.
 	Removal *Removal
 }
@@ -133,7 +139,7 @@ type look struct {
 	problem error
 }
 
-// List returns all services with their verdicts. Those without an answer are unknown, so an error is
+// List returns all services with their verdicts. Those without an answer are unchecked, so an error is
 // only about the list itself.
 func (d *Daemons) List(ctx context.Context, around Around) ([]Daemon, error) {
 	services, err := d.System.Services(ctx)
@@ -147,18 +153,17 @@ func (d *Daemons) List(ctx context.Context, around Around) ([]Daemon, error) {
 			files = append(files, service.File)
 		}
 	}
-	if l.packages, l.problem = d.known(ctx); l.problem == nil {
-		l.owners, l.problem = d.Packages.Owners(ctx, files)
+	var packagesErr, socketsErr error
+	if l.packages, packagesErr = d.known(ctx); packagesErr == nil {
+		l.owners, packagesErr = d.Packages.Owners(ctx, files)
 	}
-	if l.problem == nil {
-		l.sockets, l.problem = d.System.Sockets(ctx, services)
-	}
-	if l.problem = cmp.Or(l.problem, around.Problem); l.problem != nil {
+	l.sockets, socketsErr = d.System.Sockets(ctx, services)
+	if l.problem = errors.Join(packagesErr, socketsErr, around.Problem); l.problem != nil {
 		slog.Warn("cannot find out who needs the services of the node", "error", l.problem)
 	}
 	list := make([]Daemon, 0, len(services))
 	for _, service := range services {
-		daemon := Daemon{Service: service, Package: l.packages[l.owners[service.File]], Ports: l.ports(service.Name)}
+		daemon := Daemon{Service: service, Package: l.packages[l.owners[service.File]], PackageUnknown: packagesErr != nil, Ports: l.ports(service.Name), PortsUnknown: socketsErr != nil}
 		if known := find(service.Name); known != nil {
 			daemon.Purpose, daemon.About = known.purpose, known.about
 		}
@@ -222,23 +227,26 @@ func (l *look) installed(name string) time.Time {
 // unknown is the answer if Nodekeep cannot be sure.
 func unknown(reason string) Answer { return Answer{Verdict: Unknown, Reason: reason} }
 
-const (
-	nobodyKnows = "Nodekeep does not know who uses it"
-	notChecked  = "Nodekeep could not check who uses it"
-)
+const nobodyKnows = "Nodekeep does not know who uses it"
+
+// unchecked is the answer if a check has failed.
+var unchecked = Answer{Verdict: Unchecked, Reason: "Nodekeep could not check who uses it"}
 
 // judge decides about one service, without those that need it.
 func (l *look) judge(daemon Daemon) Answer {
 	if why := system.NeededBySystem(daemon.Name); why != "" {
 		return Answer{Verdict: Needed, Reason: why}
 	}
+	known := find(daemon.Name)
+	if known != nil && known.fixed.Verdict != 0 {
+		return known.fixed
+	}
 	if l.problem != nil {
-		return unknown(notChecked)
+		return unchecked
 	}
 	if l.connected(daemon.Name) {
 		return Answer{Verdict: InUse, Reason: "Somebody is connected", Users: []string{"Somebody who is connected right now"}}
 	}
-	known := find(daemon.Name)
 	if known == nil || known.judge == nil {
 		if daemon.Package.Name == "" {
 			return unknown("Somebody has added it by hand")
@@ -248,7 +256,7 @@ func (l *look) judge(daemon Daemon) Answer {
 	answer, err := known.judge(l)
 	if err != nil {
 		slog.Warn("cannot find out who needs a service of the node", "service", daemon.Name, "error", err)
-		return unknown(notChecked)
+		return unchecked
 	}
 	if answer.Verdict == NotNeeded && daemon.Package.Name == "" { // Whoever has added it had a reason.
 		return unknown("Somebody has added it by hand")
@@ -268,7 +276,7 @@ func (l *look) addAllDependents(list []Daemon) {
 
 // addDependents does so for one service, and reports whether that is new.
 func (l *look) addDependents(list []Daemon, daemon *Daemon) bool {
-	if daemon.Verdict != NotNeeded && daemon.Verdict != Unknown {
+	if daemon.Verdict == InUse || daemon.Verdict == Needed {
 		return false
 	}
 	var needing []string
@@ -314,7 +322,7 @@ func (l *look) addOutsiders(list []Daemon, daemon *Daemon) {
 	}
 	if err != nil {
 		slog.Warn("cannot find out what runs only with a service of the node", "service", daemon.Name, "error", err)
-		daemon.Answer, daemon.Removal = unknown(notChecked), nil
+		daemon.Answer, daemon.Removal = unchecked, nil
 		return
 	}
 	var users []string

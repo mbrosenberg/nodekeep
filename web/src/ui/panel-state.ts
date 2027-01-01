@@ -1,6 +1,7 @@
 import { type AnyRouter, useRouter, useSearch } from '@tanstack/react-router'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { createStore, useStore } from '../store'
+import { isSavedBy } from './draft'
 
 /** Stands in the address for the list of all runs, in the place of the ID of one. */
 export const allRuns = 'all'
@@ -51,8 +52,9 @@ export function useFormHost(leave: () => void) {
     const own = { leave: () => latest.current() }
     const opener = document.activeElement
     openForm.set(own)
-    // Whoever opens a form wants to see that, and not the run from before.
-    if (isRunShown(router)) void showInPanel(router, undefined)
+    // Whoever opens a form wants to see that, and not the run from before. One that has just been saved begins anew while its run is there.
+    const { run } = router.state.location.search as { run?: string }
+    if (run !== undefined && !isSavedBy(run)) void showInPanel(router, undefined)
     return () => {
       if (openForm.get() === own) openForm.set(undefined)
       // The keyboard goes back to where it was before the form.

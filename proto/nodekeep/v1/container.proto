@@ -105,6 +105,8 @@ message Sample {
   // Of one core for a container, and of all cores for the node.
   float cpu_percent = 2;
   uint64 memory_bytes = 3;
+  // Of the processor of the node, in degrees Celsius. Absent for containers, and without a sensor.
+  optional float temperature_celsius = 4;
 }
 
 message StreamLogsRequest {

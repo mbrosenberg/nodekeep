@@ -51,45 +51,7 @@ export function AddressesPage() {
                 <FilterRow>
                   <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
                 </FilterRow>
-                <Table<Address>
-                  label="Addresses"
-                  rows={addresses.filter(({ route }) => filters[filter]?.matches(route))}
-                  rowKey={({ route }) => route?.host ?? ''}
-                  empty="There is none."
-                  columns={[
-                    {
-                      title: 'Address',
-                      width: 320,
-                      cell: ({ route, certificate }) => (
-                        <>
-                          <LongName>{route?.host ?? ''}</LongName>
-                          <span className="second-line">{certificate?.endTime ? `Certificate until ${dayInText(certificate.endTime)}` : 'No certificate yet'}</span>
-                        </>
-                      ),
-                    },
-                    {
-                      title: 'Leads to',
-                      width: 210,
-                      cell: ({ title, route }) => (
-                        <>
-                          {route?.app ? (
-                            <Link to="/apps/$name" params={{ name: route.app }} className="link">
-                              {title}
-                            </Link>
-                          ) : (
-                            title
-                          )}
-                          <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">
-                            {route?.device?.address ?? route?.container}:{route?.port}
-                          </span>
-                        </>
-                      ),
-                    },
-                    { title: 'Open to', width: 210, stack: 'line', cell: (address) => <OpenTo address={address} groups={groups.data?.groups} /> },
-                    { title: 'State', width: 160, stack: 'side', cell: (address) => <State address={address} workloads={[...apps, ...platform]} /> },
-                    { title: '', width: 150, cell: (address) => <AddressActions address={address} workloads={[...apps, ...platform]} /> },
-                  ]}
-                />
+                <AddressTable addresses={addresses.filter(({ route }) => filters[filter]?.matches(route))} workloads={[...apps, ...platform]} groups={groups.data?.groups} empty="There is none." />
               </>
             )}
           </Load>
@@ -99,7 +61,68 @@ export function AddressesPage() {
   )
 }
 
-function OpenTo({ address: { route, tunnelTime, containerTime }, groups }: { address: Address; groups?: Group[] }) {
+interface AddressTableProps {
+  addresses: Address[]
+  workloads: Workload[]
+  groups?: Group[]
+  empty: string
+  /** Whether all of them lead to the app whose page it is. */
+  ofApp?: boolean
+}
+
+/** Addresses with who can open them, and how they are. */
+export function AddressTable({ addresses, workloads, groups, empty, ofApp }: AddressTableProps) {
+  const place = ({ route }: Address) => (
+    <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">
+      {route?.device?.address ?? route?.container}:{route?.port}
+    </span>
+  )
+  return (
+    <Table<Address>
+      label="Addresses"
+      rows={addresses}
+      rowKey={({ route }) => route?.host ?? ''}
+      empty={empty}
+      columns={[
+        {
+          title: 'Address',
+          width: 320,
+          cell: ({ route, certificate }) => (
+            <>
+              <LongName>{route?.host ?? ''}</LongName>
+              <span className="second-line">{certificate?.endTime ? `Certificate until ${dayInText(certificate.endTime)}` : 'No certificate yet'}</span>
+            </>
+          ),
+        },
+        {
+          title: 'Leads to',
+          width: 210,
+          cell: (address) => {
+            const { title, route } = address
+            if (ofApp) return place(address)
+            return (
+              <>
+                {route?.app ? (
+                  <Link to="/apps/$name/network" params={{ name: route.app }} className="link">
+                    {title}
+                  </Link>
+                ) : (
+                  title
+                )}
+                {place(address)}
+              </>
+            )
+          },
+        },
+        { title: 'Open to', width: 210, stack: 'line', cell: (address) => <OpenTo address={address} groups={groups} ofApp={ofApp} /> },
+        { title: 'State', width: 160, stack: 'side', cell: (address) => <State address={address} workloads={workloads} /> },
+        { title: '', width: 150, cell: (address) => <AddressActions address={address} workloads={workloads} /> },
+      ]}
+    />
+  )
+}
+
+function OpenTo({ address: { route, tunnelTime, containerTime }, groups, ofApp }: Pick<AddressTableProps, 'groups' | 'ofApp'> & { address: Address }) {
   if (!route) return null
   return (
     <>
@@ -108,8 +131,9 @@ function OpenTo({ address: { route, tunnelTime, containerTime }, groups }: { add
         {route.internet ? 'Internet' : 'Home only'}
         {route.appSignsIn && ', the app asks for the sign-in'}
       </span>
-      {tunnelTime && <Refused what="a tunnel" at={tunnelTime} />}
-      {containerTime && <Refused what="a container" at={containerTime} />}
+      {/* The page of an app explains it below. */}
+      {!ofApp && tunnelTime && <Refused what="a tunnel" at={tunnelTime} />}
+      {!ofApp && containerTime && <Refused what="a container" at={containerTime} />}
     </>
   )
 }

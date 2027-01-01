@@ -71,3 +71,26 @@ test.each<[string, MessageInitShape<typeof ScanTargetSchema>, ReturnType<typeof 
 ])('%s', (_, target, want) => {
   expect(newestVersionOf(create(ScanTargetSchema, target), 'photos')).toEqual(want)
 })
+
+function brief(target: MessageInitShape<typeof ScanTargetSchema>, newer?: string) {
+  const { title, text, mark } = newestVersionOf(create(ScanTargetSchema, { image, ...target }), 'photos', { brief: true, newer }) ?? {}
+  return [mark, title, text].filter(Boolean).join(' | ')
+}
+
+test('a brief answer leaves out the time of the check, and never why there is none', () => {
+  expect(brief({ versionCheck: { state: VersionState.COMPARED, checkTime } })).toBe('good | The newest')
+  expect(brief({ update, versionCheck: { state: VersionState.COMPARED, checkTime } })).toBe('better | 2.5.0 is there')
+  expect(brief({ update, versionCheck: { state: VersionState.UNCHECKED, failTime: checkTime, reason: 'Docker Hub does not answer.' } })).toBe('look | Not checked since today 03:12 | 2.5.0 is there. Docker Hub does not answer.')
+  expect(brief({ update: rebuild, versionCheck: { state: VersionState.INCOMPARABLE, checkTime, reason: 'It names no version.' } })).toBe('better | nightly was built again | It names no version.')
+})
+
+test('the next version of a database takes the place of what its page says, and never of why nobody has looked', () => {
+  const next = (target: MessageInitShape<typeof ScanTargetSchema>) => brief({ image: 'postgres:18.1', ...target }, 'PostgreSQL 19')
+  const databaseOffers = [{ app: 'photos', text: 'PostgreSQL 19 is there. Its data does not fit.' }]
+  const reason = 'Docker Hub does not answer.'
+  expect(next({ versionCheck: { state: VersionState.COMPARED, checkTime, databaseOffers } })).toBe('better | PostgreSQL 19 is there')
+  expect(next({ update, versionCheck: { state: VersionState.COMPARED, checkTime, databaseOffers } })).toBe('better | 2.5.0 is there')
+  expect(next({ versionCheck: { state: VersionState.UNCHECKED, failTime: checkTime, reason, databaseOffers } })).toBe('look | Not checked since today 03:12 | Docker Hub does not answer.')
+  expect(next({ versionCheck: { state: VersionState.INCOMPARABLE, checkTime, reason: 'The registry does not have it any more.', databaseOffers } })).toBe('look | Cannot compare “18.1” | The registry does not have it any more.')
+  expect(next({ update: rebuild, versionCheck: { state: VersionState.INCOMPARABLE, checkTime, reason: 'It names no version.' } })).toBe('better | nightly was built again | It names no version.')
+})
