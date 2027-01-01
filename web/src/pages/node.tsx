@@ -5,6 +5,8 @@ import { ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
 import { EntryPage, Facts, Load } from '../ui/parts'
+import { HealthNotes } from './health-notes'
+import { MovedNote } from './moved-note'
 import { RestartNode, RestartNote } from './restart-note'
 import { PlaceRisk } from './severity'
 import { Usage } from './usage'
@@ -43,6 +45,8 @@ function Overview({ node }: { node: GetNodeResponse }) {
   const temperature: [string, ReactNode][] = celsius === undefined ? [] : [['Temperature', `${Math.round(celsius)} °C`]]
   return (
     <>
+      <MovedNote />
+      <HealthNotes />
       <RestartNote />
       <Usage limit={node.memoryBytes} />
       <Facts

@@ -22,6 +22,8 @@ message ListHistoryRequest {
   string actor = 6;
   // Only what happened since then. Absent for everything.
   google.protobuf.Timestamp since_time = 7;
+  // Leaves out what a schedule has started, and has found nothing new.
+  bool only_news = 8;
 }
 
 enum HistoryKind {

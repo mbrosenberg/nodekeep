@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -478,15 +479,15 @@ func (s *Stack) Close() {
 	}
 }
 
-// loadOfDays returns the file of a node that has run for some days, and was busy each evening.
+// loadOfDays returns the file of a node that has run for some days. It is busy each evening, and while it makes
+// backups and looks for vulnerabilities at night.
 func loadOfDays(days int) []byte {
 	var file bytes.Buffer
-	for hours := days * 24; hours > 0; hours-- {
-		at := time.Now().Add(-time.Duration(hours) * time.Hour)
-		busy := 8.0
-		if at.Hour() >= 18 {
-			busy = 45
-		}
+	peak := func(hour, at, height, width float64) float64 { return height * math.Exp(-math.Pow((hour-at)/width, 2)) }
+	for i := days * 24 * 6; i > 0; i-- {
+		at := time.Now().Add(-time.Duration(i) * 10 * time.Minute)
+		hour := float64(at.Hour()) + float64(at.Minute())/60
+		busy := 7 + math.Sin(hour*5) + peak(hour, 3.2, 48, 0.3) + peak(hour, 3.9, 74, 0.25) + peak(hour, 7.8, 11, 1) + peak(hour, 20.5, 38, 1.8)
 		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d},"photos-web":{"cpu":%.1f,"memory":%d},"photos-db":{"cpu":1,"memory":90000000}}}`+"\n",
 			at.Unix(), busy, 900_000_000+int(busy)*4_000_000, busy/2, 120_000_000+int(busy)*1_000_000)
 	}

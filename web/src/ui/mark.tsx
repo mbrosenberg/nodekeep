@@ -26,3 +26,19 @@ export function Mark({ kind, turning, className = '' }: { kind: MarkKind; turnin
     </svg>
   )
 }
+
+/** What is not as it should be, for a place that only leads to it. */
+export type Warning = Extract<MarkKind, 'wrong' | 'look'>
+
+const warnings: Record<Warning, string> = { wrong: 'something is wrong', look: 'have a look' }
+
+/** The sign at the name of a place where something is not as it should be. Its words are only for people who cannot see it. */
+export function WarningMark({ of, className }: { of?: Warning; className?: string }) {
+  if (!of) return null
+  return (
+    <>
+      <span className="sr-only"> ({warnings[of]})</span>
+      <Mark kind={of} className={className} />
+    </>
+  )
+}

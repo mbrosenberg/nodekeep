@@ -35,6 +35,7 @@ test.each([
   ['/security/place?id=@node', '/nodes/security'],
   ['/nodes/storage?disk=sda', '/storage?disk=sda'],
   ['/nodes/storage/move', '/storage/move'],
+  ['/?days=30', '/nodes?days=30'],
   ['/runs/a1b2c3', '/history?run=a1b2c3'],
   ['/platform/', '/nodes/platform'],
 ])('%s leads to %s', (from, to) => expect(where(from)).toBe(to))

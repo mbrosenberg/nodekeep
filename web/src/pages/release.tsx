@@ -4,7 +4,7 @@ import type { GetReleaseResponse } from '../gen/nodekeep/v1/release_pb'
 import { Button, ChangeButton } from '../ui/action'
 import { when } from '../ui/format'
 import { useNotice } from '../ui/notice-context'
-import { Item, Load, Note, Section } from '../ui/parts'
+import { Item, Load, Section } from '../ui/parts'
 import { useRelease } from './use-session'
 
 const Update = ({ version }: { version: string }) => <ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version } }} />
@@ -14,17 +14,6 @@ const WhatIsNew = ({ release }: { release: GetReleaseResponse }) => (
     What is new
   </a>
 )
-
-/** Offers a newer version of Nodekeep, if there is one. */
-export function NewerNote() {
-  const { data } = useRelease()
-  if (!data?.newer) return null
-  return (
-    <Note mark="better" title={`Nodekeep ${data.newer} is there`} action={<Update version={data.newer} />}>
-      You have {data.version}. <WhatIsNew release={data} />
-    </Note>
-  )
-}
 
 /** The version of Nodekeep itself, with the newer one if there is any. */
 export function NodekeepVersion() {

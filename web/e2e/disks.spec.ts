@@ -52,9 +52,11 @@ test('erases a disk, and keeps the form until it has a good name', async ({ page
 })
 
 test('says that a disk is missing', async ({ page }) => {
-  await page.route('**/GetHealth', (route) =>
-    route.fulfill({ json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_MISSING', title: 'The disk media is missing', text: 'Connect it again.', subjects: ['media'] }] } }),
-  )
+  await page.route('**/GetOverview', async (route) => {
+    const response = await route.fetch()
+    const problems = [{ kind: 'HEALTH_PROBLEM_KIND_DISK_MISSING', title: 'The disk media is missing', text: 'Connect it again.', subjects: ['media'] }]
+    await route.fulfill({ response, json: { ...(await response.json()), storage: { fileSystems: 1, path: '/', usedBytes: '40', totalBytes: '100', problems } } })
+  })
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
     const storage = await response.json()
@@ -62,9 +64,9 @@ test('says that a disk is missing', async ({ page }) => {
     await route.fulfill({ response, json: storage })
   })
   await signIn(page)
-  await expect(page.getByText('The disk media is missing')).toBeVisible()
-  await expect(page.getByText('1 disk does not work')).toBeVisible()
-  await page.getByRole('link', { name: 'Show: The disk media is missing' }).click()
+  const now = page.getByRole('list', { name: 'Now' })
+  await expect(now).toContainText('The disk media is missing. Connect it again.')
+  await now.getByRole('link', { name: 'Show the disks' }).click()
   await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
 
   // Another disk can take its place.

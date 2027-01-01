@@ -39,6 +39,8 @@ const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 export function newPlaceOf(pathname: string, search: Record<string, unknown>): Place | undefined {
   // The page of the node has what a scan has found in it.
   if (pathname === '/security/place' && search.id === nodeTarget) return { to: '/nodes/security', search: {} }
+  // How busy the node was over a longer time belongs to the node.
+  if (pathname === '/' && search.days !== undefined) return { to: '/nodes', search }
   // A secret opens in the list of all of them.
   if (pathname === '/secrets/edit') return { to: '/secrets', search: { open: `${textOf(search.path)}/${textOf(search.name)}` } }
   // A run is in the panel, over the history that has it too. Messages have such links.

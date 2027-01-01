@@ -1,141 +1,123 @@
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt'
+import { Link } from '@tanstack/react-router'
+import { useMemo } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { GetBackupsResponse } from '../gen/nodekeep/v1/backup_pb'
-import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
-import type { GetSecuritySummaryResponse } from '../gen/nodekeep/v1/security_pb'
-import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
-import { ButtonLink } from '../ui/action'
-import { count, number, when } from '../ui/format'
+import { areaNames, areas } from '../areas'
+import { useOverview } from '../areas/use-overview'
+import type { ListHistoryResponse } from '../gen/nodekeep/v1/history_pb'
+import type { NodeOverview } from '../gen/nodekeep/v1/overview_pb'
+import { useActivity } from '../runs'
+import { ButtonLink, Slot, UndoButton } from '../ui/action'
+import { DayPicture } from '../ui/day-picture'
+import { count, when } from '../ui/format'
+import { Ledger } from '../ui/ledger'
+import { Literals } from '../ui/literals'
+import { Mark } from '../ui/mark'
 import { Load, Page, Section } from '../ui/parts'
-import { Mark, type MarkKind } from '../ui/mark'
-import { stateOf } from './container-state'
-import { FirstSteps } from './first-steps'
-import { hardware } from './health'
-import { HealthNotes } from './health-notes'
-import { HistoryTable } from './history-table'
-import { MovedNote } from './moved-note'
-import { NewerNote } from './release'
-import { RestartNote } from './restart-note'
-import { markOfRisk } from './risk-look'
-import { Usage } from './usage'
-import { newestOf, testedOf, useBackups } from './use-backups'
-import { useFirewall } from './use-firewall'
-import { useHealth } from './use-health'
-import { useNode } from './use-node'
-import { allContainers, useWorkloads } from './use-workloads'
-import { useSecuritySummary } from './vulnerabilities'
+import { useWide } from '../ui/use-wide'
+import { AreaLine } from './area-line'
+import { type Happening, happeningOf } from './happenings'
+import { useJobs } from './use-automation'
+import { useSamples } from './use-samples'
+
+const day = 86_400_000
+/** More than that is for the history. */
+const most = 60
+const listed = 6
+
+/** What has happened lately, without the runs of jobs that found nothing new. */
+function useHappenings(pageSize: number) {
+  // Not below 'history', where the second part is what somebody searches for. A sign-in is no run, and nobody tells of the use of a terminal.
+  const history = useCall(['latest-history', pageSize], (signal) => api.listHistory({ pageSize, onlyNews: true }, { signal }), { topics: [Topic.RUNS, Topic.PEOPLE], every: 60, keep: true })
+  const jobs = useJobs().data?.jobs
+  const happenings = useMemo(() => history.data?.entries.map((entry) => happeningOf(entry, jobs ?? [])).filter((happening) => happening !== undefined) ?? [], [history.data, jobs])
+  return { history, happenings }
+}
 
 export function OverviewPage() {
-  const node = useNode().data
+  const overview = useOverview()
+  const { running } = useActivity()
+  const wide = useWide()
+  // Only the picture needs more than the list shows.
+  const { history, happenings } = useHappenings(wide ? most : listed)
+  const { checkTime, node } = overview.data ?? {}
   return (
-    <Page title="Overview" text={node && `${window.location.hostname} on ${node.hostName}.`}>
-      <NewerNote />
-      <MovedNote />
-      <HealthNotes />
-      <FirstSteps />
-      <RestartNote />
-      <Strip />
-      <Usage limit={node?.memoryBytes} />
-      <Changes />
+    <Page title="Overview" text={node && `${window.location.hostname} on ${node.hostName}. ${checkTime ? `Checked ${when(checkTime)}.` : ''}`}>
+      {/* A phone has no space for a whole day. The page of the node has the load there too. */}
+      {wide && <LastDay node={node} happenings={happenings} />}
+      <div className="@container md:mt-4">
+        <div className="grid items-start gap-x-16 gap-y-10 @min-[1040px]:grid-cols-[minmax(0,1fr)_336px]">
+          <Section title="Now">
+            <Load from={overview}>
+              {(all) => (
+                <Ledger label="Now">
+                  {areaNames.map((name) => (
+                    <AreaLine key={name} area={areas[name]} all={all} running={running} />
+                  ))}
+                </Ledger>
+              )}
+            </Load>
+          </Section>
+          <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
+            <Load from={history}>{(known) => <Changes known={known} happenings={happenings.slice(0, listed)} />}</Load>
+          </Section>
+        </div>
+      </div>
     </Page>
   )
 }
 
-interface Fact {
-  value: string
-  text: string
-  mark?: MarkKind
-}
-
-function Strip() {
-  const workloads = useWorkloads().data
-  const security = useSecuritySummary().data
-  const firewall = useFirewall().data
-  const backups = useBackups().data
-  const health = useHealth().data
-  const state = health && hardware(health.problems)
+function LastDay({ node, happenings }: { node?: NodeOverview; happenings: Happening[] }) {
+  const samples = useSamples()
+  const now = samples.dataUpdatedAt
+  const points = useMemo(() => samples.data?.samples.flatMap(({ time, cpuPercent }) => (time ? [[timestampMs(time), cpuPercent] as const] : [])) ?? [], [samples.data])
+  const events = useMemo(() => happenings.filter(({ time }) => time > now - day), [happenings, now])
   return (
-    <div className="border-rule-2 grid grid-cols-2 gap-x-6 border-y md:grid-cols-3 xl:grid-cols-6">
-      <Tile title="Containers" link={{ to: '/apps' }} fact={workloads && containers(workloads)} />
-      <Tile title="Risk" link={{ to: '/security' }} fact={security && risk(security)} />
-      <Tile title="Patches" link={{ to: '/security/patches' }} fact={security && patches(security)} />
-      <Tile title="Firewall" link={{ to: '/network/firewall' }} fact={firewall && wall(firewall)} />
-      <Tile title="Last backup" link={{ to: '/backups' }} fact={backups && lastBackup(backups)} />
-      <Tile title="Hardware" link={state?.link ?? { to: '/nodes' }} fact={state} />
-    </div>
-  )
-}
-
-function Tile({ title, link, fact }: { title: string; link: LinkProps; fact?: Fact }) {
-  return (
-    <Link {...link} className="group flex flex-col gap-1 py-4">
-      <span className="type-small text-bone-3 group-hover:text-bone-1">{title}</span>
-      <span className="type-figure-small flex items-center gap-2">
-        {fact?.mark && <Mark kind={fact.mark} />}
-        {fact?.value ?? '…'}
-      </span>
-      <span className="type-small text-bone-3">{fact?.text}</span>
-    </Link>
-  )
-}
-
-function containers(workloads: ListWorkloadsResponse): Fact {
-  const all = allContainers(workloads)
-  const broken = [
-    ...[...workloads.platform, ...workloads.apps].filter(({ problem }) => problem).map(({ title }) => title),
-    ...workloads.unmanaged.filter((container) => stateOf(container).mark === 'wrong').map(({ name }) => name),
-  ]
-  const stopped = all.filter((container) => stateOf(container).mark === 'off').length
-  return {
-    value: `${all.length - stopped} of ${all.length}`,
-    text: broken[0] ? `${broken[0]}${broken.length > 1 ? ` and ${broken.length - 1} more do` : ' does'} not work` : stopped > 0 ? `${stopped} stopped` : 'All of them run',
-    mark: broken.length > 0 ? 'wrong' : undefined,
-  }
-}
-
-function risk({ totals, scanTime }: GetSecuritySummaryResponse): Fact {
-  if (!scanTime || !totals) return { value: 'Unknown', text: 'Nobody has looked yet' }
-  return {
-    value: `${totals.risk} of 100`,
-    text: `${count(totals.vulnerabilities, 'CVE')}, ${number(totals.fixable)} with a patch`,
-    mark: markOfRisk(totals.risk),
-  }
-}
-
-function patches({ nodePatches, containerPatches, scanTime }: GetSecuritySummaryResponse): Fact {
-  if (!scanTime) return { value: 'Unknown', text: 'Nobody has looked yet' }
-  const all = nodePatches + containerPatches
-  return { value: String(all), text: all === 0 ? 'Everything is up to date' : `${nodePatches} for the node, ${containerPatches} for containers` }
-}
-
-function wall({ on, refused }: GetFirewallResponse): Fact {
-  if (!on) return { value: 'Off', text: 'Every open port can be reached', mark: 'look' }
-  return { value: 'On', text: refused.length === 0 ? 'Nobody was refused today' : `${count(refused.length, 'visitor')} refused today` }
-}
-
-function lastBackup(backups: GetBackupsResponse): Fact {
-  if (!backups.target) return { value: 'None', text: 'Choose where backups go', mark: 'look' }
-  const newest = newestOf(backups.items)
-  const value = newest?.createTime ? when(newest.createTime) : 'None'
-  const failed = backups.items.find((item) => item.problem)
-  // The test of one item says nothing about the others.
-  const broken = backups.items.find((item) => testedOf([item])?.testProblem)
-  if (backups.problem) return { value, text: 'They cannot be read', mark: 'wrong' }
-  if (failed) return { value, text: `The one of ${failed.title} has failed`, mark: 'wrong' }
-  if (backups.second?.problem) return { value, text: 'The copies are not up to date', mark: 'wrong' }
-  if (broken) return { value, text: `The one of ${broken.title} cannot be restored`, mark: 'wrong' }
-  const overdue = backups.items.find((item) => item.overdue)
-  if (overdue) return { value, text: `The one of ${overdue.title} is too old`, mark: 'look' }
-  if (!newest?.createTime) return { value: 'None', text: 'The first one is tonight', mark: 'look' }
-  return { value, text: testedOf(backups.items) ? 'A restore was tested' : 'Not tested yet' }
-}
-
-function Changes() {
-  // Not below 'history', where the second part is what somebody searches for.
-  const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
-  return (
-    <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
-      <Load from={history}>{({ entries }) => <HistoryTable label="What changed" dated rows={entries} empty="Nothing has happened yet." />}</Load>
+    <Section title="The last 24 hours">
+      <Load from={samples} waiting={<div className="plate h-[338px]" />}>
+        {() => <DayPicture title={`Load of ${node?.hostName ?? 'the node'}`} unit={node ? `of ${count(node.cpuCount, 'core')}` : ''} points={points} events={events} now={now} />}
+      </Load>
     </Section>
+  )
+}
+
+/** An address or the name of a value, which somebody may copy. */
+const literal = /(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b)/g
+
+const WithLiterals = ({ text }: { text: string }) => <Literals small>{text.replace(literal, '`$1`')}</Literals>
+
+function Changes({ known, happenings }: { known: ListHistoryResponse; happenings: Happening[] }) {
+  if (known.entries.length === 0) return <p className="type-sentence text-bone-2">Nothing has happened yet.</p>
+  return (
+    <ul aria-label="What changed" data-rows>
+      {happenings.map(({ key, time, clock, mark, title, by, link, undo }) => (
+        <li key={key} className="border-rule-1 flex gap-x-0 border-b py-[11px] last:border-none">
+          <time dateTime={new Date(time).toISOString()} title={when(timestampFromMs(time))} className="type-mono-small text-bone-3 w-[54px] flex-none leading-5">
+            {clock}
+          </time>
+          <div className="min-w-0 flex-1">
+            <p className="flex items-baseline gap-2">
+              {mark && <Mark kind={mark} />}
+              <Link {...link} className="min-w-0 truncate hover:underline hover:underline-offset-[3px]" title={title}>
+                <WithLiterals text={title} />
+              </Link>
+            </p>
+            <Slot className="type-small text-bone-3 mt-px flex min-h-4 items-center [&_[data-receipt]]:min-h-4 [&_button]:relative [&_button]:min-h-4 [&_button]:text-[12px] [&_button]:leading-4 [&_button]:font-normal [&_button]:before:absolute [&_button]:before:-inset-x-2 [&_button]:before:-inset-y-3">
+              <span className="min-w-0 truncate" title={by}>
+                <WithLiterals text={by} />
+              </span>
+              {undo && (
+                <>
+                  <span aria-hidden="true" className="mx-1">
+                    ·
+                  </span>
+                  <UndoButton run={undo} kind="link" />
+                </>
+              )}
+            </Slot>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

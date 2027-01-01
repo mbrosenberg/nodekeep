@@ -40,6 +40,29 @@ func TestRiskAfterPatches(t *testing.T) {
 	}
 }
 
+func TestWorstNeedsLook(t *testing.T) {
+	const older, same, major = "example.test/photos:2.4.0", "example.test/photos:2.5.0", "example.test/photos:3.0.0"
+	library := scan.Finding{ID: "CVE-2099-0001", Package: "library", Score: 9, Library: true}
+	packaged := scan.Finding{ID: "CVE-2099-0002", Package: "zlib", Score: 6, Fixed: "2"}
+	for name, test := range map[string]struct {
+		newer newerImage
+		want  bool
+	}{
+		"only something smaller has a patch":               {newerImage{}, false},
+		"a harmless patch closes it":                       {newerImage{Image: same, Findings: []scan.Finding{}}, false},
+		"only a new first number closes it":                {newerImage{Image: major, Findings: []scan.Finding{}}, true},
+		"only a version in doubt closes it":                {newerImage{Image: same, Findings: []scan.Finding{}, Doubt: "Another signer."}, true},
+		"a new first number closes only something smaller": {newerImage{Image: major, Findings: []scan.Finding{library}}, false},
+	} {
+		photos := &target{id: older, image: older, report: scan.Report{Tool: "apk", Findings: []scan.Finding{library, packaged}}}
+		view := &securityView{targets: []*target{photos}, patches: imagePatches(photos, test.newer)}
+		view.compare()
+		if got := view.worstNeedsLook(view.totals().GetRisk()); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+}
+
 // TestNewestIsNotInDoubt checks that nothing in doubt comes along with an update, and that a new
 // first number does not come instead of it.
 func TestNewestIsNotInDoubt(t *testing.T) {

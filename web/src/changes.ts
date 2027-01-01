@@ -113,8 +113,11 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   setMessages: quick,
 }
 
-/** Takes the name of a change as the contract has it too, such as "save_job" in a run. */
-export const factsOf = (change = ''): Facts => facts[change.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) as keyof typeof facts] ?? {}
+/** The name of a change in the interface. A run has it as the contract writes it, such as "save_job". */
+export const caseOf = (change: string) => change.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()) as NonNullable<Change['case']>
+
+/** Takes the name of a change as the contract has it too. */
+export const factsOf = (change = ''): Facts => facts[caseOf(change)] ?? {}
 
 /** A terminal has a page that shows it, which goes on for as long as somebody uses it. */
 export const showsItself = (change: Change['case']) => change === 'openTerminal'

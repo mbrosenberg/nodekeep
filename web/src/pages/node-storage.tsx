@@ -9,7 +9,6 @@ import { Table } from '../ui/table'
 import type { MarkKind } from '../ui/mark'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
-import { CleanUpNode } from './health-notes'
 import { useAppSizes } from './use-app-sizes'
 import { useKept } from './use-kept'
 import { UseDisk } from './use-disk'
@@ -208,7 +207,7 @@ const Size = ({ of, what }: { of: bigint; what?: string }) =>
 function CleanUp({ removable }: { removable: StorageUse[] }) {
   const total = sum(removable.map((use) => Number(use.sizeBytes)))
   return (
-    <Section title="Not needed any more" note={total > 0 && bytes(total)} actions={removable.length > 0 && <CleanUpNode />}>
+    <Section title="Not needed any more" note={total > 0 && bytes(total)} actions={removable.length > 0 && <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />}>
       {removable.length > 0 ? (
         <Rows>
           {removable.map((use) => (

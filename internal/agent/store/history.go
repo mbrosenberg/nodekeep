@@ -52,6 +52,8 @@ type HistoryQuery struct {
 	Kind  string
 	Actor string
 	Since time.Time
+	// OnlyNews leaves out what the schedule has started, and has found nothing new.
+	OnlyNews bool
 }
 
 // HistoryEvent is an event with its kind.
@@ -82,7 +84,8 @@ func (s *Store) History(ctx context.Context, wanted HistoryQuery) ([]HistoryEven
 			AND (?6 = '' OR kind_of_event = ?6) AND (?7 = '' OR events.actor = ?7) AND occurred_at >= ?8
 			-- Nothing before the first one of that time has to be looked at.
 			AND events.sequence >= CASE ?8 WHEN 0 THEN 0 ELSE (SELECT MIN(sequence) FROM audit_events WHERE occurred_at >= ?8) END
-		ORDER BY events.sequence DESC LIMIT ?3`, wanted.Before, wanted.Search, wanted.Limit, thing.Kind, thing.Name, wanted.Kind, wanted.Actor, since)
+			AND NOT (?9 AND COALESCE(runs.nothing_new AND events.actor = '`+Scheduler+`', FALSE))
+		ORDER BY events.sequence DESC LIMIT ?3`, wanted.Before, wanted.Search, wanted.Limit, thing.Kind, thing.Name, wanted.Kind, wanted.Actor, since, wanted.OnlyNews)
 }
 
 // Outcomes of what a mark stands for.

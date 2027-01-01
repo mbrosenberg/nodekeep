@@ -215,6 +215,13 @@ func TestTunnelAlerts(t *testing.T) {
 	if got := times(photos); got.GetTunnelTime() != nil || got.GetContainerTime() == nil {
 		t.Errorf("address = %v", got)
 	}
+	overview, err := b.api.GetOverview(t.Context(), connect.NewRequest(&nodekeepv1.GetOverviewRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := slices.Sorted(slices.Values(overview.Msg.GetNetwork().GetRefusingAddresses())); !slices.Equal(got, []string{id, photos}) {
+		t.Errorf("addresses that refuse somebody = %v", got)
+	}
 	const ending = " A VPN that runs in a container looks like a tunnel too."
 	s.reads(b, fake.Message{Title: "A tunnel leads to " + id, Text: "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or turn on “Open Nodekeep from the internet”." + ending, Link: s.page("/network/domain")})
 	s.hears(b)

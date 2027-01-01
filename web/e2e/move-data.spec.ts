@@ -44,11 +44,11 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
 })
 
 test('saves the data of a disk that is about to fail', async ({ page }) => {
-  await page.route('**/GetHealth', (route) =>
-    route.fulfill({
-      json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Films and Photos keep data on it. Move the data to another disk, and replace this one.', subjects: ['media'] }] },
-    }),
-  )
+  await page.route('**/GetOverview', async (route) => {
+    const response = await route.fetch()
+    const problems = [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Films and Photos keep data on it. Move the data to another disk, and replace this one.', subjects: ['media'] }]
+    await route.fulfill({ response, json: { ...(await response.json()), storage: { fileSystems: 2, path: '/', usedBytes: '40', totalBytes: '100', problems } } })
+  })
   let backups = false
   let photosFail = ''
   const gigabytes = (number: number) => String(number * 2 ** 30)
@@ -75,7 +75,7 @@ test('saves the data of a disk that is about to fail', async ({ page }) => {
     route.fulfill({ json: { sizes: { '/srv/media/films': gigabytes(571), '/srv/media/photos': gigabytes(274), '/srv/media/db': gigabytes(3), '/srv/wiki': gigabytes(1) } } }),
   )
   await signIn(page)
-  await page.getByRole('link', { name: 'Move data: The disk “Media” is about to fail' }).click()
+  await page.getByRole('link', { name: 'Move data away from media' }).click()
   const what = page.getByRole('region', { name: 'What', exact: true })
   await expect(what.getByRole('checkbox', { name: /^Films 571 GB of files/ })).toBeChecked()
   await expect(what.getByRole('checkbox', { name: /^Photos 274 GB of files, 3.0 GB of database/ })).toBeChecked()

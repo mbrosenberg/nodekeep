@@ -73,8 +73,10 @@ test('gets the certificates over the DNS provider', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'From the internet' })).toContainText('203.0.113.7')
 })
 
-test('says on one page only that the address of the node has changed', async ({ page }) => {
+test('says at the node only that the address of the node has changed', async ({ page }) => {
   await signIn(page)
+  await expect(page.getByRole('list', { name: 'Now' })).toContainText(/has the address .+ now\. All names still lead to/)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Nodes' }).click()
   const note = page.getByText(/^The node has the address/)
   await expect(note).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fix the address of the node' })).toBeVisible()

@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react'
 import { messageOf } from '../api'
-import { type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
+import { RunStatus } from '../gen/nodekeep/v1/change_pb'
 import { type HistoryEntry, HistoryKind } from '../gen/nodekeep/v1/history_pb'
 import { scheduler, stepText } from '../runs'
-import { Actions, Button, ButtonLink, LinkButton, UndoButton } from '../ui/action'
+import { Actions, ButtonLink, LinkButton, RetryButton, UndoButton } from '../ui/action'
 import { clock, nameOf, when } from '../ui/format'
 import { RunLink } from '../ui/live'
 import { Note, Status, Waiting } from '../ui/parts'
-import { useRetry } from '../ui/propose'
 import { runStatuses } from '../ui/run-status'
 import { type Column, type Rows, Table } from '../ui/table'
 import { useWatchedRun } from '../watch-run'
@@ -51,17 +50,12 @@ function Result({ entry: { run, denied, kind } }: { entry: HistoryEntry }) {
   return <Status mark={mark}>{kind === HistoryKind.TERMINAL && run.status === RunStatus.SUCCEEDED ? 'recorded' : text}</Status>
 }
 
-function RetryButton({ run }: { run: Run }) {
-  const retry = useRetry()
-  return <Button word="Try again" label={`Try again: ${run.title}`} disabled={retry.isPending} onClick={() => retry.mutate(run.id)} />
-}
-
 function EntryActions({ entry }: { entry: HistoryEntry }) {
   const { run, kind } = entry
   if (!run || isRunning(entry)) return null
   return (
     <Actions>
-      {run.canRetry && <RetryButton run={run} />}
+      {run.canRetry && <RetryButton run={run.id} subject={run.title} />}
       {run.canUndo && <UndoButton run={run} kind="plain" />}
       {kind === HistoryKind.TERMINAL && run.status === RunStatus.SUCCEEDED && <ButtonLink word="Show" label={`Show the recording of ${run.title}`} to="/nodes/terminal/$id" params={{ id: run.id }} />}
     </Actions>

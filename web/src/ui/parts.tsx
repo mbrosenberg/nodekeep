@@ -3,6 +3,7 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { Fragment, type ReactNode, type RefCallback, use, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { messageOf } from '../api'
+import type { Tab } from '../areas/area'
 import { useSession } from '../pages/use-session'
 import { Above } from './above'
 import { type About, useRunAbout } from '../runs'
@@ -11,11 +12,12 @@ import { LiveLine } from './live'
 import { LiveContext } from './live-context'
 import { number } from './format'
 import { Icon } from './icons'
-import { Mark, type MarkKind } from './mark'
+import { Mark, type MarkKind, type Warning, WarningMark } from './mark'
 import { More } from './more'
 import { PhoneLine } from './phone-line'
 import { RowContext } from './row-context'
-import { entries, type EntryName, type Tab, tabsOf } from './sections'
+import { entries, type EntryName, tabsOf } from './sections'
+import { useMarks } from './use-marks'
 
 /** A page or a folder that another one is in. */
 export interface Step {
@@ -107,10 +109,11 @@ interface EntryPageProps extends Omit<PageProps, 'title' | 'tab' | 'path' | 'nam
 
 /** A page of an entry of the menu that has several parts. */
 export function EntryPage({ entry, title = entries[entry].title, counts, search, children, ...page }: EntryPageProps) {
+  const markOf = useMarks()
   const tabs = tabsOf(entry).map((tab) => (search ? { ...tab, link: { ...tab.link, search } as LinkProps } : tab))
   return (
     <Page title={title} {...page}>
-      <Tabs label={entries[entry].title} tabs={tabs} current={page.tab} counts={counts} />
+      <Tabs label={entries[entry].title} tabs={tabs} current={page.tab} counts={counts} markOf={(tab) => markOf(entry, tab)} />
       {children}
     </Page>
   )
@@ -118,12 +121,13 @@ export function EntryPage({ entry, title = entries[entry].title, counts, search,
 
 /**
  * The parts of a page that has several. current is the title of the open one, if that has more
- * addresses than its own. counts says how much there is in one, by its title.
+ * addresses than its own. counts says how much there is in one, by its title, and markOf whether
+ * something in it is not as it should be.
  */
-export function Tabs({ label, tabs, current, counts = {} }: { label: string; tabs: Tab[]; current?: string; counts?: Record<string, number | undefined> }) {
+export function Tabs({ label, tabs, current, counts = {}, markOf }: { label: string; tabs: readonly Tab[]; current?: string; counts?: Record<string, number | undefined>; markOf?: (title: string) => Warning | undefined }) {
   const list = useRef<HTMLElement>(null)
-  // Shows the part that is open, where a phone has no space for all of them. A count that comes later needs space too.
-  const known = tabs.map(({ title }) => counts[title] ?? '').join()
+  // Shows the part that is open, where a phone has no space for all of them. A count or a sign that comes later needs space too.
+  const known = tabs.map(({ title }) => `${counts[title] ?? ''}${markOf?.(title) ?? ''}`).join()
   useLayoutEffect(() => {
     const open = list.current?.querySelector<HTMLElement>('[aria-current]')
     if (list.current && open) list.current.scrollLeft = open.offsetLeft - (list.current.clientWidth - open.offsetWidth) / 2
@@ -145,6 +149,7 @@ export function Tabs({ label, tabs, current, counts = {} }: { label: string; tab
         >
           {tab.title}
           {counts[tab.title] ? <span className="type-small text-bone-3 ml-1 font-normal"> {number(counts[tab.title] ?? 0)}</span> : null}
+          <WarningMark of={markOf?.(tab.title)} className="ml-1.5 inline-block" />
         </Link>
       ))}
     </nav>

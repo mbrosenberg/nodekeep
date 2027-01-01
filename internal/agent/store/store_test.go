@@ -363,6 +363,7 @@ func TestHistoryByKind(t *testing.T) {
 		"photos":                       {Actor: "sam"},
 		"Forgotten, Used the terminal": {Since: start.Add(9 * time.Minute)},
 		"Quiet, Failed":                {Actor: Scheduler, Kind: HistoryJob},
+		"Asked, Failed":                {Kind: HistoryJob, OnlyNews: true},
 	} {
 		query.Limit = 20
 		events, err := store.History(ctx, query)

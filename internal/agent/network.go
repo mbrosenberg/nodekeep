@@ -56,6 +56,16 @@ func settingsToProto(settings platform.Settings) *nodekeepv1.Settings {
 	}
 }
 
+// addressNow returns the address at home that the node has now, which the router may have changed. Without a
+// network, there is none.
+func addressNow(settings platform.Settings) string {
+	if platform.HasAddress(settings.Address) {
+		return settings.Address
+	}
+	address, _ := platform.HomeAddress()
+	return address
+}
+
 func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.GetNetworkRequest]) (*connect.Response[nodekeepv1.GetNetworkResponse], error) {
 	settings, err := s.Platform.Settings(ctx)
 	if err != nil {
@@ -74,10 +84,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	response := &nodekeepv1.GetNetworkResponse{Settings: settingsToProto(settings), Authority: s.Platform.Authority()}
-	response.Address = settings.Address
-	if !platform.HasAddress(settings.Address) {
-		response.Address, _ = platform.HomeAddress() // Without a network, there is none.
-	}
+	response.Address = addressNow(settings)
 	if network := homenet.Around(response.Address, homenet.Local(nil)); network.IsValid() {
 		response.HomeNetwork, response.HomeDevices = network.String(), int32(homenet.Neighbours(s.Firewall.Root, network)) //nolint:gosec // The kernel knows a few thousand at most.
 	}

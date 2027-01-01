@@ -188,7 +188,7 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page_token"))
 		}
 	}
-	wanted := store.HistoryQuery{Before: before, Limit: size + 1, Search: req.Msg.GetQuery(), Kind: historyKinds[req.Msg.GetKind()], Actor: req.Msg.GetActor()}
+	wanted := store.HistoryQuery{Before: before, Limit: size + 1, Search: req.Msg.GetQuery(), Kind: historyKinds[req.Msg.GetKind()], Actor: req.Msg.GetActor(), OnlyNews: req.Msg.GetOnlyNews()}
 	if subject := req.Msg.GetSubject(); subject != nil {
 		thing := change.Subject(subject.GetKind(), subject.GetName())
 		wanted.About = &thing
