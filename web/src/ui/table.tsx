@@ -194,10 +194,10 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
           data-row
           data-open={isOpen || undefined}
           onClick={canOpen ? press : undefined}
-          className={`group/row has-data-receipt:animate-changed relative scroll-mt-24 transition-colors duration-80 ${ground} ${canOpen ? 'cursor-pointer' : ''} ${detail ? '@max-[640px]:pl-5' : ''} ${isOpen && (index > 0 || part.title === '') ? '[&>*]:border-rule-2 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-2 @max-[640px]:border-t' : hasLine ? '[&>*]:border-rule-1 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-1 @max-[640px]:border-t' : ''} @max-[640px]:flex @max-[640px]:flex-wrap @max-[640px]:items-baseline @max-[640px]:gap-x-4 @max-[640px]:py-4 @max-[640px]:before:order-3 @max-[640px]:before:basis-full @max-[640px]:before:content-['']`}
+          className={`group/row has-data-receipt:animate-changed relative scroll-mt-24 transition-colors duration-80 ${ground} ${canOpen ? 'cursor-pointer' : ''} ${detail ? (choice ? '@max-[640px]:pl-13' : '@max-[640px]:pl-5') : choice ? '@max-[640px]:pl-9' : ''} ${isOpen && (index > 0 || part.title === '') ? '[&>*]:border-rule-2 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-2 @max-[640px]:border-t' : hasLine ? '[&>*]:border-rule-1 [&>*]:border-t @max-[640px]:[&>*]:border-t-0 @max-[640px]:border-rule-1 @max-[640px]:border-t' : ''} @max-[640px]:flex @max-[640px]:flex-wrap @max-[640px]:items-baseline @max-[640px]:gap-x-4 @max-[640px]:py-4 @max-[640px]:before:order-3 @max-[640px]:before:basis-full @max-[640px]:before:content-['']`}
         >
           {choice && (
-            <td className={`w-7 align-top ${compact ? '@min-[640px]:pt-2.5' : '@min-[640px]:pt-[15px]'} @max-[640px]:self-start @max-[640px]:pt-0.5`}>
+            <td className={`w-7 align-top ${compact ? '@min-[640px]:pt-2.5' : '@min-[640px]:pt-[15px]'} @max-[640px]:absolute @max-[640px]:top-4 ${detail ? '@max-[640px]:left-5' : '@max-[640px]:left-0'}`}>
               {(choice.can?.(row) ?? true) && <CheckBox choice label={`Choose ${choice.label(row)}`} checked={isChosen(key)} onChange={(on) => choice.onChoose(on ? [...choice.chosen, key] : choice.chosen.filter((other) => other !== key))} />}
             </td>
           )}

@@ -207,7 +207,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
       }
     >
       <DropZone onDrop={free ? add : undefined}>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 [&_nav]:mb-0">
           <Way steps={steps} />
           {used && <p className="text-bone-3 md:ml-auto">{used}</p>}
         </div>
@@ -377,8 +377,8 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
             </span>
           ),
         },
-        { title: 'Size', rank: 3, stack: 'fact', cell: (file) => <span className="whitespace-nowrap">{sizeText(file)}</span> },
-        { title: 'Changed', rank: 3, stack: 'fact', cell: (file) => <span className="whitespace-nowrap">{changedText(file)}</span> },
+        { title: 'Size', rank: 3, stack: 'fact', cell: (file) => sizeText(file) && <span className="whitespace-nowrap">{sizeText(file)}</span> },
+        { title: 'Changed', rank: 3, stack: 'fact', cell: (file) => changedText(file) && <span className="whitespace-nowrap">{changedText(file)}</span> },
         {
           title: '',
           cell: (file) =>
