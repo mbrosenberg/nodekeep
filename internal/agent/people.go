@@ -544,6 +544,7 @@ func (s *service) planRemovePasskey(ctx context.Context, _ store.User, c *nodeke
 	if err != nil {
 		return nil, err
 	}
+	plan.Final = true // Only the device itself can make it again.
 	plan.Differences = differences([3]string{"Passkeys of " + person.Name, text.Count(len(passkeys), "passkey", "passkeys"), text.Count(len(passkeys)-1, "passkey", "passkeys")})
 	if len(passkeys) == 1 {
 		plan.Warnings = []string{person.Name + " cannot sign in without a new link."}

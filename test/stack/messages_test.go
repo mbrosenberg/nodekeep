@@ -413,7 +413,7 @@ func TestRelease(t *testing.T) {
 	for _, version := range []string{"1.0.0", "0.9.0", "latest", "../1.1.0"} {
 		b.refused(update(version))
 	}
-	if plan := b.plan(update("1.1.0")); len(plan.GetSteps()) != 3 {
+	if plan := b.plan(update("1.1.0")); plan.GetFinal() || len(plan.GetSteps()) != 3 {
 		t.Errorf("plan = %v", plan)
 	}
 }

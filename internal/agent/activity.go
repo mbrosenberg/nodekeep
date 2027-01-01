@@ -172,7 +172,7 @@ func (s *service) liveRun(ctx context.Context, run store.Run, running *change.Ru
 	if running == nil {
 		return view
 	}
-	view.Terminal, view.CanCancel = s.terminals.has(run.ID), running.CanCancel()
+	view.Terminal, view.CanCancel, view.TakesBack = s.terminals.has(run.ID), running.CanCancel(), running.TakesBack()
 	if trial := running.Question(); trial != nil {
 		view.Trial = &nodekeepv1.Trial{Question: trial.Text, EndTime: timestamppb.New(trial.Until)}
 	}

@@ -152,6 +152,9 @@ func TestMoveData(t *testing.T) {
 			t.Errorf("warnings = %q, want %q", warnings, part)
 		}
 	}
+	if plan.GetFinal() {
+		t.Error("nobody can take it back")
+	}
 	run := b.must(moveData("films", "photos"))
 	b.isMoved()
 	if !run.GetCanUndo() {
@@ -430,7 +433,7 @@ func TestDiskIsGone(t *testing.T) {
 	s.unplug(b)
 	b.standsStill()
 	plan := b.plan(undo(run))
-	if !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "The disk films is missing. What Photos has stored since") {
+	if !plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "The disk films is missing. What Photos has stored since") {
 		t.Errorf("plan = %v", plan)
 	}
 	if again, lines := b.apply(undo(run)); again.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
@@ -455,7 +458,7 @@ func TestDiskIsGone(t *testing.T) {
 	}
 	for _, old := range alone {
 		change := removeOld(old)
-		if plan := b.plan(change); !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "Nothing else has what Photos has stored last there.") {
+		if plan := b.plan(change); plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "Nothing else has what Photos has stored last there.") {
 			t.Errorf("plan = %v", plan)
 		}
 		b.must(change)
@@ -647,7 +650,7 @@ func TestDiskGoesWhileItMoves(t *testing.T) {
 		t.Errorf("refused = %q", got)
 	}
 	start := &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}}
-	if plan := b.plan(start); plan.GetTitle() != "Start Photos with the data in the old place" {
+	if plan := b.plan(start); !plan.GetFinal() || plan.GetTitle() != "Start Photos with the data in the old place" {
 		t.Errorf("plan = %v", plan)
 	}
 	b.must(start)

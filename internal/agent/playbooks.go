@@ -530,6 +530,7 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	if checkOnly {
 		step.Title = "Find out what it would change"
 	} else {
+		plan.Stays = true // Only what Nodekeep has done for it goes back, and not what its own tasks have.
 		step.UndoTimeout = playbook.Timeout
 		step.Undo = func(ctx context.Context, run *change.Run) error { return run.TakeBackChildren(ctx) }
 	}

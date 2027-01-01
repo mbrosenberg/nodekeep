@@ -172,6 +172,7 @@ func (s *service) planRemoveFiles(ctx context.Context, user store.User, c *nodek
 		return nil, err
 	}
 	if !ok {
+		plan.Final = true
 		plan.Warnings = []string{"Nodekeep cannot keep them, because they are on a file system of their own.", amountOf(ctx, p, paths)}
 		plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, run *change.Run) error {
 			return each(ctx, run, func(p *place, name string) error { return p.Remove(ctx, path.Join(folder, name)) })

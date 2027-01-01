@@ -545,6 +545,7 @@ func (s *service) planUseDisk(ctx context.Context, user store.User, c *nodekeepv
 			return nil, fault.New("Choose ext4, btrfs, or xfs.")
 		}
 		used = usedDisk{FileSystem: kind, Title: disk.Title, Model: disk.Model, Size: disk.Size}
+		plan.Final = true
 		plan.Title = "Erase the " + text.Uncapitalize(disk.Title) + ", and use it as " + name
 		plan.Differences = differences([3]string{"Content", contentOf(disk.Parts), "Empty, " + kind}, [3]string{"Folder", "", system.DiskFolder(name)})
 		plan.Warnings = []string{"This is the " + describeDisk(disk) + ".", "On it now: " + contentOf(disk.Parts) + ". Everything on it is gone then, and nobody can bring it back."}

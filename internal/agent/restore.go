@@ -291,6 +291,7 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 		if err != nil {
 			return nil, err
 		}
+		plan.Final = len(unnamed) > 0
 		for _, container := range unnamed {
 			plan.Warnings = append([]string{container + " keeps data in a volume without a name, which is in no backup. It starts with an empty one, also after an undo."}, plan.Warnings...)
 		}

@@ -2389,7 +2389,10 @@ type Plan struct {
 	// What will be different afterwards.
 	Differences []*Difference `protobuf:"bytes,4,rep,name=differences,proto3" json:"differences,omitempty"`
 	// What the user should know.
-	Warnings      []string `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Warnings []string `protobuf:"bytes,5,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// Whether nothing can take the change back. A playbook cannot apply such a plan, because it may run
+	// while nobody is there.
+	Final         bool `protobuf:"varint,13,opt,name=final,proto3" json:"final,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2457,6 +2460,13 @@ func (x *Plan) GetWarnings() []string {
 		return x.Warnings
 	}
 	return nil
+}
+
+func (x *Plan) GetFinal() bool {
+	if x != nil {
+		return x.Final
+	}
+	return false
 }
 
 // Difference compares one thing before and after a change.
@@ -2867,7 +2877,10 @@ type Run struct {
 	Differences []*Difference `protobuf:"bytes,21,rep,name=differences,proto3" json:"differences,omitempty"`
 	// Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
 	// if nothing is kept, or not any more.
-	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
+	KeptUntil *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
+	// Whether Nodekeep takes back what the run has done if a step fails. Only StreamRun and WatchEvents
+	// set it, until the run has ended.
+	TakesBack     bool `protobuf:"varint,23,opt,name=takes_back,json=takesBack,proto3" json:"takes_back,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3054,6 +3067,13 @@ func (x *Run) GetKeptUntil() *timestamppb.Timestamp {
 		return x.KeptUntil
 	}
 	return nil
+}
+
+func (x *Run) GetTakesBack() bool {
+	if x != nil {
+		return x.TakesBack
+	}
+	return false
 }
 
 // RunSubject is one thing that a run is about, so that its page finds the run.
@@ -3883,13 +3903,14 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\fretry_run_id\x18\x02 \x01(\tR\n" +
 	"retryRunId\";\n" +
 	"\x12PlanChangeResponse\x12%\n" +
-	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\x9f\x01\n" +
+	"\x04plan\x18\x01 \x01(\v2\x11.nodekeep.v1.PlanR\x04plan\"\xb5\x01\n" +
 	"\x04Plan\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
 	"\x05steps\x18\x03 \x03(\tR\x05steps\x129\n" +
 	"\vdifferences\x18\x04 \x03(\v2\x17.nodekeep.v1.DifferenceR\vdifferences\x12\x1a\n" +
-	"\bwarnings\x18\x05 \x03(\tR\bwarningsJ\x04\b\x06\x10\x0e\"P\n" +
+	"\bwarnings\x18\x05 \x03(\tR\bwarnings\x12\x14\n" +
+	"\x05final\x18\r \x01(\bR\x05finalJ\x04\b\x06\x10\r\"P\n" +
 	"\n" +
 	"Difference\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x16\n" +
@@ -3907,7 +3928,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\x11CancelRunResponse\"'\n" +
 	"\x0eKeepRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x11\n" +
-	"\x0fKeepRunResponse\"\xa3\x06\n" +
+	"\x0fKeepRunResponse\"\xc2\x06\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -3935,7 +3956,9 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"can_cancel\x18\x14 \x01(\bR\tcanCancel\x129\n" +
 	"\vdifferences\x18\x15 \x03(\v2\x17.nodekeep.v1.DifferenceR\vdifferences\x129\n" +
 	"\n" +
-	"kept_until\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\"N\n" +
+	"kept_until\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\x12\x1d\n" +
+	"\n" +
+	"takes_back\x18\x17 \x01(\bR\ttakesBack\"N\n" +
 	"\n" +
 	"RunSubject\x12,\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x18.nodekeep.v1.SubjectKindR\x04kind\x12\x12\n" +

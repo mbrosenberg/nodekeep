@@ -132,7 +132,7 @@ func TestUpgradeDatabase(t *testing.T) {
 
 	s.Engine.Insert(oldData)
 	plan := b.plan(upgradeDatabase(photosDatabase))
-	if !strings.Contains(strings.Join(plan.GetWarnings(), " "), "There are no backups.") {
+	if plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), " "), "There are no backups.") {
 		t.Errorf("plan = %v", plan)
 	}
 	run, lines := b.follow(b.begin(plan))
@@ -162,7 +162,7 @@ func TestUpgradeDatabase(t *testing.T) {
 	// The way back is without what the app has saved since then. That stays for a while.
 	s.Engine.Insert(newData)
 	back := b.plan(undo(run))
-	if !strings.Contains(strings.Join(back.GetWarnings(), " "), "What Photos has saved since then is not in it.") {
+	if back.GetFinal() || !strings.Contains(strings.Join(back.GetWarnings(), " "), "What Photos has saved since then is not in it.") {
 		t.Errorf("undo = %v", back)
 	}
 	b.undo(run)

@@ -145,7 +145,7 @@ func TestEraseDisk(t *testing.T) {
 	plan := b.plan(change)
 	if want := []string{
 		"This is the SD card, 30 GB, with the serial number 0x1f2e3d4c.", "On it now: nothing that Nodekeep knows. Everything on it is gone then, and nobody can bring it back.",
-	}; !slices.Equal(plan.GetWarnings(), want) {
+	}; !plan.GetFinal() || !slices.Equal(plan.GetWarnings(), want) {
 		t.Errorf("plan = %v", plan)
 	}
 	if got := b.plan(eraseDisk("media", b.model("Example Films").GetId(), "ext4")).GetWarnings(); got[0] != "This is the USB disk Example Films, 2.0 TB, with the serial number EX-2000-01." || !strings.Contains(got[1], "ext4 “films” with 340 GB of files.") {

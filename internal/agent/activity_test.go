@@ -5,14 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"connectrpc.com/connect"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
 )
 
 // TestSubjectsOf checks that the page of a thing finds the runs about it.
@@ -209,5 +213,63 @@ func TestActivityOfAnOpenPage(t *testing.T) {
 	page.known["lost"] = &nodekeepv1.Run{Id: "lost", Status: nodekeepv1.RunStatus_RUN_STATUS_RUNNING}
 	if runs, err := page.next(t.Context()); !errors.Is(err, errBehind) {
 		t.Errorf("next() = %v, %v", runs, err)
+	}
+}
+
+// TestStreamEndsOnceNothingIsHeld checks that a page which follows a run hears of its end only once
+// the run keeps nobody from the same thing any more, so that a change that waits for it can begin.
+func TestStreamEndsOnceNothingIsHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodekeep.db")
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	engine, err := change.NewEngine(t.Context(), db, &events.Bus{}, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close(context.Background())
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	// It takes a while to record the end of the run.
+	for _, statement := range []string{
+		"CREATE VIEW slow AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000000) SELECT i FROM n",
+		"CREATE TRIGGER slow_end BEFORE INSERT ON audit_events WHEN NEW.action = '" + store.ActionRunEnd + "' BEGIN SELECT count(*) FROM slow; END",
+	} {
+		if _, err := raw.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine.Handle("restart", func(context.Context, store.User, *nodekeepv1.Change) (*change.Plan, error) {
+		return &change.Plan{Title: "Restart", ReadOnly: true, Steps: []change.Step{{Title: "Do", Do: func(context.Context, *change.Run) error { return nil }}}}, nil
+	})
+	_, handler := nodekeepv1connect.NewNodekeepServiceHandler(&service{Options: Options{Store: db, Changes: engine}})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	run, err := engine.Perform(t.Context(), "alex", &nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := nodekeepv1connect.NewNodekeepServiceClient(server.Client(), server.URL).StreamRun(t.Context(), connect.NewRequest(&nodekeepv1.StreamRunRequest{RunId: run.ID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := false
+	for stream.Receive() {
+		if stream.Msg().GetRun().GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_RUNNING {
+			continue
+		}
+		ended = true
+		if engine.Running(run.ID) != nil {
+			t.Error("the page hears of the end while the run still holds something")
+		}
+	}
+	if err := stream.Err(); err != nil || !ended {
+		t.Errorf("StreamRun() ends with %v, and the run has ended: %t", err, ended)
 	}
 }

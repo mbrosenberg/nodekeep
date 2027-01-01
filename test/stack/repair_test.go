@@ -316,7 +316,7 @@ func TestStartWithoutRepair(t *testing.T) {
 		t.Errorf("run = %v", run)
 	}
 	plan, run := b.between(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
-	if len(plan.GetWarnings()) != 1 || run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+	if !plan.GetFinal() || len(plan.GetWarnings()) != 1 || run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
 		t.Errorf("plan = %v, run = %v", plan, run)
 	}
 	if run := b.repaired(id); run.UndoneBy != "" || read(photo) != "half" {

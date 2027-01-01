@@ -817,7 +817,7 @@ func (s *service) planSwitchToOld(ctx context.Context, look *dataLook, m *mover,
 		return nil, err
 	}
 	titles := m.move.titles()
-	plan.Title = "Go on with the old data of " + text.List(titles)
+	plan.Title, plan.Final = "Go on with the old data of "+text.List(titles), true
 	stored := "What " + text.List(titles) + " " + verb(titles, "has", "have") + " stored since " + text.When(m.since)
 	if trouble := look.trouble[disk]; trouble != nil {
 		plan.Warnings = []string{"The disk " + disk + " " + trouble.state + ". " + stored + " is only there, and Nodekeep does not bring it back."}

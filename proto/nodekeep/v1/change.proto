@@ -185,7 +185,10 @@ message Plan {
   repeated Difference differences = 4;
   // What the user should know.
   repeated string warnings = 5;
-  reserved 6 to 13;
+  // Whether nothing can take the change back. A playbook cannot apply such a plan, because it may run
+  // while nobody is there.
+  bool final = 13;
+  reserved 6 to 12;
 }
 
 // Difference compares one thing before and after a change.
@@ -268,6 +271,9 @@ message Run {
   // Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
   // if nothing is kept, or not any more.
   google.protobuf.Timestamp kept_until = 22;
+  // Whether Nodekeep takes back what the run has done if a step fails. Only StreamRun and WatchEvents
+  // set it, until the run has ended.
+  bool takes_back = 23;
 }
 
 // RunSubject is one thing that a run is about, so that its page finds the run.

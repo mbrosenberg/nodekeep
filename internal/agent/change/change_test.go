@@ -758,6 +758,60 @@ func TestChild(t *testing.T) {
 	}
 }
 
+// TestPlaybookCannotDoForGood checks that a run does not start another one that nobody can take back,
+// because it may go on while nobody is there. Somebody can do it at any time.
+func TestPlaybookCannotDoForGood(t *testing.T) {
+	engine, _ := newEngine(t)
+	done := 0
+	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		one := &Plan{Title: "Look", Steps: []Step{{Title: "Look", Do: func(context.Context, *Run) error { return nil }}}}
+		return Merge(one, &Plan{Title: "Erase", Final: true, Steps: []Step{{Title: "Erase", Do: func(context.Context, *Run) error {
+			done++
+			return nil
+		}}}}), nil
+	})
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Run", Steps: []Step{{Title: "Run", Do: func(ctx context.Context, run *Run) error {
+			plan, err := engine.Plan(ctx, alex, stop("photos"))
+			if err != nil {
+				return err
+			}
+			if !plan.GetFinal() {
+				t.Error("the plan does not say that nothing takes it back")
+			}
+			_, err = engine.Apply(ctx, alex, plan.GetId(), run)
+			return err
+		}}}}
+	})
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunFailed || !strings.Contains(run.Summary, "a playbook may not do it") || done != 0 {
+		t.Errorf("the run ends with %s: %s, and it has happened %d times", run.Status, run.Summary, done)
+	}
+	if run := finish(t, engine, apply(t, engine, stop("photos")).ID); run.Status != store.RunSucceeded || done != 1 {
+		t.Errorf("the run ends with %s: %s, and it has happened %d times", run.Status, run.Summary, done)
+	}
+}
+
+// TestTakesBack checks that Nodekeep only promises to take back what it does take back.
+func TestTakesBack(t *testing.T) {
+	nothing := func(context.Context, *Run) error { return nil }
+	back := []Step{{Title: "Do", Do: nothing, Undo: nothing}}
+	for name, test := range map[string]struct {
+		plan Plan
+		want bool
+	}{
+		"a step that goes back":     {Plan{Steps: back}, true},
+		"no way back":               {Plan{Steps: []Step{{Title: "Do", Do: nothing}}}, false},
+		"only a look":               {Plan{Steps: back, ReadOnly: true}, false},
+		"for good":                  {Plan{Steps: back, Final: true}, false},
+		"a part of it stays":        {Plan{Steps: back, Stays: true}, false},
+		"several, and one for good": {*Merge(&Plan{Steps: back}, &Plan{Steps: back, Final: true}), false},
+	} {
+		if got := test.plan.takesBack(); got != test.want {
+			t.Errorf("%s: takesBack() = %t", name, got)
+		}
+	}
+}
+
 // TestTakeBackWhileBusy checks that a run takes its children back also when another one is in
 // the way, and when the agent stops.
 func TestTakeBackWhileBusy(t *testing.T) {

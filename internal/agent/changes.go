@@ -87,6 +87,15 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		if err != nil {
 			return err
 		}
+		if running != nil && run.Status != store.RunRunning {
+			// It has its result, but still keeps others from the same thing.
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		lines, err := s.Store.Lines(ctx, id, sent)
 		if err != nil {
 			return err

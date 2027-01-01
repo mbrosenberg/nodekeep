@@ -55,6 +55,7 @@ var (
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 	errMoved    = fault.Of(connect.CodeAborted, "the repair has gone on meanwhile; try again")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
+	errFinal    = fault.New("nothing can take this back, so a playbook may not do it; do it yourself in Nodekeep")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
 )
 
@@ -92,6 +93,11 @@ type Plan struct {
 	// Agreed tells that an administrator has agreed to the change before, so that a job may
 	// make it.
 	Agreed bool
+	// Final tells that nothing can take the change back. Somebody has to do it, because a playbook
+	// may run while nobody is there.
+	Final bool
+	// Stays tells that a part of what the plan does stays if a later step fails.
+	Stays bool
 	// Undo is the change that takes everything back later, or nil. It is stored, so
 	// it must not contain a secret.
 	Undo *nodekeepv1.Change
@@ -148,6 +154,11 @@ func (p *Plan) Expect(check func(context.Context) error) {
 		}
 		return check(ctx)
 	}
+}
+
+// takesBack reports whether the run takes back what it has done if a step fails.
+func (p *Plan) takesBack() bool {
+	return !p.ReadOnly && !p.Final && !p.Stays && slices.ContainsFunc(p.Steps, func(step Step) bool { return step.Undo != nil })
 }
 
 // Step is one part of a plan.
@@ -207,11 +218,6 @@ type Trial struct {
 	// Otherwise goes on with the run if nobody has agreed in time. Without it, the run
 	// fails, and all of it goes back.
 	Otherwise func(run *Run)
-}
-
-// Warning says what happens without an answer, such as "The rules go back by themselves".
-func (t *Trial) Warning(what string) string {
-	return what + " unless you press Keep within " + text.Count(int(t.Lifetime.Minutes()), "minute", "minutes") + "."
 }
 
 // Planner says what a change will do, without changing anything.
@@ -403,7 +409,7 @@ func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.C
 		return nil, err
 	}
 	now := e.now()
-	view := &nodekeepv1.Plan{Id: NewID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings}
+	view := &nodekeepv1.Plan{Id: NewID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings, Final: plan.Final}
 	for _, step := range plan.Steps {
 		view.Steps = append(view.Steps, step.Title)
 	}
@@ -449,6 +455,9 @@ func (e *Engine) take(user store.User, id string, parent *Run) (*Run, error) {
 	}
 	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
 		return nil, errOnlyLook
+	}
+	if parent != nil && item.plan.Final {
+		return nil, errFinal
 	}
 	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
 	if err == nil {
@@ -860,6 +869,7 @@ func Merge(plans ...*Plan) *Plan {
 		}
 		merged.Differences = append(merged.Differences, plan.Differences...)
 		merged.Lines = append(merged.Lines, plan.Lines...)
+		merged.Final, merged.Stays = merged.Final || plan.Final, merged.Stays || plan.Stays
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
 		merged.Replaces, merged.Spares, merged.Whole = merged.Replaces && plan.Replaces, merged.Spares && plan.Spares, merged.Whole && plan.Whole

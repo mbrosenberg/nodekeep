@@ -1061,7 +1061,7 @@ func (m *mover) planGiveUp(ctx context.Context, plan *change.Plan, disk string, 
 		m.move.Items[i].Exact = m.move.Started
 	}
 	titles := text.List(m.move.titles())
-	plan.Title = "Start " + titles + " with the data in the old place"
+	plan.Title, plan.Final = "Start "+titles+" with the data in the old place", true
 	plan.Warnings = []string{"The disk " + disk + " does not work. If " + titles + " " + verb(m.move.Apps, "has", "have") + " stored anything on it since " + text.When(m.move.At) + ", that is only there."}
 	plan.Summary = titles + " " + verb(m.move.Apps, "works", "work") + " with the data in the old place."
 	plan.Steps = []change.Step{{Title: plan.Title, Guard: m.guard(true), Do: m.goBack}}
