@@ -38,11 +38,11 @@ func (s *service) ExportSettings(ctx context.Context, _ *connect.Request[nodekee
 			}
 		}
 	}
-	people, err := s.Platform.People.Users(ctx)
+	everyone, err := s.directory(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, person := range people {
+	for _, person := range everyone.people {
 		groups := []string{}
 		for _, group := range person.Groups {
 			groups = append(groups, group.Name)

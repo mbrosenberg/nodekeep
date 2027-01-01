@@ -35,6 +35,9 @@ export const dayInText = (at: Timestamp) => {
   return /day|Tom/.test(name) ? name.toLowerCase() : name
 }
 
+/** Returns for example "7 January", for a day that is so near that nobody needs the year. */
+export const nearDay = (at: Timestamp) => day.format(timestampDate(at))
+
 /** Returns for example "today 03:40". */
 export const when = (at: Timestamp) => `${dayInText(at)} ${clock(at)}`
 

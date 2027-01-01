@@ -312,39 +312,47 @@ func (s *service) planRemoveVolume(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
+	used := func(_, container string) error { return fault.Newf("%s uses this volume.", container) }
 	if users := usersOf(name, containers); len(users) > 0 {
-		return nil, fault.Newf("%s uses this volume.", users[0].Name)
-	}
-	placement, err := s.Apps.Placement(ctx, volume.Project)
-	if err != nil {
-		return nil, err
-	}
-	if folder := placement.Volumes[name]; folder != "" {
-		used, err := s.usedDisks(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.works(ctx, used, diskAt(used, folder)); err != nil {
-			return nil, err
-		}
-	}
-	plan := &change.Plan{
-		Title: "Remove the volume " + name, Final: true, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{volumeLock(name)},
-		Warnings: []string{"Its files are deleted. Only a backup can bring them back."}, Summary: "The volume and its files are deleted.",
-		Steps: []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.Docker.RemoveVolume(ctx, name); err != nil {
-				return err
-			}
-			return s.deleteMoved(ctx, user.Actor(), volume.Project, run, name)
-		}}},
+		return nil, used(name, users[0].Name)
 	}
 	all, err := s.Apps.All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if owner := volumeOwner(all, volume, nil); owner != "" {
-		plan.Warnings = append(plan.Warnings, owner+" begins without data if it uses this volume again.")
+	owner := volumeOwner(all, volume, nil)
+	thing := &keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_VOLUME, Title: name, Place: owner, Key: name}
+	plan := &change.Plan{Title: "Remove the volume " + name, Topics: thing.topics(), Locks: []string{volumeLock(name)}, Summary: "The volume is removed."}
+	if owner != "" {
+		plan.Warnings = []string{owner + " begins without data if it uses this volume again."}
 	}
+	if !canKeep(volume) {
+		plan.Final = true
+		plan.Warnings = append(plan.Warnings, "Nodekeep cannot keep its files, because the driver "+volume.Driver+" has them. Nobody can bring them back.")
+		plan.Steps = []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}}
+		return plan, nil
+	}
+	id := change.NewID()
+	if _, _, err := s.keepVolume(ctx, id, volume); err != nil { // Its disk can be missing.
+		return nil, err
+	}
+	plan.Undo, plan.Locks = restoreKept(id), append(plan.Locks, keptLock(id))
+	plan.Steps = []change.Step{s.keptStep(user, "Remove "+name, id, thing, func(ctx context.Context, run *change.Run) (*keptSecrets, error) {
+		volume, err := s.findVolume(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		options, err := s.keepVolumes(ctx, id, thing, []docker.Volume{volume}, run.Warn)
+		if err != nil || len(options) == 0 {
+			return nil, err
+		}
+		return &keptSecrets{Options: options}, nil
+	}, func(ctx context.Context, _ *change.Run) error {
+		if err := s.volumesAside(ctx, user.Actor(), id, thing, used); err != nil {
+			return err
+		}
+		return s.isKept(ctx, id, thing)
+	})}
 	return plan, nil
 }
 

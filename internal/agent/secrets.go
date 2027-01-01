@@ -224,6 +224,9 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 
 func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1.GetSecretRequest]) (*connect.Response[nodekeepv1.GetSecretResponse], error) {
 	path, name := req.Msg.GetPath(), req.Msg.GetName()
+	if vault.Hidden(path) {
+		return nil, vault.ErrNotFound
+	}
 	versions, err := s.Platform.Vault.Versions(ctx, path)
 	if err != nil {
 		return nil, err
@@ -288,13 +291,7 @@ func (s *service) registerSecrets() {
 			return addValues(values, request.GetValues())
 		})
 	})
-	s.Changes.Handle("remove_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		request := c.GetRemoveSecret()
-		return s.planSecrets(ctx, request.GetPath(), "Remove "+request.GetName(), func(values map[string]string) error {
-			delete(values, request.GetName())
-			return nil
-		})
-	})
+	s.Changes.Handle("remove_secret", s.planRemoveSecret)
 	s.Changes.Handle("restore_secret", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreSecret()
 		title := cmp.Or(request.GetName(), "the secrets")
@@ -303,6 +300,9 @@ func (s *service) registerSecrets() {
 			old := map[string]string{} // of version zero, before there were any
 			if version := int(request.GetVersion()); version > 0 {
 				values, err := s.Platform.Vault.Read(ctx, request.GetPath(), version)
+				if errors.Is(err, vault.ErrNotFound) {
+					return fault.New("OpenBao does not have this version any more. It keeps the last 20, and deletes those with a secret that was removed for good.")
+				}
 				if err != nil {
 					return err
 				}
@@ -380,6 +380,9 @@ func olderSecrets(now, old map[string]string) []*nodekeepv1.Difference {
 // planSecrets plans new values for an app or a service, which edit makes of the current
 // ones, and starts the containers again that use them.
 func (s *service) planSecrets(ctx context.Context, path, title string, edit func(map[string]string) error) (*change.Plan, error) {
+	if vault.Hidden(path) {
+		return nil, vault.ErrNotFound
+	}
 	current, err := s.Platform.Vault.Read(ctx, path, 0)
 	if err != nil && !errors.Is(err, vault.ErrNotFound) {
 		return nil, err
@@ -591,6 +594,9 @@ func (s *service) setPostgresPassword(ctx context.Context, service apps.Service)
 
 func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	path, name := c.GetShowSecret().GetPath(), c.GetShowSecret().GetName()
+	if vault.Hidden(path) {
+		return nil, vault.ErrNotFound
+	}
 	owners, err := s.secretOwners(ctx)
 	if err != nil {
 		return nil, err

@@ -288,10 +288,12 @@ message RestoreAppVersion {
   int32 version = 2;
 }
 
-// RemoveApp removes the containers of an app, its address, and its access.
+// RemoveApp removes the containers of an app, its address, and its access. Nodekeep keeps what it needs
+// to bring all of it back for 7 days.
 message RemoveApp {
   string name = 1;
-  // Whether its volumes and secrets are deleted too.
+  // Whether its volumes and secrets go too, and are only kept for these 7 days. Otherwise, they stay
+  // where they are for an app with the same name.
   bool delete_data = 2;
 }
 

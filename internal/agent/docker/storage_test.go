@@ -1,6 +1,9 @@
 package docker
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestVolumeRead(t *testing.T) {
 	for name, test := range map[string]struct {
@@ -14,7 +17,8 @@ func TestVolumeRead(t *testing.T) {
 		"on another computer":   {volume{Driver: "local", Options: map[string]string{"type": "nfs", "device": ":/films"}}, Volume{}},
 		"of another program":    {volume{Driver: "rclone", Options: map[string]string{"device": "/dev/sdb1"}}, Volume{}},
 	} {
-		if got := test.volume.read("/node"); got != test.want {
+		test.want.Driver, test.want.Options = test.volume.Driver, test.volume.Options
+		if got := test.volume.read("/node"); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: %+v, want %+v", name, got, test.want)
 		}
 	}

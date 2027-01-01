@@ -150,6 +150,8 @@ type service struct {
 	folderSizes folderSizes
 	relay       relayState
 	uploads     uploads
+	// keeping is locked while a removed thing gets another state, or more files.
+	keeping sync.Mutex
 }
 
 // Server answers calls.
@@ -183,7 +185,7 @@ type Server struct {
 	// WatchDisks asks the disks how they are, and HoldDisks mounts those in use that are there
 	// again.
 	WatchDisks, HoldDisks func(context.Context) error
-	// TidyMoves deletes the old copies of moved data that are too old.
+	// TidyMoves deletes the old copies of moved data and the removed things that are too old.
 	TidyMoves func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
@@ -209,6 +211,7 @@ func NewServer(opts Options) *Server {
 	s.registerSignOn()
 	s.registerTerminal()
 	s.registerDocker()
+	s.registerKept()
 	s.registerFiles()
 	s.registerSecurity()
 	s.registerHardening()

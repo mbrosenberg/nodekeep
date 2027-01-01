@@ -202,16 +202,15 @@ func missingParts(r restoration, otherwise string) []string {
 }
 
 // leftBehind returns what a removed app has left on the node, and the backup replaces.
-func (s *service) leftBehind(ctx context.Context, r restoration, used []string) ([]string, error) {
-	var left []string
+func (s *service) leftBehind(ctx context.Context, r restoration, used []string) (volumes []string, folder string, err error) {
 	for _, volume := range r.definition.Volumes {
 		if !r.has(volume) || slices.Contains(used, volume.Name) {
 			continue
 		}
 		if _, err := s.Docker.Volume(ctx, volume.Name); err == nil {
-			left = append(left, "the volume "+volume.Name)
+			volumes = append(volumes, volume.Name)
 		} else if !errors.Is(err, docker.ErrNotFound) {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	dir := s.Platform.Compose.Path(r.name)
@@ -222,9 +221,9 @@ func (s *service) leftBehind(ctx context.Context, r restoration, used []string) 
 	if r.record.Dir != "" && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
 		return !slices.Contains([]string{compose.FileName, compose.OverrideName}, entry.Name())
 	}) {
-		left = append(left, "the files in "+dir)
+		folder = dir
 	}
-	return left, err
+	return volumes, folder, err
 }
 
 func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan *change.Plan, r restoration, at time.Time) (*change.Plan, error) {
@@ -261,14 +260,24 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	}
 	plan.Summary = title + " is as it was on " + text.When(at) + "."
 	safety := ""
+	var setAside *change.Step
 	if !present {
-		left, err := s.leftBehind(ctx, r, used)
+		volumes, folder, err := s.leftBehind(ctx, r, used)
 		if err != nil {
 			return nil, err
 		}
-		if len(left) > 0 {
-			plan.Final = true
-			plan.Warnings = append([]string{title + " has left something behind: " + strings.Join(left, ", ") + ". The backup replaces it, and nobody can bring it back."}, plan.Warnings...)
+		if len(volumes) > 0 || folder != "" {
+			var left []string
+			for _, volume := range volumes {
+				plan.Locks, left = append(plan.Locks, volumeLock(volume)), append(left, "the volume "+volume)
+			}
+			if folder != "" {
+				left = append(left, "the files in "+folder)
+			}
+			plan.Warnings = append([]string{title + " has left something behind: " + strings.Join(left, ", ") + ". The backup takes its place, and Nodekeep keeps it for 7 days."}, plan.Warnings...)
+			setAside = &change.Step{Title: "Set aside what " + title + " has left behind", Do: func(ctx context.Context, run *change.Run) error {
+				return s.dataAside(ctx, "What "+title+" has left behind", title, volumes, folder, run)
+			}}
 		}
 	} else {
 		// What the backup replaces has to be in the new one, also if the user usually leaves it out.
@@ -378,6 +387,9 @@ func (s *service) planRestoreInPlace(ctx context.Context, user store.User, plan 
 	if present {
 		bringData.Guard = withData("")
 	}
+	if setAside != nil {
+		plan.Steps = append(plan.Steps, *setAside)
+	}
 	plan.Steps = append(plan.Steps, bringData)
 	start := change.Step{Title: "Start " + title + ", and test it", Do: func(ctx context.Context, run *change.Run) error {
 		return s.Apps.Deploy(ctx, r.name, r.app, run.Log)
@@ -480,19 +492,25 @@ func (s *service) readBackups(ctx context.Context, run *change.Run) {
 func (s *service) addAddresses(ctx context.Context, user store.User, plan *change.Plan, app string, routes []platform.Route, signOn *platform.SignOn) {
 	plan.Locks, plan.Topics = append(plan.Locks, networkLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_NETWORK)
 	for _, wanted := range routes {
-		wanted.SignOn = signOn != nil
-		route, err := s.checkRoute(ctx, wanted.App, "", routeToProto(wanted))
+		route, err := s.routeAgain(ctx, wanted, signOn)
 		if err != nil {
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s does not come back. %s", wanted.Host, text.Sentence(err.Error())))
 			continue
 		}
-		route.SignOn, route.AppSignsIn = wanted.SignOn, wanted.LeavesSignIn()
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Address", After: "https://" + route.Host + ", " + describeAccess(route)})
 		plan.Steps = append(plan.Steps, s.routeStep("Save the address "+route.Host, user, nil, &route))
 	}
 	if signOn != nil {
 		plan.Steps = append(plan.Steps, s.signOnStep(user, app, signOn))
 	}
+}
+
+// routeAgain checks an address of an app that comes back. signOn is what the app has then.
+func (s *service) routeAgain(ctx context.Context, wanted platform.Route, signOn *platform.SignOn) (platform.Route, error) {
+	wanted.SignOn = signOn != nil
+	route, err := s.checkRoute(ctx, wanted.App, "", routeToProto(wanted))
+	route.SignOn, route.AppSignsIn = wanted.SignOn, wanted.LeavesSignIn()
+	return route, err
 }
 
 // planRestoreBeside starts the app of a backup next to the one of today, so that the user can

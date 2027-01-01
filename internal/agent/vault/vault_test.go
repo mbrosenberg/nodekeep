@@ -1,12 +1,15 @@
 package vault
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -64,5 +67,50 @@ func TestReadKeepsValuesThatAreNoText(t *testing.T) {
 	}
 	if got.Data["A"] != "x" || got.Data["N"] != "12345678901234567890" || got.Data["B"] != "true" || got.Version.Number != 3 {
 		t.Errorf("Read() = %+v", got)
+	}
+}
+
+// TestDestroy has an agent whose role is from a version of Nodekeep that could not destroy anything.
+func TestDestroy(t *testing.T) {
+	var destroyed []int
+	allowed := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/approle/login":
+			fmt.Fprint(w, `{"auth": {"client_token": "fake", "lease_duration": 3600}}`)
+		case "/v1/auth/token/lookup-self":
+			fmt.Fprint(w, `{"data": {"policies": ["app-.own"]}}`)
+		case "/v1/sys/policies/acl/app-.own":
+			var body struct{ Policy string }
+			allowed = json.NewDecoder(r.Body).Decode(&body) == nil && strings.Contains(body.Policy, `"secret/destroy/*"`)
+			w.WriteHeader(http.StatusNoContent)
+		case "/v1/secret/metadata/apps/photos":
+			fmt.Fprint(w, `{"data": {"versions": {"1": {"destroyed": true}, "2": {}, "3": {}, "4": {}}}}`)
+		case "/v1/secret/data/apps/photos":
+			fmt.Fprintf(w, `{"data": {"data": {"VERSION": %q}, "metadata": {}}}`, r.URL.Query().Get("version"))
+		case "/v1/secret/destroy/apps/photos":
+			var body struct{ Versions []int }
+			if !allowed {
+				w.WriteHeader(http.StatusForbidden)
+			} else if json.NewDecoder(r.Body).Decode(&body) == nil {
+				destroyed = body.Versions
+				w.WriteHeader(http.StatusNoContent)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	credentials := filepath.Join(t.TempDir(), "agent.json")
+	if err := os.WriteFile(credentials, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := New(server.URL, credentials, (&net.Dialer{}).DialContext)
+	// The newest version stays, even if it matches too.
+	if err := client.Destroy(t.Context(), App("photos"), func(values Values) bool { return values.Data["VERSION"] != "2" }); err != nil || !slices.Equal(destroyed, []int{3}) {
+		t.Errorf("Destroy() = %v, destroyed %v", err, destroyed)
+	}
+	if err := client.Destroy(t.Context(), App("missing"), func(Values) bool { return true }); err != nil {
+		t.Errorf("Destroy() = %v", err)
 	}
 }

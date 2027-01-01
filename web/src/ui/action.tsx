@@ -83,6 +83,7 @@ const words = {
   Undo: {},
   'Go back': {},
   Remove: {},
+  'Remove now': {},
   'Clean up': {},
   'Take over': {},
   Change: {},

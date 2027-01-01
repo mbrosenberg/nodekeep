@@ -457,7 +457,8 @@ func (*RenewVpn) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_vpn_proto_rawDescGZIP(), []int{4}
 }
 
-// RemoveVpn signs the node out, and removes Tailscale.
+// RemoveVpn signs the node out, and removes Tailscale. Nobody can take that back, because somebody has
+// to sign the node in again.
 type RemoveVpn struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields

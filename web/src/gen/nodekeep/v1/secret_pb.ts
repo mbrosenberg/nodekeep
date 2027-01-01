@@ -462,7 +462,7 @@ export const SetSecretsSchema: GenMessage<SetSecrets> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 15);
 
 /**
- * RemoveSecret deletes a value.
+ * RemoveSecret removes a value, which OpenBao keeps for 7 days.
  *
  * @generated from message nodekeep.v1.RemoveSecret
  */

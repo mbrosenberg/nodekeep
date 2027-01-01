@@ -352,13 +352,13 @@ func (s *service) sizeOf(ctx context.Context, folder string) (uint64, error) {
 }
 
 // ownSize returns how much space Nodekeep and its services take. The folders of the apps are below
-// the same one, and count for the apps.
+// the same one, and count for the apps. Those of removed apps count for what was removed.
 func (s *service) ownSize(ctx context.Context) (uint64, error) {
 	h, err := s.holdings(ctx)
 	if err != nil {
 		return 0, err
 	}
-	var others []string
+	others := []string{filepath.Join(s.Platform.Dir, host.VolumesFolder)}
 	for _, user := range h.users {
 		if !user.reads && host.Within(user.folder, s.Platform.Compose.Dir) {
 			others = append(others, user.folder)

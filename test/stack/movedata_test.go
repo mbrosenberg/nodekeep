@@ -234,9 +234,9 @@ func TestMoveDataWithBackup(t *testing.T) {
 		t.Error("nobody can open the files of the volume")
 	}
 
-	// With its data, the app takes all of it along, also the old copies.
+	// With its data, the app takes all of it along. The old copies belong to nobody then.
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveApp{RemoveApp: &nodekeepv1.RemoveApp{Name: "photos", DeleteData: true}}})
-	if isThere(s.place(volumeOnFilms)) || b.removable()[oldCopies] > 0 {
+	if isThere(s.place(volumeOnFilms)) {
 		t.Error("the data of a removed app is still there")
 	}
 	b.must(restoreApp(saved[0].GetId(), false))
@@ -458,7 +458,7 @@ func TestDiskIsGone(t *testing.T) {
 	}
 	for _, old := range alone {
 		change := removeOld(old)
-		if plan := b.plan(change); !plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "Nothing else has what Photos has stored last there.") {
+		if plan := b.plan(change); plan.GetFinal() || !strings.Contains(strings.Join(plan.GetWarnings(), "\n"), "Nothing else has what Photos has stored last there.") {
 			t.Errorf("plan = %v", plan)
 		}
 		b.must(change)

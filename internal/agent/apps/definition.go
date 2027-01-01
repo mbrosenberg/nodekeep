@@ -103,6 +103,8 @@ type VolumesFolder struct {
 	Path string
 	// Apps are the names of those that have a volume in it.
 	Apps []string
+	// Removed tells that it also has volumes of apps that are gone, and can come back.
+	Removed bool
 }
 
 // places are the folders of the node that matter for what an app may see.
@@ -584,6 +586,9 @@ func (p places) volumesIn(app, folder, target string, readOnly bool) (refusal, w
 			return "see " + folder + ", because Nodekeep keeps volumes of apps in " + kept.Path, ""
 		}
 		others := slices.DeleteFunc(slices.Clone(kept.Apps), func(name string) bool { return name == app })
+		if kept.Removed {
+			others = append(others, "an app that was removed")
+		}
 		if len(others) == 0 || !host.Within(kept.Path, folder) && !host.Within(real, target) {
 			continue
 		}

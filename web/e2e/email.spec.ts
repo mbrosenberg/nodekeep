@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 const row = (page: Page, app: string) => page.getByRole('table', { name: 'Apps that send email' }).getByRole('row', { name: new RegExp(`^${app}`) })
 
@@ -91,9 +91,8 @@ test('sends the emails of Nodekeep and of the apps through one mail server', asy
   await ended(page, 'Turn off the limit for emails')
 
   await page.goto('/apps/mealie/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Mealie' }).click()
-  await agree(page, 'Remove Mealie?')
   await ended(page, 'Remove Mealie')
 
   await page.goto('/settings/mail-server')
