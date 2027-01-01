@@ -61,7 +61,7 @@ Nodekeep knows how to run these apps. Choose one, look at the address and at who
 
 - **The version** is the newest one with the first number that the Compose file was made for. A database stays with the version that the app supports.
 - **After that, it is an app like any other.** You can change its Compose file, and it gets the same checks, updates, and backups.
-- **What is left to do**, such as the first account, stands on the page of the run when the app has started. If an app gives the rights of an administrator to whoever comes first, open it at once.
+- **What is left to do**, such as the first account, stands in the panel of the run when the app has started. If an app gives the rights of an administrator to whoever comes first, open it at once.
 
 ## The address in the Compose file
 
@@ -331,23 +331,23 @@ A new file or folder belongs to the user that has the folder around it. An app t
 
 Nodekeep changes nothing in the folder of a database while the database runs, because that could damage it. You can look at the files and download them. For everything else, press `Stop` on the page first. The folder of the backups never changes here, and a folder that an app uses stays as long as the app uses it. [`Move data`](install.md#move-data-to-another-disk) brings it to another disk. A link is shown, but Nodekeep does not follow it. A part of each disk stays free: 5 %, but at most 2 GB.
 
-The history says who has added, changed, moved, removed, and downloaded what. If several files have moved or are gone, the page of the run names each of them.
+The history says who has added, changed, moved, removed, and downloaded what. If several files have moved or are gone, its run there names each of them.
 
 ## Remove an app
 
 `Remove` on the page **Configuration** of an app takes away its containers and its addresses. Its volumes and secrets stay, and an app with the same name uses them again. With **Remove its data and secrets too**, they go as well.
 
-In both cases, `Undo` on the page of the run brings the app back, with all that has gone. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups. If you need the space earlier, the page Storage lists all that waits, with its size and with `Remove now`.
+In both cases, `Undo` brings the app back, with all that has gone. You find it right after the removal, and later under **History**. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups. If you need the space earlier, the page Storage lists all that waits, with its size and with `Remove now`.
 
 ## When an app does not start
 
-If a container does not start, Nodekeep goes back to what worked, and the container is gone. The page of the run still says why:
+If a container does not start, Nodekeep goes back to what worked, and the container is gone. The run still says why, in the panel at the right and later under **History**:
 
 - **The reason in one sentence**, such as `photos-web did not start: PHOTOS_SECRET_KEY is missing`. Nodekeep finds out if a variable is missing, if the container needed too much memory, if its health check fails, if a port is in use, and if the image is made for another processor. Otherwise, it names the code with which the container ended. The page of an app that could not go back, and the message about a job that has failed, say the same.
 - **The last lines of the container**, up to 200 lines or 64 KB. Those that look like the error are marked. `Download` saves them.
 - **What runs now**, if the app had another version before. Going back does not change the data. If the new version has changed it, restore the backup. Nodekeep makes one at the beginning of such a run if backups are set up.
 
-If a variable is missing, `Add secret` opens the form with its name, and you enter the value. Then press `OK`, and `Try again` on the page of the run. Nodekeep makes the same change once more, and writes the variable into the Compose file if it is not there yet:
+If a variable is missing, `Add secret` opens the form with its name, and you enter the value. Then press `Try again`, which is in the panel of the run again. Nodekeep makes the same change once more, and writes the variable into the Compose file if it is not there yet:
 
 ```yaml
 environment:

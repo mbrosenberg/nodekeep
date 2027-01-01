@@ -206,7 +206,7 @@ A program that runs for longer than that belongs into a [playbook](playbooks.md)
 
 Connect the disk, and open **Storage → Disks**. The new disk is in the list. Choose `Use disk`, give it a name such as `media`, and decide what happens to its files:
 
-- **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. Nodekeep therefore asks once more, and names the model, the size, the serial number, and what is on it. Compare the serial number with the one on the disk.
+- **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. The form names what is on it, and its serial number. Compare that with the one on the disk before you press `Use disk`.
 - **Keep what is on it** uses a partition as it is. This works with ext4, btrfs, xfs, and exFAT. exFAT does not know who owns a file, so an app that needs its own user cannot write there. For NTFS, copy the files to another disk first.
 
 ext4 is the right file system for most disks. The disk is then at `/srv/media`, also after each restart of the node. [Files](apps.md#files) shows what is on it. [An app uses a folder of it](apps.md#use-another-disk), and the backups can go to it too. Give them a folder of their own, which no app may change. If an app has files on the same disk, choose a second place for the backups: a broken disk takes both with it.
@@ -239,7 +239,7 @@ The old copy stays for 7 days, and then goes away by itself. `Clean up` removes 
 
 **`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied.
 
-**If the new disk is gone**, there is nothing to copy from. The page Storage then says from when the old copy is, and `Go back` lets the apps go on with it. What they have written since then is lost if the disk does not come back, so Nodekeep asks before. This also works if another disk has taken the place already.
+**If the new disk is gone**, there is nothing to copy from. The page Storage then says from when the old copy is, and `Go back` lets the apps go on with it. What they have written since then is lost if the disk does not come back. This also works if another disk has taken the place already.
 
 **If the power fails** meanwhile, the apps start with the data in the old place or in the new one, and never with half of it.
 
