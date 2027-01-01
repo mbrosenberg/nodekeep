@@ -6,11 +6,12 @@ import type { GetOverviewResponse } from '../gen/nodekeep/v1/overview_pb'
 import { type About, doingOf, isAbout } from '../runs'
 import { count, listOf } from '../ui/format'
 import type { IconName } from '../ui/icons'
+import type { Ink } from '../ui/ledger'
 import type { MarkKind, Warning } from '../ui/mark'
 import type { Word } from '../ui/words'
 
 /** A piece of a sentence. Names and numbers that matter stand out, and a color is that of a state. */
-export type Piece = string | { text: string; look: 'strong' | 'mono' | 'red' | 'orange' | 'yellow' }
+export type Piece = string | { text: string; look: 'strong' | 'mono' | Ink }
 export type Sentence = readonly Piece[]
 
 export const strong = (text: string): Piece => ({ text, look: 'strong' })
@@ -27,7 +28,7 @@ export interface Level {
   label: string
   value: number
   after?: number
-  color: 'ash' | 'yellow' | 'orange' | 'red'
+  color: Ink
 }
 
 /**

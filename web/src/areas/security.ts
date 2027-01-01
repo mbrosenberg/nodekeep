@@ -1,28 +1,30 @@
 import type { SecurityOverview } from '../gen/nodekeep/v1/overview_pb'
-import { bandOf, markOfRisk } from '../pages/risk-look'
+import { bandOf } from '../pages/risk-look'
 import { count } from '../ui/format'
+import type { Ink } from '../ui/ledger'
 import { type Action, type Area, mono, type Sentence, type State, strong } from './area'
 
-const colors = { critical: 'red', high: 'orange', medium: 'yellow', low: 'ash' } as const
+/** The harmless patches, all at once. */
+const applyAll = (ids: string[]): Action => ({ word: ids.length > 1 ? 'Apply all patches' : 'Apply patch', subject: 'for the node and the apps', change: { case: 'applyPatches', value: { patchIds: ids } } })
 
-/** What closes the most: all patches that need no second thought, or else the page that says what there is to think of. */
-function patch({ harmlessPatches, otherPatches }: SecurityOverview): Action {
-  if (harmlessPatches.length > 0) return { word: harmlessPatches.length > 1 ? 'Apply all patches' : 'Apply patch', subject: 'for the node and the apps', change: { case: 'applyPatches', value: { patchIds: harmlessPatches } } }
-  return otherPatches > 0 ? { word: 'Show', subject: 'the patches', link: { to: '/security/patches' } } : { word: 'Show', subject: 'the CVEs', link: { to: '/security/cves' } }
+/** What can be done about the risk, and the words for it. */
+function remedy({ totals, harmlessPatches, worstNeedsLook }: SecurityOverview): { text: Sentence; action: Action; after?: number } {
+  const { risk = 0, patchedRisk = 0 } = totals ?? {}
+  if (patchedRisk < risk) return { text: [', and ', strong(String(patchedRisk)), ' with all patches.'], action: applyAll(harmlessPatches), after: patchedRisk / 100 }
+  if (worstNeedsLook) return { text: ['. Have a look at the patch for it first.'], action: { word: 'Show', subject: 'the patches', link: { to: '/security/patches' } } }
+  return { text: [', and no patch makes it less.'], action: { word: 'Show', subject: 'the CVEs', link: { to: '/security/cves' } } }
 }
 
-function riskState(security: SecurityOverview): State | undefined {
-  const { risk = 0, patchedRisk = 0 } = security.totals ?? {}
-  const level = markOfRisk(risk)
-  if (level !== 'wrong' && level !== 'look') return
+const colors: Record<ReturnType<typeof bandOf>, Ink | undefined> = { critical: 'red', high: 'orange', medium: 'yellow', low: undefined }
+
+function riskState(security: SecurityOverview): State[] {
+  const { totals, attackedId, attackedTitle } = security
+  const risk = totals?.risk ?? 0
   const color = colors[bandOf(risk)]
-  const sentence: Sentence = [
-    'Risk ',
-    color === 'ash' ? strong(String(risk)) : { text: String(risk), look: color },
-    ...(patchedRisk < risk ? [', and ', strong(String(patchedRisk)), ' with all patches.'] : [', and no patch makes it less.']),
-    ...(security.attackedId ? [' Attacks on ', mono(security.attackedId), ` in ${security.attackedTitle} are known.`] : []),
-  ]
-  return { level, alone: true, sentence, action: patch(security), meter: { label: 'Risk', value: risk / 100, after: patchedRisk < risk ? patchedRisk / 100 : undefined, color } }
+  if (!color) return []
+  const { text, action, after } = remedy(security)
+  const sentence: Sentence = ['Risk ', { text: String(risk), look: color }, ...text, ...(attackedId ? [' Attacks on ', mono(attackedId), ` in ${attackedTitle} are known.`] : [])]
+  return [{ level: color === 'red' ? 'wrong' : 'look', alone: true, sentence, action, meter: { label: 'Risk', value: risk / 100, after, color } }]
 }
 
 export const security: Area = {
@@ -38,9 +40,7 @@ export const security: Area = {
   look: ({ security }) => {
     if (!security) return
     const { scanTime, totals, harmlessPatches, failedTargets, hardeningChecked, openRules } = security
-    const states: State[] = []
-    const risk = riskState(security)
-    if (risk) states.push(risk)
+    const states = riskState(security)
     const [failed, ...others] = failedTargets
     if (failed) {
       states.push({
@@ -50,7 +50,7 @@ export const security: Area = {
       })
     }
     if (!scanTime) states.push({ level: 'better', alone: true, sentence: ['Nobody has looked for vulnerabilities yet.'], action: { word: 'Scan', subject: 'everything', change: { case: 'scan', value: {} } } })
-    else if (harmlessPatches.length > 0) states.push({ level: 'better', tab: 'Patches', sentence: [strong(count(harmlessPatches.length, 'patch', 'patches')), ` ${harmlessPatches.length === 1 ? 'is' : 'are'} there.`], action: patch(security) })
+    else if (harmlessPatches.length > 0) states.push({ level: 'better', tab: 'Patches', sentence: [strong(count(harmlessPatches.length, 'patch', 'patches')), ` ${harmlessPatches.length === 1 ? 'is' : 'are'} there.`], action: applyAll(harmlessPatches) })
     const hardening = { level: 'better', tab: 'Hardening' } as const
     if (!hardeningChecked) states.push({ ...hardening, sentence: ['Nobody has checked yet how well Debian is protected.'], action: { word: 'Check', subject: 'the hardening', change: { case: 'checkHardening', value: {} } } })
     else if (openRules > 0) states.push({ ...hardening, sentence: [strong(count(openRules, 'rule')), ` of the hardening ${openRules === 1 ? 'is' : 'are'} open.`], action: { word: 'Show', subject: 'the open rules', link: { to: '/security/hardening' } } })

@@ -630,11 +630,9 @@ func (x *PersonOverview) GetOwn() bool {
 
 // NewDevice is one from which somebody has signed in for the first time.
 type NewDevice struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Person *PersonOverview        `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"`
-	Id     string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
-	// Such as "Firefox on Windows". Empty if the browser has not said it.
-	Browser       string `protobuf:"bytes,3,opt,name=browser,proto3" json:"browser,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Person        *PersonOverview        `protobuf:"bytes,1,opt,name=person,proto3" json:"person,omitempty"`
+	Device        *Device                `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -676,18 +674,11 @@ func (x *NewDevice) GetPerson() *PersonOverview {
 	return nil
 }
 
-func (x *NewDevice) GetId() string {
+func (x *NewDevice) GetDevice() *Device {
 	if x != nil {
-		return x.Id
+		return x.Device
 	}
-	return ""
-}
-
-func (x *NewDevice) GetBrowser() string {
-	if x != nil {
-		return x.Browser
-	}
-	return ""
+	return nil
 }
 
 type SecretsOverview struct {
@@ -769,18 +760,19 @@ type SecurityOverview struct {
 	// The worst vulnerability of which attacks are known, and where it is. Empty if there is none.
 	AttackedId    string `protobuf:"bytes,3,opt,name=attacked_id,json=attackedId,proto3" json:"attacked_id,omitempty"`
 	AttackedTitle string `protobuf:"bytes,4,opt,name=attacked_title,json=attackedTitle,proto3" json:"attacked_title,omitempty"`
-	// The patches that need no second thought, by ID, and how many others there are.
+	// The patches that need no second thought, by ID.
 	HarmlessPatches []string `protobuf:"bytes,5,rep,name=harmless_patches,json=harmlessPatches,proto3" json:"harmless_patches,omitempty"`
-	OtherPatches    int32    `protobuf:"varint,6,opt,name=other_patches,json=otherPatches,proto3" json:"other_patches,omitempty"`
 	// What could not be scanned.
-	FailedTargets []*ScanTarget `protobuf:"bytes,7,rep,name=failed_targets,json=failedTargets,proto3" json:"failed_targets,omitempty"`
+	FailedTargets []*ScanTarget `protobuf:"bytes,6,rep,name=failed_targets,json=failedTargets,proto3" json:"failed_targets,omitempty"`
 	// Whether somebody has checked the hardening, and how many rules are open.
-	HardeningChecked bool  `protobuf:"varint,8,opt,name=hardening_checked,json=hardeningChecked,proto3" json:"hardening_checked,omitempty"`
-	OpenRules        int32 `protobuf:"varint,9,opt,name=open_rules,json=openRules,proto3" json:"open_rules,omitempty"`
+	HardeningChecked bool  `protobuf:"varint,7,opt,name=hardening_checked,json=hardeningChecked,proto3" json:"hardening_checked,omitempty"`
+	OpenRules        int32 `protobuf:"varint,8,opt,name=open_rules,json=openRules,proto3" json:"open_rules,omitempty"`
 	// Newer versions of what apps and services of the platform run.
-	Updates       []*WorkloadUpdate `protobuf:"bytes,10,rep,name=updates,proto3" json:"updates,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Updates []*WorkloadUpdate `protobuf:"bytes,9,rep,name=updates,proto3" json:"updates,omitempty"`
+	// Whether the worst vulnerability has no harmless patch, but one that somebody has to look at first.
+	WorstNeedsLook bool `protobuf:"varint,10,opt,name=worst_needs_look,json=worstNeedsLook,proto3" json:"worst_needs_look,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SecurityOverview) Reset() {
@@ -848,13 +840,6 @@ func (x *SecurityOverview) GetHarmlessPatches() []string {
 	return nil
 }
 
-func (x *SecurityOverview) GetOtherPatches() int32 {
-	if x != nil {
-		return x.OtherPatches
-	}
-	return 0
-}
-
 func (x *SecurityOverview) GetFailedTargets() []*ScanTarget {
 	if x != nil {
 		return x.FailedTargets
@@ -883,11 +868,20 @@ func (x *SecurityOverview) GetUpdates() []*WorkloadUpdate {
 	return nil
 }
 
+func (x *SecurityOverview) GetWorstNeedsLook() bool {
+	if x != nil {
+		return x.WorstNeedsLook
+	}
+	return false
+}
+
 // WorkloadUpdate is a newer version of an image of an app or a service.
 type WorkloadUpdate struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Workload      string                 `protobuf:"bytes,1,opt,name=workload,proto3" json:"workload,omitempty"`
-	Patch         *Patch                 `protobuf:"bytes,2,opt,name=patch,proto3" json:"patch,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Workload string                 `protobuf:"bytes,1,opt,name=workload,proto3" json:"workload,omitempty"`
+	// What the image is for, such as "Photos" or "Photos (postgres)".
+	Title         string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Patch         *Patch `protobuf:"bytes,3,opt,name=patch,proto3" json:"patch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -929,6 +923,13 @@ func (x *WorkloadUpdate) GetWorkload() string {
 	return ""
 }
 
+func (x *WorkloadUpdate) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
 func (x *WorkloadUpdate) GetPatch() *Patch {
 	if x != nil {
 		return x.Patch
@@ -940,7 +941,8 @@ type BackupsOverview struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// At how many places the backups are. Zero if nobody has chosen one.
 	Places int32 `protobuf:"varint,1,opt,name=places,proto3" json:"places,omitempty"`
-	// How many apps have a backup, and when the last one was made.
+	// How many apps have a backup, and since when all of them do. Without an app, that is the time of
+	// the last one of the node. What Nodekeep saves before it changes an app does not count.
 	Apps     int32                  `protobuf:"varint,2,opt,name=apps,proto3" json:"apps,omitempty"`
 	LastTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=last_time,json=lastTime,proto3" json:"last_time,omitempty"`
 	// Whether a restore was tested. It is for each item that was.
@@ -953,7 +955,7 @@ type BackupsOverview struct {
 	SecondProblem string `protobuf:"bytes,7,opt,name=second_problem,json=secondProblem,proto3" json:"second_problem,omitempty"`
 	// Titles of what a test could not restore.
 	Broken []string `protobuf:"bytes,8,rep,name=broken,proto3" json:"broken,omitempty"`
-	// Titles of what has no backup at all, and of what has had no new one for long.
+	// Titles of what has no such backup at all, and of what has had no new one for long.
 	Missing []string `protobuf:"bytes,9,rep,name=missing,proto3" json:"missing,omitempty"`
 	Overdue []string `protobuf:"bytes,10,rep,name=overdue,proto3" json:"overdue,omitempty"`
 	// Whether all places are on the disk that the apps are on.
@@ -1278,16 +1280,14 @@ func (x *StuckJob) GetProblem() string {
 }
 
 type StorageOverview struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	FileSystems int32                  `protobuf:"varint,1,opt,name=file_systems,json=fileSystems,proto3" json:"file_systems,omitempty"`
-	// The fullest one. That of the system has the path "/".
-	Path       string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	UsedBytes  uint64 `protobuf:"varint,3,opt,name=used_bytes,json=usedBytes,proto3" json:"used_bytes,omitempty"`
-	TotalBytes uint64 `protobuf:"varint,4,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file systems that can get full. That of the system has the path "/".
+	Mounts []*DiskMount `protobuf:"bytes,1,rep,name=mounts,proto3" json:"mounts,omitempty"`
 	// What is wrong with the disks, the worst first.
-	Problems []*HealthProblem `protobuf:"bytes,5,rep,name=problems,proto3" json:"problems,omitempty"`
-	// How much space CleanUp frees. Absent while the disk of the system has enough space.
-	RemovableBytes *uint64 `protobuf:"varint,6,opt,name=removable_bytes,json=removableBytes,proto3,oneof" json:"removable_bytes,omitempty"`
+	Problems []*HealthProblem `protobuf:"bytes,2,rep,name=problems,proto3" json:"problems,omitempty"`
+	// How much space CleanUp frees. Absent while the disk of the system has enough space, and if it
+	// takes too long to find out.
+	RemovableBytes *uint64 `protobuf:"varint,3,opt,name=removable_bytes,json=removableBytes,proto3,oneof" json:"removable_bytes,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -1322,32 +1322,11 @@ func (*StorageOverview) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_overview_proto_rawDescGZIP(), []int{15}
 }
 
-func (x *StorageOverview) GetFileSystems() int32 {
+func (x *StorageOverview) GetMounts() []*DiskMount {
 	if x != nil {
-		return x.FileSystems
+		return x.Mounts
 	}
-	return 0
-}
-
-func (x *StorageOverview) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *StorageOverview) GetUsedBytes() uint64 {
-	if x != nil {
-		return x.UsedBytes
-	}
-	return 0
-}
-
-func (x *StorageOverview) GetTotalBytes() uint64 {
-	if x != nil {
-		return x.TotalBytes
-	}
-	return 0
+	return nil
 }
 
 func (x *StorageOverview) GetProblems() []*HealthProblem {
@@ -1382,6 +1361,8 @@ type NodeOverview struct {
 	MovedSettings *Settings `protobuf:"bytes,8,opt,name=moved_settings,json=movedSettings,proto3" json:"moved_settings,omitempty"`
 	OldAddress    string    `protobuf:"bytes,9,opt,name=old_address,json=oldAddress,proto3" json:"old_address,omitempty"`
 	CpuCount      int32     `protobuf:"varint,10,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
+	// Whether Docker does not say how the apps and the services of the platform are.
+	WithoutDocker bool `protobuf:"varint,11,opt,name=without_docker,json=withoutDocker,proto3" json:"without_docker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1486,11 +1467,18 @@ func (x *NodeOverview) GetCpuCount() int32 {
 	return 0
 }
 
+func (x *NodeOverview) GetWithoutDocker() bool {
+	if x != nil {
+		return x.WithoutDocker
+	}
+	return false
+}
+
 var File_nodekeep_v1_overview_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"\n" +
-	"\x1anodekeep/v1/overview.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16nodekeep/v1/node.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\x14\n" +
+	"\x1anodekeep/v1/overview.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x16nodekeep/v1/node.proto\x1a\x18nodekeep/v1/people.proto\x1a\x1anodekeep/v1/security.proto\x1a\x1anodekeep/v1/settings.proto\x1a\x15nodekeep/v1/vpn.proto\"\x14\n" +
 	"\x12GetOverviewRequest\"\xbf\x04\n" +
 	"\x13GetOverviewResponse\x129\n" +
 	"\n" +
@@ -1550,34 +1538,34 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"\x0ePersonOverview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x10\n" +
-	"\x03own\x18\x03 \x01(\bR\x03own\"j\n" +
+	"\x03own\x18\x03 \x01(\bR\x03own\"m\n" +
 	"\tNewDevice\x123\n" +
-	"\x06person\x18\x01 \x01(\v2\x1b.nodekeep.v1.PersonOverviewR\x06person\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\x12\x18\n" +
-	"\abrowser\x18\x03 \x01(\tR\abrowser\"\xc3\x01\n" +
+	"\x06person\x18\x01 \x01(\v2\x1b.nodekeep.v1.PersonOverviewR\x06person\x12+\n" +
+	"\x06device\x18\x02 \x01(\v2\x13.nodekeep.v1.DeviceR\x06device\"\xc3\x01\n" +
 	"\x0fSecretsOverview\x12\x18\n" +
 	"\asecrets\x18\x01 \x01(\x05R\asecrets\x12\x16\n" +
 	"\x06unused\x18\x02 \x01(\x05R\x06unused\x12(\n" +
 	"\rrefused_reads\x18\x03 \x01(\x05H\x00R\frefusedReads\x88\x01\x01\x12B\n" +
 	"\routdated_apps\x18\x04 \x03(\v2\x1d.nodekeep.v1.WorkloadOverviewR\foutdatedAppsB\x10\n" +
-	"\x0e_refused_reads\"\xdb\x03\n" +
+	"\x0e_refused_reads\"\xe0\x03\n" +
 	"\x10SecurityOverview\x127\n" +
 	"\tscan_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\x123\n" +
 	"\x06totals\x18\x02 \x01(\v2\x1b.nodekeep.v1.SecurityTotalsR\x06totals\x12\x1f\n" +
 	"\vattacked_id\x18\x03 \x01(\tR\n" +
 	"attackedId\x12%\n" +
 	"\x0eattacked_title\x18\x04 \x01(\tR\rattackedTitle\x12)\n" +
-	"\x10harmless_patches\x18\x05 \x03(\tR\x0fharmlessPatches\x12#\n" +
-	"\rother_patches\x18\x06 \x01(\x05R\fotherPatches\x12>\n" +
-	"\x0efailed_targets\x18\a \x03(\v2\x17.nodekeep.v1.ScanTargetR\rfailedTargets\x12+\n" +
-	"\x11hardening_checked\x18\b \x01(\bR\x10hardeningChecked\x12\x1d\n" +
+	"\x10harmless_patches\x18\x05 \x03(\tR\x0fharmlessPatches\x12>\n" +
+	"\x0efailed_targets\x18\x06 \x03(\v2\x17.nodekeep.v1.ScanTargetR\rfailedTargets\x12+\n" +
+	"\x11hardening_checked\x18\a \x01(\bR\x10hardeningChecked\x12\x1d\n" +
 	"\n" +
-	"open_rules\x18\t \x01(\x05R\topenRules\x125\n" +
-	"\aupdates\x18\n" +
-	" \x03(\v2\x1b.nodekeep.v1.WorkloadUpdateR\aupdates\"V\n" +
+	"open_rules\x18\b \x01(\x05R\topenRules\x125\n" +
+	"\aupdates\x18\t \x03(\v2\x1b.nodekeep.v1.WorkloadUpdateR\aupdates\x12(\n" +
+	"\x10worst_needs_look\x18\n" +
+	" \x01(\bR\x0eworstNeedsLook\"l\n" +
 	"\x0eWorkloadUpdate\x12\x1a\n" +
-	"\bworkload\x18\x01 \x01(\tR\bworkload\x12(\n" +
-	"\x05patch\x18\x02 \x01(\v2\x12.nodekeep.v1.PatchR\x05patch\"\xd3\x02\n" +
+	"\bworkload\x18\x01 \x01(\tR\bworkload\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12(\n" +
+	"\x05patch\x18\x03 \x01(\v2\x12.nodekeep.v1.PatchR\x05patch\"\xd3\x02\n" +
 	"\x0fBackupsOverview\x12\x16\n" +
 	"\x06places\x18\x01 \x01(\x05R\x06places\x12\x12\n" +
 	"\x04apps\x18\x02 \x01(\x05R\x04apps\x127\n" +
@@ -1605,17 +1593,12 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"\bStuckJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
-	"\aproblem\x18\x03 \x01(\tR\aproblem\"\x82\x02\n" +
-	"\x0fStorageOverview\x12!\n" +
-	"\ffile_systems\x18\x01 \x01(\x05R\vfileSystems\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
-	"\n" +
-	"used_bytes\x18\x03 \x01(\x04R\tusedBytes\x12\x1f\n" +
-	"\vtotal_bytes\x18\x04 \x01(\x04R\n" +
-	"totalBytes\x126\n" +
-	"\bproblems\x18\x05 \x03(\v2\x1a.nodekeep.v1.HealthProblemR\bproblems\x12,\n" +
-	"\x0fremovable_bytes\x18\x06 \x01(\x04H\x00R\x0eremovableBytes\x88\x01\x01B\x12\n" +
-	"\x10_removable_bytes\"\xce\x03\n" +
+	"\aproblem\x18\x03 \x01(\tR\aproblem\"\xbb\x01\n" +
+	"\x0fStorageOverview\x12.\n" +
+	"\x06mounts\x18\x01 \x03(\v2\x16.nodekeep.v1.DiskMountR\x06mounts\x126\n" +
+	"\bproblems\x18\x02 \x03(\v2\x1a.nodekeep.v1.HealthProblemR\bproblems\x12,\n" +
+	"\x0fremovable_bytes\x18\x03 \x01(\x04H\x00R\x0eremovableBytes\x88\x01\x01B\x12\n" +
+	"\x10_removable_bytes\"\xf5\x03\n" +
 	"\fNodeOverview\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x127\n" +
 	"\tboot_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\bbootTime\x126\n" +
@@ -1630,7 +1613,8 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"\vold_address\x18\t \x01(\tR\n" +
 	"oldAddress\x12\x1b\n" +
 	"\tcpu_count\x18\n" +
-	" \x01(\x05R\bcpuCountBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	" \x01(\x05R\bcpuCount\x12%\n" +
+	"\x0ewithout_docker\x18\v \x01(\bR\rwithoutDockerBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_overview_proto_rawDescOnce sync.Once
@@ -1665,11 +1649,13 @@ var file_nodekeep_v1_overview_proto_goTypes = []any{
 	(*NodeOverview)(nil),          // 16: nodekeep.v1.NodeOverview
 	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
 	(VpnState)(0),                 // 18: nodekeep.v1.VpnState
-	(*SecurityTotals)(nil),        // 19: nodekeep.v1.SecurityTotals
-	(*ScanTarget)(nil),            // 20: nodekeep.v1.ScanTarget
-	(*Patch)(nil),                 // 21: nodekeep.v1.Patch
-	(*HealthProblem)(nil),         // 22: nodekeep.v1.HealthProblem
-	(*Settings)(nil),              // 23: nodekeep.v1.Settings
+	(*Device)(nil),                // 19: nodekeep.v1.Device
+	(*SecurityTotals)(nil),        // 20: nodekeep.v1.SecurityTotals
+	(*ScanTarget)(nil),            // 21: nodekeep.v1.ScanTarget
+	(*Patch)(nil),                 // 22: nodekeep.v1.Patch
+	(*DiskMount)(nil),             // 23: nodekeep.v1.DiskMount
+	(*HealthProblem)(nil),         // 24: nodekeep.v1.HealthProblem
+	(*Settings)(nil),              // 25: nodekeep.v1.Settings
 }
 var file_nodekeep_v1_overview_proto_depIdxs = []int32{
 	17, // 0: nodekeep.v1.GetOverviewResponse.check_time:type_name -> google.protobuf.Timestamp
@@ -1689,26 +1675,28 @@ var file_nodekeep_v1_overview_proto_depIdxs = []int32{
 	7,  // 14: nodekeep.v1.PeopleOverview.new_devices:type_name -> nodekeep.v1.NewDevice
 	6,  // 15: nodekeep.v1.PeopleOverview.with_one_passkey:type_name -> nodekeep.v1.PersonOverview
 	6,  // 16: nodekeep.v1.NewDevice.person:type_name -> nodekeep.v1.PersonOverview
-	3,  // 17: nodekeep.v1.SecretsOverview.outdated_apps:type_name -> nodekeep.v1.WorkloadOverview
-	17, // 18: nodekeep.v1.SecurityOverview.scan_time:type_name -> google.protobuf.Timestamp
-	19, // 19: nodekeep.v1.SecurityOverview.totals:type_name -> nodekeep.v1.SecurityTotals
-	20, // 20: nodekeep.v1.SecurityOverview.failed_targets:type_name -> nodekeep.v1.ScanTarget
-	10, // 21: nodekeep.v1.SecurityOverview.updates:type_name -> nodekeep.v1.WorkloadUpdate
-	21, // 22: nodekeep.v1.WorkloadUpdate.patch:type_name -> nodekeep.v1.Patch
-	17, // 23: nodekeep.v1.BackupsOverview.last_time:type_name -> google.protobuf.Timestamp
-	13, // 24: nodekeep.v1.AutomationOverview.failed:type_name -> nodekeep.v1.FailedJob
-	14, // 25: nodekeep.v1.AutomationOverview.stuck:type_name -> nodekeep.v1.StuckJob
-	17, // 26: nodekeep.v1.FailedJob.end_time:type_name -> google.protobuf.Timestamp
-	22, // 27: nodekeep.v1.StorageOverview.problems:type_name -> nodekeep.v1.HealthProblem
-	17, // 28: nodekeep.v1.NodeOverview.boot_time:type_name -> google.protobuf.Timestamp
-	22, // 29: nodekeep.v1.NodeOverview.problems:type_name -> nodekeep.v1.HealthProblem
-	3,  // 30: nodekeep.v1.NodeOverview.broken_services:type_name -> nodekeep.v1.WorkloadOverview
-	23, // 31: nodekeep.v1.NodeOverview.moved_settings:type_name -> nodekeep.v1.Settings
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	19, // 17: nodekeep.v1.NewDevice.device:type_name -> nodekeep.v1.Device
+	3,  // 18: nodekeep.v1.SecretsOverview.outdated_apps:type_name -> nodekeep.v1.WorkloadOverview
+	17, // 19: nodekeep.v1.SecurityOverview.scan_time:type_name -> google.protobuf.Timestamp
+	20, // 20: nodekeep.v1.SecurityOverview.totals:type_name -> nodekeep.v1.SecurityTotals
+	21, // 21: nodekeep.v1.SecurityOverview.failed_targets:type_name -> nodekeep.v1.ScanTarget
+	10, // 22: nodekeep.v1.SecurityOverview.updates:type_name -> nodekeep.v1.WorkloadUpdate
+	22, // 23: nodekeep.v1.WorkloadUpdate.patch:type_name -> nodekeep.v1.Patch
+	17, // 24: nodekeep.v1.BackupsOverview.last_time:type_name -> google.protobuf.Timestamp
+	13, // 25: nodekeep.v1.AutomationOverview.failed:type_name -> nodekeep.v1.FailedJob
+	14, // 26: nodekeep.v1.AutomationOverview.stuck:type_name -> nodekeep.v1.StuckJob
+	17, // 27: nodekeep.v1.FailedJob.end_time:type_name -> google.protobuf.Timestamp
+	23, // 28: nodekeep.v1.StorageOverview.mounts:type_name -> nodekeep.v1.DiskMount
+	24, // 29: nodekeep.v1.StorageOverview.problems:type_name -> nodekeep.v1.HealthProblem
+	17, // 30: nodekeep.v1.NodeOverview.boot_time:type_name -> google.protobuf.Timestamp
+	24, // 31: nodekeep.v1.NodeOverview.problems:type_name -> nodekeep.v1.HealthProblem
+	3,  // 32: nodekeep.v1.NodeOverview.broken_services:type_name -> nodekeep.v1.WorkloadOverview
+	25, // 33: nodekeep.v1.NodeOverview.moved_settings:type_name -> nodekeep.v1.Settings
+	34, // [34:34] is the sub-list for method output_type
+	34, // [34:34] is the sub-list for method input_type
+	34, // [34:34] is the sub-list for extension type_name
+	34, // [34:34] is the sub-list for extension extendee
+	0,  // [0:34] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_overview_proto_init() }
@@ -1717,6 +1705,7 @@ func file_nodekeep_v1_overview_proto_init() {
 		return
 	}
 	file_nodekeep_v1_node_proto_init()
+	file_nodekeep_v1_people_proto_init()
 	file_nodekeep_v1_security_proto_init()
 	file_nodekeep_v1_settings_proto_init()
 	file_nodekeep_v1_vpn_proto_init()

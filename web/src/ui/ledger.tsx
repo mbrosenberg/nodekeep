@@ -56,8 +56,9 @@ export function LedgerLine({ mark, title, link, action, about, meter, children }
   )
 }
 
-export type Ink = 'ash' | 'yellow' | 'orange' | 'red'
-const inks: Record<Ink, string> = { ash: 'bg-bone-4', yellow: 'bg-yellow', orange: 'bg-orange', red: 'bg-red' }
+/** The color of a state, for a number or a meter. */
+export type Ink = 'yellow' | 'orange' | 'red'
+const inks: Record<Ink, string> = { yellow: 'bg-yellow', orange: 'bg-orange', red: 'bg-red' }
 
 /**
  * How much of something there is, and how much stays after the action of the line. The part that goes away is

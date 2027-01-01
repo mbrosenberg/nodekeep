@@ -6,8 +6,10 @@ import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
-import type { HealthProblem } from "./node_pb";
+import type { DiskMount, HealthProblem } from "./node_pb";
 import { file_nodekeep_v1_node } from "./node_pb";
+import type { Device } from "./people_pb";
+import { file_nodekeep_v1_people } from "./people_pb";
 import type { Patch, ScanTarget, SecurityTotals } from "./security_pb";
 import { file_nodekeep_v1_security } from "./security_pb";
 import type { Settings } from "./settings_pb";
@@ -20,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/overview.proto.
  */
 export const file_nodekeep_v1_overview: GenFile = /*@__PURE__*/
-  fileDesc("Chpub2Rla2VlcC92MS9vdmVydmlldy5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0T3ZlcnZpZXdSZXF1ZXN0IuYDChNHZXRPdmVydmlld1Jlc3BvbnNlEi4KCmNoZWNrX3RpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEicKBGFwcHMYAiABKAsyGS5ub2Rla2VlcC52MS5BcHBzT3ZlcnZpZXcSLQoHbmV0d29yaxgDIAEoCzIcLm5vZGVrZWVwLnYxLk5ldHdvcmtPdmVydmlldxIrCgZwZW9wbGUYBCABKAsyGy5ub2Rla2VlcC52MS5QZW9wbGVPdmVydmlldxItCgdzZWNyZXRzGAUgASgLMhwubm9kZWtlZXAudjEuU2VjcmV0c092ZXJ2aWV3Ei8KCHNlY3VyaXR5GAYgASgLMh0ubm9kZWtlZXAudjEuU2VjdXJpdHlPdmVydmlldxItCgdiYWNrdXBzGAcgASgLMhwubm9kZWtlZXAudjEuQmFja3Vwc092ZXJ2aWV3EjMKCmF1dG9tYXRpb24YCCABKAsyHy5ub2Rla2VlcC52MS5BdXRvbWF0aW9uT3ZlcnZpZXcSLQoHc3RvcmFnZRgJIAEoCzIcLm5vZGVrZWVwLnYxLlN0b3JhZ2VPdmVydmlldxInCgRub2RlGAogASgLMhkubm9kZWtlZXAudjEuTm9kZU92ZXJ2aWV3IlYKDEFwcHNPdmVydmlldxIrCgRhcHBzGAEgAygLMh0ubm9kZWtlZXAudjEuV29ya2xvYWRPdmVydmlldxIZChFicm9rZW5fY29udGFpbmVycxgCIAMoCSLmAQoQV29ya2xvYWRPdmVydmlldxIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBHJ1bnMYAyABKAgSDwoHcHJvYmxlbRgEIAEoCRITCgtuZWVkc19zdGFydBgFIAEoCBIWCg53YWl0c19mb3JfZGlzaxgGIAEoCBITCgtpbnRlcnJ1cHRlZBgHIAEoCBIPCgdzdG9wcGVkGAggASgIEhIKCnN0b3BwZWRfYnkYCSABKAkSFwoPc3RvcHBlZF9ieV91c2VyGAogASgIEhYKDnNvdXJjZV9jaGFuZ2VkGAsgASgIIqICCg9OZXR3b3JrT3ZlcnZpZXcSEQoJYWRkcmVzc2VzGAEgASgFEhoKEmludGVybmV0X2FkZHJlc3NlcxgCIAEoBRIQCghmaXJld2FsbBgDIAEoCBISCgpvcGVuX3BvcnRzGAQgASgFEhwKFG92ZXJkdWVfY2VydGlmaWNhdGVzGAUgAygJEhoKEm90aGVyX2NlcnRpZmljYXRlcxgGIAMoCRIWCg5zaWxlbnRfZGV2aWNlcxgHIAMoCRIiCgN2cG4YCCABKA4yFS5ub2Rla2VlcC52MS5WcG5TdGF0ZRIwCgx2cG5fZW5kX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnZwbl9taXNsZWQYCiABKAgiygEKDlBlb3BsZU92ZXJ2aWV3Eg4KBnBlb3BsZRgBIAEoBRIOCgZncm91cHMYAiABKAUSNAoPd2l0aG91dF9wYXNza2V5GAMgAygLMhsubm9kZWtlZXAudjEuUGVyc29uT3ZlcnZpZXcSKwoLbmV3X2RldmljZXMYBCADKAsyFi5ub2Rla2VlcC52MS5OZXdEZXZpY2USNQoQd2l0aF9vbmVfcGFzc2tleRgFIAMoCzIbLm5vZGVrZWVwLnYxLlBlcnNvbk92ZXJ2aWV3IjcKDlBlcnNvbk92ZXJ2aWV3EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDb3duGAMgASgIIlUKCU5ld0RldmljZRIrCgZwZXJzb24YASABKAsyGy5ub2Rla2VlcC52MS5QZXJzb25PdmVydmlldxIKCgJpZBgCIAEoCRIPCgdicm93c2VyGAMgASgJIpYBCg9TZWNyZXRzT3ZlcnZpZXcSDwoHc2VjcmV0cxgBIAEoBRIOCgZ1bnVzZWQYAiABKAUSGgoNcmVmdXNlZF9yZWFkcxgDIAEoBUgAiAEBEjQKDW91dGRhdGVkX2FwcHMYBCADKAsyHS5ub2Rla2VlcC52MS5Xb3JrbG9hZE92ZXJ2aWV3QhAKDl9yZWZ1c2VkX3JlYWRzItoCChBTZWN1cml0eU92ZXJ2aWV3Ei0KCXNjYW5fdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoGdG90YWxzGAIgASgLMhsubm9kZWtlZXAudjEuU2VjdXJpdHlUb3RhbHMSEwoLYXR0YWNrZWRfaWQYAyABKAkSFgoOYXR0YWNrZWRfdGl0bGUYBCABKAkSGAoQaGFybWxlc3NfcGF0Y2hlcxgFIAMoCRIVCg1vdGhlcl9wYXRjaGVzGAYgASgFEi8KDmZhaWxlZF90YXJnZXRzGAcgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIZChFoYXJkZW5pbmdfY2hlY2tlZBgIIAEoCBISCgpvcGVuX3J1bGVzGAkgASgFEiwKB3VwZGF0ZXMYCiADKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFVwZGF0ZSJFCg5Xb3JrbG9hZFVwZGF0ZRIQCgh3b3JrbG9hZBgBIAEoCRIhCgVwYXRjaBgCIAEoCzISLm5vZGVrZWVwLnYxLlBhdGNoIu4BCg9CYWNrdXBzT3ZlcnZpZXcSDgoGcGxhY2VzGAEgASgFEgwKBGFwcHMYAiABKAUSLQoJbGFzdF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZ0ZXN0ZWQYBCABKAgSDwoHcHJvYmxlbRgFIAEoCRIOCgZmYWlsZWQYBiADKAkSFgoOc2Vjb25kX3Byb2JsZW0YByABKAkSDgoGYnJva2VuGAggAygJEg8KB21pc3NpbmcYCSADKAkSDwoHb3ZlcmR1ZRgKIAMoCRITCgtvbl9vbmVfZGlzaxgLIAEoCCJwChJBdXRvbWF0aW9uT3ZlcnZpZXcSDAoEam9icxgBIAEoBRImCgZmYWlsZWQYAiADKAsyFi5ub2Rla2VlcC52MS5GYWlsZWRKb2ISJAoFc3R1Y2sYAyADKAsyFS5ub2Rla2VlcC52MS5TdHVja0pvYiKMAQoJRmFpbGVkSm9iEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGcnVuX2lkGAMgASgJEiwKCGVuZF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIRCgljYW5fcmV0cnkYBSABKAgSEQoJd2VudF9iYWNrGAYgASgIIjgKCFN0dWNrSm9iEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHcHJvYmxlbRgDIAEoCSK+AQoPU3RvcmFnZU92ZXJ2aWV3EhQKDGZpbGVfc3lzdGVtcxgBIAEoBRIMCgRwYXRoGAIgASgJEhIKCnVzZWRfYnl0ZXMYAyABKAQSEwoLdG90YWxfYnl0ZXMYBCABKAQSLAoIcHJvYmxlbXMYBSADKAsyGi5ub2Rla2VlcC52MS5IZWFsdGhQcm9ibGVtEhwKD3JlbW92YWJsZV9ieXRlcxgGIAEoBEgAiAEBQhIKEF9yZW1vdmFibGVfYnl0ZXMi0gIKDE5vZGVPdmVydmlldxIRCglob3N0X25hbWUYASABKAkSLQoJYm9vdF90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIsCghwcm9ibGVtcxgDIAMoCzIaLm5vZGVrZWVwLnYxLkhlYWx0aFByb2JsZW0SNgoPYnJva2VuX3NlcnZpY2VzGAQgAygLMh0ubm9kZWtlZXAudjEuV29ya2xvYWRPdmVydmlldxITCgtyZXN0YXJ0X2ZvchgFIAMoCRIZChFyZXN0YXJ0X2Zvcl9ydWxlcxgGIAMoCRITCgtuZXdfdmVyc2lvbhgHIAEoCRItCg5tb3ZlZF9zZXR0aW5ncxgIIAEoCzIVLm5vZGVrZWVwLnYxLlNldHRpbmdzEhMKC29sZF9hZGRyZXNzGAkgASgJEhEKCWNwdV9jb3VudBgKIAEoBUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_node, file_nodekeep_v1_security, file_nodekeep_v1_settings, file_nodekeep_v1_vpn]);
+  fileDesc("Chpub2Rla2VlcC92MS9vdmVydmlldy5wcm90bxILbm9kZWtlZXAudjEiFAoSR2V0T3ZlcnZpZXdSZXF1ZXN0IuYDChNHZXRPdmVydmlld1Jlc3BvbnNlEi4KCmNoZWNrX3RpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEicKBGFwcHMYAiABKAsyGS5ub2Rla2VlcC52MS5BcHBzT3ZlcnZpZXcSLQoHbmV0d29yaxgDIAEoCzIcLm5vZGVrZWVwLnYxLk5ldHdvcmtPdmVydmlldxIrCgZwZW9wbGUYBCABKAsyGy5ub2Rla2VlcC52MS5QZW9wbGVPdmVydmlldxItCgdzZWNyZXRzGAUgASgLMhwubm9kZWtlZXAudjEuU2VjcmV0c092ZXJ2aWV3Ei8KCHNlY3VyaXR5GAYgASgLMh0ubm9kZWtlZXAudjEuU2VjdXJpdHlPdmVydmlldxItCgdiYWNrdXBzGAcgASgLMhwubm9kZWtlZXAudjEuQmFja3Vwc092ZXJ2aWV3EjMKCmF1dG9tYXRpb24YCCABKAsyHy5ub2Rla2VlcC52MS5BdXRvbWF0aW9uT3ZlcnZpZXcSLQoHc3RvcmFnZRgJIAEoCzIcLm5vZGVrZWVwLnYxLlN0b3JhZ2VPdmVydmlldxInCgRub2RlGAogASgLMhkubm9kZWtlZXAudjEuTm9kZU92ZXJ2aWV3IlYKDEFwcHNPdmVydmlldxIrCgRhcHBzGAEgAygLMh0ubm9kZWtlZXAudjEuV29ya2xvYWRPdmVydmlldxIZChFicm9rZW5fY29udGFpbmVycxgCIAMoCSLmAQoQV29ya2xvYWRPdmVydmlldxIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBHJ1bnMYAyABKAgSDwoHcHJvYmxlbRgEIAEoCRITCgtuZWVkc19zdGFydBgFIAEoCBIWCg53YWl0c19mb3JfZGlzaxgGIAEoCBITCgtpbnRlcnJ1cHRlZBgHIAEoCBIPCgdzdG9wcGVkGAggASgIEhIKCnN0b3BwZWRfYnkYCSABKAkSFwoPc3RvcHBlZF9ieV91c2VyGAogASgIEhYKDnNvdXJjZV9jaGFuZ2VkGAsgASgIIqICCg9OZXR3b3JrT3ZlcnZpZXcSEQoJYWRkcmVzc2VzGAEgASgFEhoKEmludGVybmV0X2FkZHJlc3NlcxgCIAEoBRIQCghmaXJld2FsbBgDIAEoCBISCgpvcGVuX3BvcnRzGAQgASgFEhwKFG92ZXJkdWVfY2VydGlmaWNhdGVzGAUgAygJEhoKEm90aGVyX2NlcnRpZmljYXRlcxgGIAMoCRIWCg5zaWxlbnRfZGV2aWNlcxgHIAMoCRIiCgN2cG4YCCABKA4yFS5ub2Rla2VlcC52MS5WcG5TdGF0ZRIwCgx2cG5fZW5kX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnZwbl9taXNsZWQYCiABKAgiygEKDlBlb3BsZU92ZXJ2aWV3Eg4KBnBlb3BsZRgBIAEoBRIOCgZncm91cHMYAiABKAUSNAoPd2l0aG91dF9wYXNza2V5GAMgAygLMhsubm9kZWtlZXAudjEuUGVyc29uT3ZlcnZpZXcSKwoLbmV3X2RldmljZXMYBCADKAsyFi5ub2Rla2VlcC52MS5OZXdEZXZpY2USNQoQd2l0aF9vbmVfcGFzc2tleRgFIAMoCzIbLm5vZGVrZWVwLnYxLlBlcnNvbk92ZXJ2aWV3IjcKDlBlcnNvbk92ZXJ2aWV3EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSCwoDb3duGAMgASgIIl0KCU5ld0RldmljZRIrCgZwZXJzb24YASABKAsyGy5ub2Rla2VlcC52MS5QZXJzb25PdmVydmlldxIjCgZkZXZpY2UYAiABKAsyEy5ub2Rla2VlcC52MS5EZXZpY2UilgEKD1NlY3JldHNPdmVydmlldxIPCgdzZWNyZXRzGAEgASgFEg4KBnVudXNlZBgCIAEoBRIaCg1yZWZ1c2VkX3JlYWRzGAMgASgFSACIAQESNAoNb3V0ZGF0ZWRfYXBwcxgEIAMoCzIdLm5vZGVrZWVwLnYxLldvcmtsb2FkT3ZlcnZpZXdCEAoOX3JlZnVzZWRfcmVhZHMi3QIKEFNlY3VyaXR5T3ZlcnZpZXcSLQoJc2Nhbl90aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIrCgZ0b3RhbHMYAiABKAsyGy5ub2Rla2VlcC52MS5TZWN1cml0eVRvdGFscxITCgthdHRhY2tlZF9pZBgDIAEoCRIWCg5hdHRhY2tlZF90aXRsZRgEIAEoCRIYChBoYXJtbGVzc19wYXRjaGVzGAUgAygJEi8KDmZhaWxlZF90YXJnZXRzGAYgAygLMhcubm9kZWtlZXAudjEuU2NhblRhcmdldBIZChFoYXJkZW5pbmdfY2hlY2tlZBgHIAEoCBISCgpvcGVuX3J1bGVzGAggASgFEiwKB3VwZGF0ZXMYCSADKAsyGy5ub2Rla2VlcC52MS5Xb3JrbG9hZFVwZGF0ZRIYChB3b3JzdF9uZWVkc19sb29rGAogASgIIlQKDldvcmtsb2FkVXBkYXRlEhAKCHdvcmtsb2FkGAEgASgJEg0KBXRpdGxlGAIgASgJEiEKBXBhdGNoGAMgASgLMhIubm9kZWtlZXAudjEuUGF0Y2gi7gEKD0JhY2t1cHNPdmVydmlldxIOCgZwbGFjZXMYASABKAUSDAoEYXBwcxgCIAEoBRItCglsYXN0X3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnRlc3RlZBgEIAEoCBIPCgdwcm9ibGVtGAUgASgJEg4KBmZhaWxlZBgGIAMoCRIWCg5zZWNvbmRfcHJvYmxlbRgHIAEoCRIOCgZicm9rZW4YCCADKAkSDwoHbWlzc2luZxgJIAMoCRIPCgdvdmVyZHVlGAogAygJEhMKC29uX29uZV9kaXNrGAsgASgIInAKEkF1dG9tYXRpb25PdmVydmlldxIMCgRqb2JzGAEgASgFEiYKBmZhaWxlZBgCIAMoCzIWLm5vZGVrZWVwLnYxLkZhaWxlZEpvYhIkCgVzdHVjaxgDIAMoCzIVLm5vZGVrZWVwLnYxLlN0dWNrSm9iIowBCglGYWlsZWRKb2ISDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIOCgZydW5faWQYAyABKAkSLAoIZW5kX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCWNhbl9yZXRyeRgFIAEoCBIRCgl3ZW50X2JhY2sYBiABKAgiOAoIU3R1Y2tKb2ISDAoEbmFtZRgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdwcm9ibGVtGAMgASgJIpkBCg9TdG9yYWdlT3ZlcnZpZXcSJgoGbW91bnRzGAEgAygLMhYubm9kZWtlZXAudjEuRGlza01vdW50EiwKCHByb2JsZW1zGAIgAygLMhoubm9kZWtlZXAudjEuSGVhbHRoUHJvYmxlbRIcCg9yZW1vdmFibGVfYnl0ZXMYAyABKARIAIgBAUISChBfcmVtb3ZhYmxlX2J5dGVzIuoCCgxOb2RlT3ZlcnZpZXcSEQoJaG9zdF9uYW1lGAEgASgJEi0KCWJvb3RfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIcHJvYmxlbXMYAyADKAsyGi5ub2Rla2VlcC52MS5IZWFsdGhQcm9ibGVtEjYKD2Jyb2tlbl9zZXJ2aWNlcxgEIAMoCzIdLm5vZGVrZWVwLnYxLldvcmtsb2FkT3ZlcnZpZXcSEwoLcmVzdGFydF9mb3IYBSADKAkSGQoRcmVzdGFydF9mb3JfcnVsZXMYBiADKAkSEwoLbmV3X3ZlcnNpb24YByABKAkSLQoObW92ZWRfc2V0dGluZ3MYCCABKAsyFS5ub2Rla2VlcC52MS5TZXR0aW5ncxITCgtvbGRfYWRkcmVzcxgJIAEoCRIRCgljcHVfY291bnQYCiABKAUSFgoOd2l0aG91dF9kb2NrZXIYCyABKAhCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_node, file_nodekeep_v1_people, file_nodekeep_v1_security, file_nodekeep_v1_settings, file_nodekeep_v1_vpn]);
 
 /**
  * @generated from message nodekeep.v1.GetOverviewRequest
@@ -375,16 +377,9 @@ export type NewDevice = Message<"nodekeep.v1.NewDevice"> & {
   person?: PersonOverview | undefined;
 
   /**
-   * @generated from field: string id = 2;
+   * @generated from field: nodekeep.v1.Device device = 2;
    */
-  id: string;
-
-  /**
-   * Such as "Firefox on Windows". Empty if the browser has not said it.
-   *
-   * @generated from field: string browser = 3;
-   */
-  browser: string;
+  device?: Device | undefined;
 };
 
 /**
@@ -461,42 +456,44 @@ export type SecurityOverview = Message<"nodekeep.v1.SecurityOverview"> & {
   attackedTitle: string;
 
   /**
-   * The patches that need no second thought, by ID, and how many others there are.
+   * The patches that need no second thought, by ID.
    *
    * @generated from field: repeated string harmless_patches = 5;
    */
   harmlessPatches: string[];
 
   /**
-   * @generated from field: int32 other_patches = 6;
-   */
-  otherPatches: number;
-
-  /**
    * What could not be scanned.
    *
-   * @generated from field: repeated nodekeep.v1.ScanTarget failed_targets = 7;
+   * @generated from field: repeated nodekeep.v1.ScanTarget failed_targets = 6;
    */
   failedTargets: ScanTarget[];
 
   /**
    * Whether somebody has checked the hardening, and how many rules are open.
    *
-   * @generated from field: bool hardening_checked = 8;
+   * @generated from field: bool hardening_checked = 7;
    */
   hardeningChecked: boolean;
 
   /**
-   * @generated from field: int32 open_rules = 9;
+   * @generated from field: int32 open_rules = 8;
    */
   openRules: number;
 
   /**
    * Newer versions of what apps and services of the platform run.
    *
-   * @generated from field: repeated nodekeep.v1.WorkloadUpdate updates = 10;
+   * @generated from field: repeated nodekeep.v1.WorkloadUpdate updates = 9;
    */
   updates: WorkloadUpdate[];
+
+  /**
+   * Whether the worst vulnerability has no harmless patch, but one that somebody has to look at first.
+   *
+   * @generated from field: bool worst_needs_look = 10;
+   */
+  worstNeedsLook: boolean;
 };
 
 /**
@@ -518,7 +515,14 @@ export type WorkloadUpdate = Message<"nodekeep.v1.WorkloadUpdate"> & {
   workload: string;
 
   /**
-   * @generated from field: nodekeep.v1.Patch patch = 2;
+   * What the image is for, such as "Photos" or "Photos (postgres)".
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: nodekeep.v1.Patch patch = 3;
    */
   patch?: Patch | undefined;
 };
@@ -542,7 +546,8 @@ export type BackupsOverview = Message<"nodekeep.v1.BackupsOverview"> & {
   places: number;
 
   /**
-   * How many apps have a backup, and when the last one was made.
+   * How many apps have a backup, and since when all of them do. Without an app, that is the time of
+   * the last one of the node. What Nodekeep saves before it changes an app does not count.
    *
    * @generated from field: int32 apps = 2;
    */
@@ -589,7 +594,7 @@ export type BackupsOverview = Message<"nodekeep.v1.BackupsOverview"> & {
   broken: string[];
 
   /**
-   * Titles of what has no backup at all, and of what has had no new one for long.
+   * Titles of what has no such backup at all, and of what has had no new one for long.
    *
    * @generated from field: repeated string missing = 9;
    */
@@ -724,38 +729,24 @@ export const StuckJobSchema: GenMessage<StuckJob> = /*@__PURE__*/
  */
 export type StorageOverview = Message<"nodekeep.v1.StorageOverview"> & {
   /**
-   * @generated from field: int32 file_systems = 1;
-   */
-  fileSystems: number;
-
-  /**
-   * The fullest one. That of the system has the path "/".
+   * The file systems that can get full. That of the system has the path "/".
    *
-   * @generated from field: string path = 2;
+   * @generated from field: repeated nodekeep.v1.DiskMount mounts = 1;
    */
-  path: string;
-
-  /**
-   * @generated from field: uint64 used_bytes = 3;
-   */
-  usedBytes: bigint;
-
-  /**
-   * @generated from field: uint64 total_bytes = 4;
-   */
-  totalBytes: bigint;
+  mounts: DiskMount[];
 
   /**
    * What is wrong with the disks, the worst first.
    *
-   * @generated from field: repeated nodekeep.v1.HealthProblem problems = 5;
+   * @generated from field: repeated nodekeep.v1.HealthProblem problems = 2;
    */
   problems: HealthProblem[];
 
   /**
-   * How much space CleanUp frees. Absent while the disk of the system has enough space.
+   * How much space CleanUp frees. Absent while the disk of the system has enough space, and if it
+   * takes too long to find out.
    *
-   * @generated from field: optional uint64 removable_bytes = 6;
+   * @generated from field: optional uint64 removable_bytes = 3;
    */
   removableBytes?: bigint | undefined;
 };
@@ -831,6 +822,13 @@ export type NodeOverview = Message<"nodekeep.v1.NodeOverview"> & {
    * @generated from field: int32 cpu_count = 10;
    */
   cpuCount: number;
+
+  /**
+   * Whether Docker does not say how the apps and the services of the platform are.
+   *
+   * @generated from field: bool without_docker = 11;
+   */
+  withoutDocker: boolean;
 };
 
 /**

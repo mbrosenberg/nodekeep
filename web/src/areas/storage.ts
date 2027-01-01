@@ -1,26 +1,25 @@
-import { HealthProblemKind as Kind } from '../gen/nodekeep/v1/node_pb'
-import type { StorageOverview } from '../gen/nodekeep/v1/overview_pb'
+import { type DiskMount, type HealthProblem, HealthProblemKind as Kind } from '../gen/nodekeep/v1/node_pb'
 import { bytes } from '../ui/format'
 import { type Action, type Area, mono, type Sentence, type State, strong } from './area'
 
 const show: Action = { word: 'Show', subject: 'the disks', link: { to: '/storage' } }
 
-const percentOf = ({ usedBytes, totalBytes }: StorageOverview) => Math.round((Number(usedBytes) / Number(totalBytes || 1n)) * 100)
+const partOf = ({ usedBytes, totalBytes }: DiskMount) => Number(usedBytes) / Number(totalBytes || 1n)
+const percentOf = (mount: DiskMount) => `${Math.round(partOf(mount) * 100)} %`
 
-/** What a full disk is called. That of Debian needs no name. */
-const diskOf = (path: string): Sentence => (path === '/' || path === '' ? ['The disk'] : ['The disk at ', mono(path)])
+/** What a disk is called. That of Debian needs no name. */
+const diskOf = ({ path }: DiskMount): Sentence => (path === '/' ? ['The disk'] : ['The disk at ', mono(path)])
 
-/** Says how full it is, and how much space there is to win. */
-function full(storage: StorageOverview): State {
-  const { path, usedBytes, totalBytes, removableBytes = 0n } = storage
-  const isOfSystem = path === '/' && removableBytes > 0n
-  const value = Number(usedBytes) / Number(totalBytes || 1n)
+/** Says how full it is, and how much space there is to win. removable is absent if nobody knows that. */
+function full(mount: DiskMount, removable?: bigint): State {
+  const helps = mount.path === '/' && removable !== 0n
+  const value = partOf(mount)
   return {
     level: 'look',
     alone: true,
-    sentence: [...diskOf(path), ' is ', { text: `${percentOf(storage)} %`, look: 'orange' }, ' full.', ...(isOfSystem ? [' Clean up frees ', strong(bytes(removableBytes)), ' that nobody needs.'] : [])],
-    action: isOfSystem ? { word: 'Clean up', subject: 'the node', change: { case: 'cleanUp', value: {} } } : show,
-    meter: { label: 'Used', value, after: isOfSystem ? Math.max(0, value - Number(removableBytes) / Number(totalBytes)) : undefined, color: 'orange' },
+    sentence: [...diskOf(mount), ' is ', { text: percentOf(mount), look: 'orange' }, ' full.', ...(helps && removable ? [' Clean up frees ', strong(bytes(removable)), ' that nobody needs.'] : [])],
+    action: helps ? { word: 'Clean up', subject: 'the node', change: { case: 'cleanUp', value: {} } } : show,
+    meter: { label: 'Used', value, after: helps && removable ? Math.max(0, value - Number(removable) / Number(mount.totalBytes)) : undefined, color: 'orange' },
   }
 }
 
@@ -36,13 +35,20 @@ export const storage: Area = {
   ],
   look: ({ storage, backups }) => {
     if (!storage) return
-    const { path, fileSystems, problems } = storage
+    const { mounts, problems, removableBytes } = storage
+    const [fullest] = mounts.toSorted((a, b) => partOf(b) - partOf(a))
+    // Somebody can free space on the disk of Debian at once, so it comes before the other full ones.
+    const isOther = ({ kind, subjects }: HealthProblem) => kind === Kind.DISK_FULL && !subjects.includes('/')
+    const ordered = [...problems.filter((problem) => !isOther(problem)), ...problems.filter(isOther)]
     return {
-      sentence: [...diskOf(path), ` is ${percentOf(storage)} % full.`],
-      more: fileSystems > 1 ? [`It is the fullest of ${fileSystems}.`] : [],
-      states: problems.map((problem): State => {
+      sentence: fullest ? [...diskOf(fullest), ` is ${percentOf(fullest)} full.`] : [],
+      more: mounts.length > 1 ? [`It is the fullest of ${mounts.length}.`] : [],
+      states: ordered.map((problem): State => {
         const { kind, title, text, subjects } = problem
-        if (kind === Kind.DISK_FULL) return subjects.includes(path) ? full(storage) : { level: 'look', alone: true, sentence: [strong(title), '.'], action: show }
+        if (kind === Kind.DISK_FULL) {
+          const mount = mounts.find(({ path }) => subjects.includes(path))
+          return mount ? full(mount, removableBytes) : { level: 'look', alone: true, sentence: [strong(title), '.'], action: show }
+        }
         const state = { level: kind === Kind.DISK_WEAK ? 'look' : 'wrong', alone: true, sentence: [strong(title), `. ${text}`] } as const
         const [disk] = subjects
         if (kind === Kind.DISK_MISSING) return { ...state, action: show }

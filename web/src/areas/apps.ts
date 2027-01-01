@@ -51,19 +51,24 @@ function howMany(apps: WorkloadOverview[]) {
 /** The newer versions of apps that run, as one state for all of them. */
 function newVersions(all: GetOverviewResponse): State[] {
   const apps = all.apps?.apps.filter(({ runs }) => runs) ?? []
-  const offers = apps.map((app) => ({ app, patches: all.security?.updates.flatMap(({ workload, patch }) => (workload === app.name && patch ? [patch] : [])) ?? [] })).filter(({ patches }) => patches.length > 0)
-  const small = offers.filter(({ patches }) => patches.some((patch) => !patch.major && !patch.doubt))
+  const offers = apps.flatMap((app) => {
+    const images = all.security?.updates.flatMap(({ workload, title, patch }) => (workload === app.name && patch ? [{ title, patch }] : [])) ?? []
+    return images.length > 0 ? [{ app, images }] : []
+  })
+  const small = offers.filter(({ images }) => images.some(({ patch }) => !patch.major && !patch.doubt))
   if (small.length > 1) {
     return [{ level: 'better', sentence: [strong(count(small.length, 'app')), ' have a newer version.'], action: { word: 'Update all', subject: 'with a newer version', change: { case: 'updateWorkloads', value: { names: small.map(({ app }) => app.name) } } } }]
   }
   const offer = small[0] ?? offers[0]
   if (!offer) return []
-  const { app, patches } = offer
-  const [patch] = newest(patches)
+  const { app, images } = offer
   const about = { kind: SubjectKind.WORKLOAD, name: app.name }
+  const installed = newest(images.map(({ patch }) => patch))
+  const [first] = images.filter(({ patch }) => installed.includes(patch)).toSorted((a, b) => Number(b.title === app.title) - Number(a.title === app.title))
   // The page about the image says what to think of before.
-  if (!patch) return [{ level: 'better', sentence: ['A new version of ', strong(app.title), ' may be from somebody else.'], about, action: { word: 'Show', subject: `the new version of ${app.title}`, link: linkToPlace(patches[0]?.target ?? '') } }]
-  const sentence: Sentence = patch.kind === PatchKind.REBUILD ? [strong(app.title), ' was built again.'] : [strong(`${app.title} ${patch.to}`), ' is there.']
+  if (!first) return [{ level: 'better', sentence: ['A new version of ', strong(app.title), ' may be from somebody else.'], about, action: { word: 'Show', subject: `the new version of ${app.title}`, link: linkToPlace(images[0]?.patch.target ?? '') } }]
+  const { title, patch } = first
+  const sentence: Sentence = patch.kind === PatchKind.REBUILD ? [strong(title), ' was built again.'] : [strong(`${title} ${patch.to}`), ' is there.']
   return [{ level: 'better', sentence, about, action: { word: 'Update', subject: app.title, change: { case: 'setAppVersion', value: { app: app.name } } } }]
 }
 

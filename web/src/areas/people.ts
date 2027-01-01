@@ -1,4 +1,6 @@
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
+import { Origin } from '../gen/nodekeep/v1/people_pb'
+import { nameOfDevice, signInOf } from '../pages/devices'
 import { count } from '../ui/format'
 import { type Area, namesOf, type State, strong } from './area'
 
@@ -16,17 +18,21 @@ export const people: Area = {
     if (!known) return
     const { people, groups, newDevices, withoutPasskey, withOnePasskey } = known
     const states: State[] = []
-    const [device] = newDevices
+    const [first] = newDevices
     if (newDevices.length > 1) {
       states.push({ level: 'look', sentence: [strong(count(newDevices.length, 'new device')), ' have signed in.'], action: { word: 'Show', subject: 'the people', link: { to: '/people' } } })
-    } else if (device?.person) {
-      const { id, name, own } = device.person
-      const title = device.browser || 'A browser'
+    } else if (first?.person && first.device) {
+      const { person, device } = first
+      const title = nameOfDevice(device)
+      const isNear = device.origin === Origin.HOME || device.origin === Origin.VPN
       states.push({
         level: 'look',
-        sentence: [own ? 'You have signed in from a new device, ' : `${name} has signed in from a new device, `, strong(title), '.'],
-        about: { kind: SubjectKind.PERSON, name: id },
-        action: { word: own ? 'That was me' : 'Accept', subject: title, change: { case: 'acceptDevice', value: { personId: id, deviceId: device.id } } },
+        sentence: [person.own ? 'You have signed in from a new device: ' : `${person.name} has signed in from a new device: `, strong(title), `${signInOf(device) && `, ${signInOf(device)}`}.`],
+        about: { kind: SubjectKind.PERSON, name: person.id },
+        // Somebody can choose the name of a browser. The page of the person can also sign a stranger out.
+        action: isNear
+          ? { word: person.own ? 'That was me' : 'Accept', subject: title, change: { case: 'acceptDevice', value: { personId: person.id, deviceId: device.id } } }
+          : { word: 'Show', subject: title, link: { to: '/people/$id', params: { id: person.id } } },
       })
     }
     const [without, ...others] = withoutPasskey

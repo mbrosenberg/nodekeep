@@ -47,7 +47,7 @@ export const nodes: Area = {
   ],
   look: ({ node }) => {
     if (!node) return
-    const { hostName, bootTime, problems, brokenServices, restartFor, restartForRules, newVersion, movedSettings, oldAddress } = node
+    const { hostName, bootTime, problems, brokenServices, restartFor, restartForRules, newVersion, movedSettings, oldAddress, withoutDocker } = node
     const states: State[] = []
     if (movedSettings) {
       states.push({
@@ -57,6 +57,7 @@ export const nodes: Area = {
         action: { word: 'Fix', subject: 'the address of the node', change: { case: 'changeSettings', value: { settings: movedSettings } } },
       })
     }
+    if (withoutDocker) states.push({ level: 'wrong', tab: 'Services', sentence: [strong('Docker'), ' does not answer, so nobody knows how the apps are.'], action: { word: 'Restart', subject: 'docker', change: { case: 'controlService', value: { name: 'docker', action: ServiceAction.RESTART } } } })
     states.push(...troubles(brokenServices, { word: 'Show', subject: 'the platform', link: { to: '/nodes/platform' } }, 'Platform'), ...problems.map(illness))
     if (restartFor.length > 0 || restartForRules.length > 0) states.push({ level: 'look', sentence: waiting(node), action: { word: 'Restart', subject: 'the node', change: { case: 'restartNode', value: {} } } })
     if (newVersion) states.push({ level: 'better', tab: 'Platform', sentence: [strong(`Nodekeep ${newVersion}`), ' is there.'], action: { word: 'Update', subject: 'Nodekeep', change: { case: 'updateNodekeep', value: { version: newVersion } } } })

@@ -20,7 +20,6 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
-	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -29,7 +28,7 @@ import (
 type area struct {
 	name string
 	// look finds out how the area is. It fills in only its own part of the answer.
-	look func(*service, context.Context, *nodekeepv1.GetOverviewResponse) error
+	look func(*pass, context.Context, *nodekeepv1.GetOverviewResponse) error
 	// topics say what the answer depends on. Until one of them changes, it stays for as long as keep
 	// says, which depends on how much work it is, and on how fast something changes that has no topic.
 	topics []nodekeepv1.Topic
@@ -39,24 +38,62 @@ type area struct {
 // areas are all that the overview looks at. Every open page asks for it each minute, and a small node
 // has to bear that.
 var areas = []area{
-	{"apps", (*service).lookAtApps, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK}, overviewPeriod},
-	{"network", (*service).lookAtNetwork, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_FIREWALL, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NODE}, 5 * time.Minute},
-	{"people", (*service).lookAtPeople, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_PEOPLE}, 10 * time.Minute},
-	{"secrets", (*service).lookAtSecrets, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS}, 10 * time.Minute},
-	{"security", (*service).lookAtSecurity, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY, nodekeepv1.Topic_TOPIC_HARDENING, nodekeepv1.Topic_TOPIC_WORKLOADS}, 10 * time.Minute},
-	{"backups", (*service).lookAtBackups, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_BACKUPS, nodekeepv1.Topic_TOPIC_WORKLOADS}, 5 * time.Minute},
+	{"apps", (*pass).lookAtApps, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NETWORK}, overviewPeriod},
+	{"network", (*pass).lookAtNetwork, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK, nodekeepv1.Topic_TOPIC_FIREWALL, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_NODE}, 5 * time.Minute},
+	{"people", (*pass).lookAtPeople, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_PEOPLE}, 10 * time.Minute},
+	{"secrets", (*pass).lookAtSecrets, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS}, 10 * time.Minute},
+	{"security", (*pass).lookAtSecurity, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY, nodekeepv1.Topic_TOPIC_HARDENING, nodekeepv1.Topic_TOPIC_WORKLOADS}, 10 * time.Minute},
+	{"backups", (*pass).lookAtBackups, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_BACKUPS, nodekeepv1.Topic_TOPIC_WORKLOADS}, 5 * time.Minute},
 	// Each run can be that of a job.
-	{"automation", (*service).lookAtAutomation, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_AUTOMATION, nodekeepv1.Topic_TOPIC_RUNS}, 5 * time.Minute},
-	{"storage", (*service).lookAtStorage, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_DOCKER}, 5 * time.Minute},
-	{"node", (*service).lookAtNode, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_HARDENING, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SETTINGS}, overviewPeriod},
+	{"automation", (*pass).lookAtAutomation, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_AUTOMATION, nodekeepv1.Topic_TOPIC_RUNS}, 5 * time.Minute},
+	{"storage", (*pass).lookAtStorage, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_DOCKER}, 5 * time.Minute},
+	{"node", (*pass).lookAtNode, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_HARDENING, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SETTINGS}, overviewPeriod},
 }
 
 const (
 	// overviewPeriod is a little less than the minute after which a page asks again.
 	overviewPeriod = 50 * time.Second
 	// overviewTimeout is how long one area can take, so that the others do not wait for it forever.
-	overviewTimeout = 10 * time.Second
+	overviewTimeout = 8 * time.Second
+	// removableTimeout is how long it can take to find out what a clean-up frees. Docker can need much
+	// longer for that on an SD card, and the rest about the storage does not wait for it.
+	removableTimeout = 5 * time.Second
 )
+
+// pass is one look at the areas. What several of them need is found out at most once in it.
+type pass struct {
+	*service
+	problems func() ([]*nodekeepv1.HealthProblem, error)
+	hosted   func() (hosted, error)
+}
+
+// hosted are the containers by what they belong to, and why some of them have ended.
+type hosted struct {
+	apps, services []workload
+	unmanaged      []docker.Container
+	crashes        map[string]string
+	// known tells that Docker has answered.
+	known bool
+}
+
+func (s *service) newPass(ctx context.Context) *pass {
+	return &pass{
+		service:  s,
+		problems: sync.OnceValues(func() ([]*nodekeepv1.HealthProblem, error) { return s.healthNow(ctx) }),
+		hosted: sync.OnceValues(func() (found hosted, err error) {
+			containers, err := s.Docker.List(ctx)
+			if err != nil {
+				return found, err
+			}
+			found.known = true
+			if found.apps, found.services, found.unmanaged, err = s.group(ctx, containers); err != nil {
+				return found, err
+			}
+			found.crashes = s.crashesOf(ctx, containers)
+			return found, nil
+		}),
+	}
+}
 
 // overview remembers how each area is. The zero value knows nothing yet.
 type overview struct {
@@ -89,41 +126,43 @@ func (s *service) overviewNow(ctx context.Context) (*nodekeepv1.GetOverviewRespo
 	// What changes from now on counts for the next look.
 	changed := s.overview.changes.Take()
 	now := time.Now()
-	found := make([]*nodekeepv1.GetOverviewResponse, len(areas))
+	// The next page needs the answer too, if this one has gone away.
+	looking, cancel := context.WithTimeout(context.WithoutCancel(ctx), overviewTimeout)
+	defer cancel()
+	pass := s.newPass(looking)
+	found := make([]knownArea, len(areas))
 	var looks sync.WaitGroup
 	for i, area := range areas {
 		known, ok := s.overview.known[area.name]
 		if ok && now.Sub(known.at) < area.keep && !slices.ContainsFunc(area.topics, func(topic nodekeepv1.Topic) bool { return slices.Contains(changed, topic) }) {
-			found[i] = known.GetOverviewResponse
+			found[i] = known
 			continue
 		}
 		delete(s.overview.known, area.name)
 		looks.Go(func() {
-			ctx, cancel := context.WithTimeout(ctx, overviewTimeout)
-			defer cancel()
-			part := &nodekeepv1.GetOverviewResponse{CheckTime: timestamppb.New(now)}
-			if err := area.look(s, ctx, part); err != nil {
+			part := &nodekeepv1.GetOverviewResponse{}
+			if err := area.look(pass, looking, part); err != nil {
 				slog.Warn("cannot find out how an area is", "area", area.name, "error", err)
 				return
 			}
-			found[i] = part
+			found[i] = knownArea{part, now}
 		})
 	}
 	looks.Wait()
 	response := &nodekeepv1.GetOverviewResponse{}
+	var last time.Time
 	for i, area := range areas {
 		part := found[i]
-		if part == nil {
+		if part.GetOverviewResponse == nil {
 			continue
 		}
-		at := part.GetCheckTime()
-		s.overview.known[area.name] = knownArea{part, at.AsTime()}
-		if last := response.GetCheckTime(); last != nil && last.AsTime().After(at.AsTime()) {
-			at = last
+		s.overview.known[area.name] = part
+		proto.Merge(response, part.GetOverviewResponse)
+		if part.at.After(last) {
+			last = part.at
 		}
-		proto.Merge(response, part)
-		response.CheckTime = at
 	}
+	response.CheckTime = optionalTimestamp(last)
 	return response, ctx.Err()
 }
 
@@ -143,21 +182,16 @@ func (s *service) address(ctx context.Context, response *nodekeepv1.GetOverviewR
 }
 
 func overviewOf(w workload, crashes map[string]string) *nodekeepv1.WorkloadOverview {
-	item := workloadToProto(w, crashes)
 	return &nodekeepv1.WorkloadOverview{
-		Name: w.name, Title: w.title, Problem: item.GetProblem(), WaitsForDisk: item.GetWaitsForDisk(), Interrupted: w.owed != nil,
+		Name: w.name, Title: w.title, Problem: w.problem(crashes), WaitsForDisk: slices.ContainsFunc(w.containers, waitsForDisk), Interrupted: w.owed != nil,
 		Runs:       slices.ContainsFunc(w.containers, runs),
 		NeedsStart: !slices.ContainsFunc(w.containers, runs) || slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Failed && !runs(c) }),
 		Stopped:    !w.stopped.IsZero(), StoppedBy: w.stopper,
 	}
 }
 
-func (s *service) lookAtApps(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return err
-	}
-	apps, _, unmanaged, err := s.group(ctx, containers)
+func (s *pass) lookAtApps(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+	all, err := s.hosted()
 	if err != nil {
 		return err
 	}
@@ -165,14 +199,13 @@ func (s *service) lookAtApps(ctx context.Context, found *nodekeepv1.GetOverviewR
 	if err != nil {
 		return err
 	}
-	crashes := s.crashesOf(ctx, containers)
 	found.Apps = &nodekeepv1.AppsOverview{}
-	for _, app := range apps {
-		item := overviewOf(app, crashes)
+	for _, app := range all.apps {
+		item := overviewOf(app, all.crashes)
 		item.SourceChanged = changed[app.name]
 		found.Apps.Apps = append(found.Apps.Apps, item)
 	}
-	for _, container := range unmanaged {
+	for _, container := range all.unmanaged {
 		if problemWith(container) != "" {
 			found.Apps.BrokenContainers = append(found.Apps.BrokenContainers, container.Name)
 		}
@@ -180,7 +213,7 @@ func (s *service) lookAtApps(ctx context.Context, found *nodekeepv1.GetOverviewR
 	return nil
 }
 
-func (s *service) lookAtNetwork(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtNetwork(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	answer, err := s.GetNetwork(ctx, connect.NewRequest(&nodekeepv1.GetNetworkRequest{}))
 	if err != nil {
 		return err
@@ -232,7 +265,7 @@ func (s *service) lookAtNetwork(ctx context.Context, found *nodekeepv1.GetOvervi
 	return nil
 }
 
-func (s *service) lookAtPeople(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtPeople(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	all, err := s.directory(ctx)
 	if err != nil {
 		return err
@@ -245,8 +278,8 @@ func (s *service) lookAtPeople(ctx context.Context, found *nodekeepv1.GetOvervie
 	for _, user := range all.people {
 		person := &nodekeepv1.PersonOverview{Id: user.ID, Name: user.DisplayName}
 		for _, device := range devices {
-			if item := deviceToProto(device, ""); device.Subject == user.ID && item.GetUnknown() {
-				people.NewDevices = append(people.NewDevices, &nodekeepv1.NewDevice{Person: proto.CloneOf(person), Id: item.GetId(), Browser: item.GetBrowser()})
+			if device.Subject == user.ID && !device.Known {
+				people.NewDevices = append(people.NewDevices, &nodekeepv1.NewDevice{Person: proto.CloneOf(person), Device: deviceToProto(device, "")})
 			}
 		}
 		if user.Disabled {
@@ -267,7 +300,7 @@ func (s *service) lookAtPeople(ctx context.Context, found *nodekeepv1.GetOvervie
 	return nil
 }
 
-func (s *service) lookAtSecrets(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtSecrets(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	answer, err := s.ListSecrets(ctx, connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
 	if err != nil {
 		return err
@@ -286,7 +319,7 @@ func (s *service) lookAtSecrets(ctx context.Context, found *nodekeepv1.GetOvervi
 	return nil
 }
 
-func (s *service) lookAtSecurity(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtSecurity(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	view, err := s.security(ctx)
 	if err != nil {
 		return err
@@ -302,7 +335,7 @@ func (s *service) lookAtSecurity(ctx context.Context, found *nodekeepv1.GetOverv
 		}
 		if target.update != nil {
 			for _, workload := range target.workloads {
-				security.Updates = append(security.Updates, &nodekeepv1.WorkloadUpdate{Workload: workload.name, Patch: target.update.proto()})
+				security.Updates = append(security.Updates, &nodekeepv1.WorkloadUpdate{Workload: workload.name, Title: titleIn(target, workload), Patch: target.update.proto()})
 			}
 		}
 		for finding := range view.open(target, target.report.Findings) {
@@ -314,8 +347,6 @@ func (s *service) lookAtSecurity(ctx context.Context, found *nodekeepv1.GetOverv
 	for _, patch := range view.patches {
 		if patch.harmless() {
 			security.HarmlessPatches = append(security.HarmlessPatches, patch.id)
-		} else {
-			security.OtherPatches++
 		}
 	}
 	report, err := store.OptionalFact[hardeningReport](ctx, s.Store, factHardening, nodeTarget)
@@ -332,11 +363,31 @@ func (s *service) lookAtSecurity(ctx context.Context, found *nodekeepv1.GetOverv
 			security.OpenRules++
 		}
 	}
+	security.WorstNeedsLook = view.worstNeedsLook(security.GetTotals().GetRisk())
 	found.Security = security
 	return nil
 }
 
-func (s *service) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+// worstNeedsLook reports whether no harmless patch closes the worst vulnerability, but one that
+// somebody has to look at first. risk is the worst one.
+func (v *securityView) worstNeedsLook(risk int32) bool {
+	patched := false
+	for _, target := range v.targets {
+		for finding := range v.open(target, target.report.Findings) {
+			patch := v.patchOf(target, finding)
+			if v.risk(target, finding).Total() < risk || patch != nil && patch.harmless() {
+				continue
+			}
+			if patch == nil { // Then the risk stays in any case.
+				return false
+			}
+			patched = true
+		}
+	}
+	return patched
+}
+
+func (s *pass) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	response, err := s.GetBackups(ctx, connect.NewRequest(&nodekeepv1.GetBackupsRequest{}))
 	if err != nil {
 		return err
@@ -350,6 +401,7 @@ func (s *service) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOvervi
 		backups.Places++
 		backups.OnOneDisk = backups.GetOnOneDisk() && answer.GetSecond().GetTarget().GetWithApps()
 	}
+	var ofNode *timestamppb.Timestamp
 	for _, item := range answer.GetItems() {
 		if item.GetProblem() != "" {
 			backups.Failed = append(backups.Failed, item.GetTitle())
@@ -357,15 +409,19 @@ func (s *service) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOvervi
 		if item.GetOverdue() {
 			backups.Overdue = append(backups.Overdue, item.GetTitle())
 		}
-		if len(item.GetBackups()) == 0 {
+		// One from before a change of an app says nothing about the others.
+		regular := slices.IndexFunc(item.GetBackups(), func(saved *nodekeepv1.Backup) bool { return !saved.GetBeforeChange() })
+		switch {
+		case !item.GetPresent():
+		case regular < 0:
 			backups.Missing = append(backups.Missing, item.GetTitle())
-			continue
-		}
-		if item.GetPresent() && item.GetName() != backup.Node {
+		case item.GetName() == backup.Node:
+			ofNode = item.GetBackups()[regular].GetCreateTime()
+		default:
 			backups.Apps++
-		}
-		if at := item.GetBackups()[0].GetCreateTime(); backups.GetLastTime() == nil || at.AsTime().After(backups.GetLastTime().AsTime()) {
-			backups.LastTime = at
+			if at := item.GetBackups()[regular].GetCreateTime(); backups.GetLastTime() == nil || at.AsTime().Before(backups.GetLastTime().AsTime()) {
+				backups.LastTime = at
+			}
 		}
 		var tested *nodekeepv1.Backup // The one that was tested last.
 		for _, saved := range item.GetBackups() {
@@ -380,11 +436,12 @@ func (s *service) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOvervi
 			backups.Broken = append(backups.Broken, item.GetTitle())
 		}
 	}
+	backups.LastTime = cmp.Or(backups.GetLastTime(), ofNode)
 	found.Backups = backups
 	return nil
 }
 
-func (s *service) lookAtAutomation(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtAutomation(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	jobs, err := s.jobs(ctx)
 	if err != nil {
 		return err
@@ -423,52 +480,53 @@ var ofDisks = []nodekeepv1.HealthProblemKind{
 	nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_WEAK, nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FULL,
 }
 
-func (s *service) lookAtStorage(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtStorage(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	mounts, err := s.System.Mounts()
 	if err != nil {
 		return err
 	}
-	health, err := s.GetHealth(ctx, connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
+	problems, err := s.problems()
 	if err != nil {
 		return err
 	}
-	storage := &nodekeepv1.StorageOverview{FileSystems: int32(len(mounts))} //nolint:gosec // Nobody has that many.
-	for _, problem := range health.Msg.GetProblems() {
+	storage := &nodekeepv1.StorageOverview{}
+	for _, mount := range mounts {
+		storage.Mounts = append(storage.Mounts, &nodekeepv1.DiskMount{Path: mount.Path, UsedBytes: mount.Used, TotalBytes: mount.Total})
+	}
+	for _, problem := range problems {
 		if slices.Contains(ofDisks, problem.GetKind()) {
 			storage.Problems = append(storage.Problems, problem)
 		}
-	}
-	if len(mounts) > 0 {
-		fullest := slices.MaxFunc(mounts, func(a, b system.Mount) int { return cmp.Compare(a.Part(), b.Part()) })
-		storage.Path, storage.UsedBytes, storage.TotalBytes = fullest.Path, fullest.Used, fullest.Total
 	}
 	isFull := func(problem *nodekeepv1.HealthProblem) bool {
 		return problem.GetKind() == nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FULL && slices.Contains(problem.GetSubjects(), "/")
 	}
 	// It is much work to find that out, and only helps the disk of the system.
 	if slices.ContainsFunc(storage.GetProblems(), isFull) {
-		use, err := s.usage(ctx)
-		if err != nil {
-			return err
+		sizing, cancel := context.WithTimeout(ctx, removableTimeout)
+		defer cancel()
+		if use, err := s.usage(sizing); err != nil {
+			slog.Warn("cannot find out how much space a clean-up frees", "error", err)
+		} else {
+			var size uint64
+			for _, rest := range s.rests(use) {
+				size += rest.size
+			}
+			storage.RemovableBytes = &size
 		}
-		var size uint64
-		for _, rest := range s.rests(use) {
-			size += rest.size
-		}
-		storage.RemovableBytes = &size
 	}
 	found.Storage = storage
 	return nil
 }
 
-func (s *service) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+func (s *pass) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	name, _ := s.Host.Name()
 	node := &nodekeepv1.NodeOverview{HostName: cmp.Or(s.System.Name(), name), BootTime: optionalTimestamp(s.System.Started()), CpuCount: int32(runtime.NumCPU())} //nolint:gosec // No computer has that many.
-	health, err := s.GetHealth(ctx, connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
+	problems, err := s.problems()
 	if err != nil {
 		return err
 	}
-	for _, problem := range health.Msg.GetProblems() {
+	for _, problem := range problems {
 		if !slices.Contains(ofDisks, problem.GetKind()) {
 			node.Problems = append(node.Problems, problem)
 		}
@@ -498,17 +556,14 @@ func (s *service) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewR
 		node.MovedSettings, node.OldAddress = settingsToProto(settings), settings.Address
 		node.MovedSettings.Address = now
 	}
-	containers, err := s.Docker.List(ctx)
+	// Without Docker, the rest matters all the more.
+	all, err := s.hosted()
 	if err != nil {
-		return err
+		slog.Warn("cannot find out how the services of the platform are", "error", err)
+		node.WithoutDocker = !all.known
 	}
-	_, services, _, err := s.group(ctx, containers)
-	if err != nil {
-		return err
-	}
-	crashes := s.crashesOf(ctx, containers)
-	for _, service := range services {
-		if item := overviewOf(service, crashes); item.GetProblem() != "" || item.GetInterrupted() {
+	for _, service := range all.services {
+		if item := overviewOf(service, all.crashes); item.GetProblem() != "" || item.GetInterrupted() {
 			node.BrokenServices = append(node.BrokenServices, item)
 		}
 	}

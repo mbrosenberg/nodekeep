@@ -4,6 +4,7 @@ package nodekeep.v1;
 
 import "google/protobuf/timestamp.proto";
 import "nodekeep/v1/node.proto";
+import "nodekeep/v1/people.proto";
 import "nodekeep/v1/security.proto";
 import "nodekeep/v1/settings.proto";
 import "nodekeep/v1/vpn.proto";
@@ -100,9 +101,7 @@ message PersonOverview {
 // NewDevice is one from which somebody has signed in for the first time.
 message NewDevice {
   PersonOverview person = 1;
-  string id = 2;
-  // Such as "Firefox on Windows". Empty if the browser has not said it.
-  string browser = 3;
+  Device device = 2;
 }
 
 message SecretsOverview {
@@ -122,28 +121,32 @@ message SecurityOverview {
   // The worst vulnerability of which attacks are known, and where it is. Empty if there is none.
   string attacked_id = 3;
   string attacked_title = 4;
-  // The patches that need no second thought, by ID, and how many others there are.
+  // The patches that need no second thought, by ID.
   repeated string harmless_patches = 5;
-  int32 other_patches = 6;
   // What could not be scanned.
-  repeated ScanTarget failed_targets = 7;
+  repeated ScanTarget failed_targets = 6;
   // Whether somebody has checked the hardening, and how many rules are open.
-  bool hardening_checked = 8;
-  int32 open_rules = 9;
+  bool hardening_checked = 7;
+  int32 open_rules = 8;
   // Newer versions of what apps and services of the platform run.
-  repeated WorkloadUpdate updates = 10;
+  repeated WorkloadUpdate updates = 9;
+  // Whether the worst vulnerability has no harmless patch, but one that somebody has to look at first.
+  bool worst_needs_look = 10;
 }
 
 // WorkloadUpdate is a newer version of an image of an app or a service.
 message WorkloadUpdate {
   string workload = 1;
-  Patch patch = 2;
+  // What the image is for, such as "Photos" or "Photos (postgres)".
+  string title = 2;
+  Patch patch = 3;
 }
 
 message BackupsOverview {
   // At how many places the backups are. Zero if nobody has chosen one.
   int32 places = 1;
-  // How many apps have a backup, and when the last one was made.
+  // How many apps have a backup, and since when all of them do. Without an app, that is the time of
+  // the last one of the node. What Nodekeep saves before it changes an app does not count.
   int32 apps = 2;
   google.protobuf.Timestamp last_time = 3;
   // Whether a restore was tested. It is for each item that was.
@@ -156,7 +159,7 @@ message BackupsOverview {
   string second_problem = 7;
   // Titles of what a test could not restore.
   repeated string broken = 8;
-  // Titles of what has no backup at all, and of what has had no new one for long.
+  // Titles of what has no such backup at all, and of what has had no new one for long.
   repeated string missing = 9;
   repeated string overdue = 10;
   // Whether all places are on the disk that the apps are on.
@@ -189,15 +192,13 @@ message StuckJob {
 }
 
 message StorageOverview {
-  int32 file_systems = 1;
-  // The fullest one. That of the system has the path "/".
-  string path = 2;
-  uint64 used_bytes = 3;
-  uint64 total_bytes = 4;
+  // The file systems that can get full. That of the system has the path "/".
+  repeated DiskMount mounts = 1;
   // What is wrong with the disks, the worst first.
-  repeated HealthProblem problems = 5;
-  // How much space CleanUp frees. Absent while the disk of the system has enough space.
-  optional uint64 removable_bytes = 6;
+  repeated HealthProblem problems = 2;
+  // How much space CleanUp frees. Absent while the disk of the system has enough space, and if it
+  // takes too long to find out.
+  optional uint64 removable_bytes = 3;
 }
 
 message NodeOverview {
@@ -217,4 +218,6 @@ message NodeOverview {
   Settings moved_settings = 8;
   string old_address = 9;
   int32 cpu_count = 10;
+  // Whether Docker does not say how the apps and the services of the platform are.
+  bool without_docker = 11;
 }

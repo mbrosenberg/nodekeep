@@ -56,8 +56,8 @@ test('a full disk says how much a clean-up frees', async ({ page }) => {
   let full = true
   await pretend(page, () => ({
     storage: full
-      ? { fileSystems: 1, path: '/', usedBytes: '91', totalBytes: '100', removableBytes: '4', problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FULL', title: 'The system disk is nearly full', subjects: ['/'] }] }
-      : { fileSystems: 1, path: '/', usedBytes: '40', totalBytes: '100' },
+      ? { mounts: [{ path: '/', usedBytes: '91', totalBytes: '100' }], removableBytes: '4', problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FULL', title: 'The system disk is nearly full', subjects: ['/'] }] }
+      : { mounts: [{ path: '/', usedBytes: '40', totalBytes: '100' }] },
   }))
   await signIn(page)
   const storage = line(page, 'Storage')
@@ -76,7 +76,7 @@ test('a full disk says how much a clean-up frees', async ({ page }) => {
 
 test('a disk that is about to fail helps to save the data', async ({ page }) => {
   await pretend(page, () => ({
-    storage: { fileSystems: 2, path: '/', usedBytes: '40', totalBytes: '100', problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Back up now, and replace the disk.', subjects: ['media'] }] },
+    storage: { mounts: [{ path: '/', usedBytes: '40', totalBytes: '100' }], problems: [{ kind: 'HEALTH_PROBLEM_KIND_DISK_FAILS', title: 'The disk “Media” is about to fail', text: 'It reports 214 damaged sectors. Back up now, and replace the disk.', subjects: ['media'] }] },
   }))
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
@@ -100,23 +100,40 @@ test('a disk that is about to fail helps to save the data', async ({ page }) => 
 })
 
 test('the page of the node says what it lacks', async ({ page }) => {
-  await page.route('**/GetHealth', (route) => route.fulfill({ json: { problems: [{ kind: 'HEALTH_PROBLEM_KIND_POWER', title: 'The power supply is too weak', text: 'The node gets too little voltage.' }] } }))
+  await pretend(page, () => ({ node: { hostName: 'pi5', problems: [{ kind: 'HEALTH_PROBLEM_KIND_POWER', title: 'The power supply is too weak', text: 'The node gets too little voltage.' }] } }))
   await signIn(page, '/nodes')
   await expect(page.getByRole('main').getByText('The node gets too little voltage.')).toBeVisible()
 })
 
-test('a new device has a sign until somebody accepts it', async ({ page }) => {
-  let isNew = true
-  await pretend(page, () => ({ people: { people: 2, groups: 2, newDevices: isNew ? [{ id: 'none', browser: 'Firefox on Windows', person: { id: 'user-sam', name: 'Sam Example' } }] : [] } }))
+test('hears of a sign-in from a new device, which has a sign until somebody accepts it', async ({ page, browser }) => {
   await signIn(page)
-  await expect(line(page, 'People')).toContainText('Sam Example has signed in from a new device, Firefox on Windows.')
-  await expect(line(page, 'People').getByRole('button', { name: 'Accept Firefox on Windows' })).toBeVisible()
-  await menu(page, /^People \(have a look\)$/).click()
-  await expect(page.getByRole('navigation', { name: 'People' }).getByRole('link', { name: /^People.* \(have a look\)$/ })).toBeVisible()
-  isNew = false
-  await page.goto('/')
-  await expect(line(page, 'People')).toContainText('Everyone has a passkey.')
-  await expect(menu(page, /^People$/)).toBeVisible()
+  // The line must be that of the new device, and not of one from a test before.
+  await pretend(page, ({ people }) => ({ people: { ...people, newDevices: (people as { newDevices?: { device?: { browser?: string } }[] }).newDevices?.filter(({ device }) => device?.browser === 'Chrome on Android') } }))
+  const userAgent = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36'
+  const changes = page.getByRole('region', { name: 'What changed' })
+  await expect(changes.getByRole('listitem').first()).toBeVisible()
+  for (const [address, action] of [['203.0.113.25', 'link'], ['192.168.1.37', 'button']] as const) {
+    const other = await browser.newContext({ userAgent, extraHTTPHeaders: { 'X-Forwarded-For': address } })
+    await signIn(await other.newPage(), '/people')
+    const people = line(page, 'People')
+    await expect(people).toContainText(`You have signed in from a new device: Chrome on Android, from ${address}`)
+    await expect(changes).toContainText(`from ${address}`)
+    await expect(menu(page, /^People \(have a look\)$/)).toBeVisible()
+    if (action === 'link') {
+      // The page of the person can also sign it out, which is what helps against a stranger.
+      await people.getByRole('link', { name: 'Show Chrome on Android' }).click()
+      await expect(page.getByRole('heading', { name: 'Alex Example' })).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'People (have a look)' })).toBeVisible()
+      await page.getByRole('button', { name: 'Sign out Chrome on Android' }).first().click()
+      await expect(menu(page, /^People$/)).toBeVisible()
+      await page.goto('/')
+    } else {
+      await people.getByRole('button', { name: 'That was me Chrome on Android' }).click()
+      await receipt(page, 'Accepted')
+      await expect(menu(page, /^People$/)).toBeVisible()
+    }
+    await other.close()
+  }
 })
 
 test('a button of a line says itself how it goes on', async ({ page }) => {

@@ -25,9 +25,9 @@ const most = 60
 const listed = 6
 
 /** What has happened lately, without the runs of jobs that found nothing new. */
-function useHappenings() {
-  // Not below 'history', where the second part is what somebody searches for.
-  const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: most, onlyNews: true }, { signal }), { topics: [Topic.RUNS] })
+function useHappenings(pageSize: number) {
+  // Not below 'history', where the second part is what somebody searches for. A sign-in is no run, and nobody tells of the use of a terminal.
+  const history = useCall(['latest-history', pageSize], (signal) => api.listHistory({ pageSize, onlyNews: true }, { signal }), { topics: [Topic.RUNS, Topic.PEOPLE], every: 60, keep: true })
   const jobs = useJobs().data?.jobs
   const happenings = useMemo(() => history.data?.entries.map((entry) => happeningOf(entry, jobs ?? [])).filter((happening) => happening !== undefined) ?? [], [history.data, jobs])
   return { history, happenings }
@@ -36,8 +36,9 @@ function useHappenings() {
 export function OverviewPage() {
   const overview = useOverview()
   const { running } = useActivity()
-  const { history, happenings } = useHappenings()
   const wide = useWide()
+  // Only the picture needs more than the list shows.
+  const { history, happenings } = useHappenings(wide ? most : listed)
   const { checkTime, node } = overview.data ?? {}
   return (
     <Page title="Overview" text={node && `${window.location.hostname} on ${node.hostName}. ${checkTime ? `Checked ${when(checkTime)}.` : ''}`}>
