@@ -26,9 +26,33 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 ## The web interface
 
-The menu has eleven entries, and each page belongs to one of them, see [`sections.ts`](../web/src/ui/sections.ts). The menu, the tabs, the search, and the way back on a phone all read this list. An address from before leads to where its page is now, so bookmarks and the links in old messages still work, see [`moved.ts`](../web/src/moved.ts).
+The menu has eleven entries, and each page belongs to one of them, see [`sections.ts`](../web/src/ui/sections.ts). Nine of them are an [area](#areas) of the product. The menu, the tabs, the search, and the way back on a phone all read this list. An address from before leads to where its page is now, so bookmarks and the links in old messages still work, see [`moved.ts`](../web/src/moved.ts).
 
 The bar shows which runs are in progress, whoever has started them. Somebody who is no administrator only gets the page with the apps that they can open, whatever the address is. The server decides that on its own for every call, so the menu hides nothing that somebody could still reach.
+
+### Areas
+
+An area is a part of the product, such as Network or Backups. Each has one declaration in [`web/src/areas`](../web/src/areas/area.ts): its place with its tabs, a sentence about how it is, its states, and which runs belong to it. Everything else reads that: the line of the Overview, the signs in the menu and on the tabs, and the search.
+
+A state is something that is not as it should be, or could be better. It has one sentence, a level, and the action that ends it:
+
+| Level | Means | Shows at |
+| --- | --- | --- |
+| `wrong` | It does not work, or is dangerous now | The line, the tab, and the menu |
+| `look` | It works, but hurts if it stays | The line, the tab, and the menu |
+| `better` | There is something better, or advice | The line |
+
+The line says only the worst state. While a run ends that one, the line says what the run does. What somebody has decided, such as to stop an app, is no state.
+
+The facts come from one call, `GetOverview`, which every open page makes each minute, and when something changes. So it has to be cheap: the agent keeps what it knows about an area until one of its topics changes or its time is over, see [`overview.go`](../internal/agent/overview.go). An area that the agent cannot look at is absent, and the others are there. A fact that the agent cannot find out, or not in time, must not take the rest of its area with it: without Docker, the line of Nodes still says what is wrong with the node.
+
+To add a state to an area:
+
+1. Add the fact to the message of the area in [`overview.proto`](../proto/nodekeep/v1/overview.proto), and fill it in where the agent looks at the area. Only give what the sentence needs. What several areas need, such as the containers, comes from `pass`, which finds it out once for all of them. If it depends on something new, add its topic to the area.
+2. Add the state to `look` of the area, with `tab` if it is not the first tab that shows it, and with `about` if a run can be about it.
+3. Add its sentence to [`areas.test.ts`](../web/src/areas/areas.test.ts).
+
+A change that takes a while also needs an area that `owns` it. A test finds those without one.
 
 ### A run in place
 
@@ -109,7 +133,7 @@ A run that has failed can be tried again: the agent plans the same change once m
 
 ### The history
 
-The history has each run, each sign-in, each look at a secret, and each terminal. `ListHistory` finds entries by a text, a kind, a person, and a time. `GetHistoryOverview` counts what happened when, for the picture above the list.
+The history has each run, each sign-in, each look at a secret, and each terminal. `ListHistory` finds entries by a text, a kind, a person, and a time. The Overview leaves out what a job has looked for without finding anything new. `GetHistoryOverview` counts what happened when, for the picture above the list.
 
 - **A run that looked for something and found nothing new** says so itself, with `SetNothingNew`. The page puts those of a schedule into one row for each day, so that the changes are easy to find.
 - **Who has read a secret** comes from three places. An app that asks OpenBao itself is in the log of OpenBao. Any other app gets its secrets when its containers are created. And whoever looks at a value does that with a run.
@@ -396,7 +420,7 @@ The last five are for security. Nothing says later that they are over, and the p
 
 The agent asks each disk with `smartctl` once a day how it is, and also when somebody opens the page Storage. It does not wake a disk that sleeps. It keeps the last answer in its database, so it knows how many damaged sectors there were before. Some enclosures for USB do not pass the question on. Nothing is known about their disks then, and that is no problem. A disk that is about to fail can refuse an answer, so it stays that way until it says that it is well again. A message calls a disk by the name of its file system, or by its model if that is not mounted, because anybody can choose the name of a stick. If two disks have the same name, such as those of a RAID, it adds the serial number.
 
-The Overview shows what is wrong with the node for as long as it lasts, also if nobody has turned on messages, and after a restart of the agent. Both have the same limits and the same words.
+The Overview shows what is wrong with the disks at Storage, and the rest at Nodes, for as long as it lasts. It does so also if nobody has turned on messages, and after a restart of the agent. Both have the same limits and the same words.
 
 The agent sends each of these once, as a push message through [ntfy](https://ntfy.sh) or by email, with [the mail server](#emails-of-apps) that the apps use too. A message that nobody takes comes again later. The tokens and passwords for this are in OpenBao.
 

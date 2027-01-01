@@ -333,6 +333,9 @@ func TestOnlyAdministratorsManage(t *testing.T) {
 	if _, err := b.api.ListWorkloads(t.Context(), connect.NewRequest(&nodekeepv1.ListWorkloadsRequest{})); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("ListWorkloads() = %v, want it denied", err)
 	}
+	if _, err := b.api.GetOverview(t.Context(), connect.NewRequest(&nodekeepv1.GetOverviewRequest{})); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("GetOverview() = %v, want it denied", err)
+	}
 	session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
 	if err != nil || session.Msg.GetUser().GetAdmin() || session.Msg.GetNode() != nil {
 		t.Errorf("GetSession() = %v, %v", session, err)

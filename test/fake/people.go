@@ -49,6 +49,9 @@ type People struct {
 	sessions map[string]string
 	// ended has the IDs of the users whose sessions were ended, and of single sessions.
 	ended []string
+	// asked counts the requests, and away tells that none gets an answer.
+	asked int
+	away  bool
 }
 
 // NewPeople returns the accounts of Alex and Sam.
@@ -166,9 +169,28 @@ func (p *People) newID(kind string) string {
 	return fmt.Sprintf("%s-%d", kind, p.count)
 }
 
+// SetAway tells whether Pocket ID answers nobody.
+func (p *People) SetAway(away bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.away = away
+}
+
+// Asked returns how many requests there were.
+func (p *People) Asked() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
+}
+
 func (p *People) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.asked++
+	if p.away {
+		respond(w, http.StatusServiceUnavailable, map[string]string{"error": "It starts"})
+		return
+	}
 	if r.Header.Get("X-API-Key") != "fake" {
 		respond(w, http.StatusUnauthorized, map[string]string{"error": "You are not signed in"})
 		return

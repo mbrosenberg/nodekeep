@@ -162,6 +162,8 @@ func (c *Container) start() {
 type Engine struct {
 	// Starting tells that it does not answer yet.
 	Starting atomic.Bool
+	// Sizeless tells that it needs forever to find out how much space it uses.
+	Sizeless atomic.Bool
 	// pruned tells that nothing remains of builds.
 	pruned   bool
 	broken   string
@@ -557,6 +559,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.URL.Path = strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1.44"), "/v1.54")
+	if e.Sizeless.Load() && r.URL.Path == "/system/df" {
+		<-r.Context().Done()
+		return
+	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	for len(parts) < 3 {
 		parts = append(parts, "")

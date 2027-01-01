@@ -755,6 +755,15 @@ func diskToProto(disk system.Disk, known knownDisk) *nodekeepv1.Disk {
 }
 
 func (s *service) GetHealth(ctx context.Context, _ *connect.Request[nodekeepv1.GetHealthRequest]) (*connect.Response[nodekeepv1.GetHealthResponse], error) {
+	problems, err := s.healthNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&nodekeepv1.GetHealthResponse{Problems: problems}), nil
+}
+
+// healthNow looks at the node, and returns what is wrong with it, the worst first.
+func (s *service) healthNow(ctx context.Context) ([]*nodekeepv1.HealthProblem, error) {
 	if err := s.checkHealth(ctx); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -763,14 +772,13 @@ func (s *service) GetHealth(ctx context.Context, _ *connect.Request[nodekeepv1.G
 	}
 	s.health.mu.Lock()
 	defer s.health.mu.Unlock()
-	response := &nodekeepv1.GetHealthResponse{}
+	var problems []*nodekeepv1.HealthProblem
 	for _, item := range s.health.ailments {
-		if item.covered {
-			continue
+		if !item.covered {
+			problems = append(problems, &nodekeepv1.HealthProblem{Kind: item.kind, Title: item.message.Title, Text: item.message.Text, Subjects: item.subjects})
 		}
-		response.Problems = append(response.Problems, &nodekeepv1.HealthProblem{Kind: item.kind, Title: item.message.Title, Text: item.message.Text, Subjects: item.subjects})
 	}
-	return connect.NewResponse(response), nil
+	return problems, nil
 }
 
 // kills is what Nodekeep knows about programs that the kernel has stopped, because no memory was

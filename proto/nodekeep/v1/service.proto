@@ -21,6 +21,7 @@ import "nodekeep/v1/kept.proto";
 import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
+import "nodekeep/v1/overview.proto";
 import "nodekeep/v1/people.proto";
 import "nodekeep/v1/release.proto";
 import "nodekeep/v1/secret.proto";
@@ -42,6 +43,10 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
+  // GetOverview says in a few numbers and names how each area of the product is, and what is wrong there.
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // GetHealth returns what is wrong with the node itself.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

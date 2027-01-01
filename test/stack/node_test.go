@@ -301,7 +301,9 @@ func TestLoad(t *testing.T) {
 		}
 	}
 	app, web, database := samples(7, "photos-web", "photos-db"), samples(7, "photos-web"), samples(7, "photos-db")
-	if len(app) == 0 || app[0].GetMemoryBytes() != web[0].GetMemoryBytes()+database[0].GetMemoryBytes() || app[0].GetCpuPercent() != web[0].GetCpuPercent()+database[0].GetCpuPercent() {
+	// The means of the load are rounded, each for itself.
+	sameLoad := func(a, b float32) bool { return math.Abs(float64(a-b)) < 0.001 }
+	if len(app) == 0 || app[0].GetMemoryBytes() != web[0].GetMemoryBytes()+database[0].GetMemoryBytes() || !sameLoad(app[0].GetCpuPercent(), web[0].GetCpuPercent()+database[0].GetCpuPercent()) {
 		t.Errorf("an app has used %v, want the sum of %v and %v", app, web, database)
 	}
 }

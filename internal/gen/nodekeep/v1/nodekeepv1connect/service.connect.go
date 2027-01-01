@@ -41,6 +41,9 @@ const (
 	// NodekeepServiceGetSessionProcedure is the fully-qualified name of the NodekeepService's
 	// GetSession RPC.
 	NodekeepServiceGetSessionProcedure = "/nodekeep.v1.NodekeepService/GetSession"
+	// NodekeepServiceGetOverviewProcedure is the fully-qualified name of the NodekeepService's
+	// GetOverview RPC.
+	NodekeepServiceGetOverviewProcedure = "/nodekeep.v1.NodekeepService/GetOverview"
 	// NodekeepServiceGetHealthProcedure is the fully-qualified name of the NodekeepService's GetHealth
 	// RPC.
 	NodekeepServiceGetHealthProcedure = "/nodekeep.v1.NodekeepService/GetHealth"
@@ -289,6 +292,8 @@ const (
 type NodekeepServiceClient interface {
 	// GetSession returns who is signed in, and where.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
+	// GetOverview says in a few numbers and names how each area of the product is, and what is wrong there.
+	GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error)
 	// GetHealth returns what is wrong with the node itself.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
@@ -470,6 +475,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceGetSessionProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("GetSession")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getOverview: connect.NewClient[v1.GetOverviewRequest, v1.GetOverviewResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetOverviewProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetOverview")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -1022,6 +1034,7 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 // nodekeepServiceClient implements NodekeepServiceClient.
 type nodekeepServiceClient struct {
 	getSession              *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
+	getOverview             *connect.Client[v1.GetOverviewRequest, v1.GetOverviewResponse]
 	getHealth               *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	listWorkloads           *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
 	getContainer            *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
@@ -1107,6 +1120,11 @@ type nodekeepServiceClient struct {
 // GetSession calls nodekeep.v1.NodekeepService.GetSession.
 func (c *nodekeepServiceClient) GetSession(ctx context.Context, req *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error) {
 	return c.getSession.CallUnary(ctx, req)
+}
+
+// GetOverview calls nodekeep.v1.NodekeepService.GetOverview.
+func (c *nodekeepServiceClient) GetOverview(ctx context.Context, req *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error) {
+	return c.getOverview.CallUnary(ctx, req)
 }
 
 // GetHealth calls nodekeep.v1.NodekeepService.GetHealth.
@@ -1513,6 +1531,8 @@ func (c *nodekeepServiceClient) WatchEvents(ctx context.Context, req *connect.Re
 type NodekeepServiceHandler interface {
 	// GetSession returns who is signed in, and where.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
+	// GetOverview says in a few numbers and names how each area of the product is, and what is wrong there.
+	GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error)
 	// GetHealth returns what is wrong with the node itself.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
@@ -1690,6 +1710,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetSessionProcedure,
 		svc.GetSession,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetSession")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetOverviewHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetOverviewProcedure,
+		svc.GetOverview,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetOverview")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2240,6 +2267,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case NodekeepServiceGetSessionProcedure:
 			nodekeepServiceGetSessionHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetOverviewProcedure:
+			nodekeepServiceGetOverviewHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetHealthProcedure:
 			nodekeepServiceGetHealthHandler.ServeHTTP(w, r)
 		case NodekeepServiceListWorkloadsProcedure:
@@ -2411,6 +2440,10 @@ type UnimplementedNodekeepServiceHandler struct{}
 
 func (UnimplementedNodekeepServiceHandler) GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetSession is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetOverview is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {

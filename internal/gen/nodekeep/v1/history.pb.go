@@ -156,7 +156,9 @@ type ListHistoryRequest struct {
 	// Only what this actor did, as an entry names them. Empty for everybody.
 	Actor string `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
 	// Only what happened since then. Absent for everything.
-	SinceTime     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
+	SinceTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=since_time,json=sinceTime,proto3" json:"since_time,omitempty"`
+	// Leaves out what a schedule has started, and has found nothing new.
+	OnlyNews      bool `protobuf:"varint,8,opt,name=only_news,json=onlyNews,proto3" json:"only_news,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -238,6 +240,13 @@ func (x *ListHistoryRequest) GetSinceTime() *timestamppb.Timestamp {
 		return x.SinceTime
 	}
 	return nil
+}
+
+func (x *ListHistoryRequest) GetOnlyNews() bool {
+	if x != nil {
+		return x.OnlyNews
+	}
+	return false
 }
 
 type ListHistoryResponse struct {
@@ -580,7 +589,7 @@ var File_nodekeep_v1_history_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_history_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"\x98\x02\n" +
+	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"\xb5\x02\n" +
 	"\x12ListHistoryRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
@@ -590,7 +599,8 @@ const file_nodekeep_v1_history_proto_rawDesc = "" +
 	"\x04kind\x18\x05 \x01(\x0e2\x18.nodekeep.v1.HistoryKindR\x04kind\x12\x14\n" +
 	"\x05actor\x18\x06 \x01(\tR\x05actor\x129\n" +
 	"\n" +
-	"since_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\"\x9f\x01\n" +
+	"since_time\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tsinceTime\x12\x1b\n" +
+	"\tonly_news\x18\b \x01(\bR\bonlyNews\"\x9f\x01\n" +
 	"\x13ListHistoryResponse\x123\n" +
 	"\aentries\x18\x01 \x03(\v2\x19.nodekeep.v1.HistoryEntryR\aentries\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12+\n" +

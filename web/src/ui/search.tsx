@@ -5,7 +5,8 @@ import { useFinds } from '../pages/use-finds'
 import { count } from './format'
 import { Icon, type IconName } from './icons'
 import { usePropose } from './propose'
-import { type Entry, entries } from './sections'
+import type { Entry } from '../areas/area'
+import { entries } from './sections'
 
 const placesOf = ({ title, icon, link, tabs = [] }: Entry): Place[] => [
   { title, icon, kind: 'Menu', link },

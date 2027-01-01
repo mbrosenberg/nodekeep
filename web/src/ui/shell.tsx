@@ -1,4 +1,4 @@
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { useWorkloads } from '../pages/use-workloads'
@@ -9,12 +9,14 @@ import { ActivityButton, ActivityLine } from './activity'
 import { Announcer } from './announcer'
 import { Icon, type IconName } from './icons'
 import { Name } from './logo'
+import { WarningMark } from './mark'
 import { Panel } from './panel'
 import { useOpenForm, useShownRun } from './panel-state'
 import { PhoneLine } from './phone-line'
 import { Search } from './search'
 import { type EntryName, entries, entryOf, groups, tabsOf } from './sections'
 import { Sheet } from './sheet'
+import { useMarks } from './use-marks'
 import { useWide } from './use-wide'
 
 /** The entry that the open page belongs to. A container is a part of an app or of the platform. */
@@ -27,7 +29,7 @@ function useEntry() {
 }
 
 /** Opens a page without the panel, which covers all of a phone. */
-const closed = { run: undefined }
+const closed = (link: LinkProps) => ({ ...link, search: { run: undefined } }) as LinkProps
 
 interface EntryLinkProps {
   name: EntryName
@@ -45,10 +47,12 @@ const entryLook = (large = false, current = false, quiet = !large) =>
 
 function EntryLink({ name, current, large, quiet, onClick }: EntryLinkProps) {
   const { title, icon, link } = entries[name]
+  const markOf = useMarks()
   return (
-    <Link {...link} search={large ? closed : undefined} onClick={onClick} activeOptions={{ exact: true, includeSearch: false }} aria-current={current === name ? 'page' : undefined} className={entryLook(large, current === name, quiet)}>
+    <Link {...(large ? closed(link) : link)} onClick={onClick} activeOptions={{ exact: true, includeSearch: false }} aria-current={current === name ? 'page' : undefined} className={entryLook(large, current === name, quiet)}>
       <Icon name={icon} size={large ? 20 : 16} />
       {title}
+      <WarningMark of={markOf(name)} className="ml-auto" />
     </Link>
   )
 }
@@ -143,6 +147,7 @@ function PhoneButton({ word, icon, current, ...button }: { word: string; icon: I
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
   const { pathname, entry } = useEntry()
   const wide = useWide()
+  const markOf = useMarks()
   const [menu, setMenu] = useState(false)
   const [search, setSearch] = useState(false)
   const [line, setLine] = useState<HTMLElement | null>(null)
@@ -210,8 +215,11 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
             const { title, icon, link } = entries[name]
             const current = !open && entry === name
             return (
-              <Link key={name} {...link} search={closed} onClick={leave} activeOptions={{ exact: true, includeSearch: false }} aria-current={current ? 'page' : undefined} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
-                <Icon name={icon} size={20} />
+              <Link key={name} {...closed(link)} onClick={leave} activeOptions={{ exact: true, includeSearch: false }} aria-current={current ? 'page' : undefined} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
+                <span className="relative">
+                  <Icon name={icon} size={20} />
+                  <WarningMark of={markOf(name)} className="absolute -top-0.5 -right-1.5 size-1.5" />
+                </span>
                 {title}
               </Link>
             )

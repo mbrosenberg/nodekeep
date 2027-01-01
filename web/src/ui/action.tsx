@@ -10,7 +10,7 @@ import { Mark } from './mark'
 import { Menu } from './menu'
 import { MenuContext } from './menu-context'
 import { useWide } from './use-wide'
-import { usePropose, useUndo } from './propose'
+import { usePropose, useRetry, useUndo } from './propose'
 import { type Doing, receiptText, SlotContext, useDoing, useLostDoings, usePlace } from './receipts'
 import { RowContext } from './row-context'
 import type { Then } from './way-back'
@@ -138,6 +138,12 @@ interface UndoButtonProps {
 export function UndoButton({ run, kind }: UndoButtonProps) {
   const undo = useUndo()
   return <Button word="Undo" label={`Undo ${run.title}`} kind={kind} disabled={undo.isPending} onClick={() => undo.mutate(run)} />
+}
+
+/** Tries once more what a run, given by its ID, could not do. */
+export function RetryButton({ run, subject }: { run: string; subject: string }) {
+  const retry = useRetry()
+  return <Button word="Try again" label={`Try again: ${subject}`} disabled={retry.isPending} onClick={() => retry.mutate(run)} />
 }
 
 /** A quick action that goes on, in the place of its button. */

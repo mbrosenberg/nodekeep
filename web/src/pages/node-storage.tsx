@@ -12,8 +12,8 @@ import { Table } from '../ui/table'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
 import { placeOfApp } from './file-places'
-import { BackUp, CleanUpNode } from './health-notes'
 import { useAppSizes } from './use-app-sizes'
+import { useBackups } from './use-backups'
 import { UseDisk } from './use-disk'
 import { useFilePlaces } from './use-files'
 import { useKept } from './use-kept'
@@ -32,7 +32,7 @@ export function StoragePage() {
       actions={
         cleans && (
           <span data-frees>
-            <CleanUpNode />
+            <ChangeButton word="Clean up" subject="the node" change={{ case: 'cleanUp', value: {} }} />
           </span>
         )
       }
@@ -246,6 +246,14 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
       {!disk.name && !canMove && key && <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/storage" search={{ disk: key }} resetScroll={false} />}
     </Actions>
   )
+}
+
+/** Saves everything, or finds a place for that. */
+function BackUp() {
+  const backups = useBackups().data
+  if (!backups) return null
+  if (!backups.target) return <ButtonLink word="Add place" label="Add a place for backups" to="/backups" />
+  return <ChangeButton word="Back up" subject="everything" change={{ case: 'backUp', value: {} }} />
 }
 
 /** What helps with a disk whose data cannot move. Clean up, which is above the disks, makes space on that of the system. */

@@ -7,7 +7,7 @@ import { Status } from './parts'
 import { RowContext } from './row-context'
 
 // It listens to the browser, which is not there.
-vi.mock('../api', () => ({ api: {} }))
+vi.mock('../api', () => ({ api: {}, Topic: {} }))
 vi.mock('./use-wide', () => ({ useWide: () => true }))
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')

@@ -137,7 +137,7 @@ const routes = root.addChildren([
   system.addChildren([
     createRoute({ getParentRoute: () => system, path: 'add-key', component: AddKey }),
   ]),
-  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage, validateSearch: readSpan }),
+  createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage, validateSearch: readSpan }),
