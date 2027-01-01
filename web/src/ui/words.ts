@@ -22,12 +22,9 @@ const words = {
   Update: { kind: 'filled' },
   'Update all': { kind: 'filled' },
   'Apply all patches': { kind: 'filled' },
-  'Apply selected': { kind: 'filled' },
   Accept: { kind: 'plain', doing: 'Accepting', done: 'Accepted' },
-  'Accept selected': { kind: 'plain', doing: 'Accepting', done: 'Accepted' },
   Fix: { kind: 'filled' },
   'Fix all': { kind: 'filled' },
-  'Fix selected': { kind: 'filled' },
   Keep: { kind: 'filled' },
   Save: { kind: 'filled', doing: 'Saving', done: 'Saved' },
   'Add app': { kind: 'filled', plus: true },
@@ -113,9 +110,12 @@ const words = {
   Reload: { kind: 'filled' },
 } satisfies Record<string, Style>
 
-export type Word = keyof typeof words
+/** What a button does with so many chosen rows. */
+type Counted = `Apply ${number} ${'patch' | 'patches'}` | `Fix ${number} ${'rule' | 'rules'}`
 
-export const styleOf = (word: Word): Style => words[word]
+export type Word = keyof typeof words | Counted
+
+export const styleOf = (word: Word): Style => (Object.hasOwn(words, word) ? words[word as keyof typeof words] : {})
 
 /** What a button says while its action goes on. */
 export const doingOf = (word: Word) => styleOf(word).doing ?? 'Working'

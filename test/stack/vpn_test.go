@@ -281,9 +281,10 @@ func TestUnapprovedVPN(t *testing.T) {
 }
 
 func TestTurnVPNOff(t *testing.T) {
-	_, b := withVPN(t)
+	s, b := withVPN(t)
 	// The browser may have come over the VPN, and then nobody presses Keep.
-	run, _ := b.apply(setVPN(false))
+	var run *nodekeepv1.Run
+	s.withoutAnswer(t, func() { run, _ = b.apply(setVPN(false)) })
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || b.vpn().GetState() != vpnOn {
 		t.Errorf("without an answer, the VPN stays off: %v", run)
 	}
@@ -301,7 +302,8 @@ func TestTurnVPNOff(t *testing.T) {
 
 func TestRemoveVPN(t *testing.T) {
 	s, b := withVPN(t)
-	run, _ := b.apply(removeVPN())
+	var run *nodekeepv1.Run
+	s.withoutAnswer(t, func() { run, _ = b.apply(removeVPN()) })
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || b.vpn().GetState() != vpnOn {
 		t.Errorf("without an answer, the VPN is gone: %v", run)
 	}

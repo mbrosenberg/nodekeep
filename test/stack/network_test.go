@@ -220,27 +220,29 @@ func TestMoveToAnotherDomain(t *testing.T) {
 	}
 
 	// Nobody signs in at the new domain, so everything goes back.
-	id := move()
-	session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
-	if err != nil || session.Msg.GetWaitingRun().GetId() != id {
-		t.Errorf("GetSession() = %v, %v", session, err)
-	}
-	if now := " " + hosts() + " "; !strings.Contains(now, " home.example.dev ") || !strings.Contains(now, " home.example.org ") {
-		t.Errorf("addresses during the move = %s", hosts())
-	}
-	if got := issuer(); got != "https://id.home.example.org" {
-		t.Errorf("during the move, the app asks %s", got)
-	}
-	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || hosts() != before {
-		t.Errorf("run = %v, addresses %s", run, hosts())
-	}
+	s.withoutAnswer(t, func() {
+		id := move()
+		session, err := b.api.GetSession(t.Context(), connect.NewRequest(&nodekeepv1.GetSessionRequest{}))
+		if err != nil || session.Msg.GetWaitingRun().GetId() != id {
+			t.Errorf("GetSession() = %v, %v", session, err)
+		}
+		if now := " " + hosts() + " "; !strings.Contains(now, " home.example.dev ") || !strings.Contains(now, " home.example.org ") {
+			t.Errorf("addresses during the move = %s", hosts())
+		}
+		if got := issuer(); got != "https://id.home.example.org" {
+			t.Errorf("during the move, the app asks %s", got)
+		}
+		if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || hosts() != before {
+			t.Errorf("run = %v, addresses %s", run, hosts())
+		}
+	})
 	if got := issuer(); got != "https://id.home.example.dev" {
 		t.Errorf("after the move has gone back, the app asks %s", got)
 	}
 
 	// An app that does not run gets the new address when it starts.
 	b.must(stop("photos", ""))
-	id = move()
+	id := move()
 	result, err := b.api.GetRunResult(t.Context(), connect.NewRequest(&nodekeepv1.GetRunResultRequest{RunId: id}))
 	if err != nil || !strings.HasPrefix(result.Msg.GetValue(), "https://id.home.example.org/lc/code-") {
 		t.Fatalf("result = %v, %v", result, err)

@@ -48,21 +48,17 @@ export function SeverityBar({ numbers }: { numbers: Numbers }) {
 }
 
 /** Says which color stands for what. */
-export function Legend({ entries }: { entries: { title: string; bg: string }[] }) {
+export function SeverityLegend() {
   return (
     <span aria-hidden="true" className="text-bone-3 flex flex-wrap gap-x-4 gap-y-1 type-small">
-      {entries.map(({ title, bg }) => (
-        <span key={title} className="flex items-center gap-1.5">
-          <span className={`h-2.5 w-1 rounded-xs ${bg}`} />
-          {title}
+      {severities.map(([kind, severity]) => (
+        <span key={kind} className="flex items-center gap-1.5">
+          <span className={`h-2.5 w-1 rounded-xs ${riskLooks[kind].bg}`} />
+          {severityNames[severity]}
         </span>
       ))}
     </span>
   )
-}
-
-export function SeverityLegend() {
-  return <Legend entries={severities.map(([kind, severity]) => ({ title: severityNames[severity], bg: riskLooks[kind].bg }))} />
 }
 
 /** The risk of a place such as "app/photos", with a link to its vulnerabilities. If brief, it does not say how many there are. */

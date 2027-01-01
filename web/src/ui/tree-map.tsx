@@ -1,48 +1,66 @@
+import { Link, type LinkProps } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { sum } from './format'
 import { fieldsOf } from './tree-map-fields'
+import { useWidth } from './use-width'
 
-interface TreeMapField {
+export interface TreeMapField {
   id: string
+  link: LinkProps
   size: number
   title: string
+  /** What kind of thing it is. */
   text: string
-  value: number
-  /** All of it, for people who cannot see the map. */
-  label: string
-  /** The color of the value. */
-  color: string
+  /** What there is to know about it, if it has space for that. */
+  note: string
+  value: ReactNode
 }
 
 interface TreeMapProps {
   label: string
-  /** About how wide it is for a height of one, so that the fields are as square as possible. */
-  shape: number
   fields: TreeMapField[]
-  chosen: string
-  onChoose: (id: string) => void
+  /** What is not worth a field of its own, in a narrow one at the end. */
+  rest?: ReactNode
 }
 
-/** Shows items as fields of an area, the larger ones first. One of them is always chosen. */
-export function TreeMap({ label, shape, fields, chosen, onChoose }: TreeMapProps) {
+/** How high the map is at least, and how much space the smallest field needs, which a phone makes narrow. */
+const usual = 340
+const smallest = { wide: 132 * 96, narrow: 100 * 170 }
+const restWidth = 112
+
+/** Shows things as fields of an area, the larger ones first. Each leads to its page. */
+export function TreeMap({ label, fields, rest }: TreeMapProps) {
+  const [box, space = 0] = useWidth()
+  const isWide = space >= 640
+  const width = Math.max(1, isWide && rest ? space - restWidth - 2 : space)
+  const needed = isWide ? smallest.wide : smallest.narrow
+  const height = Math.max(usual, (fields.length * needed * 1.3) / width)
+  // All of them have to be read, however small their share is.
+  const least = Math.min(1 / fields.length, needed / (width * height)) * sum(fields.map(({ size }) => size))
   return (
-    <ul aria-label={label} className="plate relative min-h-130 min-w-0 flex-[7_1_460px] max-md:basis-full">
-      {fieldsOf(fields, shape, 1).map(({ item, left, top, width, height }) => (
-        <li key={item.id} className="absolute p-0.5" style={{ left: `${(100 * left) / shape}%`, top: `${100 * top}%`, width: `${(100 * width) / shape}%`, height: `${100 * height}%` }}>
-          <button
-            type="button"
-            aria-pressed={item.id === chosen}
-            aria-label={item.label}
-            title={item.title}
-            onClick={() => onChoose(item.id)}
-            className="bg-ground-2 border-rule-1 aria-pressed:bg-ground-3 aria-pressed:border-bone-1 hover:border-edge flex size-full flex-col justify-between overflow-hidden rounded-md border px-2.5 py-2 text-left"
-          >
-            <span className="w-full min-w-0">
-              <span className="type-name block truncate">{item.title}</span>
-              <span className="type-small text-bone-3 block truncate">{item.text}</span>
-            </span>
-            <span className={`type-figure-small ${item.color}`}>{item.value}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div ref={box} data-rows className={`flex gap-0.5 pt-px ${isWide ? '' : 'flex-col'}`}>
+      <ul aria-label={label} className="relative flex-none" style={{ width, height }}>
+        {space > 0 &&
+          fieldsOf(fields.map((field) => ({ ...field, size: Math.max(least, field.size) })), width, height).map(({ item, ...field }) => (
+            <li key={item.id} className="absolute pr-0.5 pb-0.5" style={{ left: field.left, top: field.top, width: field.width, height: field.height }}>
+              <Link {...item.link} className="bg-ground-2 hover:bg-ground-3 flex size-full flex-col justify-between overflow-hidden px-4 py-3">
+                <span className="min-w-0">
+                  <span className="type-name block truncate">{item.title}</span>
+                  <span className="type-small text-bone-3 block truncate">{item.text}</span>
+                </span>
+                <span className="min-w-0">
+                  {field.height > 130 && <span className="type-small text-bone-3 line-clamp-2">{item.note}</span>}
+                  {item.value}
+                </span>
+              </Link>
+            </li>
+          ))}
+      </ul>
+      {rest && (
+        <div className={`bg-ground-2 flex justify-between px-4 py-3 ${isWide ? 'mb-0.5 flex-col items-start' : 'items-center'}`} style={isWide ? { width: restWidth } : undefined}>
+          {rest}
+        </div>
+      )}
+    </div>
   )
 }

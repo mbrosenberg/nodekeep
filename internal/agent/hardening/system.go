@@ -523,6 +523,26 @@ var bootRules = []Rule{
 	}},
 }
 
+// ContainerRule is the rule that depends on the containers alone. They change more often than the
+// rest of the node.
+const ContainerRule = "docker-power"
+
+// AboutContainers returns what the rule for containers finds in some.
+func AboutContainers(containers []Container) Finding {
+	rule, _ := Find(ContainerRule)
+	return Finding{Rule: rule, Details: powersOf(containers)}
+}
+
+func powersOf(containers []Container) []string {
+	var details []string
+	for _, container := range containers {
+		for _, problem := range container.Problems {
+			details = append(details, fmt.Sprintf("%s: %s. Change its compose.yaml.", container.Name, problem))
+		}
+	}
+	return details
+}
+
 var dockerRules = []Rule{
 	{ID: "docker-restart", Group: Docker, Title: "Containers go on while Docker restarts", Why: "A patch of Docker does not stop your apps", check: func(_ *Node, d *Draft) error { return d.docker(liveRestore, true) }},
 	{ID: "docker-rights", Group: Docker, Title: "Programs in containers get no more rights", Why: "Someone who breaks into an app does not become root in it", Warning: "It holds for each container once it is made again. A few images that use sudo do not start with it.", check: func(_ *Node, d *Draft) error { return d.docker("no-new-privileges", true) }},
@@ -570,13 +590,9 @@ var dockerRules = []Rule{
 			d.atMost("/usr/lib/systemd/system/docker.service", 0o644, root), d.atMost("/usr/lib/systemd/system/docker.socket", 0o644, root), d.atMost("/etc/docker/certs.d", 0o755, root),
 		)
 	}},
-	{ID: "docker-power", Group: Docker, Title: "No container can harm the node or the others", Why: "Someone who breaks into an app does not get further", check: func(n *Node, d *Draft) error {
+	{ID: ContainerRule, Group: Docker, Title: "No container can harm the node or the others", Why: "Someone who breaks into an app does not get further", check: func(n *Node, d *Draft) error {
 		containers, err := n.containers()
-		for _, container := range containers {
-			for _, problem := range container.Problems {
-				d.Details = append(d.Details, fmt.Sprintf("%s: %s. Change its compose.yaml.", container.Name, problem))
-			}
-		}
+		d.Details = powersOf(containers)
 		return err
 	}},
 }

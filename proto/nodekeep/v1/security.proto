@@ -55,6 +55,11 @@ message SecurityDay {
   // The highest risk of all targets.
   int32 risk = 2;
   int32 vulnerabilities = 3;
+  // The vulnerability that made the risk as high as it is, if a scan of that day saw it for the
+  // first time. Empty if something else did, or if it is not known.
+  string found = 4;
+  // Titles of the patches of that day that have lowered the risk. Empty if something else did.
+  repeated string patched = 5;
 }
 
 enum Severity {
@@ -257,6 +262,8 @@ message VulnerablePlace {
   int32 score_percent = 9;
   int32 attack_percent = 10;
   int32 reach_percent = 11;
+  // Volumes and folders of the node that its containers can read.
+  repeated string volumes = 12;
 }
 
 // Scan looks for vulnerabilities and for patches. It changes nothing.
@@ -290,6 +297,21 @@ message AcceptVulnerability {
   repeated string targets = 2;
   string reason = 3;
   google.protobuf.Timestamp until_time = 4;
+  // The severity that it had when somebody accepted it, for an undo. Absent for that of now.
+  optional Severity severity = 5;
+}
+
+// AcceptVulnerabilities takes the risk of several vulnerabilities at once.
+message AcceptVulnerabilities {
+  repeated VulnerabilityInPlaces vulnerabilities = 1;
+  string reason = 2;
+  google.protobuf.Timestamp until_time = 3;
+}
+
+// VulnerabilityInPlaces is a vulnerability in some of the targets that have it.
+message VulnerabilityInPlaces {
+  string id = 1;
+  repeated string targets = 2;
 }
 
 message AcceptedVulnerability {

@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -162,6 +165,60 @@ func TestRisk(t *testing.T) {
 	}
 }
 
+// TestWhyTheRiskChanges checks that a day names what a scan has found on it, and the patches that
+// were applied. On the first day, everything is new.
+func TestWhyTheRiskChanges(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	if days := b.security().GetDays(); len(days) != 1 || days[0].GetFound() != "" {
+		t.Errorf("days = %v", days)
+	}
+	older := []map[string]any{
+		{"at": time.Now().AddDate(-2, 0, 0), "risk": 99}, {"at": time.Now().AddDate(0, 0, -200), "risk": 50, "vulnerabilities": 4},
+	}
+	if err := s.Store.SaveFact(t.Context(), "days", "all", older); err != nil {
+		t.Fatal(err)
+	}
+	b.scan(&nodekeepv1.Scan{})
+	days := b.security().GetDays()
+	if len(days) != 2 || days[0].GetRisk() != 50 || days[1].GetFound() != "CVE-2099-0101" || len(days[1].GetPatched()) > 0 {
+		t.Errorf("days = %v", days)
+	}
+	b.must(applyPatches("image/ghcr.io/example/photos:2.4.0"))
+	b.must(applyPatches("node/openssl", "node/tzdata"))
+	b.scan(&nodekeepv1.Scan{})
+	days = b.security().GetDays()
+	if today := days[len(days)-1]; len(days) != 2 || today.GetFound() == "CVE-2099-0101" || !slices.Equal(today.GetPatched(), []string{"Photos", "openssl"}) {
+		t.Errorf("days = %v", days)
+	}
+}
+
+// TestUnknownCause checks that a day does not blame a small new vulnerability for a risk that an
+// older one has.
+func TestUnknownCause(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	yesterday := time.Now().AddDate(0, 0, -1)
+	const photos = "ghcr.io/example/photos:2.4.0"
+	seen, err := store.OptionalFact[map[string]time.Time](t.Context(), s.Store, "seen", photos)
+	if err != nil || len(seen) == 0 {
+		t.Fatal(seen, err)
+	}
+	for key := range seen {
+		seen[key] = yesterday
+	}
+	if err := errors.Join(
+		s.Store.SaveFact(t.Context(), "seen", photos, seen),
+		s.Store.SaveFact(t.Context(), "days", "all", []map[string]any{{"at": yesterday, "risk": 40}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	b.scan(&nodekeepv1.Scan{})
+	if today := b.security().GetDays()[1]; today.GetRisk() != 78 || today.GetFound() != "" {
+		t.Errorf("today = %v", today)
+	}
+}
+
 func TestPatchTheNode(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
@@ -306,6 +363,121 @@ func TestAcceptAVulnerability(t *testing.T) {
 	}
 }
 
+func acceptCVE(id, target, reason string, until time.Time) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerability{AcceptVulnerability: &nodekeepv1.AcceptVulnerability{
+		Id: id, Targets: []string{target}, Reason: reason, UntilTime: timestamppb.New(until),
+	}}}
+}
+
+// findings changes what the last scan has found in the node.
+func (s *Stack) findings(t *testing.T, edit func([]scan.Finding) []scan.Finding) {
+	t.Helper()
+	report, err := store.OptionalFact[scan.Report](t.Context(), s.Store, "report", "@node")
+	if err == nil {
+		report.Findings = edit(report.Findings)
+		err = s.Store.SaveFact(t.Context(), "report", "@node", report)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUndoOfAnAcceptance checks that an undo brings an older acceptance back only if that one still
+// holds. Otherwise it would hide a vulnerability that nobody has accepted as bad as it is.
+func TestUndoOfAnAcceptance(t *testing.T) {
+	const id, other = "CVE-2099-0801", "CVE-2099-0301"
+	rate := func(severity scan.Severity) func([]scan.Finding) []scan.Finding {
+		return func(findings []scan.Finding) []scan.Finding {
+			for i := range findings {
+				if findings[i].ID == id {
+					findings[i].Severity = severity
+				}
+			}
+			return findings
+		}
+	}
+	gone := func(findings []scan.Finding) []scan.Finding {
+		return slices.DeleteFunc(findings, func(f scan.Finding) bool { return f.ID == id })
+	}
+	same := func(findings []scan.Finding) []scan.Finding { return findings }
+	tests := map[string]struct {
+		until         time.Duration
+		before, after func([]scan.Finding) []scan.Finding
+		want          string
+	}{
+		"it still holds":        {time.Hour, same, same, "older"},
+		"it was worse before":   {time.Hour, rate(scan.Critical), same, ""},
+		"it is worse now":       {time.Hour, same, rate(scan.Critical), ""},
+		"it is less bad now":    {time.Hour, rate(scan.Unknown), same, "older"},
+		"the older one is over": {3 * time.Second, same, same, ""},
+		"a patch has closed it": {time.Hour, same, gone, ""},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, b := admin(t)
+			b.scan(&nodekeepv1.Scan{})
+			end := time.Now().Add(test.until)
+			b.must(acceptCVE(id, "@node", "older", end))
+			s.findings(t, test.before)
+			run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerabilities{AcceptVulnerabilities: &nodekeepv1.AcceptVulnerabilities{
+				Vulnerabilities: []*nodekeepv1.VulnerabilityInPlaces{{Id: id, Targets: []string{"@node"}}, {Id: other, Targets: []string{"@node"}}},
+				Reason:          "newer", UntilTime: timestamppb.New(time.Now().Add(time.Hour)),
+			}}})
+			s.findings(t, test.after)
+			if test.until < time.Minute {
+				time.Sleep(time.Until(end))
+			}
+			// The other one comes back in any case.
+			b.undo(run)
+			if !slices.Contains(b.found("@node"), other) {
+				t.Error("the other one is still accepted")
+			}
+			stored, err := store.LoadAll[struct{ Reason string }](t.Context(), s.Store, "accepted")
+			if err != nil || len(stored) > 1 || stored[id+" @node"].Reason != test.want {
+				t.Errorf("accepted = %v, %v, want %q", stored, err, test.want)
+			}
+			if test.want == "" {
+				return
+			}
+			if accepted := b.security().GetAccepted(); len(accepted) != 1 || accepted[0].GetReason() != test.want {
+				t.Errorf("accepted = %v", accepted)
+			}
+		})
+	}
+}
+
+func TestAcceptSeveralVulnerabilities(t *testing.T) {
+	_, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	const photos = "ghcr.io/example/photos:2.4.0"
+	const older, newer = "Nobody uploads archives.", "Only at home."
+	in := func(id string, targets ...string) *nodekeepv1.VulnerabilityInPlaces {
+		return &nodekeepv1.VulnerabilityInPlaces{Id: id, Targets: targets}
+	}
+	accept := func(list ...*nodekeepv1.VulnerabilityInPlaces) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerabilities{AcceptVulnerabilities: &nodekeepv1.AcceptVulnerabilities{
+			Vulnerabilities: list, Reason: newer, UntilTime: timestamppb.New(time.Now().AddDate(0, 0, 30)),
+		}}}
+	}
+	b.refused(accept())
+	b.refused(accept(in("CVE-2099-0801")))
+	// One that is not there keeps the others back.
+	b.refused(accept(in("CVE-2099-0801", "@node", photos)))
+	b.refused(accept(in("CVE-2099-0104", photos), in("CVE-2099-0801", photos)))
+	b.must(acceptCVE("CVE-2099-0104", photos, older, time.Now().AddDate(0, 0, 30)))
+	run := b.must(accept(in("CVE-2099-0801", "@node"), in("CVE-2099-0104", photos)))
+	if run.GetTitle() != "Accept 2 CVEs" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	if accepted := b.security().GetAccepted(); len(accepted) != 2 || accepted[0].GetReason() != newer || accepted[1].GetReason() != newer {
+		t.Errorf("accepted = %v", accepted)
+	}
+	b.undo(run)
+	if accepted := b.security().GetAccepted(); len(accepted) != 1 || accepted[0].GetId() != "CVE-2099-0104" || accepted[0].GetReason() != older {
+		t.Errorf("accepted = %v", accepted)
+	}
+}
+
 func TestGetVulnerability(t *testing.T) {
 	_, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
@@ -315,6 +487,13 @@ func TestGetVulnerability(t *testing.T) {
 	}
 	if places := response.Msg.GetPlaces(); len(places) != 1 || places[0].GetPatch() == nil || !slices.Equal(places[0].GetTarget().GetWorkloads(), []string{"photos"}) || response.Msg.GetDescription() == "" {
 		t.Errorf("vulnerability = %v", response.Msg)
+	}
+	response, err = b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: "CVE-2099-0601"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if places := response.Msg.GetPlaces(); len(places) != 1 || !slices.Equal(places[0].GetVolumes(), []string{"traefik_data"}) {
+		t.Errorf("places = %v", places)
 	}
 	_, err = b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: "CVE-1999-0001"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {

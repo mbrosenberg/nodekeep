@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Literals } from '../ui/literals'
 import { Mark } from '../ui/mark'
 import { Load } from '../ui/parts'
-import { Strip } from '../ui/strip'
+import { Strip, Strong } from '../ui/strip'
 import { useWidth } from '../ui/use-width'
 import { layoutOf, type Line } from './reach-layout'
 import { describe, mapOf, type ReachMap, type Stop } from './reach-map'
@@ -170,8 +170,6 @@ function List({ map: { gate, targets, doors, vpn, internet } }: { map: ReachMap 
     </div>
   )
 }
-
-const Strong = ({ children }: { children: number | string }) => <strong className="text-bone-1 font-semibold">{children}</strong>
 
 function Facts({ map: { ports, worst, addresses } }: { map: ReachMap }) {
   const risk = worst?.risk

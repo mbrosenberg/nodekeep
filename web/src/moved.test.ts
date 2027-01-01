@@ -33,6 +33,9 @@ test.each([
   ['/secrets/vault', '/containers/openbao'],
   ['/security/accepted?where=node', '/security/cves?where=node&only=accepted'],
   ['/security/place?id=@node', '/nodes/security'],
+  ['/security/cves/CVE-2099-0101', '/security/cves?open=CVE-2099-0101'],
+  ['/security/cves/CVE-2099-0101/', '/security/cves?open=CVE-2099-0101'],
+  ['/security/cves/CVE-2099-0101/accept', '/security/cves/accept?ids=CVE-2099-0101'],
   ['/nodes/storage?disk=sda', '/storage?disk=sda'],
   ['/nodes/storage/move', '/storage/move'],
   ['/?days=30', '/nodes?days=30'],
@@ -40,4 +43,4 @@ test.each([
   ['/platform/', '/nodes/platform'],
 ])('%s leads to %s', (from, to) => expect(where(from)).toBe(to))
 
-test.each(['/', '/apps', '/security/place?id=photos', '/constructor', '/secrets'])('%s stays', (address) => expect(where(address)).toBeUndefined())
+test.each(['/', '/apps', '/security/place?id=photos', '/security/cves', '/security/cves/accept', '/constructor', '/secrets'])('%s stays', (address) => expect(where(address)).toBeUndefined())
