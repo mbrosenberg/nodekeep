@@ -479,8 +479,10 @@ func (x *GetFolderSizesRequest) GetNames() []string {
 
 type GetFolderSizesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// By the name of the folder, in bytes. Those that take too long to count are missing.
-	Sizes         map[string]uint64 `protobuf:"bytes,1,rep,name=sizes,proto3" json:"sizes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// By the name of the folder, in bytes. Those that nobody can read are missing.
+	Sizes map[string]uint64 `protobuf:"bytes,1,rep,name=sizes,proto3" json:"sizes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	// The node still counts some of them. Another request returns more.
+	Counting      bool `protobuf:"varint,2,opt,name=counting,proto3" json:"counting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,6 +522,13 @@ func (x *GetFolderSizesResponse) GetSizes() map[string]uint64 {
 		return x.Sizes
 	}
 	return nil
+}
+
+func (x *GetFolderSizesResponse) GetCounting() bool {
+	if x != nil {
+		return x.Counting
+	}
+	return false
 }
 
 type ListFilesRequest struct {
@@ -2019,9 +2028,10 @@ const file_nodekeep_v1_file_proto_rawDesc = "" +
 	"\x06places\x18\x03 \x03(\v2\x16.nodekeep.v1.FilePlaceR\x06places\"\\\n" +
 	"\x15GetFolderSizesRequest\x12-\n" +
 	"\x06folder\x18\x01 \x01(\v2\x15.nodekeep.v1.FilePathR\x06folder\x12\x14\n" +
-	"\x05names\x18\x02 \x03(\tR\x05names\"\x98\x01\n" +
+	"\x05names\x18\x02 \x03(\tR\x05names\"\xb4\x01\n" +
 	"\x16GetFolderSizesResponse\x12D\n" +
-	"\x05sizes\x18\x01 \x03(\v2..nodekeep.v1.GetFolderSizesResponse.SizesEntryR\x05sizes\x1a8\n" +
+	"\x05sizes\x18\x01 \x03(\v2..nodekeep.v1.GetFolderSizesResponse.SizesEntryR\x05sizes\x12\x1a\n" +
+	"\bcounting\x18\x02 \x01(\bR\bcounting\x1a8\n" +
 	"\n" +
 	"SizesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

@@ -687,6 +687,32 @@ services:
 	}
 }
 
+func TestImagePattern(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	for raw, test := range map[string]struct{ fit, others []string }{
+		"ghcr.io/example/photos:${TAG}":           {[]string{"ghcr.io/example/photos:2.4.1", "ghcr.io/example/photos" + digest}, []string{"ghcr.io/example/photos-cli:2", "quay.io/example/photos:2"}},
+		"docker.io/library/nginx:${A:-${B:-1}}-x": {[]string{"nginx:1-x"}, []string{"nginx:1", "example/nginx:1-x"}},
+		"${REGISTRY}/photos:1":                    {[]string{"ghcr.io/example/photos:1", "photos:1"}, []string{"ghcr.io/example/photos:2", "ghcr.io/example/myphotos:1"}},
+		"$REGISTRY/photos":                        {[]string{"example/photos:latest"}, []string{"example/photos:1"}},
+		"example/${NAME}:2":                       {[]string{"example/photos:2"}, []string{"example/photos:3", "other/photos:2"}},
+		"${IMAGE}":                                {[]string{"nginx:1", "ghcr.io/example/photos:2", "photos" + digest}, nil},
+		"${REGISTRY}/photos:1" + digest:           {[]string{"example/photos" + digest}, []string{"example/photos:1"}},
+		"ghcr.io/example/photos.${X}:1":           {[]string{"ghcr.io/example/photos.a:1"}, []string{"ghcr.io/example/photosxa:1"}},
+	} {
+		pattern := ImagePattern(raw)
+		for _, name := range test.fit {
+			if !pattern.MatchString(name) {
+				t.Errorf("%s does not fit %s", name, raw)
+			}
+		}
+		for _, name := range test.others {
+			if pattern.MatchString(name) {
+				t.Errorf("%s fits %s", name, raw)
+			}
+		}
+	}
+}
+
 // TestReplaceImagesOfVariables checks what an update changes if the version is the value of a
 // variable.
 func TestReplaceImagesOfVariables(t *testing.T) {
@@ -711,6 +737,7 @@ func TestReplaceImagesOfVariables(t *testing.T) {
 		"a stored value":                    {"web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.2", "KEY": "a"}, update, "web: {image: '" + web + "${VERSION}'}", map[string]string{"VERSION": "1.3", "KEY": "a"}},
 		"a stored value without braces":     {"web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "$VERSION'}", map[string]string{"VERSION": "1.3"}},
 		"a stored value and a default":      {"web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "${VERSION:-1.0}'}", map[string]string{"VERSION": "1.3"}},
+		"a stored value that is required":   {"web: {image: '" + web + "${VERSION:?set it}'}", map[string]string{"VERSION": "1.2"}, update, "web: {image: '" + web + "${VERSION:?set it}'}", map[string]string{"VERSION": "1.3"}},
 		"an empty value and a default":      {"web: {image: '" + web + "${VERSION:-1.2}'}", map[string]string{"VERSION": ""}, update, "web: {image: '" + web + "${VERSION:-1.3}'}", nil},
 		"a stored value for two services":   {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, both, "web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.3"}},
 		"the other service would change":    {"web: {image: '" + web + "${VERSION}'}, worker: {image: '" + worker + "${VERSION}'}", map[string]string{"VERSION": "1.2"}, update, "", nil},

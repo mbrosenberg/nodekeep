@@ -57,10 +57,24 @@ func (v Volume) Remote() bool {
 	return v.Driver == "local" && strings.HasPrefix(v.Options["type"], "nfs")
 }
 
-// Images returns the images on this node, the largest first.
-func (c *Client) Images(ctx context.Context) ([]Image, error) {
+// ImageIDs returns the IDs of the images on this node.
+func (c *Client) ImageIDs(ctx context.Context) ([]string, error) {
+	var images []struct {
+		ID string `json:"Id"`
+	}
+	err := c.getJSON(ctx, "/images/json", nil, &images)
+	ids := make([]string, 0, len(images))
+	for _, image := range images {
+		ids = append(ids, image.ID)
+	}
+	return ids, err
+}
+
+// Images returns the images on this node, the largest first, and how much space they need together.
+func (c *Client) Images(ctx context.Context) ([]Image, uint64, error) {
 	var usage struct {
-		Images []struct {
+		LayersSize int64
+		Images     []struct {
 			ID               string `json:"Id"`
 			RepoTags         []string
 			RepoDigests      []string
@@ -69,7 +83,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		}
 	}
 	if err := c.usage(ctx, "image", &usage); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	images := make([]Image, 0, len(usage.Images))
 	for _, item := range usage.Images {
@@ -81,7 +95,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		})
 	}
 	slices.SortFunc(images, func(a, b Image) int { return cmp.Compare(b.Size, a.Size) })
-	return images, nil
+	return images, uint64(max(0, usage.LayersSize)), nil
 }
 
 // ImageDetail is what an image says about itself.

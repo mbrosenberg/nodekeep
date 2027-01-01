@@ -602,6 +602,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case parts[0] == "info":
 		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
+	case parts[0] == "images" && parts[1] == "json":
+		images := []map[string]string{}
+		for _, name := range e.images() {
+			images = append(images, map[string]string{"Id": ImageID(name)})
+		}
+		respond(w, http.StatusOK, images)
 	case parts[0] == "images":
 		name, history := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/history")
 		name = strings.TrimSuffix(name, "/json")

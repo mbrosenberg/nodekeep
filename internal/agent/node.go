@@ -688,8 +688,8 @@ func (s *service) planControlService(ctx context.Context, _ store.User, c *nodek
 }
 
 func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.GetStorageRequest]) (*connect.Response[nodekeepv1.GetStorageResponse], error) {
-	var images, own uint64
-	var diskErr, imageErr, ownErr error
+	var own uint64
+	var diskErr, ownErr error
 	var jobs sync.WaitGroup // Each of them takes a while on a small computer.
 	response := &nodekeepv1.GetStorageResponse{}
 	jobs.Go(func() {
@@ -703,13 +703,12 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 			response.Disks = append(response.Disks, row.Disk)
 		}
 	})
-	jobs.Go(func() { images, imageErr = s.Docker.LayersSize(ctx) })
 	jobs.Go(func() { own, ownErr = s.ownSize(ctx) })
 	use, err := s.usage(ctx)
 	old, oldErr := s.oldAlone(ctx)
 	kept, keptErr := s.keptOnSystem(ctx)
 	jobs.Wait()
-	if err := errors.Join(err, diskErr, imageErr, ownErr, oldErr, keptErr); err != nil {
+	if err := errors.Join(err, diskErr, ownErr, oldErr, keptErr); err != nil {
 		return nil, err
 	}
 	response.OldData = old
@@ -723,7 +722,7 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 		}
 	}
 	for _, item := range []*nodekeepv1.StorageUse{
-		{Title: "Images", SizeBytes: images, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_IMAGES},
+		{Title: "Images", SizeBytes: use.layers, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_IMAGES},
 		{Title: "Nodekeep and its services", SizeBytes: own, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_SERVICES},
 		{Title: "What remains of builds", SizeBytes: use.builds, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_BUILDS},
 		{Title: "Downloads of installed packages", SizeBytes: use.downloads, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_DOWNLOADS},
@@ -748,7 +747,9 @@ func small(number *int) *int32 {
 // storageUse is how much space some things take.
 type storageUse struct {
 	builds, downloads, log uint64
-	images                 cleaning
+	// layers are all images together, and images those that a clean-up removes.
+	layers uint64
+	images cleaning
 	// old are the old copies of moved data that nobody needs.
 	old oldCopies
 }
@@ -760,9 +761,9 @@ func (s *service) usage(ctx context.Context) (storageUse, error) {
 	jobs.Go(func() { use.builds, buildErr = s.Docker.BuildCache(ctx) })
 	jobs.Go(func() { use.log, logErr = s.System.LogSize(ctx) })
 	use.downloads = s.System.Downloads()
-	images, err := s.images(ctx)
+	images, layers, err := s.images(ctx)
 	sizes, sizeErr := s.sizing(ctx, images)
-	use.images = s.cleaning(images, sizes)
+	use.layers, use.images = layers, cleaningOf(images, sizes)
 	data, oldErr := s.movedData(ctx)
 	maps.DeleteFunc(data.old, func(_ string, old oldCopy) bool { return !s.reachable(ctx, data, old) || !s.loose(ctx, data, old) })
 	use.old = data.old
@@ -814,10 +815,18 @@ func (s *service) planCleanUp(ctx context.Context, user store.User, c *nodekeepv
 		return nil, err
 	}
 	plan := nodePlan("Clean up the node")
+	stays := len(use.images.old)+len(use.images.unused) > 0 && s.appChanges()
+	if stays {
+		use.images = cleaning{}
+		plan.Warnings = []string{"The old images stay this time, because an app is changing right now and may need one of them."}
+	}
 	rests := s.rests(use)
 	if c.GetCleanUp().GetOnlyImages() {
 		plan.Title = "Clean up the images"
 		rests = s.imageRests(use.images)
+	}
+	if len(rests) == 0 && stays {
+		return nil, errAppChanges
 	}
 	if len(rests) == 0 {
 		return nil, fault.New("There is nothing to clean up.")

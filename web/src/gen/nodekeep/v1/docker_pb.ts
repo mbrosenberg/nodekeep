@@ -152,8 +152,8 @@ export type Image = Message<"nodekeep.v1.Image"> & {
   containers: string[];
 
   /**
-   * Titles of the apps and services that can go back to it, or that start with it. Empty if a
-   * container uses it.
+   * Titles of the apps and services that can go back to it with Undo, or that start with it. Empty if
+   * a container uses it, or if only an update of Nodekeep that fails goes back to it.
    *
    * @generated from field: repeated string kept_for = 7;
    */

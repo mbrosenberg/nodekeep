@@ -284,8 +284,8 @@ type Image struct {
 	OwnBytes uint64 `protobuf:"varint,5,opt,name=own_bytes,json=ownBytes,proto3" json:"own_bytes,omitempty"`
 	// Names of the containers that use it.
 	Containers []string `protobuf:"bytes,6,rep,name=containers,proto3" json:"containers,omitempty"`
-	// Titles of the apps and services that can go back to it, or that start with it. Empty if a
-	// container uses it.
+	// Titles of the apps and services that can go back to it with Undo, or that start with it. Empty if
+	// a container uses it, or if only an update of Nodekeep that fails goes back to it.
 	KeptFor []string  `protobuf:"bytes,7,rep,name=kept_for,json=keptFor,proto3" json:"kept_for,omitempty"`
 	Role    ImageRole `protobuf:"varint,8,opt,name=role,proto3,enum=nodekeep.v1.ImageRole" json:"role,omitempty"`
 	// The title of the app or the service that it belongs to, or the name of a container that Nodekeep

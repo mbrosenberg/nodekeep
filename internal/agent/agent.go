@@ -151,7 +151,7 @@ type service struct {
 	appSizes    appSizes
 	folderSizes folderSizes
 	// counted are the folders that the page with the files shows.
-	counted       folderCounts
+	counted       folderSizes
 	imageVersions imageVersions
 	imageLayers   imageLayers
 	relay         relayState

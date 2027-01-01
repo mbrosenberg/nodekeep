@@ -55,6 +55,8 @@ type nodeImage struct {
 	until   time.Time
 	lastUse time.Time
 	patched bool
+	// guessed tells that only the repository says what it belongs to.
+	guessed bool
 }
 
 // imageNeed says that an app or a service needs an image, or has needed it.
@@ -67,33 +69,49 @@ type imageNeed struct {
 	last, until time.Time
 }
 
-// imageNeeds are all needs by the name of the image, as sameImage has it, or by its repository if it
-// is not clear which of its images are meant.
+// imageNeeds are all needs by the name of the image, as sameImage has it.
 type imageNeeds struct {
-	byName, byRepository map[string][]imageNeed
+	byName map[string][]imageNeed
+	// open are the needs of images of which nobody knows the whole name.
+	open []openNeed
+	// past are what has run with other images before, and no version says with which.
+	past []openNeed
 	// families are the needs of any image of a repository.
 	families map[string]imageNeed
 }
 
-func (n imageNeeds) add(reference string, need imageNeed) {
+// openNeed is a need of one of several images.
+type openNeed struct {
+	imageNeed
+	fits func(name string) bool
+}
+
+func (o openNeed) fitsOne(image docker.Image) bool {
+	return slices.ContainsFunc(slices.Concat(image.Names, image.Digests), o.fits)
+}
+
+func newImageNeeds() *imageNeeds {
+	return &imageNeeds{byName: map[string][]imageNeed{}, families: map[string]imageNeed{}}
+}
+
+func (n *imageNeeds) add(reference string, need imageNeed) {
 	repository := repositoryOf(reference)
 	if before, known := n.families[repository]; !known || need.role < before.role {
 		n.families[repository] = need
-	}
-	// Only Docker Compose knows the value of a variable. Until then it can be any of them.
-	if strings.Contains(reference, "$") {
-		n.byRepository[repository] = append(n.byRepository[repository], need)
-		return
 	}
 	n.byName[sameImage(reference)] = append(n.byName[sameImage(reference)], need)
 }
 
 // of returns what needs an image, the most important first.
-func (n imageNeeds) of(image docker.Image) []imageNeed {
+func (n *imageNeeds) of(image docker.Image) []imageNeed {
 	var found []imageNeed
 	for _, name := range slices.Concat(image.Names, image.Digests) {
 		found = append(found, n.byName[sameImage(name)]...)
-		found = append(found, n.byRepository[repositoryOf(name)]...)
+	}
+	for _, need := range n.open {
+		if need.fitsOne(image) {
+			found = append(found, need.imageNeed)
+		}
 	}
 	slices.SortStableFunc(found, func(a, b imageNeed) int { return cmp.Compare(a.role, b.role) })
 	return found
@@ -111,10 +129,9 @@ func sameImage(name string) string {
 	return r.Registry + "/" + r.Repository + ":" + r.Tag
 }
 
-// repositoryOf returns where all versions of an image are. The name can have variables in its version.
+// repositoryOf returns where all versions of an image are.
 func repositoryOf(name string) string {
-	name, _, _ = strings.Cut(name, "$")
-	r, err := registry.Parse(strings.TrimRight(name, ":@"))
+	r, err := registry.Parse(name)
 	if err != nil {
 		return name
 	}
@@ -122,245 +139,344 @@ func repositoryOf(name string) string {
 }
 
 // imageUse is an image that a version of an app or a service starts with.
-type imageUse struct{ reference, image string }
-
-// imageVersions remembers the images of versions, which never change.
-type imageVersions struct{ known sync.Map }
-
-func (v *imageVersions) of(document store.Document) ([]imageUse, error) {
-	type key struct {
-		kind, name string
-		version    int
-	}
-	id := key{document.Kind, document.Name, document.Version}
-	if uses, ok := v.known.Load(id); ok {
-		return uses.([]imageUse), nil
-	}
-	pins := map[string]platform.Pin{}
-	if document.Kind == platform.KindService {
-		release, err := store.Decode[platform.Release](document)
-		if err != nil {
-			return nil, err
-		}
-		if release.Image != "" {
-			pins[release.Image] = release.Pin
-		}
-	} else {
-		app, err := store.Decode[apps.App](document)
-		if err != nil {
-			return nil, err
-		}
-		pins = imagesOfApp(app)
-	}
-	uses := usesOf(pins)
-	v.known.Store(id, uses)
-	return uses, nil
-}
-
-// imagesOfApp returns the pins of all images of an app, which are empty for most of them.
-func imagesOfApp(app apps.App) map[string]platform.Pin {
-	pins := maps.Clone(app.Images)
-	if pins == nil {
-		pins = map[string]platform.Pin{}
-	}
-	file, err := apps.Parse(app.Compose)
-	if err != nil {
-		return pins
-	}
-	for _, image := range file.Images() {
-		if _, ok := pins[image]; !ok {
-			pins[image] = platform.Pin{}
-		}
-	}
-	return pins
-}
-
-// usesOf returns the images that pins stand for. One with newer packages is made of that of the
-// registry, which the next patch needs too.
-func usesOf(pins map[string]platform.Pin) []imageUse {
-	var uses []imageUse
-	for image, pin := range pins {
-		uses = append(uses, imageUse{pin.Reference(image), image}, imageUse{pin.Base().Reference(image), image})
-	}
-	slices.SortFunc(uses, func(a, b imageUse) int { return cmp.Compare(a.reference, b.reference) })
-	return slices.Compact(uses)
+type imageUse struct {
+	reference, image string
+	// named tells that the file names it. Otherwise it only has a pin, because its name has variables.
+	named bool
 }
 
 // imageVersion is what an app or a service has started with from a time on.
 type imageVersion struct {
 	uses []imageUse
-	from time.Time
+	// variable are the images that have variables in their names, as the file has them.
+	variable []string
+	from     time.Time
+}
+
+func (v imageVersion) same(other imageVersion) bool {
+	return slices.Equal(v.uses, other.uses) && slices.Equal(v.variable, other.variable)
+}
+
+// imageVersions remembers the images of versions, which never change.
+type imageVersions struct{ known sync.Map }
+
+// of returns the images of a version, whose document may come without its content.
+func (v *imageVersions) of(ctx context.Context, db *store.Store, document store.Document) (imageVersion, error) {
+	type key struct {
+		kind, name string
+		version    int
+	}
+	id := key{document.Kind, document.Name, document.Version}
+	if version, ok := v.known.Load(id); ok {
+		return version.(imageVersion), nil
+	}
+	var version imageVersion
+	if document.Kind == platform.KindService {
+		release, _, err := store.LoadVersion[platform.Release](ctx, db, document.Kind, document.Name, document.Version)
+		if err != nil {
+			return version, err
+		}
+		if release.Image != "" {
+			version.uses = usesOf(release.Image, release.Pin)
+		}
+	} else {
+		app, _, err := store.LoadVersion[apps.App](ctx, db, document.Kind, document.Name, document.Version)
+		if err != nil {
+			return version, err
+		}
+		version = imagesOfApp(app)
+	}
+	version.from = document.CreatedAt
+	v.known.Store(id, version)
+	return version, nil
+}
+
+func imagesOfApp(app apps.App) imageVersion {
+	var version imageVersion
+	var names []string
+	if file, err := apps.Parse(app.Compose); err == nil {
+		names = file.Images()
+	}
+	for _, name := range names {
+		if strings.Contains(name, "$") {
+			version.variable = append(version.variable, name)
+		} else {
+			version.uses = append(version.uses, usesOf(name, app.Images[name])...)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(app.Images)) {
+		if !slices.Contains(names, name) {
+			for _, use := range usesOf(name, app.Images[name]) {
+				use.named = false
+				version.uses = append(version.uses, use)
+			}
+		}
+	}
+	return version
+}
+
+// usesOf returns the images that a pin stands for. One with newer packages is made of that of the
+// registry, which the next patch needs too.
+func usesOf(image string, pin platform.Pin) []imageUse {
+	return slices.Compact([]imageUse{{pin.Reference(image), image, true}, {pin.Base().Reference(image), image, true}})
+}
+
+// imageValues are what the variables of an app stand for. They are not known while OpenBao does not
+// answer.
+type imageValues struct {
+	values map[string]string
+	known  bool
+}
+
+// addVariable adds the images that have variables in their names, and returns these names. It returns
+// none if one of them is not clear. Then each image that could be meant counts.
+func (n *imageNeeds) addVariable(need imageNeed, version imageVersion, values imageValues) []string {
+	var names []string
+	all := true
+	for _, raw := range version.variable {
+		name, _, ok := apps.ImageName(raw, values.values)
+		if !ok || !values.known {
+			need.image, all = "", false
+			if need.role != roleOld {
+				n.open = append(n.open, openNeed{need, apps.ImagePattern(raw).MatchString})
+			}
+			continue
+		}
+		names = append(names, name)
+		// One with a pin has its own name then.
+		if !slices.ContainsFunc(version.uses, func(use imageUse) bool { return use.image == name }) {
+			need.image = name
+			n.add(name, need)
+		}
+	}
+	if !all {
+		return nil
+	}
+	return names
 }
 
 // addVersions adds what the versions of an app or a service need, the newest first. A version with the
 // same images as the one after it, such as one with another setting, is no step back for them.
-func (n imageNeeds) addVersions(need imageNeed, versions []imageVersion) {
+func (n *imageNeeds) addVersions(need imageNeed, versions []imageVersion, values imageValues) {
 	var replaced time.Time
-	back := 0
+	back, spare := 0, false
 	for i, version := range versions {
-		if i > 0 && !slices.Equal(version.uses, versions[i-1].uses) {
+		if i > 0 && !version.same(versions[i-1]) {
 			back++
 			replaced = versions[i-1].from
 		}
-		need.last = replaced
-		switch back {
-		case 0:
-			need.role = roleInUse
-		case 1:
-			need.role = roleOneBack
-		default:
-			need.role = roleOld
+		need.role, need.last = [...]nodekeepv1.ImageRole{roleInUse, roleOneBack, roleOld}[min(back, 2)], replaced
+		// Nobody knows which value a secret had at that time, so an older version has that of today.
+		names := n.addVariable(need, version, values)
+		if i == 0 {
+			for _, raw := range version.variable {
+				if _, stored, ok := apps.ImageName(raw, values.values); ok && stored {
+					n.past = append(n.past, openNeed{need, apps.ImagePattern(raw).MatchString})
+				}
+			}
 		}
 		for _, use := range version.uses {
+			need := need
 			need.image = use.image
+			if !use.named {
+				if i == 0 && len(names) > 0 && !slices.Contains(names, use.image) {
+					// The way back only changes the secret, so the version has the image of before too.
+					need.role, need.last, spare = roleOneBack, version.from, true
+				} else if i > 0 && spare {
+					need.role = roleOld
+				}
+			}
 			n.add(use.reference, need)
 		}
 	}
 }
 
 // imageNeeds returns what all apps and services need, and have needed.
-func (s *service) imageNeeds(ctx context.Context) (imageNeeds, error) {
-	needs := imageNeeds{map[string][]imageNeed{}, map[string][]imageNeed{}, map[string]imageNeed{}}
+func (s *service) imageNeeds(ctx context.Context, all map[string]apps.App) (*imageNeeds, error) {
+	needs := newImageNeeds()
 	versions := func(kind, name string) ([]imageVersion, error) {
-		documents, err := s.Store.Versions(ctx, kind, name, -1)
+		documents, err := s.Store.VersionNumbers(ctx, kind, name)
 		if err != nil {
 			return nil, err
 		}
 		var list []imageVersion
 		for _, document := range documents {
-			uses, err := s.imageVersions.of(document)
+			version, err := s.imageVersions.of(ctx, s.Store, document)
 			if err != nil {
 				return nil, err
 			}
-			list = append(list, imageVersion{uses, document.CreatedAt})
+			list = append(list, version)
 		}
 		return list, nil
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return needs, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		list, err := versions(platform.KindApp, name)
 		if err != nil {
-			return needs, err
+			return nil, err
 		}
-		needs.addVersions(imageNeed{workload: name, title: all[name].Title}, list)
+		values := imageValues{known: true}
+		if slices.ContainsFunc(list, func(version imageVersion) bool { return len(version.variable) > 0 }) {
+			values.values, err = s.Apps.Values(ctx, name)
+			values.known = err == nil
+		}
+		needs.addVersions(imageNeed{workload: name, title: all[name].Title}, list, values)
 	}
 	for _, service := range platform.Services {
-		need := imageNeed{workload: service.Name, title: service.Title}
+		repository, need := repositoryOf(serverImages), imageNeed{role: roleOld, workload: service.Name, title: service.Title}
 		if service.Image == "" {
-			need.role = roleOld
-			needs.families[repositoryOf(serverImages)] = need
-			continue
+			needs.families[repository] = need
+		} else {
+			list, err := versions(platform.KindService, service.Name)
+			if err != nil {
+				return nil, err
+			}
+			release, _, err := s.Platform.Release(ctx, service)
+			if err != nil {
+				return nil, err
+			}
+			own, current := imageVersion{uses: usesOf(service.Image, platform.Pin{})}, imageVersion{uses: usesOf(release.Image, release.Pin)}
+			if len(list) == 0 || !list[0].same(current) { // A newer Nodekeep comes with a newer one.
+				list = slices.Insert(list, 0, current)
+			}
+			if !list[len(list)-1].same(own) {
+				list = append(list, own)
+			}
+			needs.addVersions(need, list, imageValues{known: true})
+			repository = repositoryOf(release.Image)
 		}
-		list, err := versions(platform.KindService, service.Name)
-		if err != nil {
-			return needs, err
-		}
-		release, _, err := s.Platform.Release(ctx, service)
-		if err != nil {
-			return needs, err
-		}
-		own := usesOf(map[string]platform.Pin{service.Image: {}})
-		current := usesOf(map[string]platform.Pin{release.Image: release.Pin})
-		if len(list) == 0 || !slices.Equal(list[0].uses, current) { // A newer Nodekeep comes with a newer one.
-			list = slices.Insert(list, 0, imageVersion{uses: current})
-		}
-		if !slices.Equal(list[len(list)-1].uses, own) {
-			list = append(list, imageVersion{uses: own})
-		}
-		needs.addVersions(need, list)
+		// Only Nodekeep itself knows what came with the version of it before.
+		needs.past = append(needs.past, openNeed{need, func(name string) bool { return repositoryOf(name) == repository }})
 	}
 	kept, err := s.kept(ctx)
 	if err != nil {
-		return needs, err
+		return nil, err
 	}
 	for _, id := range slices.Sorted(maps.Keys(kept)) {
 		thing := kept[id]
 		if thing.App == nil || thing.State == keptEnding {
 			continue
 		}
-		for _, use := range usesOf(imagesOfApp(thing.App.Record.App)) {
-			needs.add(use.reference, imageNeed{role: roleOneBack, workload: thing.Key, title: thing.Title, image: use.image, last: thing.At, until: thing.Until})
+		version, values := imagesOfApp(thing.App.Record.App), imageValues{known: true}
+		need := imageNeed{role: roleOneBack, workload: thing.Key, title: thing.Title, last: thing.At, until: thing.Until}
+		if len(version.variable) > 0 {
+			values = s.valuesOfKept(ctx, id, thing)
+		}
+		needs.addVariable(need, version, values)
+		for _, use := range version.uses {
+			need.image = use.image
+			needs.add(use.reference, need)
 		}
 	}
 	return needs, nil
 }
 
-// images returns all images with what they are for, the largest first.
-func (s *service) images(ctx context.Context) ([]nodeImage, error) {
-	images, err := s.Docker.Images(ctx)
-	if err != nil {
-		return nil, err
+// valuesOfKept returns what the variables of a removed app stand for. Its secrets have gone with it only
+// if its data has.
+func (s *service) valuesOfKept(ctx context.Context, id string, thing keptThing) imageValues {
+	hidden, err := s.hiddenOf(ctx, id, thing)
+	if err == nil && len(hidden.Values) == 0 {
+		hidden.Values, err = s.Apps.Values(ctx, thing.Key)
 	}
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return nil, err
+	return imageValues{hidden.Values, err == nil}
+}
+
+// imageLook is all that says what images are for.
+type imageLook struct {
+	containers []docker.Container
+	needs      *imageNeeds
+	all        map[string]apps.App
+}
+
+func (s *service) lookAtImages(ctx context.Context) (look imageLook, err error) {
+	if look.containers, err = s.Docker.List(ctx); err != nil {
+		return look, err
 	}
-	needs, err := s.imageNeeds(ctx)
+	if look.all, err = s.Apps.All(ctx); err != nil {
+		return look, err
+	}
+	look.needs, err = s.imageNeeds(ctx, look.all)
+	return look, err
+}
+
+// describe says who needs an image. One that nobody needs has no role, or is an old version.
+func (l imageLook) describe(image docker.Image) nodeImage {
+	item := nodeImage{Image: image, title: image.Title()}
+	for _, container := range l.containers {
+		if container.ImageID != image.ID {
+			continue
+		}
+		item.containers = append(item.containers, container.Name)
+		if item.owner == "" {
+			item.owner, item.workload = container.Name, container.Stack
+			if app, ok := l.all[container.Stack]; ok {
+				item.owner = app.Title
+			} else if service, ok := platform.Find(container.Stack); ok {
+				item.owner = service.Title
+			} else {
+				item.workload = ""
+			}
+		}
+	}
+	for i, need := range l.needs.of(image) {
+		if i == 0 {
+			item.role, item.title, item.until = need.role, cmp.Or(need.image, item.title), need.until
+			if item.owner == "" {
+				item.owner, item.workload = need.title, need.workload
+			}
+		}
+		if need.role != roleOld && !slices.Contains(item.keptFor, need.title) {
+			item.keptFor = append(item.keptFor, need.title)
+		}
+		if need.last.After(item.lastUse) {
+			item.lastUse = need.last
+		}
+	}
+	if len(item.containers) > 0 {
+		item.role, item.keptFor, item.until = roleInUse, nil, time.Time{}
+	}
+	item.patched = slices.ContainsFunc(image.Names, func(name string) bool { return strings.HasPrefix(name, docker.PatchedPrefix) })
+	return item
+}
+
+// needed reports whether something has to have the image.
+func (i nodeImage) needed() bool {
+	return i.role != nodekeepv1.ImageRole_IMAGE_ROLE_UNSPECIFIED && i.role != roleOld
+}
+
+// images returns all images with what they are for, the largest first, and how much space they take
+// together.
+func (s *service) images(ctx context.Context) ([]nodeImage, uint64, error) {
+	images, space, err := s.Docker.Images(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	look, err := s.lookAtImages(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
 	used, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factImagesUsed, "all")
 	if err != nil {
-		return nil, err
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	list := make([]nodeImage, 0, len(images))
 	for _, image := range images {
-		item := nodeImage{Image: image, title: image.Title(), lastUse: used[image.ID]}
-		found := needs.of(image)
-		for _, container := range containers {
-			if container.ImageID != image.ID {
-				continue
-			}
-			item.containers = append(item.containers, container.Name)
-			if item.owner == "" {
-				item.owner, item.workload = container.Name, container.Stack
-				if app, ok := all[container.Stack]; ok {
-					item.owner = app.Title
-				} else if service, ok := platform.Find(container.Stack); ok {
-					item.owner = service.Title
-				} else {
-					item.workload = ""
-				}
-			}
+		item := look.describe(image)
+		if last := used[image.ID]; last.After(item.lastUse) {
+			item.lastUse = last
 		}
-		for i, need := range found {
-			if i == 0 {
-				item.role, item.title, item.until = need.role, need.image, need.until
-				if item.owner == "" {
-					item.owner, item.workload = need.title, need.workload
-				}
-			}
-			if need.role != roleOld && !slices.Contains(item.keptFor, need.title) {
-				item.keptFor = append(item.keptFor, need.title)
-			}
-			if need.last.After(item.lastUse) {
-				item.lastUse = need.last
-			}
-		}
-		if len(item.containers) > 0 {
-			item.role, item.keptFor, item.until = roleInUse, nil, time.Time{}
-		}
-		item.patched = slices.ContainsFunc(image.Names, func(name string) bool { return strings.HasPrefix(name, docker.PatchedPrefix) })
-		if item.role == nodekeepv1.ImageRole_IMAGE_ROLE_UNSPECIFIED || item.role == roleOld {
-			if err := s.judge(ctx, &item, needs); err != nil {
-				return nil, err
+		if !item.needed() {
+			if err := s.judge(ctx, &item, look.needs); err != nil {
+				return nil, 0, err
 			}
 		}
 		list = append(list, item)
 	}
-	s.keepLastServer(list)
-	return list, nil
+	look.needs.keepLast(list)
+	return list, space, nil
 }
 
 // judge tells what an image is that nothing needs.
-func (s *service) judge(ctx context.Context, item *nodeImage, needs imageNeeds) error {
+func (s *service) judge(ctx context.Context, item *nodeImage, needs *imageNeeds) error {
 	ours := item.patched || slices.ContainsFunc(item.Names, func(name string) bool { return repositoryOf(name) == repositoryOf(serverImages) })
 	if len(item.Names) > 0 && !ours {
 		local, err := s.Docker.BuiltHere(ctx, item.Image)
@@ -383,6 +499,7 @@ func (s *service) judge(ctx context.Context, item *nodeImage, needs imageNeeds) 
 		}
 		if known {
 			item.role, item.owner, item.workload = roleOld, family.title, family.workload
+			item.guessed = true
 			return nil
 		}
 	}
@@ -391,7 +508,7 @@ func (s *service) judge(ctx context.Context, item *nodeImage, needs imageNeeds) 
 
 // familyOfPatched finds out whose image with newer packages has a name, which only has the last part of
 // the name of the other one.
-func familyOfPatched(name string, needs imageNeeds) (imageNeed, bool) {
+func familyOfPatched(name string, needs *imageNeeds) (imageNeed, bool) {
 	base, _, _ := strings.Cut(strings.TrimPrefix(name, docker.PatchedPrefix), ":")
 	for _, repository := range slices.Sorted(maps.Keys(needs.families)) {
 		if strings.HasSuffix(repository, "/"+base) {
@@ -401,30 +518,44 @@ func familyOfPatched(name string, needs imageNeeds) (imageNeed, bool) {
 	return imageNeed{}, false
 }
 
-// keepLastServer keeps the web interface of the version of Nodekeep before this one.
-func (s *service) keepLastServer(images []nodeImage) {
-	last := -1
-	for i, image := range images {
-		if image.role == roleOld && image.workload == platform.Nodekeep && (last < 0 || image.CreatedAt.After(images[last].CreatedAt)) {
-			last = i
+// keepLast keeps the image that something has used before its one of today, where no version says which
+// one that was: the one that was in use last.
+func (n *imageNeeds) keepLast(images []nodeImage) {
+	for _, past := range n.past {
+		last := -1
+		for i, image := range images {
+			if !past.fitsOne(image.Image) {
+				continue
+			}
+			stays := image.role == roleOneBack && slices.Contains(image.keptFor, past.title)
+			mayBe := image.goes() && (image.workload == "" || image.guessed || image.workload == past.workload)
+			if !stays && !mayBe {
+				continue
+			}
+			if last < 0 || cmp.Or(image.lastUse.Compare(images[last].lastUse), image.CreatedAt.Compare(images[last].CreatedAt)) > 0 {
+				last = i
+			}
 		}
-	}
-	if last >= 0 {
-		images[last].role, images[last].keptFor = roleOneBack, []string{images[last].owner}
+		if last < 0 || images[last].role == roleOneBack {
+			continue
+		}
+		images[last].role, images[last].owner, images[last].workload = roleOneBack, past.title, past.workload
+		if _, ok := platform.Find(past.workload); !ok { // Undo does not bring back what a version of Nodekeep comes with.
+			images[last].keptFor = []string{past.title}
+		}
 	}
 }
 
-// goesWithCleanUp reports whether a clean-up takes an image. While an app changes, it can have just got the
-// image that it is about to start with.
-func (s *service) goesWithCleanUp(image nodeImage) bool {
-	if image.role != roleOld && image.role != roleUnused {
-		return false
-	}
-	return !s.Changes.Claimed(func(lock string) bool {
-		name, ok := strings.CutPrefix(lock, workloadLock(""))
-		return ok && (image.workload == "" || name == image.workload)
-	})
+// goes reports whether a clean-up takes the image.
+func (i nodeImage) goes() bool { return i.role == roleOld || i.role == roleUnused }
+
+// appChanges reports whether an app or a service changes right now. It can have just got the image that
+// it is about to start with, and only says so in the end.
+func (s *service) appChanges() bool {
+	return s.Changes.Claimed(func(lock string) bool { return strings.HasPrefix(lock, workloadLock("")) })
 }
+
+var errAppChanges = fault.New("An app is changing right now, and may need an old image. Try again after that.")
 
 // imageLayers remembers the layers of images, which never change.
 type imageLayers struct{ known sync.Map }
@@ -499,10 +630,10 @@ type cleaning struct {
 	oldBytes, unusedBytes uint64
 }
 
-func (s *service) cleaning(images []nodeImage, sizes sizing) cleaning {
+func cleaningOf(images []nodeImage, sizes sizing) cleaning {
 	var c cleaning
-	c.old = only(images, func(image nodeImage) bool { return image.role == roleOld && s.goesWithCleanUp(image) })
-	c.unused = only(images, func(image nodeImage) bool { return image.role == roleUnused && s.goesWithCleanUp(image) })
+	c.old = only(images, func(image nodeImage) bool { return image.role == roleOld })
+	c.unused = only(images, func(image nodeImage) bool { return image.role == roleUnused })
 	_, c.oldBytes = sizes.together(c.old)
 	_, all := sizes.together(slices.Concat(c.old, c.unused))
 	c.unusedBytes = all - min(all, c.oldBytes)
@@ -510,7 +641,7 @@ func (s *service) cleaning(images []nodeImage, sizes sizing) cleaning {
 }
 
 func (s *service) ListImages(ctx context.Context, _ *connect.Request[nodekeepv1.ListImagesRequest]) (*connect.Response[nodekeepv1.ListImagesResponse], error) {
-	images, err := s.images(ctx)
+	images, space, err := s.images(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -518,11 +649,7 @@ func (s *service) ListImages(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
-	space, err := s.Docker.LayersSize(ctx)
-	if err != nil {
-		return nil, err
-	}
-	clean := s.cleaning(images, sizes)
+	clean := cleaningOf(images, sizes)
 	response := &nodekeepv1.ListImagesResponse{SizeBytes: space, OldBytes: clean.oldBytes, UnusedBytes: clean.unusedBytes}
 	type group struct {
 		owner string
@@ -553,7 +680,7 @@ func (s *service) ListImages(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	for key, members := range groups {
 		size, _ := sizes.together(members)
-		_, removable := sizes.together(only(members, s.goesWithCleanUp))
+		_, removable := sizes.together(only(members, nodeImage.goes))
 		response.Groups = append(response.Groups, &nodekeepv1.ImageGroup{Owner: key.owner, SizeBytes: size, RemovableBytes: removable, BuiltHere: key.built})
 	}
 	slices.SortFunc(response.Groups, func(a, b *nodekeepv1.ImageGroup) int {
@@ -568,18 +695,23 @@ func (s *service) noteImages(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	images, err := s.images(ctx)
+	containers, err := s.Docker.List(ctx)
+	if err != nil {
+		return err
+	}
+	images, err := s.Docker.ImageIDs(ctx)
 	if err != nil {
 		return err
 	}
 	now, changed := map[string]time.Time{}, false
-	for _, image := range images {
-		last := before[image.ID]
-		if len(image.containers) > 0 && time.Since(last) > usedAgain {
+	for _, id := range images {
+		last := before[id]
+		isUsed := slices.ContainsFunc(containers, func(c docker.Container) bool { return c.ImageID == id })
+		if isUsed && time.Since(last) > usedAgain {
 			last, changed = time.Now(), true
 		}
 		if !last.IsZero() {
-			now[image.ID] = last
+			now[id] = last
 		}
 	}
 	if !changed && len(now) == len(before) {
@@ -595,19 +727,19 @@ func (s *service) needsImage(image nodeImage) error {
 		return fault.Newf("%s runs with this image.", image.containers[0])
 	case image.role == roleInUse:
 		return fault.Newf("%s starts with this image.", image.keptFor[0])
-	case image.role == roleOneBack && image.workload == platform.Nodekeep:
+	case image.role == roleOneBack && len(image.keptFor) == 0:
 		return fault.New("Nodekeep goes back to this image if an update fails.")
 	case image.role == roleOneBack:
 		return fault.Newf("Undo of %s needs this image.", image.keptFor[0])
-	case image.role != roleBuiltHere && !s.goesWithCleanUp(image):
-		return fault.New("An app is changing right now, and may need this image. Try again after that.")
+	case s.appChanges():
+		return errAppChanges
 	}
 	return nil
 }
 
 // unneededImage returns an image that can go.
 func (s *service) unneededImage(ctx context.Context, id string) (nodeImage, error) {
-	images, err := s.images(ctx)
+	images, _, err := s.images(ctx)
 	if err != nil {
 		return nodeImage{}, err
 	}
@@ -649,22 +781,35 @@ func (s *service) imageRests(clean cleaning) []rest {
 		if len(images) == 0 { // Those that share all they have with others take no space of their own.
 			return
 		}
-		var ids []string
-		for _, image := range images {
-			ids = append(ids, image.ID)
-		}
 		rests = append(rests, rest{title, nodekeepv1.StorageUseKind_STORAGE_USE_KIND_IMAGES, size, func(ctx context.Context, _ *change.Run) (uint64, error) {
-			return s.Docker.RemoveImages(ctx, ids, func(ctx context.Context, id string) (bool, error) {
-				images, err := s.images(ctx) // Something can need one in the meantime.
-				if err != nil {
-					return false, err
-				}
-				i := slices.IndexFunc(images, func(image nodeImage) bool { return image.ID == id })
-				return i >= 0 && s.goesWithCleanUp(images[i]), nil
-			})
+			return s.removeUnneeded(ctx, images)
 		}})
 	}
 	add("Old versions of images", clean.old, clean.oldBytes)
 	add("Images that nothing uses", clean.unused, clean.unusedBytes)
 	return rests
+}
+
+// removeUnneeded removes images, and returns how much space that has freed. Something can need one in
+// the meantime, so it looks again before each of them.
+func (s *service) removeUnneeded(ctx context.Context, chosen []nodeImage) (uint64, error) {
+	now, _, err := s.images(ctx)
+	if err != nil {
+		return 0, err
+	}
+	images := map[string]docker.Image{}
+	var ids []string
+	for _, image := range now {
+		if image.goes() && slices.ContainsFunc(chosen, func(other nodeImage) bool { return other.ID == image.ID }) {
+			images[image.ID], ids = image.Image, append(ids, image.ID)
+		}
+	}
+	return s.Docker.RemoveImages(ctx, ids, func(ctx context.Context, id string) (bool, error) {
+		if s.appChanges() {
+			return false, nil
+		}
+		look, err := s.lookAtImages(ctx)
+		// An app that has begun in the meantime may need it too.
+		return err == nil && !look.describe(images[id]).needed() && !s.appChanges(), err
+	})
 }

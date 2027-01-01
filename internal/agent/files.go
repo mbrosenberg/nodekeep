@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -447,49 +446,55 @@ func (s *service) ListFiles(ctx context.Context, req *connect.Request[nodekeepv1
 }
 
 const (
-	// countTime is how long an answer about folders counts at most, and countAge how long it remembers
-	// what it has counted.
-	countTime = 10 * time.Second
+	// countTime is how long an answer waits for the sizes of folders, and countAge how long they count
+	// at least.
+	countTime = 5 * time.Second
 	countAge  = time.Minute
 )
-
-// folderCounts remembers for a while how much is in the folders under Files, by their paths.
-type folderCounts struct {
-	mu    sync.Mutex
-	known map[string]folderSize
-}
 
 func (s *service) GetFolderSizes(ctx context.Context, req *connect.Request[nodekeepv1.GetFolderSizesRequest]) (*connect.Response[nodekeepv1.GetFolderSizesResponse], error) {
 	p, folder, err := s.openPlace(ctx, req.Msg.GetFolder())
 	if err != nil {
 		return nil, err
 	}
-	defer p.close()
-	ctx, cancel := context.WithTimeout(ctx, countTime)
-	defer cancel()
-	counted := &s.counted
-	counted.mu.Lock() // A disk reads one folder after the other best.
-	defer counted.mu.Unlock()
-	maps.DeleteFunc(counted.known, func(_ string, size folderSize) bool { return time.Since(size.at) > countAge })
-	if counted.known == nil {
-		counted.known = map[string]folderSize{}
-	}
+	at := func(name string) string { return path.Join(p.folder, folder, name) }
 	response := &nodekeepv1.GetFolderSizesResponse{Sizes: map[string]uint64{}}
+	var names []string
 	for _, name := range req.Msg.GetNames()[:min(len(req.Msg.GetNames()), maxListed)] {
 		if files.CheckName(name) != nil || folder == "" && slices.Contains(p.hidden, name) {
 			continue
 		}
-		inside := path.Join(folder, name)
-		size, ok := counted.known[path.Join(p.folder, inside)]
-		if !ok {
-			amount, err := p.Measure(ctx, inside, false)
-			if ctx.Err() != nil {
-				break
-			}
-			size = folderSize{uint64(amount.Bytes), err, time.Now()} //nolint:gosec // It is never negative.
-			counted.known[path.Join(p.folder, inside)] = size
+		if size, ok := s.counted.get(at(name)); !ok {
+			names = append(names, name)
+		} else if size.err == nil {
+			response.Sizes[name] = size.bytes
 		}
-		if size.err == nil {
+	}
+	counted := make(chan struct{})
+	ctx, cancel := context.WithTimeout(ctx, countTime)
+	defer cancel()
+	// One folder can have so many files that nobody waits for it. The agent completes it for the next
+	// request, but begins with no other one.
+	go func() {
+		defer close(counted)
+		defer p.close()
+		for _, name := range names {
+			_, _ = s.counted.of(ctx, at(name), countAge, func(ctx context.Context) (uint64, error) {
+				ctx, cancel := context.WithTimeout(ctx, sizeTimeout)
+				defer cancel()
+				amount, err := p.Measure(ctx, path.Join(folder, name), false)
+				return uint64(amount.Bytes), err //nolint:gosec // It is never negative.
+			})
+		}
+	}()
+	select {
+	case <-counted:
+	case <-ctx.Done():
+	}
+	for _, name := range names {
+		if size, ok := s.counted.get(at(name)); !ok {
+			response.Counting = true
+		} else if size.err == nil {
 			response.Sizes[name] = size.bytes
 		}
 	}

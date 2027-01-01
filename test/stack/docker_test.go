@@ -180,6 +180,81 @@ func TestCleanUpWhileAnAppChanges(t *testing.T) {
 	}
 }
 
+// The image can also belong to another app that has the same one.
+func TestCleanUpWhileAnotherAppStarts(t *testing.T) {
+	s, b := admin(t)
+	b.setVersion("2.4.0", "2.4.1")
+	b.setVersion("2.4.1", "2.4.2")
+	old := photosName + ":2.4.0"
+	if image := b.images()[old]; image.GetRole() != roleOld || image.GetOwner() != "Photos" {
+		t.Fatalf("image = %v", image)
+	}
+	plan := b.plan(addApp(&nodekeepv1.AddApp{Name: "gallery", Title: "Gallery", Compose: "services:\n  web:\n    image: " + old + "\n"}))
+	s.Slow(2 * time.Second)
+	id := b.begin(plan)
+	for name, change := range map[string]*nodekeepv1.Change{
+		"Clean up": {Change: &nodekeepv1.Change_CleanUp{CleanUp: &nodekeepv1.CleanUp{OnlyImages: true}}},
+		"Remove":   removeImage(b.images()[old].GetId()),
+	} {
+		if why := b.refused(change); !strings.Contains(why, "changing right now") {
+			t.Errorf("%s: %s", name, why)
+		}
+	}
+	s.Slow(0)
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || b.roles(old)[0] != roleInUse {
+		t.Errorf("run = %v", run)
+	}
+}
+
+// Nodekeep goes back to the image of a service that it came with before, which no version names.
+func TestCleanUpKeepsTheLastImageOfAService(t *testing.T) {
+	s, b := admin(t)
+	traefik, _, _ := strings.Cut(s.Engine.Find("traefik").Image, ":")
+	last, older := traefik+":v0.2.0", traefik+":v0.1.0"
+	s.Engine.Images = append(s.Engine.Images, older, last)
+	s.Engine.Made = map[string]time.Time{older: time.Unix(1000, 0), last: time.Unix(2000, 0)}
+	if got, want := b.roles(last, older), []nodekeepv1.ImageRole{roleOneBack, roleOld}; !slices.Equal(got, want) {
+		t.Fatalf("roles = %v, want %v", got, want)
+	}
+	if image := b.images()[last]; image.GetOwner() != "Traefik" || len(image.GetKeptFor()) > 0 {
+		t.Errorf("image = %v", image)
+	}
+	if why := b.refused(removeImage(b.images()[last].GetId())); !strings.Contains(why, "if an update fails") {
+		t.Errorf("the image stays because of %q", why)
+	}
+	b.must(cleanUp())
+	if got, want := b.roles(last, older), []nodekeepv1.ImageRole{roleOneBack, roleGone}; !slices.Equal(got, want) {
+		t.Errorf("after the clean-up, roles = %v, want %v", got, want)
+	}
+}
+
+// The name of an image can come from the secrets of an app, which go with it when somebody removes it
+// together with its data.
+func TestCleanUpKeepsImagesOfVariables(t *testing.T) {
+	s, b := admin(t)
+	image := func(version string) string { return photosName + ":" + version }
+	compose := "services:\n  web:\n    image: ${REGISTRY}/example/photos:${VERSION:-9.0.0}\n"
+	b.must(addApp(&nodekeepv1.AddApp{Name: "gallery", Title: "Gallery", Compose: compose, Values: []*nodekeepv1.SecretValue{{Name: "REGISTRY", Value: "ghcr.io"}}}))
+	b.must(editApp(b.app("gallery"), strings.Replace(compose, "9.0.0", "9.1.0", 1)))
+	b.must(editApp(b.app("gallery"), strings.Replace(compose, "9.0.0", "9.2.0", 1)))
+	s.Engine.Images = append(s.Engine.Images, image("9.2.0"), image("9.1.0"), image("9.0.0"))
+	if got, want := b.roles(image("9.2.0"), image("9.1.0"), image("9.0.0")), []nodekeepv1.ImageRole{roleInUse, roleOneBack, roleOld}; !slices.Equal(got, want) {
+		t.Errorf("roles = %v, want %v", got, want)
+	}
+	removed := b.must(removeApp("gallery", true))
+	if got := b.images()[image("9.2.0")]; got.GetRole() != roleOneBack || got.GetOwner() != "Gallery" {
+		t.Errorf("image = %v", got)
+	}
+	b.must(cleanUp())
+	if got, want := b.roles(image("9.2.0"), image("9.0.0")), []nodekeepv1.ImageRole{roleOneBack, roleGone}; !slices.Equal(got, want) {
+		t.Errorf("after the clean-up, roles = %v, want %v", got, want)
+	}
+	b.undo(removed)
+	if b.roles(image("9.2.0"))[0] != roleInUse {
+		t.Error("the app does not use its image again")
+	}
+}
+
 // After a power failure in the middle, the next clean-up removes the rest.
 func TestCleanUpIsInterrupted(t *testing.T) {
 	_, b := admin(t)

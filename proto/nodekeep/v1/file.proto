@@ -49,8 +49,10 @@ message GetFolderSizesRequest {
 }
 
 message GetFolderSizesResponse {
-  // By the name of the folder, in bytes. Those that take too long to count are missing.
+  // By the name of the folder, in bytes. Those that nobody can read are missing.
   map<string, uint64> sizes = 1;
+  // The node still counts some of them. Another request returns more.
+  bool counting = 2;
 }
 
 message ListFilesRequest {
