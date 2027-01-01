@@ -152,7 +152,7 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	for i, route := range routes {
 		last[route.Host] = found[i]
 		then := lastOf(before, route)
-		news = news || found[i].problem != then.problem || found[i].again != then.again
+		news = news || found[i].problem != then.problem || found[i].took > 0 && then.took == 0 || found[i].again != then.again
 	}
 	if devices { // One can have another certificate than a minute ago.
 		if err := s.Platform.HoldHome(ctx); err != nil {
