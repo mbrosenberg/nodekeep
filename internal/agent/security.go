@@ -45,7 +45,7 @@ const (
 )
 
 // maxDays is how many days the course of the risk covers.
-const maxDays = 90
+const maxDays = 366
 
 // kindAccepted are the documents about accepted risks.
 const kindAccepted = "accepted"
@@ -83,6 +83,10 @@ type securityDay struct {
 	// Risk is the highest of all targets.
 	Risk            int32 `json:"risk"`
 	Vulnerabilities int32 `json:"vulnerabilities"`
+	// Found is the worst vulnerability that a scan of this day saw for the first time, and
+	// Patched are the titles of the patches that were applied.
+	Found   string   `json:"found,omitempty"`
+	Patched []string `json:"patched,omitempty"`
 }
 
 // target is the node, or an image that runs on it.
@@ -165,6 +169,14 @@ type patch struct {
 // harmless reports whether somebody can apply the patch without a second thought. Settings
 // of a version with a new first number can be other ones.
 func (p *patch) harmless() bool { return len(p.closes) > 0 && !p.major && p.newer.Doubt == "" }
+
+// label names the patch where nothing else says what it changes, such as "Photos 2.4.1".
+func (p *patch) label() string {
+	if p.kind == nodekeepv1.PatchKind_PATCH_KIND_VERSION {
+		return p.title + " " + p.to
+	}
+	return p.title
+}
 
 // securityView is all that is known about vulnerabilities.
 type securityView struct {
@@ -594,19 +606,54 @@ func (s *service) days(ctx context.Context, view *securityView) ([]securityDay, 
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now, totals := time.Now(), view.totals()
+	today := securityDay{At: now.UTC(), Risk: totals.GetRisk(), Vulnerabilities: totals.GetVulnerabilities()}
 	days = slices.DeleteFunc(days, func(day securityDay) bool {
-		return text.Day(day.At) == text.Day(now) || now.Sub(day.At) > maxDays*24*time.Hour
+		isToday := text.Day(day.At) == text.Day(now)
+		if isToday {
+			today.Patched = day.Patched
+		}
+		return isToday || now.Sub(day.At) > maxDays*24*time.Hour
 	})
-	totals := view.totals()
-	return append(days, securityDay{At: now.UTC(), Risk: totals.GetRisk(), Vulnerabilities: totals.GetVulnerabilities()}), nil
+	if len(days) > 0 { // On the first day, everything is new.
+		if today.Found, err = s.worstSince(ctx, view, text.Day(now)); err != nil {
+			return nil, err
+		}
+	}
+	return append(days, today), nil
 }
 
-// saveDay keeps how it is now for the days after this one.
-func (s *service) saveDay(ctx context.Context, view *securityView) error {
+// worstSince returns the worst vulnerability that a scan saw for the first time on a day, or
+// nothing.
+func (s *service) worstSince(ctx context.Context, view *securityView, day string) (string, error) {
+	worst, risk := "", int32(-1)
+	for _, target := range view.targets {
+		seen, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
+		if err != nil {
+			return "", err
+		}
+		for finding := range view.open(target, target.report.Findings) {
+			at := seen[finding.Key()]
+			if total := view.risk(target, finding).Total(); total > risk && !at.IsZero() && text.Day(at) == day {
+				worst, risk = finding.ID, total
+			}
+		}
+	}
+	return worst, nil
+}
+
+// saveDay keeps how it is now for the days after this one, with the titles of patches that were
+// applied right before.
+func (s *service) saveDay(ctx context.Context, view *securityView, patched ...string) error {
 	days, err := s.days(ctx, view)
 	if err != nil || days == nil {
 		return err
+	}
+	today := &days[len(days)-1]
+	for _, title := range patched {
+		if !slices.Contains(today.Patched, title) {
+			today.Patched = append(today.Patched, title)
+		}
 	}
 	return s.Store.SaveFact(ctx, factDays, "all", days)
 }
@@ -672,7 +719,7 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 		return nil, err
 	}
 	for _, day := range days {
-		response.Days = append(response.Days, &nodekeepv1.SecurityDay{Time: timestamppb.New(day.At), Risk: day.Risk, Vulnerabilities: day.Vulnerabilities})
+		response.Days = append(response.Days, &nodekeepv1.SecurityDay{Time: timestamppb.New(day.At), Risk: day.Risk, Vulnerabilities: day.Vulnerabilities, Found: day.Found, Patched: day.Patched})
 	}
 	for _, patch := range view.patches {
 		response.Patches = append(response.Patches, patch.proto())
@@ -707,20 +754,14 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		if err != nil {
 			return nil, err
 		}
-		root := false
-		for _, container := range target.containers {
-			detail, err := s.Docker.Inspect(ctx, container.ID)
-			if err != nil && !errors.Is(err, docker.ErrNotFound) {
-				return nil, err
-			}
-			if root = err == nil && detail.Confinement.Root(); root {
-				break
-			}
+		root, volumes, err := s.withinReach(ctx, target)
+		if err != nil {
+			return nil, err
 		}
 		for _, finding := range findings {
 			risk := view.risk(target, finding)
 			place := &nodekeepv1.VulnerablePlace{
-				Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root,
+				Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root, Volumes: volumes,
 				ScorePercent: risk.Score, AttackPercent: risk.Attack, ReachPercent: risk.Reach,
 			}
 			if patch := view.patchOf(target, finding); patch != nil {
@@ -739,6 +780,28 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		return nil, fault.Missing("This node does not have this vulnerability any more.")
 	}
 	return connect.NewResponse(response), nil
+}
+
+// withinReach says what somebody gets who breaks into the containers of a target: whether one of
+// them runs as root, and the volumes and folders of the node that they can read.
+func (s *service) withinReach(ctx context.Context, target *target) (root bool, volumes []string, err error) {
+	for _, container := range target.containers {
+		detail, err := s.Docker.Inspect(ctx, container.ID)
+		if errors.Is(err, docker.ErrNotFound) {
+			continue // It has ended meanwhile.
+		}
+		if err != nil {
+			return false, nil, err
+		}
+		root = root || detail.Confinement.Root()
+		for _, mount := range detail.Mounts {
+			if name := cmp.Or(mount.Volume, mount.Path); name != "" && !slices.Contains(volumes, name) {
+				volumes = append(volumes, name)
+			}
+		}
+	}
+	slices.Sort(volumes)
+	return root, volumes, nil
 }
 
 func (t *target) proto() *nodekeepv1.ScanTarget {

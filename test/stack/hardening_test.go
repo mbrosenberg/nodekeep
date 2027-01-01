@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -173,7 +175,7 @@ func TestRulesFromOlderVersion(t *testing.T) {
 }
 
 func TestAcceptRules(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	b.checkHardening()
 	const older, newer = "The television needs it.", "Not at home."
 	b.must(acceptHardening(older, "sharing"))
@@ -199,6 +201,32 @@ func TestAcceptRules(t *testing.T) {
 	accepted(map[string]string{"sharing": "", "forwarding": "", "clients": ""})
 	b.undo(run)
 	accepted(map[string]string{"sharing": older, "forwarding": docker, "clients": ""})
+
+	// One that ends by itself is open again after that, and a day of the past ends nothing.
+	until := func(at time.Time) *nodekeepv1.Change {
+		change := acceptHardening(newer, "umask")
+		change.GetAcceptHardening().UntilTime = timestamppb.New(at)
+		return change
+	}
+	b.refused(until(time.Now().AddDate(0, 0, -1)))
+	b.refused(until(time.Now().AddDate(2, 0, 0)))
+	end := time.Now().Add(time.Hour)
+	b.must(until(end))
+	if got := b.rule("umask").GetUntilTime(); !got.AsTime().Equal(end) {
+		t.Errorf("until = %v", got)
+	}
+	run = b.must(acceptHardening("", "umask"))
+	b.undo(run)
+	if got := b.rule("umask").GetUntilTime(); !got.AsTime().Equal(end) {
+		t.Errorf("after the undo, until = %v", got)
+	}
+	over := map[string]any{"accepted": true, "reason": newer, "until": time.Now().Add(-time.Hour)}
+	for _, id := range []string{"umask", "forwarding"} {
+		if err := store.Save(t.Context(), s.Store, "Alex", "hardening", id, over); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accepted(map[string]string{"umask": "", "forwarding": docker})
 
 	b.refused(acceptHardening(newer, "umask", "unknown"))
 	b.refused(acceptHardening(newer))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -38,6 +39,16 @@ const (
 type hardeningDecision struct {
 	Accepted bool   `json:"accepted"`
 	Reason   string `json:"reason,omitempty"`
+	// Until is when the rule is open again. It is zero if the acceptance does not end by itself.
+	Until time.Time `json:"until,omitzero"`
+}
+
+// untilTime is when the acceptance ends, or nil.
+func (d hardeningDecision) untilTime() *timestamppb.Timestamp {
+	if d.Until.IsZero() {
+		return nil
+	}
+	return timestamppb.New(d.Until)
 }
 
 // ruleReport is what the last check has found about one rule. A fix looks at the node
@@ -110,6 +121,9 @@ func (s *service) decisions(ctx context.Context) (map[string]hardeningDecision, 
 	if err != nil {
 		return nil, err
 	}
+	maps.DeleteFunc(decisions, func(_ string, decision hardeningDecision) bool {
+		return !decision.Until.IsZero() && !decision.Until.After(time.Now())
+	})
 	for _, rule := range hardening.Rules {
 		if _, ok := decisions[rule.ID]; !ok && rule.Except != "" {
 			decisions[rule.ID] = hardeningDecision{Accepted: true, Reason: rule.Except}
@@ -144,7 +158,7 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 			item.Effects = slices.Concat(rule.Notes(), found.Effects)
 		}
 		if item.GetState() == nodekeepv1.HardeningState_HARDENING_STATE_ACCEPTED {
-			item.Reason = decisions[rule.ID].Reason
+			item.Reason, item.UntilTime = decisions[rule.ID].Reason, decisions[rule.ID].untilTime()
 		}
 		response.Rules = append(response.Rules, item)
 	}
@@ -578,6 +592,12 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		if after.Reason, err = checkReason(request.GetReason()); err != nil {
 			return nil, err
 		}
+		if request.GetUntilTime() != nil {
+			after.Until = request.GetUntilTime().AsTime()
+			if !after.Until.After(time.Now()) || after.Until.After(time.Now().Add(maxAcceptance)) {
+				return nil, fault.New("Choose a day within the next year.")
+			}
+		}
 	}
 	rules = slices.DeleteFunc(rules, func(rule hardening.Rule) bool { return decisions[rule.ID] == after })
 	if len(rules) == 0 {
@@ -602,7 +622,10 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 	}
 	var undos []*nodekeepv1.Change
 	for old, ids := range before {
-		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: old.Accepted, Reason: old.Reason}}})
+		undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: old.Accepted, Reason: old.Reason, UntilTime: old.untilTime()}}})
+	}
+	if !after.Until.IsZero() {
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Until", After: text.Day(after.Until)})
 	}
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: undos}}}
 	keep := func(decide func(rule string) hardeningDecision) func(context.Context, *change.Run) error {

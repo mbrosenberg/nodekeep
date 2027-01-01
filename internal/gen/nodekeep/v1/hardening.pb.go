@@ -195,7 +195,9 @@ type HardeningRule struct {
 	// with "-" or "+" in front.
 	Lines []string `protobuf:"bytes,10,rep,name=lines,proto3" json:"lines,omitempty"`
 	// Whether the user has to do something on the node itself.
-	Terminal      bool `protobuf:"varint,11,opt,name=terminal,proto3" json:"terminal,omitempty"`
+	Terminal bool `protobuf:"varint,11,opt,name=terminal,proto3" json:"terminal,omitempty"`
+	// When the acceptance ends. Absent if it does not end by itself.
+	UntilTime     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=until_time,json=untilTime,proto3" json:"until_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +307,13 @@ func (x *HardeningRule) GetTerminal() bool {
 		return x.Terminal
 	}
 	return false
+}
+
+func (x *HardeningRule) GetUntilTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UntilTime
+	}
+	return nil
 }
 
 // CheckHardening compares the node with the rules. It changes nothing.
@@ -440,7 +449,9 @@ type AcceptHardening struct {
 	RuleIds  []string               `protobuf:"bytes,1,rep,name=rule_ids,json=ruleIds,proto3" json:"rule_ids,omitempty"`
 	Accepted bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	// Empty if the rules are not accepted any more.
-	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// When the rules are open again. Absent if the acceptance does not end by itself.
+	UntilTime     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=until_time,json=untilTime,proto3" json:"until_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -496,6 +507,13 @@ func (x *AcceptHardening) GetReason() string {
 	return ""
 }
 
+func (x *AcceptHardening) GetUntilTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UntilTime
+	}
+	return nil
+}
+
 var File_nodekeep_v1_hardening_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_hardening_proto_rawDesc = "" +
@@ -505,7 +523,7 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\x15ListHardeningResponse\x120\n" +
 	"\x05rules\x18\x01 \x03(\v2\x1a.nodekeep.v1.HardeningRuleR\x05rules\x129\n" +
 	"\n" +
-	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\xa9\x02\n" +
+	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\xe4\x02\n" +
 	"\rHardeningRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
@@ -518,16 +536,20 @@ const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\aeffects\x18\t \x03(\tR\aeffects\x12\x14\n" +
 	"\x05lines\x18\n" +
 	" \x03(\tR\x05lines\x12\x1a\n" +
-	"\bterminal\x18\v \x01(\bR\bterminal\"\x10\n" +
+	"\bterminal\x18\v \x01(\bR\bterminal\x129\n" +
+	"\n" +
+	"until_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tuntilTime\"\x10\n" +
 	"\x0eCheckHardening\")\n" +
 	"\fFixHardening\x12\x19\n" +
 	"\brule_ids\x18\x01 \x03(\tR\aruleIds\"+\n" +
 	"\x10RestoreHardening\x12\x17\n" +
-	"\akept_id\x18\x01 \x01(\tR\x06keptId\"`\n" +
+	"\akept_id\x18\x01 \x01(\tR\x06keptId\"\x9b\x01\n" +
 	"\x0fAcceptHardening\x12\x19\n" +
 	"\brule_ids\x18\x01 \x03(\tR\aruleIds\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason*\xc5\x01\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x129\n" +
+	"\n" +
+	"until_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tuntilTime*\xc5\x01\n" +
 	"\x0eHardeningState\x12\x1f\n" +
 	"\x1bHARDENING_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19HARDENING_STATE_FULFILLED\x10\x01\x12\x18\n" +
@@ -565,11 +587,13 @@ var file_nodekeep_v1_hardening_proto_depIdxs = []int32{
 	3, // 0: nodekeep.v1.ListHardeningResponse.rules:type_name -> nodekeep.v1.HardeningRule
 	8, // 1: nodekeep.v1.ListHardeningResponse.check_time:type_name -> google.protobuf.Timestamp
 	0, // 2: nodekeep.v1.HardeningRule.state:type_name -> nodekeep.v1.HardeningState
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	8, // 3: nodekeep.v1.HardeningRule.until_time:type_name -> google.protobuf.Timestamp
+	8, // 4: nodekeep.v1.AcceptHardening.until_time:type_name -> google.protobuf.Timestamp
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_hardening_proto_init() }

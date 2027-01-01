@@ -162,6 +162,33 @@ func TestRisk(t *testing.T) {
 	}
 }
 
+// TestWhyTheRiskChanges checks that a day names what a scan has found on it, and the patches that
+// were applied. On the first day, everything is new.
+func TestWhyTheRiskChanges(t *testing.T) {
+	s, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	if days := b.security().GetDays(); len(days) != 1 || days[0].GetFound() != "" {
+		t.Errorf("days = %v", days)
+	}
+	older := []map[string]any{
+		{"at": time.Now().AddDate(-2, 0, 0), "risk": 99}, {"at": time.Now().AddDate(0, 0, -200), "risk": 50, "vulnerabilities": 4},
+	}
+	if err := s.Store.SaveFact(t.Context(), "days", "all", older); err != nil {
+		t.Fatal(err)
+	}
+	days := b.security().GetDays()
+	if len(days) != 2 || days[0].GetRisk() != 50 || days[1].GetFound() != "CVE-2099-0101" || len(days[1].GetPatched()) > 0 {
+		t.Errorf("days = %v", days)
+	}
+	b.must(applyPatches("image/ghcr.io/example/photos:2.4.0"))
+	b.must(applyPatches("node/openssl", "node/tzdata"))
+	b.scan(&nodekeepv1.Scan{})
+	days = b.security().GetDays()
+	if today := days[len(days)-1]; len(days) != 2 || today.GetFound() == "CVE-2099-0101" || !slices.Equal(today.GetPatched(), []string{"Photos 2.4.1", "openssl"}) {
+		t.Errorf("days = %v", days)
+	}
+}
+
 func TestPatchTheNode(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
@@ -306,6 +333,34 @@ func TestAcceptAVulnerability(t *testing.T) {
 	}
 }
 
+func TestAcceptSeveralVulnerabilities(t *testing.T) {
+	_, b := admin(t)
+	b.scan(&nodekeepv1.Scan{})
+	const photos = "ghcr.io/example/photos:2.4.0"
+	one := func(id, target, reason string) *nodekeepv1.AcceptVulnerability {
+		return &nodekeepv1.AcceptVulnerability{Id: id, Targets: []string{target}, Reason: reason, UntilTime: timestamppb.New(time.Now().AddDate(0, 0, 30))}
+	}
+	accept := func(list ...*nodekeepv1.AcceptVulnerability) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerabilities{AcceptVulnerabilities: &nodekeepv1.AcceptVulnerabilities{Vulnerabilities: list}}}
+	}
+	b.refused(accept())
+	// One that is not there keeps the others back.
+	b.refused(accept(one("CVE-2099-0801", "@node", "x"), one("CVE-2099-0801", photos, "x")))
+	const older, newer = "Nobody uploads archives.", "Only at home."
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerability{AcceptVulnerability: one("CVE-2099-0104", photos, older)}})
+	run := b.must(accept(one("CVE-2099-0801", "@node", newer), one("CVE-2099-0104", photos, newer)))
+	if run.GetTitle() != "Accept 2 CVEs" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	if accepted := b.security().GetAccepted(); len(accepted) != 2 || accepted[0].GetReason() != newer || accepted[1].GetReason() != newer {
+		t.Errorf("accepted = %v", accepted)
+	}
+	b.undo(run)
+	if accepted := b.security().GetAccepted(); len(accepted) != 1 || accepted[0].GetId() != "CVE-2099-0104" || accepted[0].GetReason() != older {
+		t.Errorf("accepted = %v", accepted)
+	}
+}
+
 func TestGetVulnerability(t *testing.T) {
 	_, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
@@ -315,6 +370,13 @@ func TestGetVulnerability(t *testing.T) {
 	}
 	if places := response.Msg.GetPlaces(); len(places) != 1 || places[0].GetPatch() == nil || !slices.Equal(places[0].GetTarget().GetWorkloads(), []string{"photos"}) || response.Msg.GetDescription() == "" {
 		t.Errorf("vulnerability = %v", response.Msg)
+	}
+	response, err = b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: "CVE-2099-0601"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if places := response.Msg.GetPlaces(); len(places) != 1 || !slices.Equal(places[0].GetVolumes(), []string{"traefik_data"}) {
+		t.Errorf("places = %v", places)
 	}
 	_, err = b.api.GetVulnerability(t.Context(), connect.NewRequest(&nodekeepv1.GetVulnerabilityRequest{Id: "CVE-1999-0001"}))
 	if connect.CodeOf(err) != connect.CodeNotFound {

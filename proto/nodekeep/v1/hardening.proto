@@ -37,6 +37,8 @@ message HardeningRule {
   repeated string lines = 10;
   // Whether the user has to do something on the node itself.
   bool terminal = 11;
+  // When the acceptance ends. Absent if it does not end by itself.
+  google.protobuf.Timestamp until_time = 12;
 }
 
 enum HardeningState {
@@ -70,4 +72,6 @@ message AcceptHardening {
   bool accepted = 2;
   // Empty if the rules are not accepted any more.
   string reason = 3;
+  // When the rules are open again. Absent if the acceptance does not end by itself.
+  google.protobuf.Timestamp until_time = 4;
 }

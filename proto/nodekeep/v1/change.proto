@@ -141,6 +141,7 @@ message Change {
     UpdatePlaybook update_playbook = 108;
     SaveGroup save_group = 116;
     BlockAttacker block_attacker = 117;
+    AcceptVulnerabilities accept_vulnerabilities = 120;
   }
 }
 

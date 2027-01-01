@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/hardening.proto.
  */
 export const file_nodekeep_v1_hardening: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi1wEKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCRIQCgh0ZXJtaW5hbBgLIAEoCCIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJIkUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkqxQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEAQSHgoaSEFSREVOSU5HX1NUQVRFX0lNUE9TU0lCTEUQBUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAihwIKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCRIQCgh0ZXJtaW5hbBgLIAEoCBIuCgp1bnRpbF90aW1lGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJInUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkSLgoKdW50aWxfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAqxQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEAQSHgoaSEFSREVOSU5HX1NUQVRFX0lNUE9TU0lCTEUQBUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListHardeningRequest
@@ -130,6 +130,13 @@ export type HardeningRule = Message<"nodekeep.v1.HardeningRule"> & {
    * @generated from field: bool terminal = 11;
    */
   terminal: boolean;
+
+  /**
+   * When the acceptance ends. Absent if it does not end by itself.
+   *
+   * @generated from field: google.protobuf.Timestamp until_time = 12;
+   */
+  untilTime?: Timestamp | undefined;
 };
 
 /**
@@ -214,6 +221,13 @@ export type AcceptHardening = Message<"nodekeep.v1.AcceptHardening"> & {
    * @generated from field: string reason = 3;
    */
   reason: string;
+
+  /**
+   * When the rules are open again. Absent if the acceptance does not end by itself.
+   *
+   * @generated from field: google.protobuf.Timestamp until_time = 4;
+   */
+  untilTime?: Timestamp | undefined;
 };
 
 /**
