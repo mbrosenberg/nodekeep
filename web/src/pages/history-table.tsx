@@ -106,7 +106,20 @@ export function HistoryTable({ label, dated = false, empty, onUnfold, more, ...r
       title: 'Who',
       stack: 'fact',
       width: 168,
-      cell: (row) => (isFold(row) ? <span className="text-bone-3">Jobs</span> : row.actor === scheduler ? <span className="text-bone-3 break-words">{jobOf(row, jobs)}</span> : <span className="text-bone-2 break-words">{nameOf(row.actor)}</span>),
+      cell: (row) =>
+        isFold(row) ? (
+          <span className="text-bone-3">Jobs</span>
+        ) : (
+          <span className="text-bone-2 break-words">
+            {row.actor === scheduler ? (
+              <>
+                <span className="text-bone-3">Job</span> {jobOf(row, jobs)}
+              </>
+            ) : (
+              nameOf(row.actor)
+            )}
+          </span>
+        ),
     },
     { title: 'What', stack: 'name', width: dated ? 524 : 584, cell: (row) => (isFold(row) ? <span className="text-bone-3">{row.text}</span> : <What entry={row} />) },
     { title: 'Result', stack: 'side', width: 140, cell: (row) => !isFold(row) && <Result entry={row} /> },

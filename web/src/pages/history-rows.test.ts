@@ -29,7 +29,7 @@ test('tells entries about the same run apart', () => {
 test('says which job has done something', () => {
   const by = (job: string) => entry('Look for new versions', at(3, 9), { run: create(RunSchema, { job }) })
   const jobs = [create(JobSchema, { name: 'versions', settings: { title: 'New versions' } })]
-  expect(jobOf(by('versions'), jobs)).toBe('Job New versions')
-  expect(jobOf(by('doorbell'), jobs)).toBe('Job doorbell')
-  expect(jobOf(by(''), jobs)).toBe('Job')
+  expect(jobOf(by('versions'), jobs)).toBe('New versions')
+  expect(jobOf(by('doorbell'), jobs)).toBe('doorbell')
+  expect(jobOf(by(''), jobs)).toBe('')
 })

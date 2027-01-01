@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { choose, ended, ok, panelOf, signIn, undo } from './node'
+import { ended, ok, panelOf, signIn, undo } from './node'
 
 test('changes the name of the node, and takes it back', async ({ page }) => {
   await signIn(page, '/nodes/system')
@@ -53,7 +53,8 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   await page.getByRole('link', { name: 'fancontrol' }).click()
   await expect(page.getByText('There is no fan.')).toBeVisible()
   await page.goBack()
-  await choose(page, 'fancontrol', 'Restart fancontrol')
+  // Its row has the button that helps, and not only its menu.
+  await page.getByRole('button', { name: 'Restart fancontrol' }).click()
   await ended(page, 'Restart fancontrol')
   await ok(page)
   await expect(page.getByRole('searchbox', { name: 'Find a service' })).toHaveValue('fan speed')
