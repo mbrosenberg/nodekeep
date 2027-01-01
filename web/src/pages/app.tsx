@@ -1,6 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, Topic, useCall } from '../api'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { App, AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Container, Interruption, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
@@ -48,6 +49,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
           <Page
             title={app.title}
             path={[{ title: 'Apps', link: { to: '/apps' } }]}
+            about={{ kind: SubjectKind.WORKLOAD, name: name }}
             status={state && <Status mark={state.mark}>{state.text}</Status>}
             text={route?.host}
             actions={
@@ -117,7 +119,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
         {
           title: '',
           cell: (container) => (
-            <Actions>
+            <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name }}>
               {!ended.includes(container.name) && <ChangeVersion workload={app.name} container={container.name} />}
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>

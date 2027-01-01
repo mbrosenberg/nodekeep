@@ -1,5 +1,6 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, listOf, nearDay, part, sum, when } from '../ui/format'
@@ -132,13 +133,14 @@ function trouble({ name, blocked, missing, repair }: Disk): { mark: MarkKind; te
 
 /** others tells that there is another disk in use to which data can go. */
 function Action({ disk, others }: { disk: Disk; others: boolean }) {
+  const about = { kind: SubjectKind.DISK, name: disk.name }
   const goBack = disk.waysBack.length > 0 && (
     <ChangeButton word="Go back" subject={`to the old copy of ${listOf(disk.waysBack.map(({ title }) => title))}`} change={{ case: 'moveData', value: { back: disk.waysBack.flatMap(({ back }) => back) } }} />
   )
   // It can only be removed once no app has data on it.
   if (disk.hasData && !disk.blocked && (disk.name || others)) {
     return (
-      <Actions>
+      <Actions about={about}>
         {goBack}
         <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} to="/storage/move" search={{ disk: disk.name || undefined }} />
       </Actions>
@@ -146,7 +148,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
   }
   if (disk.name) {
     return (
-      <Actions>
+      <Actions about={about}>
         {disk.repair && <ChangeButton word="Fix" subject={disk.displayName} change={{ case: 'useDisk', value: { name: disk.name, content: { case: 'keep', value: disk.repair } } }} />}
         {goBack}
         {!disk.hasData && <ChangeButton word="Remove" subject={disk.displayName} change={{ case: 'removeDisk', value: { name: disk.name } }} />}
@@ -156,7 +158,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
   const key = keyOf(disk)
   return (
     key && (
-      <Actions>
+      <Actions about={about}>
         <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/storage" search={{ disk: key }} resetScroll={false} />
       </Actions>
     )

@@ -36,7 +36,6 @@ export const entries = {
     title: 'People',
     icon: 'person',
     link: { to: '/people' },
-    also: ['/add-person'],
     tabs: [
       { title: 'People', link: { to: '/people' } },
       { title: 'Groups', link: { to: '/people/groups' } },
@@ -64,7 +63,7 @@ export const entries = {
       { title: 'Playbooks', link: { to: '/automation/playbooks' } },
     ],
   },
-  history: { title: 'History', icon: 'list', link: { to: '/history' }, also: ['/runs'] },
+  history: { title: 'History', icon: 'list', link: { to: '/history' } },
   storage: {
     title: 'Storage',
     icon: 'drum',

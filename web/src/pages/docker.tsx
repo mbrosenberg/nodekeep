@@ -1,4 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
 import { Actions, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
@@ -53,7 +54,7 @@ export function ImagesPage() {
                   title: '',
                   cell: (image) =>
                     image.containers.length === 0 && (
-                      <Actions>
+                      <Actions about={{ kind: SubjectKind.IMAGE, name: image.id }}>
                         <ChangeButton compact word="Remove" subject={nameOfImage(image)} change={{ case: 'removeImage', value: { id: image.id } }} />
                       </Actions>
                     ),
@@ -98,7 +99,7 @@ export function VolumesPage() {
                 title: '',
                 cell: (volume) =>
                   volume.containers.length === 0 && (
-                    <Actions>
+                    <Actions about={{ kind: SubjectKind.VOLUME, name: volume.name }}>
                       <ChangeButton compact word="Remove" subject={shortName(volume.name)} change={{ case: 'removeVolume', value: { name: volume.name } }} />
                     </Actions>
                   ),

@@ -23,6 +23,8 @@ test.each([
   ['/firewall', '/network/firewall'],
   ['/firewall/blocked', '/network/firewall#blocked'],
   ['/firewall/rule?id=1', '/network/firewall/rule?id=1'],
+  ['/add-person', '/people/add'],
+  ['/nodes/add-key', '/nodes/system/add-key'],
   ['/vpn', '/network/vpn'],
   ['/secrets/access', '/apps'],
   ['/secrets/reads?problems=true', '/history?problems=true&show=secrets'],
@@ -31,6 +33,7 @@ test.each([
   ['/security/place?id=@node', '/nodes/security'],
   ['/nodes/storage?disk=sda', '/storage?disk=sda'],
   ['/nodes/storage/move', '/storage/move'],
+  ['/runs/a1b2c3', '/history?run=a1b2c3'],
   ['/platform/', '/nodes/platform'],
 ])('%s leads to %s', (from, to) => expect(where(from)).toBe(to))
 

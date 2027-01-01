@@ -17,8 +17,8 @@ interface Opened {
 
 /** Changes a text file that a run has shown, or writes a new one. */
 export function TextFilePage() {
-  const { run, ...at } = useSearch({ from: '/storage/files/text' })
-  const { path = '' } = at
+  const { shown: run, volume, folder, path = '' } = useSearch({ from: '/storage/files/text' })
+  const at = { volume, folder, path: path || undefined }
   const places = useFilePlaces()
   // The node forgets the text soon, so somebody who has changed it brings it back with the form.
   const { draft, change, savedBy } = useDraft('opened', { opened: undefined as Opened | undefined })

@@ -1,7 +1,10 @@
 import { Link } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
+import type { About } from '../runs'
 import { Actions, ButtonLink } from '../ui/action'
 import { count, sum } from '../ui/format'
+import { LiveState } from '../ui/live'
 import { type Column, Load, LongName, Page, Section, Status, Table } from '../ui/parts'
 import { ContainerName } from './container-name'
 import { stateOf, stateOfAll } from './container-state'
@@ -29,6 +32,8 @@ const rowsOf = (workloads: Workload[]): Row[] =>
 
 /** The container whose version a row shows. A workload with several has none of its own. */
 const onlyOf = ({ workload, container }: Row) => (container ?? (workload.containers.length === 1 ? workload.containers[0] : undefined))?.name
+
+const aboutOf = ({ workload, container }: Row): About => (container ? { kind: SubjectKind.CONTAINER, name: container.name } : { kind: SubjectKind.WORKLOAD, name: workload.name })
 
 const containersOf = (row: Row) => (row.container ? [row.container] : row.workload.containers)
 
@@ -89,7 +94,11 @@ const columns = (kind: string): Column<Row>[] => [
     title: 'State',
     cell: (row) => {
       const state = row.container ? stateOf(row.container) : stateOfAll(row.workload)
-      return <Status mark={state.mark}>{state.text}</Status>
+      return (
+        <LiveState about={aboutOf(row)}>
+          <Status mark={state.mark}>{state.text}</Status>
+        </LiveState>
+      )
     },
   },
   {
@@ -112,7 +121,7 @@ const columns = (kind: string): Column<Row>[] => [
       const { workload, container } = row
       const only = onlyOf(row)
       return (
-        <Actions>
+        <Actions about={aboutOf(row)}>
           {only && <ChangeVersion workload={workload.name} container={only} />}
           {!container && <UpdateButton subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
           <Power

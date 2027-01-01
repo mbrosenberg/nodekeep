@@ -6,7 +6,8 @@ import { useEffect } from 'react'
 import type { ChangeSchema } from './gen/nodekeep/v1/change_pb'
 import { Topic } from './gen/nodekeep/v1/change_pb'
 import { NodekeepService } from './gen/nodekeep/v1/service_pb'
-import { hearOf } from './runs'
+import { hearOfNewer } from './newer'
+import { hearOf, loseSight } from './runs'
 
 /** How long somebody may do nothing until the page counts as left alone. */
 const attention = 60_000
@@ -14,10 +15,6 @@ let used = Date.now()
 for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(event, () => (used = Date.now()), { passive: true })
 
 let loaded: string | undefined
-let held = false
-
-/** Says whether the page has to stay as it is, because it does something that would end with it. */
-export const holdPage = (hold: boolean) => (held = hold)
 
 /** Tells whether somebody uses the page. */
 const attend: Interceptor = (next) => (request) => {
@@ -30,7 +27,7 @@ const watch: Interceptor = (next) => async (request) => {
   const response = await next(request)
   const version = response.header.get('Nodekeep-Version') ?? undefined
   loaded ??= version
-  if (version && version !== loaded && !held) window.location.reload()
+  if (version && version !== loaded) hearOfNewer()
   return response
 }
 
@@ -129,6 +126,7 @@ export function useEvents(enabled: boolean) {
       }
       // Nobody tells what happens while there is no connection.
       missed = true
+      if (!abort.signal.aborted) loseSight()
       return heard
     })
     return () => abort.abort()

@@ -1,17 +1,18 @@
-import { Link, useSearch } from '@tanstack/react-router'
-import type { FormEvent } from 'react'
+import { Link, Outlet, useSearch } from '@tanstack/react-router'
 import { api, Topic, useCall } from '../api'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Secret, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SaveOrCancel, SelectField, TextField } from '../ui/form'
+import { Choice, Fields, SelectField, TextField } from '../ui/form'
 import { when } from '../ui/format'
+import { PanelForm } from '../ui/panel-form'
 import { type Column, Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { parseEnv } from './env-file'
 import { useSecrets } from './use-secrets'
 
-const ofApp = (secret: Secret) => secret.path.startsWith('apps/')
+const ofApp = (secret: Pick<Secret, 'path'>) => secret.path.startsWith('apps/')
 
 function List({ label, secrets, empty }: { label: string; secrets: Secret[]; empty: string }) {
   // A service of the platform always has the current values.
@@ -70,7 +71,7 @@ function Outdated({ secrets }: { secrets: Secret[] }) {
 export function SecretListPage() {
   const secrets = useSecrets()
   return (
-    <Page title="Secrets" text="Nodekeep keeps them in OpenBao, and hands them over when a container starts." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
+    <Page title="Secrets" text="Nodekeep keeps them in OpenBao, and hands them over when a container starts." actions={<ButtonLink word="Add secret" to="/secrets/add" resetScroll={false} />}>
       <Load from={secrets}>
         {({ secrets }) => (
           <>
@@ -84,6 +85,7 @@ export function SecretListPage() {
           </>
         )}
       </Load>
+      <Outlet />
     </Page>
   )
 }
@@ -96,20 +98,16 @@ const ways = [
 
 type Way = (typeof ways)[number]['value']
 
-export function AddSecretPage() {
-  const search = useSearch({ from: '/secrets/add' })
-  const secrets = useSecrets()
-  return (
-    <Page title="Add secret" path={[{ title: 'Secrets', link: { to: '/secrets' } }]}>
-      <Load from={secrets}>{({ owners }) => <AddSecret key={`${search.path} ${search.name}`} owners={owners} initial={search.path} name={search.name} />}</Load>
-    </Page>
-  )
+export function AddSecret() {
+  const { path, name } = useSearch({ from: '/secrets/add' })
+  const secrets = useSecrets().data
+  return secrets && <SecretForm key={`${path} ${name}`} owners={secrets.owners} initial={path} name={name} />
 }
 
-function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
+function SecretForm({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
   const { draft, change, savedBy } = useDraft('secret', { path: initial, name: asked ?? '', way: 'own' as Way, value: '', file: '' })
   const { name, way, value, file } = draft
-  const { propose, cancel } = useForm({ to: '/secrets' }, savedBy)
+  const form = useForm({ to: '/secrets' }, savedBy, 'Add secret')
   // The list can still change, and the form shows the first of it.
   const owner = owners.find(({ path }) => path === draft.path) ?? owners[0]
   const path = owner?.path ?? ''
@@ -118,12 +116,8 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
   const many = parseEnv(file)
   const values = chosen === 'file' ? many : [{ name: fixed || name.trim(), value: chosen === 'random' ? '' : value }]
   const ready = values.length > 0 && values.every((entry) => entry.name) && (chosen !== 'own' || value !== '')
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'setSecrets', value: { path, values } })
-  }
   return (
-    <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
+    <PanelForm title="Add secret" form={form} disabled={!ready} onSubmit={() => form.propose.mutate({ case: 'setSecrets', value: { path, values } })}>
       <Fields>
         <SelectField title="Belongs to" value={path} onChange={(path) => change({ path })} options={owners.map((owner) => [owner.path, owner.title])} />
         {!fixed && chosen !== 'file' && <TextField title="Name" value={name} onChange={(name) => change({ name })} placeholder="DB_PASSWORD" hint="As the app expects it" required />}
@@ -143,8 +137,7 @@ function AddSecret({ owners, initial, name: asked }: { owners: SecretOwner[]; in
           {file && <p className="text-bone-3 basis-full break-all">{many.map((entry) => entry.name).join(', ') || 'There is no line such as NAME=value in this file.'}</p>}
         </div>
       )}
-      <SaveOrCancel cancel={cancel} disabled={!ready} pending={propose.isPending} />
-    </form>
+    </PanelForm>
   )
 }
 
@@ -158,9 +151,11 @@ export function SecretPage() {
           <Page
             title={secret.name}
             path={[{ title: 'Secrets', link: { to: '/secrets' } }]}
+            about={{ kind: SubjectKind.SECRETS, name: path }}
             text={secret.description || `Of ${secret.owner}`}
             actions={
               <>
+                {secret.editable && <ButtonLink word="Change" label={`Change ${secret.name}`} to="/secrets/edit/value" search={{ path, name }} resetScroll={false} />}
                 <ChangeButton word="Show value" subject={`of ${secret.name}`} change={{ case: 'showSecret', value: { path, name } }} />
                 {secret.editable && <ChangeButton word="Remove" subject={secret.name} change={{ case: 'removeSecret', value: { path, name } }} then={{ leave: { to: '/secrets' } }} />}
               </>
@@ -179,7 +174,6 @@ export function SecretPage() {
                 </Section>
               }
             >
-              {secret.editable && <NewValue key={`${path}/${name}`} secret={secret} />}
               <Section title="Versions">
                 <Table
                   label="Versions"
@@ -203,6 +197,7 @@ export function SecretPage() {
                 />
               </Section>
             </Columns>
+            <Outlet />
           </Page>
         )
       }
@@ -210,26 +205,18 @@ export function SecretPage() {
   )
 }
 
-function NewValue({ secret }: { secret: Secret }) {
+/** Gives a secret another value. */
+export function NewValue() {
+  const { path, name } = useSearch({ from: '/secrets/edit/value' })
   const { draft, change, savedBy } = useDraft('value', { way: 'own' as 'own' | 'random', value: '' })
   const { way, value } = draft
-  const { propose, cancel } = useForm({ to: '/secrets' }, savedBy)
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'setSecrets', value: { path: secret.path, values: [{ name: secret.name, value: way === 'random' ? '' : value }] } })
-  }
+  const form = useForm({ to: '/secrets/edit', search: { path, name } }, savedBy)
+  const save = () => form.propose.mutate({ case: 'setSecrets', value: { path, values: [{ name, value: way === 'random' ? '' : value }] } })
   return (
-    <Section title="New value">
-      <form onSubmit={save} className="flex flex-col gap-4">
-        {/* Nodekeep cannot make up what someone else gives out. */}
-        {ofApp(secret) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={(way) => change({ way })} />}
-        {way === 'own' && (
-          <Fields>
-            <TextField title="Value" value={value} onChange={(value) => change({ value })} secret required />
-          </Fields>
-        )}
-        <SaveOrCancel cancel={cancel} disabled={way === 'own' && !value} pending={propose.isPending} />
-      </form>
-    </Section>
+    <PanelForm title={`Change ${name}`} form={form} disabled={way === 'own' && !value} onSubmit={save}>
+      {/* Nodekeep cannot make up what someone else gives out. */}
+      {ofApp({ path }) && <Choice label="New value" options={[ways[0], ways[1]]} value={way} onChange={(way) => change({ way })} />}
+      {way === 'own' && <TextField title="New value" value={value} onChange={(value) => change({ value })} secret required />}
+    </PanelForm>
   )
 }

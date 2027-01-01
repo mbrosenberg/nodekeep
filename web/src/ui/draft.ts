@@ -1,5 +1,6 @@
 import { deepEqual, useRouter } from '@tanstack/react-router'
 import { useState, useSyncExternalStore } from 'react'
+import { holdPage } from '../newer'
 
 /** What somebody has changed in a form. */
 interface Changes {
@@ -19,6 +20,7 @@ const listeners = new Set<() => void>()
 
 function setKept(changes: Changes[]) {
   kept = changes
+  holdPage('form', kept.some(({ fields }) => Object.keys(fields).length > 0))
   listeners.forEach((listener) => listener())
 }
 
@@ -86,9 +88,11 @@ export function forgetSaved(run: string) {
  */
 export function useDraft<Fields extends object>(name: string, start: Fields) {
   const router = useRouter()
-  // New data must not change a form while somebody fills it in.
-  const [form] = useState(() => ({ index: router.history.location.state.__TSR_index, name, start }))
-  useSyncExternalStore(subscribe, () => kept.find(isOf(form.index, form.name)))
+  const [form, setForm] = useState(() => ({ index: router.history.location.state.__TSR_index, name, start }))
+  const changes = useSyncExternalStore(subscribe, () => kept.find(isOf(form.index, form.name)))
+  const isChanged = changes !== undefined && Object.keys(changes.fields).length > 0
+  // New data must not change a form while somebody fills it in. A run that has saved it does.
+  if (!isChanged && !deepEqual(form.start, start)) setForm({ ...form, start })
   return {
     draft: draftOf(form.index, form.name, form.start),
     change: (fields: Partial<Fields>) => keepChanges(form.index, form.name, form.start, fields),

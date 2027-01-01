@@ -1,41 +1,98 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { api, Topic } from '../api'
+import { useId, useState } from 'react'
+import { api, messageOf, Topic } from '../api'
+import { type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
-import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
+import { Actions, Button, ButtonLink, Filters, LinkButton, UndoButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf, when } from '../ui/format'
-import { Empty, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { RunLink } from '../ui/live'
+import { Empty, Load, Loading, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { useRetry } from '../ui/propose'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
+import { useWatchedRun } from '../watch-run'
+import { keyOf } from './entry-key'
+import { partsOf } from './log-parts'
+import { Differences, RunOutput, RunSteps } from './run-parts'
 import { runStatuses } from './run-status'
 import { SecretReads } from './secret-reads'
+import { Warnings } from './warnings'
 
 /** One line of the history. dated tells to show the day too, for a list without titles for days. */
 export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: boolean }) {
   const { run } = entry
+  const [open, setOpen] = useState(false)
+  const details = useId()
   const status = run ? runStatuses[run.status] : undefined
+  const isRunning = run?.status === RunStatus.RUNNING
   return (
-    <li className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5">
-      <span className={`type-mono text-bone-3 ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
-      <span className="text-bone-3 w-48 truncate max-md:hidden" title={entry.actor}>
-        {nameOf(entry.actor)}
-      </span>
-      <span className="min-w-0 flex-1 basis-56">
-        {entry.title}
-        <span className="second-line max-h-40 overflow-y-auto break-words">{entry.detail || run?.summary}</span>
-      </span>
-      <span className="ml-auto flex items-center gap-4">
-        {entry.denied && <Status mark="wrong">denied</Status>}
-        {status && <Status mark={status.mark}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}
-        {run && (
-          <Actions>
-            {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: run.id } }} />}
-            <ButtonLink word="Open" to="/runs/$id" params={{ id: run.id }} aria-label={`Open ${run.title}`} />
-          </Actions>
-        )}
-      </span>
+    <li className={`py-2.5 ${open ? 'bg-ground-2 -mx-3 rounded-md px-3' : ''}`}>
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className={`type-mono text-bone-3 ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
+        <span className="text-bone-3 w-48 truncate max-md:hidden" title={entry.actor}>
+          {nameOf(entry.actor)}
+        </span>
+        <span className="min-w-0 flex-1 basis-56">
+          {!run ? (
+            entry.title
+          ) : isRunning ? (
+            // The panel shows how it goes on.
+            <RunLink id={run.id}>{entry.title}</RunLink>
+          ) : (
+            <LinkButton aria-expanded={open} aria-controls={open ? details : undefined} onClick={() => setOpen(!open)}>
+              {entry.title}
+            </LinkButton>
+          )}
+          <span className="second-line max-h-40 overflow-y-auto break-words">{entry.detail || run?.summary}</span>
+        </span>
+        <span className="ml-auto flex items-center gap-4">
+          {entry.denied && <Status mark="wrong">denied</Status>}
+          {status && <Status mark={status.mark}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}
+          {(run?.canUndo || run?.canRetry) && (
+            <Actions>
+              {run.canRetry && <RetryButton run={run} />}
+              {run.canUndo && <UndoButton run={run} />}
+            </Actions>
+          )}
+        </span>
+      </div>
+      {run && open && <Details id={details} run={run.id} dated={dated} />}
     </li>
+  )
+}
+
+function RetryButton({ run }: { run: Run }) {
+  const retry = useRetry()
+  return <Button word="Try again" kind="outlined" label={`Try again: ${run.title}`} disabled={retry.isPending} onClick={() => retry.mutate(run.id)} />
+}
+
+/** What a run has done, step by step. */
+function Details({ id, run: wanted, dated }: { id: string; run: string; dated: boolean }) {
+  const { run, lines, crashes, error } = useWatchedRun(wanted)
+  const { warnings, rest } = partsOf(lines)
+  return (
+    <div id={id} className={`flex max-w-[calc(560px+var(--at))] flex-col gap-4 pt-4 pb-4 md:pl-(--at) ${dated ? '[--at:352px]' : '[--at:268px]'} max-md:[--at:0px]`}>
+      {!run && (error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />)}
+      {run && (
+        <>
+          <RunSteps run={run} />
+          <Differences differences={run.differences} />
+          {warnings.length > 0 && (
+            <div className="rows">
+              <Warnings warnings={warnings} />
+            </div>
+          )}
+          <RunOutput name={run.title} lines={rest} crashes={crashes} live={false} />
+          {run.recorded && (
+            <div>
+              <ButtonLink word="Show" label="Show the recording" to="/nodes/terminal/$id" params={{ id: run.id }} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
@@ -95,8 +152,8 @@ function Changes({ text }: { text: string }) {
             {byDay(entries).map(({ day, entries }) => (
               <Section key={day} title={day}>
                 <Rows label={day}>
-                  {entries.map((entry, index) => (
-                    <Entry key={index} entry={entry} />
+                  {entries.map((entry) => (
+                    <Entry key={keyOf(entry)} entry={entry} />
                   ))}
                 </Rows>
               </Section>

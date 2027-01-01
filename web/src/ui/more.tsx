@@ -12,8 +12,10 @@ export function More({ label, children }: { label: string; children: ReactNode }
     const leave = ({ target }: Event) => {
       if (!box.current?.contains(target as Node)) setOpen(false)
     }
-    const press = ({ key }: KeyboardEvent) => {
-      if (key !== 'Escape') return
+    const press = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      // What is behind it stays open.
+      event.preventDefault()
       setOpen(false)
       button.current?.focus()
     }

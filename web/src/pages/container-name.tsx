@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
+import { LiveState } from '../ui/live'
 import { LongName, Status } from '../ui/parts'
 import { stateOf } from './container-state'
 
@@ -17,5 +19,9 @@ export function ContainerName({ container }: { container: Container }) {
 
 export function ContainerStatus({ container }: { container: Container }) {
   const state = stateOf(container)
-  return <Status mark={state.mark}>{state.text}</Status>
+  return (
+    <LiveState about={{ kind: SubjectKind.CONTAINER, name: container.name }}>
+      <Status mark={state.mark}>{state.text}</Status>
+    </LiveState>
+  )
 }

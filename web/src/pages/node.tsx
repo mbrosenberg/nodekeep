@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { GetNodeResponse } from '../gen/nodekeep/v1/node_pb'
 import { ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
@@ -13,7 +14,7 @@ import { useNode } from './use-node'
 export function NodeFrame({ tab, actions, children }: { tab: string; actions?: ReactNode; children: ReactNode }) {
   const { data: node } = useNode()
   return (
-    <EntryPage entry="nodes" tab={tab} title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions}>
+    <EntryPage entry="nodes" tab={tab} title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions} about={{ kind: SubjectKind.NODE, name: '' }}>
       {children}
     </EntryPage>
   )

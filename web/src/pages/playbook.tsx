@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { api, messageOf } from '../api'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { GetPlaybookResponse, ReadPlaybookResponse } from '../gen/nodekeep/v1/automation_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
@@ -155,6 +156,7 @@ function Existing({ data: { playbook, content, versions } }: { data: GetPlaybook
       title={name}
       path={[...path]}
       text={playbook.description}
+      about={{ kind: SubjectKind.PLAYBOOK, name: name }}
       status={!older && <PlaybookState playbook={playbook} />}
       actions={
         <>

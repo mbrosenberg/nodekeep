@@ -1,123 +1,19 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { type ReactNode, type Ref, use } from 'react'
+import { type ComponentProps, type ReactNode, type Ref, use, useId, useLayoutEffect, useRef } from 'react'
 import type { Change } from '../api'
+import type { Run } from '../gen/nodekeep/v1/change_pb'
+import { type About, useRunAbout } from '../runs'
 import { number } from './format'
 import { IconButton } from './icon-button'
 import { Icon, type IconName } from './icons'
-import { usePropose } from './propose'
+import { LiveContext } from './live-context'
+import { Mark } from './mark'
+import { useWide } from './use-wide'
+import { usePropose, useUndo } from './propose'
+import { type Doing, receiptText, SlotContext, useDoing, useLostDoings, usePlace } from './receipts'
 import { RowContext } from './row-context'
 import type { Then } from './way-back'
-
-/**
- * Filled is the one action that the page is for now. Outlined is every other one that changes the
- * server. Plain is what is not urgent, and a link leads to more of the same.
- */
-type Kind = 'filled' | 'outlined' | 'plain' | 'link'
-
-interface Style {
-  kind?: Kind
-  /** Tells that it adds something, with a sign. */
-  plus?: boolean
-}
-
-/**
- * The words on buttons. Each action has one name everywhere, and one look. A button can
- * only have a name from this list.
- */
-const words = {
-  'Apply patch': { kind: 'filled' },
-  Update: { kind: 'filled' },
-  'Update all': { kind: 'filled' },
-  'Apply all patches': { kind: 'filled' },
-  'Apply selected': { kind: 'filled' },
-  Accept: { kind: 'plain' },
-  'Accept selected': { kind: 'plain' },
-  Fix: { kind: 'filled' },
-  'Fix all': { kind: 'filled' },
-  'Fix selected': { kind: 'filled' },
-  Keep: { kind: 'filled' },
-  Save: { kind: 'filled' },
-  'Add app': { kind: 'filled', plus: true },
-  'Add secret': { kind: 'filled', plus: true },
-  'Add file': { kind: 'filled', plus: true },
-  'Add folder': {},
-  'Choose folder': {},
-  'Write text': {},
-  Rename: {},
-  Move: {},
-  Replace: {},
-  'Keep both': {},
-  'Add address': { kind: 'filled', plus: true },
-  'Add name': { kind: 'filled', plus: true },
-  'Add person': { kind: 'filled', plus: true },
-  'Add group': { kind: 'filled', plus: true },
-  'Add key': { kind: 'filled', plus: true },
-  'Add rule': { kind: 'filled', plus: true },
-  'Add job': { kind: 'filled', plus: true },
-  'Add playbook': { kind: 'filled', plus: true },
-  'Add mail server': { kind: 'filled', plus: true },
-  'Add place': { kind: 'filled', plus: true },
-  'Swap places': {},
-  'Use disk': { kind: 'filled' },
-  'Move data': { kind: 'filled' },
-  Allow: {},
-  Block: {},
-  Unblock: {},
-  'Turn on': { kind: 'filled' },
-  'Turn off': {},
-  Continue: { kind: 'filled' },
-  Back: { kind: 'plain' },
-  'Sign in with passkey': { kind: 'filled' },
-  'Back up': { kind: 'filled' },
-  Restore: { kind: 'filled' },
-  Scan: {},
-  Check: {},
-  Test: {},
-  Run: {},
-  Play: {},
-  Restart: {},
-  Renew: {},
-  Stop: {},
-  Start: {},
-  'Shut down': {},
-  Undo: {},
-  'Go back': {},
-  Remove: {},
-  'Remove now': {},
-  'Clean up': {},
-  'Take over': {},
-  Change: {},
-  'Edit compose.yaml': {},
-  'Open logs': {},
-  'Open terminal': {},
-  'Show value': { kind: 'link' },
-  'Make passkey link': {},
-  Show: { kind: 'link' },
-  'Show files': {},
-  'Connect GitHub': {},
-  Open: {},
-  Discard: { kind: 'plain' },
-  End: {},
-  Cancel: { kind: 'plain' },
-  Copy: {},
-  Copied: {},
-  Download: {},
-  'Only problems': {},
-  Follow: {},
-  'Show older': { kind: 'link' },
-  'Show more': { kind: 'link' },
-  'Show all': { kind: 'link' },
-  Hide: { kind: 'plain' },
-  'Try again': {},
-  'That was me': { kind: 'plain' },
-  'Sign out': { kind: 'plain' },
-  'Sign out everywhere': {},
-  OK: { kind: 'filled' },
-} satisfies Record<string, Style>
-
-export type Word = keyof typeof words
-
-const styleOf = (word: Word): Style => words[word]
+import { doingOf, type Kind, styleOf, type Word } from './words'
 
 /** For buttons without space for their word. */
 const signs: Partial<Record<Word, IconName>> = { 'Back up': 'archive', Remove: 'bin', Restart: 'restart', Start: 'play', Stop: 'stop' }
@@ -212,15 +108,109 @@ interface ChangeButtonProps {
 }
 
 export function ChangeButton({ word, change, subject, compact, kind, then }: ChangeButtonProps) {
-  const propose = usePropose(then)
+  const propose = usePropose(then, undefined, word)
+  const isLive = use(LiveContext)
   const sign = compact && signs[word]
   const label = `${word} ${subject}`
   const props = { disabled: propose.isPending, onClick: () => propose.mutate(change) }
+  // The line of the run says what the page is for now.
+  if (isLive && (kind ?? styleOf(word).kind) === 'filled') return null
   return sign ? <IconButton icon={sign} title={word} aria-label={label} {...props} /> : <Button word={word} label={label} kind={kind} {...props} />
 }
 
-export function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">{children}</div>
+/** Looks like a link, but shows something on the page or next to it. */
+export function LinkButton({ className = '', ...button }: Omit<ComponentProps<'button'>, 'type'>) {
+  return <button type="button" {...button} className={`link text-left ${className}`} />
+}
+
+interface UndoButtonProps {
+  run: Run
+  kind?: Kind
+}
+
+/** Takes back what a run has done. */
+export function UndoButton({ run, kind }: UndoButtonProps) {
+  const undo = useUndo()
+  return <Button word="Undo" label={`Undo ${run.title}`} kind={kind} disabled={undo.isPending} onClick={() => undo.mutate(run)} />
+}
+
+/** A quick action that goes on, in the place of its button. */
+function Busy({ doing }: { doing: Doing }) {
+  return (
+    <span data-busy className="text-bone-3 border-rule-2 inline-flex min-h-7 items-center gap-2 rounded-md border px-2.5 font-medium whitespace-nowrap">
+      <Mark kind={doing.waitsFor ? 'waits' : 'running'} />
+      {doing.waitsFor ? `Waits for ${doing.waitsFor}` : doingOf(doing.word)}
+    </span>
+  )
+}
+
+/** What a quick action leaves for a moment, with the way back. A phone shows it in the line above its bar. */
+export function Receipt({ doing }: { doing: Doing }) {
+  const { done } = doing
+  if (!done) return null
+  return (
+    <span data-receipt className="text-bone-2 animate-receipt inline-flex min-h-7 items-center gap-2 whitespace-nowrap">
+      <Mark kind="done" />
+      {receiptText(doing)}
+      {done.canUndo && <UndoButton run={done} kind="link" />}
+    </span>
+  )
+}
+
+const DoingView = ({ doing }: { doing: Doing }) => (doing.done ? <Receipt doing={doing} /> : <Busy doing={doing} />)
+
+/** What goes on without a place on the page, for the header of the page. */
+export function LostDoings() {
+  const wide = useWide()
+  return useLostDoings().filter(({ done }) => wide || !done).map((doing) => <DoingView key={doing.key} doing={doing} />)
+}
+
+interface SlotProps {
+  /** What the buttons are about. While a run changes that, its row says so, and they are not there. */
+  about?: About
+  /** Leaves the buttons where they are, and stands next to them. */
+  beside?: boolean
+  className?: string
+  children: ReactNode
+}
+
+/** The place of some buttons. What they begin is seen there. */
+export function Slot({ about, beside, className = '', children }: SlotProps) {
+  const id = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const doing = useDoing(id)
+  const isLive = useRunAbout(about) !== undefined
+  const wide = useWide()
+  // A phone has its receipts in the line above its bar. And the row of what a run changes says that already.
+  const shown = doing && !(doing.done ? !wide : isLive && !beside && !doing.waitsFor) ? doing : undefined
+  const isBusy = shown !== undefined
+  usePlace(id, about)
+  // A button that makes room must not take the keyboard with it.
+  useLayoutEffect(() => {
+    const element = box.current
+    if (!isBusy || !element || (document.activeElement !== document.body && document.activeElement !== null)) return
+    element.focus({ preventScroll: true })
+    return () => {
+      if (document.activeElement === element) queueMicrotask(() => element.querySelector<HTMLElement>('a, button')?.focus())
+    }
+  }, [isBusy])
+  return (
+    <SlotContext value={id}>
+      <div ref={box} tabIndex={-1} className={`outline-none ${className}`}>
+        {shown && <DoingView doing={shown} />}
+        {(beside || (!shown && !isLive)) && children}
+      </div>
+    </SlotContext>
+  )
+}
+
+/** The buttons of a row. */
+export function Actions({ about, children }: { about?: About; children: ReactNode }) {
+  return (
+    <Slot about={about} className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">
+      {children}
+    </Slot>
+  )
 }
 
 interface FiltersProps {

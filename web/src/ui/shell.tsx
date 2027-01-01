@@ -2,17 +2,20 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react'
 import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
 import { useWorkloads } from '../pages/use-workloads'
+import { isRestarting, useActivity } from '../runs'
 import { Above } from './above'
 import { Account } from './account'
-import { ActivityLine, ActivityLink } from './activity'
+import { ActivityButton, ActivityLine } from './activity'
+import { Announcer } from './announcer'
 import { Icon, type IconName } from './icons'
 import { Name } from './logo'
+import { Panel } from './panel'
+import { useOpenForm, useShownRun } from './panel-state'
 import { PhoneLine } from './phone-line'
 import { Search } from './search'
 import { type EntryName, entries, entryOf, groups, tabsOf } from './sections'
 import { Sheet } from './sheet'
 import { useWide } from './use-wide'
-import { Waiting } from './waiting'
 
 /** The entry that the open page belongs to. A container is a part of an app or of the platform. */
 function useEntry() {
@@ -22,6 +25,9 @@ function useEntry() {
   const isPlatform = container !== undefined && data?.platform.some(({ containers }) => containers.some(({ name }) => name === container))
   return { pathname, entry: isPlatform ? 'nodes' : entryOf(pathname) }
 }
+
+/** Opens a page without the panel, which covers all of a phone. */
+const closed = { run: undefined }
 
 interface EntryLinkProps {
   name: EntryName
@@ -40,7 +46,7 @@ const entryLook = (large = false, current = false, quiet = !large) =>
 function EntryLink({ name, current, large, quiet, onClick }: EntryLinkProps) {
   const { title, icon, link } = entries[name]
   return (
-    <Link {...link} onClick={onClick} activeOptions={{ exact: true, includeSearch: false }} aria-current={current === name ? 'page' : undefined} className={entryLook(large, current === name, quiet)}>
+    <Link {...link} search={large ? closed : undefined} onClick={onClick} activeOptions={{ exact: true, includeSearch: false }} aria-current={current === name ? 'page' : undefined} className={entryLook(large, current === name, quiet)}>
       <Icon name={icon} size={large ? 20 : 16} />
       {title}
     </Link>
@@ -112,7 +118,7 @@ function useShortcut(open: () => void) {
     const press = (event: KeyboardEvent) => {
       const control = event.ctrlKey || event.metaKey
       if (!(event.key.toLowerCase() === 'k' && control) && !(event.key === '/' && !control && !event.altKey && !writes(event.target))) return
-      // A question comes first.
+      // It is open already.
       if (document.querySelector('dialog:modal')) return
       event.preventDefault()
       open()
@@ -142,12 +148,16 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
   const [line, setLine] = useState<HTMLElement | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const open = menu && !wide
+  const hasPanel = [useShownRun(), useOpenForm()].some((shown) => shown !== undefined)
+  const isAway = isRestarting(useActivity())
   // The button of the browser for the page before leads away from the menu too.
   const [at, setAt] = useState(pathname)
   if (at !== pathname) {
     setAt(pathname)
     setMenu(false)
   }
+  // A phone has one sheet at a time.
+  if (open && hasPanel) setMenu(false)
   const { find, leave } = useMemo(
     () => ({
       find: () => {
@@ -169,7 +179,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
           <Name className="mb-2 h-12 flex-none pl-1.5" />
           <Menu session={session} current={entry} />
         </div>
-        <div inert={open} className="flex min-w-0 flex-1 flex-col">
+        <div inert={open || (hasPanel && !wide)} className="flex min-w-0 flex-1 flex-col">
           <TopLine pathname={pathname} entry={entry} lineRef={setLine} />
           <header className="bg-ground-1 border-rule-1 sticky top-0 z-20 h-12 flex-none border-b px-10 max-md:hidden">
             <div className="flex h-full max-w-[1120px] items-center justify-between gap-6">
@@ -178,14 +188,15 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
                 Find or do…
                 <kbd className="type-mono-small border-rule-2 ml-auto rounded-sm border px-1.5">Ctrl K</kbd>
               </button>
-              <ActivityLink />
+              {!hasPanel && <ActivityButton />}
             </div>
           </header>
-          <main id="content" tabIndex={-1} className="flex w-full max-w-[1200px] min-w-0 flex-1 flex-col gap-6 px-4 pt-1 pb-36 outline-none md:px-10 md:pt-8 md:pb-16">
-            <Waiting run={session.waitingRun} />
+          {/* Nobody hears what a button asks for while Nodekeep restarts. */}
+          <main id="content" inert={isAway} tabIndex={-1} className="flex w-full max-w-[1200px] min-w-0 flex-1 flex-col gap-6 px-4 pt-1 pb-36 outline-none md:px-10 md:pt-8 md:pb-16">
             {children}
           </main>
         </div>
+        <Panel trial={session.waitingRun?.id} />
       </div>
       {open && (
         <Sheet id="menu" label="Menu" opener={button} onClose={leave}>
@@ -193,13 +204,13 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
         </Sheet>
       )}
       <div className="bg-ground-2 border-rule-1 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
-        <ActivityLine onClick={leave} />
+        <ActivityLine />
         <nav aria-label="Phone" className="flex">
           {onPhone.map((name) => {
             const { title, icon, link } = entries[name]
             const current = !open && entry === name
             return (
-              <Link key={name} {...link} onClick={leave} activeOptions={{ exact: true, includeSearch: false }} aria-current={current ? 'page' : undefined} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
+              <Link key={name} {...link} search={closed} onClick={leave} activeOptions={{ exact: true, includeSearch: false }} aria-current={current ? 'page' : undefined} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
                 <Icon name={icon} size={20} />
                 {title}
               </Link>
@@ -209,6 +220,7 @@ export function Shell({ session, children }: { session: GetSessionResponse; chil
           <PhoneButton ref={button} word="Menu" icon="menu" current={open} aria-expanded={open} aria-controls={open ? 'menu' : undefined} onClick={() => setMenu(!menu)} />
         </nav>
       </div>
+      <Announcer />
       <Search open={search} onClose={() => setSearch(false)} />
     </PhoneLine>
   )

@@ -2,16 +2,19 @@ import { useMutation } from '@tanstack/react-query'
 import { api, type Change, messageOf, Topic, useCall } from '../api'
 import { RunStatus } from '../gen/nodekeep/v1/change_pb'
 import { useNotice } from '../ui/notice-context'
-import { start, waitFor } from '../ui/propose'
+import { start } from '../ui/propose'
+import { waitFor } from '../watch-run'
 
 /** Who can open the terminal of the node, and what was recorded there. */
 export const useNodeTerminal = () => useCall(['node-terminal'], (signal) => api.getNodeTerminal({}, { signal }), { topics: [Topic.NODE], every: 30 })
 
 /** Makes a change, and waits until its run has ended, or has opened a terminal. */
 async function make(change: Change) {
-  const id = await start({ change: { change } })
+  const {
+    run: { id },
+  } = await start({ change: { change } })
   const run = await waitFor(id, ({ terminal }) => terminal)
-  if (run?.status === RunStatus.FAILED) throw new Error(run.summary)
+  if (run.status === RunStatus.FAILED) throw new Error(run.summary)
 }
 
 const open: Change = { case: 'openTerminal', value: { node: true } }

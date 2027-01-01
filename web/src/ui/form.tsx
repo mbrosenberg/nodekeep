@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
-import { Button, type Word } from './action'
+import { Button } from './action'
+import type { Word } from './words'
 
 // A phone would zoom in on a field with smaller text.
 const box = 'border-edge bg-ground-0 placeholder:text-bone-3 min-h-9 w-full rounded-md border px-2.5 py-1.5 max-md:min-h-11 max-md:text-[16px]'

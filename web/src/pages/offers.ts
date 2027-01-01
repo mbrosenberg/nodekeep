@@ -2,7 +2,7 @@ import type { Change } from '../api'
 import { type NodeService, ServiceAction, ServiceState } from '../gen/nodekeep/v1/node_pb'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
-import type { Word } from '../ui/action'
+import type { Word } from '../ui/words'
 import { runs } from './container-state'
 
 /** What a button can do now. */

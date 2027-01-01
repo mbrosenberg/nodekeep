@@ -1,7 +1,8 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { useSyncExternalStore } from 'react'
-import { holdPage, isSignedOut, messageOf, queries, uploading } from '../api'
+import { isSignedOut, messageOf, queries, uploading } from '../api'
+import { holdPage } from '../newer'
 import type { Upload } from '../gen/nodekeep/v1/file_pb'
 import { bytes } from '../ui/format'
 import { type At, toPath } from './file-path'
@@ -150,11 +151,11 @@ export class Uploads {
   private async work() {
     if (this.working) return
     this.working = true
-    holdPage(true)
+    holdPage('uploads', true)
     window.addEventListener('beforeunload', warn)
     for (let next = this.next(); next; next = this.next()) await this.send(next)
     window.removeEventListener('beforeunload', warn)
-    holdPage(false)
+    holdPage('uploads', false)
     this.working = false
   }
 

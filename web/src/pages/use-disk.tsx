@@ -18,7 +18,7 @@ export function UseDisk({ disk, missing }: { disk: Disk; missing: string[] }) {
     title: 'Keep what is on it',
     text: `Nodekeep finds ${contentOf(part)}.${part.fileSystem === 'exfat' ? ' It does not know who owns a file, which some apps need.' : ''}`,
   }))
-  if (disk.id) options.unshift({ value: erase, title: 'Erase it', text: `Everything on the disk is gone${others.length > 0 ? `, also ${others.map(contentOf).join(', and ')}` : ''}.` })
+  if (disk.id) options.unshift({ value: erase, title: 'Erase it', text: `Everything on the disk is gone${others.length > 0 ? `, also ${others.map(contentOf).join(', and ')}` : ''}. Nobody can bring it back.${disk.serialNumber ? ` The disk has the serial number ${disk.serialNumber}.` : ''}` })
   const { draft, change, savedBy } = useDraft(`disk ${keyOf(disk)}`, { name: '', fileSystem: 'ext4', content: options.length === 1 ? options[0]?.value : undefined })
   const { propose, cancel } = useForm({ to: '/storage' }, savedBy)
   const { name, fileSystem, content } = draft

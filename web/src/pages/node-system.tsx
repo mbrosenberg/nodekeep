@@ -1,10 +1,12 @@
 import { create } from '@bufbuild/protobuf'
+import { Outlet } from '@tanstack/react-router'
 import { type FormEvent, useMemo } from 'react'
 import { type GetNodeResponse, NodeAddressingSchema, type NodeNetwork, type NodeUser, type SshKey } from '../gen/nodekeep/v1/node_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
-import { Facts, Load, Note, Page, Section, Table } from '../ui/parts'
+import { PanelForm } from '../ui/panel-form'
+import { Facts, Load, Note, Section, Table } from '../ui/parts'
 import { useForm, usePropose } from '../ui/propose'
 import { NodeFrame } from './node'
 import { RestartNode } from './restart-note'
@@ -24,6 +26,7 @@ export function SystemPage() {
           </>
         )}
       </Load>
+      <Outlet />
     </NodeFrame>
   )
 }
@@ -115,7 +118,7 @@ function SignIns({ node }: { node: GetNodeResponse }) {
   // A user without a key has a row too, and so do keys that nobody can read.
   const rows = node.users.flatMap((user): { user: NodeUser; key?: SshKey }[] => [...user.keys.map((key) => ({ user, key })), ...(user.keys.length === 0 || user.unreadable ? [{ user }] : [])])
   return (
-    <Section title="Who can sign in over SSH" note="For emergencies" actions={<ButtonLink word="Add key" to="/nodes/add-key" />}>
+    <Section title="Who can sign in over SSH" note="For emergencies" actions={<ButtonLink word="Add key" to="/nodes/system/add-key" resetScroll={false} />}>
       <Table
         label="Keys"
         rows={rows}
@@ -141,12 +144,9 @@ function SignIns({ node }: { node: GetNodeResponse }) {
   )
 }
 
-export function AddKeyPage() {
-  return (
-    <Page title="Add key" path={[{ title: 'Nodes', link: { to: '/nodes' } }, { title: 'System', link: { to: '/nodes/system' } }]}>
-      <Load from={useNode()}>{(node) => <KeyForm node={node} />}</Load>
-    </Page>
-  )
+export function AddKey() {
+  const node = useNode().data
+  return node && <KeyForm node={node} />
 }
 
 function KeyForm({ node }: { node: GetNodeResponse }) {
@@ -154,18 +154,11 @@ function KeyForm({ node }: { node: GetNodeResponse }) {
   const { key } = draft
   // Root usually cannot sign in over SSH.
   const user = (node.users.find(({ name }) => name === draft.user) ?? node.users.find(({ name }) => name !== 'root'))?.name ?? 'root'
-  const { propose } = useForm({ to: '/nodes/system' }, savedBy)
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })
-  }
+  const form = useForm({ to: '/nodes/system' }, savedBy, 'Add key')
   return (
-    <form onSubmit={save} className="flex max-w-2xl flex-col gap-4">
-      <Fields>
-        <SelectField title="User" value={user} onChange={(user) => change({ user })} options={node.users.map(({ name }) => [name, name])} />
-        <TextField title="Public key" value={key} onChange={(key) => change({ key })} required placeholder="ssh-ed25519 AAAA… alex@laptop" hint="The one line of a file that ends with .pub" />
-      </Fields>
-      <Button word="Save" submit className="self-start" disabled={propose.isPending} />
-    </form>
+    <PanelForm title="Add key" form={form} onSubmit={() => form.propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })}>
+      <SelectField title="User" value={user} onChange={(user) => change({ user })} options={node.users.map(({ name }) => [name, name])} />
+      <TextField title="Public key" value={key} onChange={(key) => change({ key })} required placeholder="ssh-ed25519 AAAA… alex@laptop" hint="The one line of a file that ends with .pub" />
+    </PanelForm>
   )
 }
