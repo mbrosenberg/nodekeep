@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { ended, panelOf, signIn, tell } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
@@ -72,6 +72,8 @@ test('says on an open page of somebody that an app is stopped, and that it runs 
 })
 
 test('leads back to a run that waits, also from the apps', async ({ page }) => {
+  // The panel stands next to the page here, and not over it.
+  await page.setViewportSize({ width: 1500, height: 900 })
   await signIn(page, '/network/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible({ timeout: 20_000 })
