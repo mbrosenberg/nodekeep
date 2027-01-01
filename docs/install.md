@@ -179,7 +179,7 @@ Under Nodes, you change its name, time zone, and address, add keys for SSH, rest
 
 The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed.
 
-Storage, Disks shows the health of the disks, and makes space. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
+Storage, Disks shows the health of the disks, and what uses the space. `Clean up` frees what nobody needs: old images, what builds have left, downloads of installed packages, and old parts of the log. The page says before how much that is. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
 
 ### Remove a service that you do not need
 

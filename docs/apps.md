@@ -247,6 +247,10 @@ Many images carry a signature of [Sigstore](https://www.sigstore.dev), which say
 
 If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
 
+### Old images
+
+Each update leaves the image of the version before on the disk. **Storage → Images** shows what each one is for. `Clean up` keeps what is in use and one version back, so that `Undo` needs no download, and removes older versions and images that nothing uses. A version that is older than that still comes back with `Restore`, which then downloads its image again. An image that was built on the node stays until you remove it, because no registry has it.
+
 ### A newer major version of a database
 
 PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves the data. Where it says that a newer PostgreSQL is there, `Update` opens the page for it. If there is also a small update, such as from 17.6 to 17.7, `Update` means that one first. If PostgreSQL gives no more security fixes to the version that runs, the app says so, with the same button.
@@ -321,11 +325,12 @@ Docker makes the folder on the first start. Put your files into it under [Files]
 
 **Storage → Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Storage → Volumes**.
 
-- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name. Nodekeep keeps the replaced file for 7 days.
+- **`Add file`** takes several files of any size. You can also drop files and whole folders on the page, or take `Choose folder` in the menu next to it. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name. Nodekeep keeps the replaced file for 7 days.
+- **The menu of a row** has everything for one file, and `Rename`. Choose several files for the same buttons above the list.
 - **`Download`** saves one file as it is, and a folder or several files as a ZIP file.
 - **`Move`** takes what you have chosen along. Open the folder where it belongs, also on another disk or in another app, and press `Move` there.
 - **`Remove`** takes files and folders away. For 7 days, `Undo` brings them back. Until then, they take as much space as before.
-- **`Show`** opens a short text, such as the settings of an app. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back if its folder is still there, and the data of the app has not moved to another disk since. `Write text` makes a new one.
+- **The name of a short text**, such as the settings of an app, opens it in an editor. When you change it, Nodekeep keeps a copy for 30 days, and `Undo` brings it back if its folder is still there, and the data of the app has not moved to another disk since. `Write text` in the menu makes a new one.
 
 A new file or folder belongs to the user that has the folder around it. An app that does not run as root may need a folder of its own user: let the app make it, or choose the user in `compose.yaml`. If you move files from the folder of one app to that of another, those of the first app belong to the second one after that. Files of other users keep theirs, and so does everything if some of it belongs to the second app already.
 
