@@ -1381,6 +1381,7 @@ type NodeOverview struct {
 	// Absent if it still has the same one.
 	MovedSettings *Settings `protobuf:"bytes,8,opt,name=moved_settings,json=movedSettings,proto3" json:"moved_settings,omitempty"`
 	OldAddress    string    `protobuf:"bytes,9,opt,name=old_address,json=oldAddress,proto3" json:"old_address,omitempty"`
+	CpuCount      int32     `protobuf:"varint,10,opt,name=cpu_count,json=cpuCount,proto3" json:"cpu_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1476,6 +1477,13 @@ func (x *NodeOverview) GetOldAddress() string {
 		return x.OldAddress
 	}
 	return ""
+}
+
+func (x *NodeOverview) GetCpuCount() int32 {
+	if x != nil {
+		return x.CpuCount
+	}
+	return 0
 }
 
 var File_nodekeep_v1_overview_proto protoreflect.FileDescriptor
@@ -1607,7 +1615,7 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"totalBytes\x126\n" +
 	"\bproblems\x18\x05 \x03(\v2\x1a.nodekeep.v1.HealthProblemR\bproblems\x12,\n" +
 	"\x0fremovable_bytes\x18\x06 \x01(\x04H\x00R\x0eremovableBytes\x88\x01\x01B\x12\n" +
-	"\x10_removable_bytes\"\xb1\x03\n" +
+	"\x10_removable_bytes\"\xce\x03\n" +
 	"\fNodeOverview\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x127\n" +
 	"\tboot_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\bbootTime\x126\n" +
@@ -1620,7 +1628,9 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"newVersion\x12<\n" +
 	"\x0emoved_settings\x18\b \x01(\v2\x15.nodekeep.v1.SettingsR\rmovedSettings\x12\x1f\n" +
 	"\vold_address\x18\t \x01(\tR\n" +
-	"oldAddressBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"oldAddress\x12\x1b\n" +
+	"\tcpu_count\x18\n" +
+	" \x01(\x05R\bcpuCountBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_overview_proto_rawDescOnce sync.Once

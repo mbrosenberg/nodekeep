@@ -217,4 +217,5 @@ message NodeOverview {
   // Absent if it still has the same one.
   Settings moved_settings = 8;
   string old_address = 9;
+  int32 cpu_count = 10;
 }

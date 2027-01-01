@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { type Entry, entries, entryOf, groups, tabsOf, type EntryName } from './sections'
+import type { Entry } from '../areas/area'
+import { entries, entryOf, groups, tabsOf, type EntryName } from './sections'
 
 test('each page belongs to one entry of the menu', () => {
   expect(groups.flat()).toHaveLength(11)

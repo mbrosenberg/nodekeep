@@ -15,7 +15,7 @@ import { Mark, type MarkKind } from './mark'
 import { More } from './more'
 import { PhoneLine } from './phone-line'
 import { RowContext } from './row-context'
-import { entries, type EntryName, type Tab, tabsOf } from './sections'
+import { entries, type EntryName, tabsOf } from './sections'
 
 /** A page or a folder that another one is in. */
 export interface Step {

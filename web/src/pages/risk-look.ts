@@ -3,7 +3,7 @@ import type { MarkKind } from '../ui/mark'
 type Band = 'critical' | 'high' | 'medium' | 'low'
 
 /** How bad a risk from 0 to 100 is. */
-const bandOf = (risk: number): Band => (risk >= 75 ? 'critical' : risk >= 50 ? 'high' : risk >= 25 ? 'medium' : 'low')
+export const bandOf = (risk: number): Band => (risk >= 75 ? 'critical' : risk >= 50 ? 'high' : risk >= 25 ? 'medium' : 'low')
 
 interface Look {
   title: string

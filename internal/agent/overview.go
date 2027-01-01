@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -462,7 +463,7 @@ func (s *service) lookAtStorage(ctx context.Context, found *nodekeepv1.GetOvervi
 
 func (s *service) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
 	name, _ := s.Host.Name()
-	node := &nodekeepv1.NodeOverview{HostName: cmp.Or(s.System.Name(), name), BootTime: optionalTimestamp(s.System.Started())}
+	node := &nodekeepv1.NodeOverview{HostName: cmp.Or(s.System.Name(), name), BootTime: optionalTimestamp(s.System.Started()), CpuCount: int32(runtime.NumCPU())} //nolint:gosec // No computer has that many.
 	health, err := s.GetHealth(ctx, connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
 	if err != nil {
 		return err
