@@ -86,6 +86,7 @@ func (t *Template) Describe(variables []Variable) []Variable {
 		if kind, ok := t.kinds[v.Name]; ok {
 			v.Kind = kind
 		}
+		v.OnlyApps = v.Kind == App || v.Kind == Apps
 	}
 	return variables
 }

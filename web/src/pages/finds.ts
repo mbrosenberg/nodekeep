@@ -19,6 +19,7 @@ import { keyOfSecret } from './secret-texts'
 import { wordsOf } from './security-filter'
 import { isAdded } from './routes'
 import { nameOfPlaybook } from './automation-texts'
+import { missingIn } from './variable-values'
 
 interface Found {
   title: string
@@ -132,7 +133,8 @@ function actionsIn({ workloads, services, jobs, playbooks, security, backups }: 
     ...backupsIn(backups),
     ...(jobs?.jobs ?? []).map((job) => action({ word: 'Run', change: { case: 'runJob', value: { name: job.name } } }, job.settings?.title || job.name, 'Job')),
     ...(playbooks?.playbooks ?? []).flatMap((playbook) => {
-      const { name, check } = playbook
+      const { name, check, variables } = playbook
+      if (missingIn(variables, {})) return [] // Its page and its jobs have a form for the values.
       const offers: Offer[] = [{ word: 'Check', change: { case: 'checkPlaybook', value: { name } } }]
       if (check) offers.push({ word: 'Run', change: { case: 'runPlaybook', value: { name } } })
       return offers.map((offer) => action(offer, nameOfPlaybook(playbook), 'Playbook'))

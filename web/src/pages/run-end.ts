@@ -1,4 +1,6 @@
+import type { JobStart } from '../gen/nodekeep/v1/automation_pb'
 import { type Run, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
+import { HistoryOutcome } from '../gen/nodekeep/v1/history_pb'
 import { nearDay, tookOf } from '../ui/format'
 import type { MarkKind } from '../ui/mark'
 
@@ -31,6 +33,10 @@ export interface Outcome {
   /** What is as it was before. */
   back?: string
 }
+
+/** The same for a job that has looked for something, and has left no run. */
+export const outcomeOfLook = ({ outcome, text }: Pick<JobStart, 'outcome' | 'text'>): Outcome =>
+  outcome === HistoryOutcome.FAILED ? { mark: 'wrong', title: 'Could not look', reason: text } : { mark: 'done', title: text || 'Nothing new' }
 
 const open = (text: string) => text.replace(/\.$/, '')
 

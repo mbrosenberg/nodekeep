@@ -2,6 +2,7 @@ import type { Playbook, PlaybookTemplate } from '../gen/nodekeep/v1/automation_p
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, listOf } from '../ui/format'
+import type { MarkKind } from '../ui/mark'
 import { nodeTime } from '../ui/node-time'
 import { EntryPage, Line, Load } from '../ui/parts'
 import { Table } from '../ui/table'
@@ -9,13 +10,20 @@ import { NameLink } from '../ui/table-parts'
 import { nameOfPlaybook, originOf } from './automation-texts'
 import { LastResult, Origin } from './last-result'
 import { useAutomationCounts, useJobs, usePlaybooks, useTemplates } from './use-automation'
+import { missingIn } from './variable-values'
 
 type Row = { template: PlaybookTemplate; own?: undefined } | { own: Playbook; template?: undefined }
 
-const wordsOf = (playbook: Playbook) => {
-  if (playbook.origin?.newerTime) return 'Newer in the repository'
-  if (!playbook.check) return 'Not checked yet'
-  return playbook.check.inPlace || playbook.check.changeCount === 0 ? '' : `${count(playbook.check.changeCount, 'change')} waiting`
+/** What somebody should know about a playbook besides its last run. */
+function newsOf({ origin, check, firstRunOf }: Playbook): { mark: MarkKind; text: string } | undefined {
+  if (origin?.newerTime) return { mark: 'better', text: 'Newer in the repository' }
+  if (!check) return firstRunOf ? { mark: 'none', text: `The first run of ${firstRunOf} checks it` } : { mark: 'look', text: 'Not checked yet' }
+  return check.inPlace || check.changeCount === 0 ? undefined : { mark: 'look', text: `${count(check.changeCount, 'change')} waiting` }
+}
+
+function News({ playbook }: { playbook: Playbook }) {
+  const news = newsOf(playbook)
+  return news && <Line mark={news.mark} className="type-small mt-1">{news.text}</Line>
 }
 
 /** The playbooks that come with Nodekeep, and those of the user. */
@@ -64,7 +72,7 @@ function PlaybookTable({ playbooks, templates }: { playbooks: Playbook[]; templa
           title: 'Last run',
           stack: 'line',
           width: 320,
-          cell: ({ own }) => own && <LastResult about={{ kind: SubjectKind.PLAYBOOK, name: own.name }} run={own.lastRun} time={time} more={wordsOf(own) && <Line mark={own.origin?.newerTime ? 'better' : 'look'} className="type-small mt-1">{wordsOf(own)}</Line>} />,
+          cell: ({ own }) => own && <LastResult about={{ kind: SubjectKind.PLAYBOOK, name: own.name }} run={own.lastRun} time={time} more={<News playbook={own} />} />,
         },
         {
           title: '',
@@ -74,6 +82,9 @@ function PlaybookTable({ playbooks, templates }: { playbooks: Playbook[]; templa
             const { name, check } = own
             const title = nameOfPlaybook(own)
             const run = <ChangeButton word="Run" subject={title} change={{ case: 'runPlaybook', value: { name } }} />
+            const addJob = <ButtonLink word="Add job" label={`Add job: ${title}`} to="/automation/add-job" search={{ playbook: name }} />
+            // Only a form asks for the values that it needs.
+            const isReady = !missingIn(own.variables, {})
             const look = <ChangeButton word="Check" subject={title} change={{ case: 'checkPlaybook', value: { name } }} />
             return (
               <Actions
@@ -81,13 +92,13 @@ function PlaybookTable({ playbooks, templates }: { playbooks: Playbook[]; templa
                 of={title}
                 more={
                   <>
-                    {check && look}
-                    <ButtonLink word="Add job" label={`Add job: ${title}`} to="/automation/add-job" search={{ playbook: name }} />
+                    {isReady && check && look}
+                    {isReady && addJob}
                     <ChangeButton word="Remove" subject={title} change={{ case: 'removePlaybook', value: { name } }} />
                   </>
                 }
               >
-                {check ? run : look}
+                {!isReady ? addJob : check ? run : look}
               </Actions>
             )
           },

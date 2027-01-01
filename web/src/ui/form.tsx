@@ -44,33 +44,46 @@ interface TextFieldProps {
   mono?: boolean
   /** Whether somebody can type at once, for a field that comes after a click. */
   autoFocus?: boolean
+  /** What the browser offers while somebody types. Every other value is possible too. */
+  suggestions?: string[]
 }
 
-export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, mono, autoFocus }: TextFieldProps) {
+export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, mono, autoFocus, suggestions }: TextFieldProps) {
+  const list = useId()
   return (
     <Field title={title} hint={hint}>
       {(props) => (
-        <input
-          {...props}
-          className={`${props.className} ${mono ? 'font-mono md:text-[13px]' : ''}`}
-          type={secret ? 'password' : 'text'}
-          inputMode={numeric ? 'numeric' : undefined}
-          autoComplete={secret ? 'new-password' : 'off'}
-          autoCapitalize="off"
-          spellCheck={false}
-          required={required}
-          autoFocus={autoFocus}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <>
+          <input
+            {...props}
+            list={suggestions && list}
+            className={`${props.className} ${mono ? 'font-mono md:text-[13px]' : ''}`}
+            type={secret ? 'password' : 'text'}
+            inputMode={numeric ? 'numeric' : undefined}
+            autoComplete={secret ? 'new-password' : 'off'}
+            autoCapitalize="off"
+            spellCheck={false}
+            required={required}
+            autoFocus={autoFocus}
+            placeholder={placeholder}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+          />
+          {suggestions && (
+            <datalist id={list}>
+              {suggestions.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          )}
+        </>
       )}
     </Field>
   )
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder, required }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'autoFocus'>) {
+export function LinesField({ title, value, onChange, hint, placeholder, required }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'autoFocus' | 'suggestions'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
@@ -99,19 +112,16 @@ export function TimeField({ title, value, onChange, hint }: { title: string; val
 
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-/** Days of the week, from 0 for Sunday. None stands for all of them. */
+/** Days of the week, from 0 for Sunday. None stands for all of them, so the last one that is chosen stays. */
 export function DaysField({ title, value, onChange }: { title: string; value: number[]; onChange: (value: number[]) => void }) {
   const chosen = value.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : value
-  const toggle = (day: number) => {
-    const days = chosen.includes(day) ? chosen.filter((other) => other !== day) : [...chosen, day]
-    onChange(days.length === 0 ? [day] : days)
-  }
+  const toggle = (day: number) => onChange(chosen.includes(day) ? chosen.filter((other) => other !== day) : [...chosen, day])
   return (
     <fieldset data-rows className="flex flex-wrap gap-x-5 py-1.5">
       <legend className="sr-only">{title}</legend>
       {[1, 2, 3, 4, 5, 6, 0].map((day) => (
         <label key={day} className="flex min-h-9 cursor-pointer items-center gap-2 max-md:min-h-11">
-          <input type="checkbox" checked={chosen.includes(day)} onChange={() => toggle(day)} />
+          <input type="checkbox" checked={chosen.includes(day)} disabled={chosen.length === 1 && chosen[0] === day} onChange={() => toggle(day)} />
           {dayNames[day]}
         </label>
       ))}

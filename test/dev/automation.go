@@ -17,7 +17,7 @@ import (
 
 const (
 	alex   = "Alex Example"
-	failed = "Recipes did not answer within 60 s."
+	failed = "Wait until Recipes answers: https://recipes.home.example.dev/health does not answer."
 )
 
 // addAutomation has jobs that run a template or a copy of a playbook on GitHub, which has changed
@@ -86,17 +86,17 @@ func addJobRuns(ctx context.Context, state *store.Store, now time.Time) error {
 	release := func(more ...store.Step) []store.Step {
 		return append([]store.Step{{Title: "Back up Recipes"}, {Title: "Update Recipes to the newest version"}, {Title: "Wait until Recipes answers"}, {Title: "Clear the cache of the pictures"}, {Title: "Send a message"}}, more...)
 	}
-	add("backup", "back_up", "Back up everything", "", at(0, 3, 0), 252*time.Second, "Backed up 6 apps, and restored one for a test.", store.Step{Title: "Back up"})
-	add("scan", "scan", "Scan everything", "", at(0, 3, 40), 151*time.Second, "10 CVEs, 1 of them new.", store.Step{Title: "Scan"})
-	add("release-recipes", "run_playbook", "Release Recipes", "release-recipes", now.Add(-500*time.Hour), 111*time.Second, "Recipes runs with 1.9.1.", release()...)
-	add("release-recipes", "run_playbook", "Release Recipes", "release-recipes", now.Add(-470*time.Hour), 108*time.Second, "Recipes runs with 1.9.2.", release()...)
+	add("backup", "back_up", "Back up everything", "", at(0, 3, 0), 252*time.Second, "7 backups are made.", store.Step{Title: "Back up"})
+	add("scan", "scan", "Scan everything", "", at(0, 3, 40), 151*time.Second, "10 vulnerabilities, and patches close 6 of them.", store.Step{Title: "Scan"})
+	add("release-recipes", "run_playbook", "Release Recipes", "release-recipes", now.Add(-500*time.Hour), 111*time.Second, "Recipes runs with the newest version.", release()...)
+	add("release-recipes", "run_playbook", "Release Recipes", "release-recipes", now.Add(-470*time.Hour), 108*time.Second, "Recipes runs with the newest version.", release()...)
 	add("release-recipes", "run_playbook", "Release Recipes", "release-recipes", now.Add(-204*time.Minute), 94*time.Second, failed, release(store.Step{Title: "Go back", GoesBack: true, Result: "Recipes runs with 1.9.2 again."})...)
-	var looks []time.Time
+	var looks []map[string]any
 	for hours := 23; hours >= 0; hours-- {
 		start := now.Truncate(time.Hour).Add(-time.Duration(hours) * time.Hour)
-		looks = append(looks, start)
+		looks = append(looks, map[string]any{"at": start})
 		if start.In(zone).Hour()%6 == 0 {
-			add("check-the-doorbell", "run_playbook", "Check the doorbell", "check-address", start, 2*time.Second, "https://192.168.1.41 answered.", store.Step{Title: "Ask the address"}, store.Step{Title: "Send a message if it does not answer"})
+			add("check-the-doorbell", "run_playbook", "Check the doorbell", "check-address", start, 2*time.Second, "https://192.168.1.41 answers.", store.Step{Title: "Ask the address"}, store.Step{Title: "Send a message if it does not answer"}, store.Step{Title: "Say that it answers"})
 		}
 	}
 	problems := []error{state.SaveFact(ctx, "job", "versions", map[string]any{"done": now, "looks": looks})}

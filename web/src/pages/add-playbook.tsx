@@ -1,10 +1,9 @@
 import { useSearch } from '@tanstack/react-router'
-import { LinkButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, SaveOrCancel, TextField } from '../ui/form'
+import { FormFailure } from '../ui/form-failure'
 import { Halves } from '../ui/halves'
-import { usePanel } from '../ui/panel-state'
-import { Note, Page, Section } from '../ui/parts'
+import { Page, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useLeave } from '../ui/way-back'
 import { PlaybookText, RepositoryFile } from './playbook-sources'
@@ -26,14 +25,9 @@ export function AddPlaybookPage() {
   const parent = { to: '/automation/playbooks' } as const
   const propose = usePropose({ to: { to: '/automation/playbook', search: { name } } }, savedBy)
   const cancel = useLeave(parent)
-  const { show } = usePanel()
   return (
     <Page title="Add playbook" path={[{ title: 'Automation', link: { to: '/automation' } }, { title: 'Playbooks', link: parent }]} text="You can check what it would change before it runs. A job with a playbook of its own needs no more than Add job.">
-      {failed && !propose.isPending && (
-        <Note title="This did not work" action={<LinkButton onClick={() => show(failed.id)}>Show what happened</LinkButton>}>
-          {failed.summary}
-        </Note>
-      )}
+      <FormFailure failed={failed} pending={propose.isPending} />
       <form
         aria-label="Add playbook"
         onSubmit={(event) => {

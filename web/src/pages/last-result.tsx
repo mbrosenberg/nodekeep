@@ -1,6 +1,6 @@
-import type { Timestamp } from '@bufbuild/protobuf/wkt'
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import type { JobStart } from '../gen/nodekeep/v1/automation_pb'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { type About, stepOf, stepText, useRunAbout } from '../runs'
 import { tookOf } from '../ui/format'
@@ -9,7 +9,7 @@ import { Mark } from '../ui/mark'
 import type { NodeTime } from '../ui/node-time'
 import { Line } from '../ui/parts'
 import { StepScale } from '../ui/step-scale'
-import { outcomeOf } from './run-end'
+import { type Outcome, outcomeOf, outcomeOfLook } from './run-end'
 
 /** What a run does now, with the way to all about it. */
 function Live({ run }: { run: Run }) {
@@ -33,8 +33,8 @@ interface LastResultProps {
   about: About
   run?: Run
   time: NodeTime
-  /** When it has looked since that run, and found nothing new. */
-  looked?: Timestamp
+  /** When it has looked since that run, without another one. */
+  looked?: JobStart
   /** What else somebody should know, such as why it does not start. */
   problem?: string
   more?: ReactNode
@@ -45,7 +45,7 @@ export function LastResult({ about, run: last, looked, time, problem, more }: La
   const live = useRunAbout(about)
   if (live) return <Live run={live} />
   const run = looked ? undefined : last
-  const { mark, title, reason, back } = run ? outcomeOf(run) : { mark: looked ? ('done' as const) : ('none' as const), title: looked ? 'Nothing new' : 'Never ran' }
+  const { mark, title, reason, back }: Outcome = run ? outcomeOf(run) : looked ? outcomeOfLook(looked) : { mark: 'none', title: 'Never ran' }
   const took = run && tookOf(run.startTime, run.endTime)
   return (
     <>
@@ -57,12 +57,12 @@ export function LastResult({ about, run: last, looked, time, problem, more }: La
               {title}
             </RunLink>
           ) : (
-            <span className={looked ? 'text-bone-2' : 'text-bone-3'}>{title}</span>
+            <span className={`line-clamp-3 ${mark === 'wrong' ? 'font-semibold' : looked ? 'text-bone-2' : 'text-bone-3'}`}>{title}</span>
           )}
-          {looked && <span className="type-small text-bone-3 mt-0.5 block">{time.when(looked)}</span>}
           {reason && <span className="type-small text-bone-2 mt-0.5 line-clamp-3">{reason}</span>}
           {back && <span className="type-small text-bone-3 block">{back}</span>}
           {run?.startTime && <span className={`type-small text-bone-3 block ${reason ? '' : 'mt-0.5'}`}>{`${time.when(run.startTime)}${took && `, ${mark === 'wrong' ? 'after' : 'in'} ${took}`}`}</span>}
+          {looked?.time && <span className="type-small text-bone-3 mt-0.5 block">{time.when(looked.time)}</span>}
           {more}
         </span>
       </span>

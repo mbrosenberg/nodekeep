@@ -30,11 +30,11 @@ export function nextOf({ settings, nextTime }: Pick<Job, 'settings' | 'nextTime'
   return nextTime ? `next ${time.next(nextTime)}` : ''
 }
 
-/** When a job has looked and found nothing new, if that was after its last run. Such a look leaves no run. */
+/** The last time that a job has looked without a run, if that was after its last run. */
 export function lookedOf({ recent, lastRun }: Pick<Job, 'recent' | 'lastRun'>) {
   const last = recent.at(-1)
   if (!last?.time || last.runId) return undefined
-  return lastRun?.startTime && timestampMs(lastRun.startTime) > timestampMs(last.time) ? undefined : last.time
+  return lastRun?.startTime && timestampMs(lastRun.startTime) > timestampMs(last.time) ? undefined : last
 }
 
 /** What is in the line of a job from a day ago until tomorrow. */

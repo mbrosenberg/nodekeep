@@ -88,13 +88,12 @@ function JobTable({ data: { jobs, timeZone }, now }: { data: ListJobsResponse; n
           width: 134,
           cell: (job) => {
             const title = titleOf(job)
-            const playbook = playbookOf(job)
             return (
               <Actions about={aboutJob(job)} of={title} more={!job.builtIn && <><JobMenu job={job} /><RemoveJob job={job} /></>}>
                 {job.lastRun?.canRetry ? (
                   <RetryButton run={job.lastRun.id} subject={title} />
-                ) : job.problem && playbook && !playbook.check ? (
-                  <ChangeButton word="Check" subject={title} change={{ case: 'checkPlaybook', value: { name: playbook.name, variables: job.settings?.variables } }} />
+                ) : job.unchecked ? (
+                  <ChangeButton word="Check" subject={title} change={{ case: 'checkPlaybook', value: { name: job.settings?.playbook, variables: job.settings?.variables } }} />
                 ) : (
                   <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />
                 )}

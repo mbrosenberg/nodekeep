@@ -23,8 +23,8 @@ test('tells what was from what is planned', () => {
 
 test('a look that found nothing counts only if it was after the last run', () => {
   const look = { time: at(-2), outcome: HistoryOutcome.NOTHING_NEW }
-  expect(lookedOf(create(JobSchema, { recent: [look] }))).toEqual(look.time)
-  expect(lookedOf(create(JobSchema, { recent: [look], lastRun: { startTime: at(-3) } }))).toEqual(look.time)
+  expect(lookedOf(create(JobSchema, { recent: [look] }))?.time).toEqual(look.time)
+  expect(lookedOf(create(JobSchema, { recent: [look], lastRun: { startTime: at(-3) } }))?.time).toEqual(look.time)
   expect(lookedOf(create(JobSchema, { recent: [look], lastRun: { startTime: at(-1) } }))).toBeUndefined()
   expect(lookedOf(create(JobSchema, { recent: [{ ...look, runId: 'a' }] }))).toBeUndefined()
 })

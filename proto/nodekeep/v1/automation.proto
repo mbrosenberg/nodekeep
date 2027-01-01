@@ -251,6 +251,9 @@ message PlaybookVariable {
   string hint = 5;
   // Whether it does not work without a value.
   bool required = 6;
+  // Whether it takes only the names of apps. In a playbook that somebody has written, its name is no
+  // more than a hint that it does.
+  bool only_apps = 7;
 }
 
 // VariableKind says with which field somebody gives a variable its value.

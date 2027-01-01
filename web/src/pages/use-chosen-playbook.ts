@@ -25,6 +25,8 @@ interface ChosenPlaybook {
   reading: Reading
   /** The commit at which the user sees the file. */
   commit?: string
+  /** The version that the user sees, of a playbook that is here already. */
+  version?: number
 }
 
 const nothing: Reading = { tasks: [], variables: [], secrets: [], computesSecrets: false, problem: '', warnings: [] }
@@ -38,14 +40,17 @@ export function useChosenPlaybook({ what, template, playbook: name, file, conten
   const stored = usePlaybook(what === 'playbook' ? name : '', 0)
   const settled = useSettled(JSON.stringify(what === 'github' ? file : { repository: '', ref: '', path: '' }))
   const onGitHub = usePlaybookOnGitHub(JSON.parse(settled) as FileDraft)
-  const reading = useReading(useSettled(what === 'here' ? content : ''))
+  const { playbook: known, tasks = [], content: text = '' } = (what === 'playbook' && name && stored.data) || {}
+  const read = useSettled(what === 'here' ? content : text)
+  const reading = useReading(read)
   if (what === 'template') {
-    const known = templates?.find((known) => known.name === template)
-    return known && { title: known.title, reading: { ...nothing, tasks: known.tasks, variables: known.variables } }
+    const found = templates?.find(({ name }) => name === template)
+    return found && { title: found.title, reading: { ...nothing, tasks: found.tasks, variables: found.variables } }
   }
   if (what === 'playbook') {
-    const { playbook, tasks } = (name && stored.data) || {}
-    return playbook && { title: nameOfPlaybook(playbook), reading: { ...nothing, tasks: tasks ?? [], variables: playbook.variables, secrets: playbook.secrets, computesSecrets: playbook.computesSecrets } }
+    // What another playbook does must not stand next to the name of this one.
+    if (known?.name !== name || !reading.data || reading.isPlaceholderData || read !== text) return undefined
+    return { title: nameOfPlaybook(known), reading: { ...reading.data, tasks, variables: known.variables }, version: known.version }
   }
   if (what === 'here') return reading.data && { title: titleIn(content), reading: reading.data }
   if (!file.path) return undefined

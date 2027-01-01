@@ -130,7 +130,7 @@ var variableKinds = map[playbook.Kind]nodekeepv1.VariableKind{
 func variablesToProto(variables []playbook.Variable) []*nodekeepv1.PlaybookVariable {
 	var list []*nodekeepv1.PlaybookVariable
 	for _, v := range variables {
-		list = append(list, &nodekeepv1.PlaybookVariable{Name: v.Name, Value: v.Value, Title: v.Title(), Kind: variableKinds[v.Kind], Hint: v.Hint, Required: v.Required})
+		list = append(list, &nodekeepv1.PlaybookVariable{Name: v.Name, Value: v.Value, Title: v.Title(), Kind: variableKinds[v.Kind], Hint: v.Hint, Required: v.Required, OnlyApps: v.OnlyApps})
 	}
 	return list
 }
@@ -153,8 +153,7 @@ func (f playbookFile) complete(book playbook.Playbook, values map[string]string)
 	return nil
 }
 
-// appsIn returns the names of the apps in the values for a template. In other playbooks, a variable
-// with the same name can mean something else.
+// appsIn returns the names of the apps in the values for a template.
 func (f playbookFile) appsIn(values map[string]string) []string {
 	if f.Template == "" {
 		return nil
@@ -162,7 +161,7 @@ func (f playbookFile) appsIn(values map[string]string) []string {
 	book, _ := playbook.Read(f.Content) // If it is no playbook, nothing runs it.
 	var names []string
 	for _, variable := range f.variablesOf(book) {
-		if variable.Kind == playbook.App || variable.Kind == playbook.Apps {
+		if variable.OnlyApps {
 			names = append(names, strings.Fields(values[variable.Name])...)
 		}
 	}

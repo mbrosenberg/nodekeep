@@ -1,7 +1,8 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { RunSchema, RunStatus, StepStatus } from '../gen/nodekeep/v1/change_pb'
-import { outcomeOf } from './run-end'
+import { HistoryOutcome } from '../gen/nodekeep/v1/history_pb'
+import { outcomeOf, outcomeOfLook } from './run-end'
 
 test('says at which step a run has failed, why, and what is as before', () => {
   const run = create(RunSchema, {
@@ -15,4 +16,11 @@ test('says at which step a run has failed, why, and what is as before', () => {
 test('says what has come out of a run', () => {
   expect(outcomeOf(create(RunSchema, { status: RunStatus.SUCCEEDED, summary: 'Backed up 6 apps.' }))).toEqual({ mark: 'done', title: 'Backed up 6 apps' })
   expect(outcomeOf(create(RunSchema, { status: RunStatus.SUCCEEDED })).title).toBe('Done')
+})
+
+test('says what has come out of a look without a run', () => {
+  const look = (outcome: HistoryOutcome, text = '') => outcomeOfLook({ outcome, text })
+  expect(look(HistoryOutcome.NOTHING_NEW)).toEqual({ mark: 'done', title: 'Nothing new' })
+  expect(look(HistoryOutcome.DONE, 'There is something newer: the playbook release.').title).toBe('There is something newer: the playbook release.')
+  expect(look(HistoryOutcome.FAILED, 'Nodekeep could not check Photos.')).toEqual({ mark: 'wrong', title: 'Could not look', reason: 'Nodekeep could not check Photos.' })
 })

@@ -6,9 +6,9 @@ Under **Automation**, press **Add job**. One page asks for everything, and one *
 
 1. **What** it does: a [template](#templates), one of your playbooks, a file [from GitHub](#from-github), or one that you write there. Next to it, you see its tasks in their order, which of them go back if a later one fails, how long one may wait, and which secrets it reads.
 2. **When** it runs: at a time, every few hours, after there is a new version of an app, or only when you press **Run**. You see when that is in the next 48 hours.
-3. **With** what: a name, and the values of its variables.
+3. **With** what: a name, and the values of its variables. A variable whose name or value is that of an app offers your apps, and takes any other text too.
 
-The first run checks by itself what the playbook would change, because you have just seen its tasks. If that check fails, nothing has changed. A version that comes later runs only after a check of yours.
+The first run checks by itself what the playbook would change, because you have just seen its tasks. If that check fails, nothing has changed. A version that comes later runs only after a check of yours, and the job shows **Check** in place of **Run** until then.
 
 To try a playbook before a job runs it, press **Add playbook** under **Automation → Playbooks**. Its page leads from one step to the next, with the button that stands out:
 
@@ -19,15 +19,15 @@ To try a playbook before a job runs it, press **Add playbook** under **Automatio
 
 ## Templates
 
-Each template is a playbook like one of yours, and shows a field for each of its variables in place of the text. After you have saved a job with one, the playbook is under **Yours**, where you can change it.
+Each template is a playbook like one of yours, and shows a field for each of its variables in place of the text. After you have saved a job with one, the playbook is under **Yours**, where you can change it. It runs only with the values that it needs, such as the app. As long as a job has an app as its value, you cannot remove that app.
 
 | Template | What it does |
 | --- | --- |
 | Update an app safely | Backs the app up, gets the newest version, and goes back if its address does not answer |
 | Update several apps in order | Updates one app after the other. If one does not work, it stops, and takes them all back. |
 | Restart an app | Restarts the app, and waits until it answers |
-| Check an address and send a message | Sends a message if an address does not answer. Nodekeep needs to know first where messages go. |
-| Write a file on the node | Gives a file its content, whatever somebody has changed in it |
+| Check an address and send a message | Sends a message if an address does not answer, and says whether it did. Nodekeep needs to know first where messages go. |
+| Write a file on the node | Gives a file its content, whatever somebody has changed in it. The log does not show the content, because it can have a password in it. |
 
 ## An example
 
@@ -70,6 +70,10 @@ An application of several parts needs its changes in the right order. With a pla
 - **All or nothing.** If a task fails, Nodekeep takes back each app that the playbook has changed, the last one first. What you cannot take back, such as a deleted folder, belongs at the end.
 - **After a new version.** Let the job run after there is a new version of one of the apps. So a release that has built new images is on the node at most an hour later.
 - **A message at the end** says that everything works. If the job fails, Nodekeep sends one by itself.
+
+## What came out of it
+
+If the last task of a playbook prints one line, such as `ansible.builtin.debug` with `msg`, that is what the run says everywhere in Nodekeep. Otherwise it is the title of the last message that the playbook has sent, or how many tasks have changed something.
 
 The page of a job shows its last 20 runs. One that has failed says at which step, why, and what is as before, and has **Try again**.
 

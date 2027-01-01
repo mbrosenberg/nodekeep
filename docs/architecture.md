@@ -380,11 +380,11 @@ The agent mounts a disk for backups only while it uses it. For SFTP, the node ha
 
 ## Automation
 
-A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything. The search for new versions leaves a run only if there is something new. Otherwise the agent remembers only when it has looked, for the line of time in the list of jobs.
+A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything. The search for new versions leaves a run only if there is a new version of an app or a service. Otherwise the agent remembers only when it has looked and what it has found, such as patches for the node, a newer playbook, or that nothing has answered. The list of jobs shows that.
 
 Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
 
-- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever saves a job agrees to its later runs. If they have seen that version in the form, its first run makes the check itself.
+- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever saves a job agrees to its later runs. If they have seen that version in the form, its first run makes the check itself. The form sends which version that was, and it counts only if it is still the newest. An undo brings back only what somebody had seen before.
 - **One change saves a playbook and its job**, and one undo takes both back. A template is a playbook that comes with the agent, see [`template.go`](../internal/agent/playbook/template.go). The form asks for its variables, and the agent works out from the name and the value of each which field fits, such as the list of apps.
 - **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
 - **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.

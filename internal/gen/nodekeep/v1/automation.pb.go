@@ -1726,7 +1726,10 @@ type PlaybookVariable struct {
 	// What to enter, in a sentence. Only templates have that.
 	Hint string `protobuf:"bytes,5,opt,name=hint,proto3" json:"hint,omitempty"`
 	// Whether it does not work without a value.
-	Required      bool `protobuf:"varint,6,opt,name=required,proto3" json:"required,omitempty"`
+	Required bool `protobuf:"varint,6,opt,name=required,proto3" json:"required,omitempty"`
+	// Whether it takes only the names of apps. In a playbook that somebody has written, its name is no
+	// more than a hint that it does.
+	OnlyApps      bool `protobuf:"varint,7,opt,name=only_apps,json=onlyApps,proto3" json:"only_apps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1799,6 +1802,13 @@ func (x *PlaybookVariable) GetHint() string {
 func (x *PlaybookVariable) GetRequired() bool {
 	if x != nil {
 		return x.Required
+	}
+	return false
+}
+
+func (x *PlaybookVariable) GetOnlyApps() bool {
+	if x != nil {
+		return x.OnlyApps
 	}
 	return false
 }
@@ -2216,14 +2226,15 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
 	"\x06module\x18\x02 \x01(\tR\x06module\x12/\n" +
 	"\x06effect\x18\x03 \x01(\x0e2\x17.nodekeep.v1.TaskEffectR\x06effect\x12!\n" +
-	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\"\xb1\x01\n" +
+	"\fwait_seconds\x18\x04 \x01(\x05R\vwaitSeconds\"\xce\x01\n" +
 	"\x10PlaybookVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x12-\n" +
 	"\x04kind\x18\x04 \x01(\x0e2\x19.nodekeep.v1.VariableKindR\x04kind\x12\x12\n" +
 	"\x04hint\x18\x05 \x01(\tR\x04hint\x12\x1a\n" +
-	"\brequired\x18\x06 \x01(\bR\brequired\"?\n" +
+	"\brequired\x18\x06 \x01(\bR\brequired\x12\x1b\n" +
+	"\tonly_apps\x18\a \x01(\bR\bonlyApps\"?\n" +
 	"\x1dListRepositoryBranchesRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +

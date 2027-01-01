@@ -30,15 +30,17 @@ interface RunResultsProps {
   time: NodeTime
   /** Says who or what has started a run, for a list in which that differs. */
   startedBy?: (entry: HistoryEntry) => ReactNode
+  /** Whether trying again makes sense now. */
+  retry?: boolean
 }
 
 /** How the last runs of something have ended. Each opens in place. */
-export function RunResults({ runs, time, startedBy }: RunResultsProps) {
+export function RunResults({ runs, time, startedBy, retry = true }: RunResultsProps) {
   const columns: Column<HistoryEntry>[] = [
     { title: 'When', stack: 'name', width: startedBy ? 190 : 220, cell: ({ run }) => run?.startTime && <span className="type-mono">{time.when(run.startTime)}</span> },
     { title: 'Took', stack: 'side', width: 120, cell: ({ run }) => <span className="text-bone-2">{run && tookOf(run.startTime, run.endTime)}</span> },
     { title: 'Outcome', stack: 'line', width: startedBy ? 560 : 660, cell: (entry) => <OutcomeCell entry={entry} /> },
-    { title: '', width: 120, cell: ({ run }) => run && <Actions>{run.canRetry && <RetryButton run={run.id} subject={`${run.title}, ${run.startTime ? time.when(run.startTime) : ''}`} />}</Actions> },
+    { title: '', width: 120, cell: ({ run }) => run && <Actions>{retry && run.canRetry && <RetryButton run={run.id} subject={`${run.title}, ${run.startTime ? time.when(run.startTime) : ''}`} />}</Actions> },
   ]
   if (startedBy) columns.splice(1, 0, { title: 'Started by', stack: 'fact', width: 200, cell: (entry) => <span className="text-bone-2">{startedBy(entry)}</span> })
   return (

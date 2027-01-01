@@ -16,7 +16,7 @@ import { Mark } from '../ui/mark'
 import { Menu } from '../ui/menu'
 import { type NodeTime, nodeTime } from '../ui/node-time'
 import { InPanel } from '../ui/panel-form'
-import { Facts, Line, Load, Note, Page, Rows, Section } from '../ui/parts'
+import { Line, Load, Note, Page, Rows, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { useSettled } from '../ui/use-settled'
 import { useLeave } from '../ui/way-back'
@@ -31,7 +31,9 @@ import { RunResults } from './run-results'
 import { shownRuns, useHistoryOfPlaybook, useJobs, useReading } from './use-automation'
 import { usePlaybook } from './use-playbook'
 import { useWorkloads } from './use-workloads'
+import { Values } from './values'
 import { VariableFields } from './variable-fields'
+import { missingIn } from './variable-values'
 import { WhatItDoes } from './what-it-does'
 
 const path = [{ title: 'Automation', link: { to: '/automation' } }, { title: 'Playbooks', link: { to: '/automation/playbooks' } }] as const
@@ -49,15 +51,15 @@ export function PlaybookPage() {
 }
 
 /** What the page is for now: the next step on the way from a new text to one that runs. */
-function stepFor({ changed, older, check, newer }: { changed: boolean; older: boolean; check: Playbook['check']; newer: boolean }) {
+function stepFor({ changed, older, newer, playbook: { check, firstRunOf } }: { changed: boolean; older: boolean; newer: boolean; playbook: Playbook }) {
   if (changed || older) return 'Save'
   if (newer) return 'Update'
-  if (!check) return 'Check'
+  if (!check) return firstRunOf ? undefined : 'Check'
   return check.inPlace || check.changeCount === 0 ? undefined : 'Run'
 }
 
 /** What somebody should know about the newest version, in a line. */
-function State({ playbook: { check, origin }, newer, time }: { playbook: Playbook; newer?: NewerPlaybook; time: NodeTime }) {
+function State({ playbook: { check, origin, firstRunOf }, newer, time }: { playbook: Playbook; newer?: NewerPlaybook; time: NodeTime }) {
   if (newer) {
     return (
       <Line mark="better">
@@ -69,6 +71,7 @@ function State({ playbook: { check, origin }, newer, time }: { playbook: Playboo
       </Line>
     )
   }
+  if (!check && firstRunOf) return <Line mark="none">{`The first run of ${firstRunOf} checks it.`}</Line>
   if (!check) return <Line mark="none">Not checked yet. Check finds out what it would change, and it runs only after that.</Line>
   const checked = check.time ? ` Checked ${time.when(check.time)}.` : ''
   if (check.inPlace || check.changeCount === 0) return <Line mark="good">Everything is in place.{checked}</Line>
@@ -93,9 +96,17 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
   const changed = text.content !== content
   const isWritten = !older && (!source || isEdited || changed)
   const title = nameOfPlaybook(playbook)
-  const step = stepFor({ changed, older, check, newer: newer !== undefined && newer.problem === '' })
+  const step = stepFor({ changed, older, newer: newer !== undefined && newer.problem === '', playbook })
   const kindOf = (word: string): Kind => (word === step ? 'filled' : 'outlined')
   const start = (change: Change) => propose.mutate(change)
+  // Without the values that it needs, a check would only say that they are missing.
+  const missing = missingIn(playbook.variables, values)
+  const startButton = (word: 'Check' | 'Run', change: Change) =>
+    missing ? (
+      <ButtonLink word={word} label={`${word}: enter ${missing.title} first`} kind={kindOf(word)} to="/automation/playbook/values" search={{ name }} resetScroll={false} />
+    ) : (
+      <Button word={word} kind={kindOf(word)} disabled={propose.isPending} onClick={() => start(change)} />
+    )
   const edit = (content: string) => change({ text: { ...text, content } })
   return (
     <Page
@@ -113,8 +124,8 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
             </>
           ) : (
             <>
-              <Button word="Check" kind={kindOf('Check')} disabled={propose.isPending} onClick={() => start({ case: 'checkPlaybook', value: { name, variables: values } })} />
-              {check && <Button word="Run" kind={kindOf('Run')} disabled={propose.isPending} onClick={() => start({ case: 'runPlaybook', value: { name, variables: values } })} />}
+              {startButton('Check', { case: 'checkPlaybook', value: { name, variables: values } })}
+              {check && startButton('Run', { case: 'runPlaybook', value: { name, variables: values } })}
               {newer && newer.problem === '' && <Button word="Update" label={`Update ${title} from GitHub`} kind={kindOf('Update')} disabled={propose.isPending} onClick={() => start({ case: 'updatePlaybook', value: { name, commit: newer.commit, secrets: newer.newSecrets } })} />}
             </>
           )}
@@ -151,14 +162,7 @@ function PlaybookView({ data: { content, versions, newer }, playbook }: { data: 
         <Load from={reading}>{(reading) => <WhatItDoes reading={reading} limited={isOfGitHub(text)} brief={!changed} />}</Load>
         {playbook.variables.length > 0 && !older && (
           <Section title="Values" note={Object.keys(values).length > 0 ? 'For the next check and run' : undefined} actions={<ButtonLink word="Change" kind="link" label="Change the values" to="/automation/playbook/values" search={{ name }} resetScroll={false} />}>
-            <Facts
-              facts={playbook.variables.map(({ name, title, value }) => [
-                title,
-                <span key={name} className="type-mono whitespace-pre-wrap">
-                  {values[name] || value || <span className="text-bone-3">none</span>}
-                </span>,
-              ])}
-            />
+            <Values variables={playbook.variables} values={values} apps={apps} />
           </Section>
         )}
         {versions.length > 1 && (

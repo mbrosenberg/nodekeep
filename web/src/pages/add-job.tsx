@@ -1,12 +1,11 @@
 import { useSearch } from '@tanstack/react-router'
 import { VariableKind } from '../gen/nodekeep/v1/automation_pb'
 import { Choice, SaveOrCancel, SelectField, TextField } from '../ui/form'
+import { FormFailure } from '../ui/form-failure'
 import { Halves } from '../ui/halves'
-import { LinkButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { listOf } from '../ui/format'
-import { usePanel } from '../ui/panel-state'
-import { Load, Note, Page, Section } from '../ui/parts'
+import { Load, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { nameForJob, nameOfPlaybook } from './automation-texts'
 import { draftOf, scheduleOf } from './job-draft'
@@ -17,6 +16,7 @@ import { useJobs, usePlaybooks, useTemplates } from './use-automation'
 import { bringOf, useChosenPlaybook, type What } from './use-chosen-playbook'
 import { useWorkloads } from './use-workloads'
 import { VariableFields } from './variable-fields'
+import { valuesFor } from './variable-values'
 import { WhatItDoes } from './what-it-does'
 import { WhenFields } from './when-fields'
 
@@ -39,7 +39,6 @@ export function AddJobPage() {
     content: emptyPlaybook,
   })
   const { propose, cancel } = useForm({ to: '/automation' }, { savedBy, failed })
-  const { show } = usePanel()
   const chosen = useChosenPlaybook(draft)
   const variables = chosen?.reading.variables ?? []
   const title = draft.title ?? (chosen ? nameForJob(chosen.title, variables, draft.variables, apps) : '')
@@ -52,16 +51,12 @@ export function AddJobPage() {
     if (!chosen) return
     propose.mutate({
       case: 'saveJob',
-      value: { settings: { title, on: true, schedule: scheduleOf(draft), playbook: draft.what === 'playbook' ? draft.playbook : '', variables: draft.variables }, brings: bringOf(draft, chosen) },
+      value: { settings: { title, on: true, schedule: scheduleOf(draft), playbook: draft.what === 'playbook' ? draft.playbook : '', variables: valuesFor(variables, draft.variables) }, playbookVersion: chosen.version, brings: bringOf(draft, chosen) },
     })
   }
   return (
     <Page title="Add job" path={[{ title: 'Automation', link: { to: '/automation' } }]} text="A job is a playbook and the time at which it runs. It asks nobody then.">
-      {failed && !propose.isPending && (
-        <Note title="This did not work" action={<LinkButton onClick={() => show(failed.id)}>Show what happened</LinkButton>}>
-          {failed.summary}
-        </Note>
-      )}
+      <FormFailure failed={failed} pending={propose.isPending} />
       <form
         aria-label="Add job"
         onSubmit={(event) => {
@@ -126,7 +121,7 @@ export function AddJobPage() {
               <Section title="With">
                 <TextField title="Name of the job" required value={title} onChange={(title) => change({ title })} placeholder="Update Photos safely" />
                 {chosen && !isUntouched && variables.length === 0 && <p className="type-small text-bone-3">This playbook asks for nothing else.</p>}
-                <VariableFields variables={variables} values={draft.variables} apps={apps} onChange={(values) => change({ variables: values, ...(meant && values[meant] && !draft.app ? { app: values[meant] } : {}) })} />
+                <VariableFields variables={variables} values={draft.variables} apps={apps} onChange={(values) => change({ variables: values, ...(meant && !draft.app && apps.some(({ name }) => name === values[meant]) ? { app: values[meant] } : {}) })} />
               </Section>
             </Halves>
           )}

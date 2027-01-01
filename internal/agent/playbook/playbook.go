@@ -78,10 +78,10 @@ const (
 type Variable struct {
 	Name, Value string
 	Kind        Kind
-	// Hint says what to enter, and Required that it does not work without a value. Only a template
-	// knows that.
-	Hint     string
-	Required bool
+	// Hint says what to enter, Required that it does not work without a value, and OnlyApps that it takes
+	// nothing but names of apps. Only a template knows that.
+	Hint               string
+	Required, OnlyApps bool
 	// typed tells that the value is a number, or true or false, and no text.
 	typed bool
 }

@@ -1,6 +1,5 @@
 import { Outlet, useSearch } from '@tanstack/react-router'
-import type { GetPlaybookResponse, Job } from '../gen/nodekeep/v1/automation_pb'
-import { VariableKind } from '../gen/nodekeep/v1/automation_pb'
+import type { Job } from '../gen/nodekeep/v1/automation_pb'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { ButtonLink, ChangeButton, RetryButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
@@ -9,20 +8,24 @@ import { Halves } from '../ui/halves'
 import { Menu } from '../ui/menu'
 import { type NodeTime, nodeTime } from '../ui/node-time'
 import { PanelForm } from '../ui/panel-form'
-import { Empty, Facts, Line, Load, Note, Page, Section } from '../ui/parts'
+import { Empty, Line, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { RunLink } from '../ui/live'
 import { lookedOf, nameOfPlaybook, originOf } from './automation-texts'
 import { PowerOfJob, RemoveJob } from './job-buttons'
 import { draftOf, scheduleOf } from './job-draft'
 import { Origin, PlaybookLink } from './last-result'
-import { outcomeOf } from './run-end'
+import { outcomeOf, outcomeOfLook } from './run-end'
 import { RunResults } from './run-results'
 import { TaskList } from './task-list'
 import { shownRuns, useJobs, usePlaybooks, useRunsOfJob } from './use-automation'
+import { useChosenPlaybook } from './use-chosen-playbook'
 import { usePlaybook } from './use-playbook'
 import { useWorkloads } from './use-workloads'
+import { Values } from './values'
 import { VariableFields } from './variable-fields'
+import { valuesFor } from './variable-values'
+import { WhatItDoes } from './what-it-does'
 import { WhenFields } from './when-fields'
 
 const path = [{ title: 'Automation', link: { to: '/automation' } as const }]
@@ -46,7 +49,10 @@ export function JobPage() {
 function State({ job, time }: { job: Job; time: NodeTime }) {
   const { lastRun: run } = job
   const looked = lookedOf(job)
-  if (looked) return <Line mark="done">{`Nothing new ${time.when(looked)}.`}</Line>
+  if (looked?.time) {
+    const { mark, title, reason } = outcomeOfLook(looked)
+    return <Line mark={mark}>{`${title}${title.endsWith('.') ? ' Looked' : ''} ${time.when(looked.time)}. ${reason ?? ''}`}</Line>
+  }
   if (!run?.startTime) return <span className="text-bone-3">It never ran.</span>
   const { mark, title, reason, back } = outcomeOf(run)
   return (
@@ -60,11 +66,12 @@ function State({ job, time }: { job: Job; time: NodeTime }) {
 }
 
 function JobView({ job, time }: { job: Job; time: NodeTime }) {
-  const { name, settings, builtIn, lastRun, problem } = job
+  const { name, settings, builtIn, lastRun, problem, unchecked } = job
   const title = settings?.title || name
   const runs = useRunsOfJob(name)
   const playbook = usePlaybook(settings?.playbook ?? '', 0)
   const apps = useWorkloads().data?.apps ?? []
+  const variables = playbook.data?.playbook?.variables ?? []
   const change = { to: '/automation/job/change', search: { name }, resetScroll: false } as const
   return (
     <Page
@@ -84,7 +91,7 @@ function JobView({ job, time }: { job: Job; time: NodeTime }) {
       }
     >
       {problem && (
-        <Note mark="look" title="It does not start" action={playbook.data && !playbook.data.playbook?.check && <ChangeButton word="Check" subject={title} change={{ case: 'checkPlaybook', value: { name: settings?.playbook ?? '', variables: settings?.variables } }} />}>
+        <Note mark="look" title="It does not start" action={unchecked && <ChangeButton word="Check" kind="filled" subject={title} change={{ case: 'checkPlaybook', value: { name: settings?.playbook ?? '', variables: settings?.variables } }} />}>
           {problem}
         </Note>
       )}
@@ -100,7 +107,7 @@ function JobView({ job, time }: { job: Job; time: NodeTime }) {
             </Section>
             {!builtIn && playbook.data && (
               <Section title="With" actions={<ButtonLink word="Change" kind="link" label={`Change the values of ${title}`} {...change} search={{ name, part: 'with' }} />}>
-                <Values stored={playbook.data} values={settings?.variables ?? {}} apps={apps} />
+                {variables.length > 0 ? <Values variables={variables} values={settings?.variables ?? {}} apps={apps} /> : <p className="text-bone-3">This playbook asks for nothing.</p>}
               </Section>
             )}
           </>
@@ -112,7 +119,7 @@ function JobView({ job, time }: { job: Job; time: NodeTime }) {
       </Halves>
       <Section title="Results" note={`The last ${shownRuns} runs`}>
         <Load from={runs} waiting={<RunResults runs={undefined} time={time} />}>
-          {({ entries }) => <RunResults runs={entries} time={time} />}
+          {({ entries }) => <RunResults runs={entries} time={time} retry={!unchecked} />}
         </Load>
       </Section>
     </Page>
@@ -126,25 +133,6 @@ function When({ job: { settings, scheduleText, nextTime }, time }: { job: Job; t
     <p>
       {scheduleText}.{nextTime && ` Next ${time.next(nextTime)}.`}
     </p>
-  )
-}
-
-function Values({ stored: { playbook }, values, apps }: { stored: GetPlaybookResponse; values: Record<string, string>; apps: { name: string; title: string }[] }) {
-  const variables = playbook?.variables ?? []
-  if (variables.length === 0) return <p className="text-bone-3">This playbook asks for nothing.</p>
-  return (
-    <Facts
-      facts={variables.map(({ name, title, kind, value }) => {
-        const shown = values[name] || value
-        const app = kind === VariableKind.APP && apps.find((app) => app.name === shown)
-        return [
-          title,
-          <span key={name} className={app ? '' : 'type-mono break-words whitespace-pre-wrap'}>
-            {app ? app.title : shown || <span className="text-bone-3">none</span>}
-          </span>,
-        ]
-      })}
-    />
   )
 }
 
@@ -162,14 +150,18 @@ function JobForm({ job: { name, settings, builtIn }, part, timeZone }: { job: Jo
   const apps = useWorkloads().data?.apps ?? []
   const playbooks = usePlaybooks().data?.playbooks ?? []
   const { title, playbook, variables } = draft
+  const isOther = playbook !== settings?.playbook
+  const chosen = useChosenPlaybook({ what: 'playbook', playbook: isOther ? playbook : '', template: '', file: { repository: '', ref: '', path: '' }, content: '' })
+  const known = playbooks.find(({ name }) => name === playbook)?.variables
   return (
-    <PanelForm title={`Change ${settings?.title}`} form={form} onSubmit={() => form.propose.mutate({ case: 'saveJob', value: { name, settings: { title, on: settings?.on ?? true, schedule: scheduleOf(draft), playbook, variables } } })}>
+    <PanelForm title={`Change ${settings?.title}`} form={form} disabled={isOther && !chosen} onSubmit={() => form.propose.mutate({ case: 'saveJob', value: { name, settings: { title, on: settings?.on ?? true, schedule: scheduleOf(draft), playbook, variables: known ? valuesFor(known, variables) : variables }, playbookVersion: chosen?.version } })}>
       {part !== 'with' && <WhenFields value={draft} onChange={change} apps={apps} timeZone={timeZone} builtIn={builtIn} />}
       {part !== 'when' && !builtIn && (
         <>
           <TextField title="Name of the job" required value={title} onChange={(title) => change({ title })} />
           <SelectField title="Playbook" value={playbook} onChange={(playbook) => change({ playbook, variables: {} })} options={playbooks.map((playbook) => [playbook.name, nameOfPlaybook(playbook)])} />
-          <VariableFields variables={playbooks.find(({ name }) => name === playbook)?.variables ?? []} values={variables} onChange={(variables) => change({ variables })} apps={apps} />
+          <VariableFields variables={known ?? []} values={variables} onChange={(variables) => change({ variables })} apps={apps} />
+          {chosen && <WhatItDoes reading={chosen.reading} />}
         </>
       )}
     </PanelForm>

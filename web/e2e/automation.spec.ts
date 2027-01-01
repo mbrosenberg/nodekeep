@@ -48,6 +48,7 @@ test('adds a job from a template in one form, runs it, changes it, and removes i
   await form.getByRole('radio', { name: /^At a time/ }).check()
   await form.getByRole('combobox', { name: 'On' }).selectOption('Some days')
   // One day always stays.
+  await expect(form.getByRole('checkbox', { name: 'Sun' })).toBeDisabled()
   await form.getByRole('checkbox', { name: 'Sat' }).check()
   await form.getByRole('checkbox', { name: 'Sun' }).uncheck()
   await form.getByLabel('At', { exact: true }).fill('05:15')
@@ -102,6 +103,27 @@ test('writes a playbook, checks it, and runs it with other values', async ({ pag
   await expect(page.getByRole('row', { name: /^Keep photos new/ })).toHaveCount(0)
 })
 
+test('a job gets another playbook after somebody has seen its tasks, and a template asks for its values first', async ({ page }) => {
+  await signIn(page, '/automation/job/change?name=check-the-doorbell&part=with')
+  const form = page.getByRole('form', { name: 'Change Check the doorbell' })
+  await form.getByRole('combobox', { name: 'Playbook' }).selectOption('Update an app safely')
+  await expect(form.getByRole('region', { name: 'What it does' })).toContainText('nodekeep.core.app')
+  await form.getByRole('combobox', { name: 'App' }).selectOption('Photos')
+  const saving = page.waitForRequest('**/PlanChange')
+  await form.getByRole('button', { name: 'Save' }).click()
+  // The address of the doorbell belongs to the other playbook.
+  expect(((await saving).postDataJSON() as { change: unknown }).change).toMatchObject({ saveJob: { playbookVersion: 1, settings: { playbook: 'update-app', variables: { app: 'photos' } } } })
+  await receipt(page, 'Saved')
+  await expect(section(page, 'With')).toContainText('Photos')
+  await expect(main(page)).not.toContainText('It does not start')
+
+  // Nobody has to check a playbook that the first run of a job checks.
+  await page.goto('/automation/playbook?name=update-app')
+  await expect(main(page)).toContainText(/The first run of .* checks it\./)
+  await page.getByRole('link', { name: 'Check: enter App first' }).click()
+  await expect(page.getByRole('combobox', { name: 'App' })).toBeVisible()
+})
+
 test('takes a playbook from a list of those in a repository', async ({ page }) => {
   await signIn(page, '/automation/add-playbook')
   await takeFile(page, 'example/notes', /^deploy\/release\.yml/)
@@ -137,7 +159,7 @@ test('takes a playbook from a list of those in a repository', async ({ page }) =
 test('shows what is newer on GitHub, and gets it', async ({ page }) => {
   await signIn(page, '/automation/playbook?name=release-recipes')
   await expect(main(page)).toContainText('Newer in the repository.')
-  await expect(section(page, 'Results')).toContainText('Failed at step 3 of 5: Recipes did not answer')
+  await expect(section(page, 'Results')).toContainText('Failed at step 3 of 5: Wait until Recipes answers: https://recipes.home.example.dev/health does not answer')
   await page.getByRole('button', { name: 'What is newer' }).click()
   const lines = page.getByRole('region', { name: 'Lines of deploy/release.yml' })
   await expect(lines.getByRole('listitem').filter({ hasText: 'Removed:' })).toHaveText(/wait: 60/)
