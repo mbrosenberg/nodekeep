@@ -27,7 +27,7 @@ const another = 'another value'
 function hintOf({ name, title, value, hint, kind }: PlaybookVariable, apps: VariableFieldsProps['apps']): ReactNode {
   if (hint) return hint
   const own = value && value.length < 40 && !value.includes('\n') ? ` The playbook says ${value}.` : ''
-  if (kind === VariableKind.APP) return <><Name>{name}</Name>, from the list of your {count(apps.length, 'app')}.{own}</>
+  if (kind === VariableKind.APP) return <><Name>{name}</Name>, from the list of your {count(apps.length, 'app')}.</>
   if (kind === VariableKind.APPS) return <><Name>{name}</Name>, with a space in between.{own}</>
   return (title !== name || own) && <><Name>{name}</Name>.{own}</>
 }

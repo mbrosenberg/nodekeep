@@ -31,7 +31,9 @@ func addAutomation(ctx context.Context, running *stack.Stack) error {
 	save := func(kind, name string, value map[string]any) error {
 		return store.Save(ctx, running.Store, alex, kind, name, value)
 	}
-	checked := map[string]any{"version": 1, "at": now.Add(-3 * time.Hour), "changes": 2}
+	checked := func(changes int) map[string]any {
+		return map[string]any{"version": 1, "at": now.Add(-3 * time.Hour), "changes": changes}
+	}
 	return errors.Join(
 		save("playbook", "release-recipes", map[string]any{
 			"content": fake.ReleaseRecipesBefore, "source": source, "path": path, "commit": "4f1c0a9d27b85e36c1d94f70ab62e8537d09c1be", "commit_time": copied,
@@ -41,8 +43,8 @@ func addAutomation(ctx context.Context, running *stack.Stack) error {
 		}),
 		save("playbook", "update-app", map[string]any{"content": playbook.FindTemplate("update-app").Content, "template": "update-app"}),
 		save("playbook", "check-address", map[string]any{"content": playbook.FindTemplate("check-address").Content, "template": "check-address"}),
-		running.Store.SaveFact(ctx, "playbook_check", "release-recipes/1", checked),
-		running.Store.SaveFact(ctx, "playbook_check", "check-address/1", checked),
+		running.Store.SaveFact(ctx, "playbook_check", "release-recipes/1", checked(2)),
+		running.Store.SaveFact(ctx, "playbook_check", "check-address/1", checked(0)),
 		save("job", "update-photos-safely", map[string]any{"title": "Update Photos safely", "on": true, "by_hand": true, "playbook": "update-app", "variables": map[string]string{"app": "photos"}, "seen": 1}),
 		save("job", "release-recipes", map[string]any{"title": "Release Recipes", "on": true, "new_version_of": "recipes", "playbook": "release-recipes"}),
 		save("job", "check-the-doorbell", map[string]any{"title": "Check the doorbell", "on": true, "schedule": schedule.Schedule{EveryHours: 6}, "playbook": "check-address", "variables": map[string]string{"address": "https://192.168.1.41"}}),
