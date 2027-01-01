@@ -207,7 +207,7 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 		}
 		if run, ok := runs[entry.RunID]; ok {
 			item.Run = runToProto(run)
-			item.Run.KeptUntil = s.keptUntil(ctx, run)
+			item.Run.CanRetry, item.Run.KeptUntil = s.Changes.CanRetry(run.ID), s.keptUntil(ctx, run)
 		}
 		response.Entries = append(response.Entries, item)
 	}

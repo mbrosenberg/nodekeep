@@ -92,7 +92,8 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 	case *nodekeepv1.Change_RemoveName:
 		add(aboutName, item.RemoveName.GetName())
 	case *nodekeepv1.Change_SaveFirewallRule:
-		add(aboutFirewallRule, item.SaveFirewallRule.GetRule().GetId())
+		// A new rule has its ID from the plan, whose way back names it.
+		add(aboutFirewallRule, item.SaveFirewallRule.GetRule().GetId(), plan.Undo.GetRemoveFirewallRule().GetId())
 	case *nodekeepv1.Change_RemoveFirewallRule:
 		add(aboutFirewallRule, item.RemoveFirewallRule.GetId())
 	case *nodekeepv1.Change_SavePerson:

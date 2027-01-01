@@ -590,7 +590,7 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		what, plan.Subject = ": "+rules[0].Title, rules[0].ID
 	}
 	if after.Accepted {
-		plan.Title, plan.Warnings = "Accept"+what, []string{"Nothing is fixed. It only does not count any more."}
+		plan.Title = "Accept" + what
 	} else {
 		plan.Title = "End the acceptance of" + what
 	}

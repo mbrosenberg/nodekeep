@@ -47,6 +47,10 @@ func TestSubjectsOf(t *testing.T) {
 			&nodekeepv1.Change{Change: &nodekeepv1.Change_SaveFirewallRule{SaveFirewallRule: &nodekeepv1.SaveFirewallRule{Rule: &nodekeepv1.FirewallRule{}}}},
 			[]string{networkLock}, "",
 		},
+		"a rule that the plan has named": {
+			&nodekeepv1.Change{Change: &nodekeepv1.Change_SaveFirewallRule{SaveFirewallRule: &nodekeepv1.SaveFirewallRule{Rule: &nodekeepv1.FirewallRule{}}}},
+			[]string{networkLock}, "FIREWALL_RULE new",
+		},
 		"some backups": {
 			&nodekeepv1.Change{Change: &nodekeepv1.Change_BackUp{BackUp: &nodekeepv1.BackUp{Items: []string{"@node", "photos"}}}},
 			[]string{backupLock}, "NODE, WORKLOAD photos",
@@ -62,7 +66,11 @@ func TestSubjectsOf(t *testing.T) {
 		},
 	} {
 		var got []string
-		for _, subject := range subjectsToProto(subjectsOf(test.change, &change.Plan{Locks: test.locks})) {
+		plan := &change.Plan{Locks: test.locks}
+		if name == "a rule that the plan has named" {
+			plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveFirewallRule{RemoveFirewallRule: &nodekeepv1.RemoveFirewallRule{Id: "new"}}}
+		}
+		for _, subject := range subjectsToProto(subjectsOf(test.change, plan)) {
 			got = append(got, strings.TrimSpace(strings.TrimPrefix(subject.GetKind().String(), "SUBJECT_KIND_")+" "+subject.GetName()))
 		}
 		if strings.Join(got, ", ") != test.want {
