@@ -4,127 +4,19 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
-	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
-	"github.com/mbrosenberg/nodekeep/internal/text"
 )
-
-// keptVersions is of how many versions of an app the images stay: that which runs, and
-// the one before, to go back to.
-const keptVersions = 2
-
-// usedImage is an image with the containers and the apps that need it.
-type usedImage struct {
-	docker.Image
-	containers, keptFor []string
-}
-
-func (i usedImage) needed() bool { return len(i.containers) > 0 || len(i.keptFor) > 0 }
-
-// title names an image for the user.
-func (i usedImage) title() string {
-	if len(i.Names) > 0 {
-		return i.Names[0]
-	}
-	return strings.TrimPrefix(i.ID, "sha256:")[:12]
-}
-
-// sameImage returns the name of an image in the form that all others of it have too.
-func sameImage(name string) string {
-	r, err := registry.Parse(name)
-	if err != nil {
-		return name
-	}
-	if r.Digest != "" { // Docker ignores the tag then.
-		return r.Registry + "/" + r.Repository + "@" + r.Digest
-	}
-	return r.Registry + "/" + r.Repository + ":" + r.Tag
-}
-
-func (s *service) images(ctx context.Context) ([]usedImage, error) {
-	images, err := s.Docker.Images(ctx)
-	if err != nil {
-		return nil, err
-	}
-	containers, err := s.Docker.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	all, err := s.Apps.All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	kept := map[string][]string{} // titles of apps by the name of the image
-	for name, app := range all {
-		versions, err := s.Store.Versions(ctx, platform.KindApp, name, keptVersions)
-		if err != nil {
-			return nil, err
-		}
-		for _, document := range versions {
-			version, err := store.Decode[apps.App](document)
-			if err != nil {
-				return nil, err
-			}
-			file, err := apps.Parse(version.Compose)
-			if err != nil {
-				continue
-			}
-			for _, image := range file.Images() {
-				names := []string{image}
-				if pin, ok := version.Images[image]; ok {
-					names = []string{pin.Reference(image), pin.Base().Reference(image)}
-				}
-				for _, name := range names {
-					kept[sameImage(name)] = append(kept[sameImage(name)], app.Title)
-				}
-			}
-		}
-	}
-	list := make([]usedImage, 0, len(images))
-	for _, image := range images {
-		item := usedImage{Image: image}
-		for _, container := range containers {
-			if container.ImageID == image.ID {
-				item.containers = append(item.containers, container.Name)
-			}
-		}
-		for _, name := range slices.Concat(image.Names, image.Digests) {
-			item.keptFor = append(item.keptFor, kept[sameImage(name)]...)
-		}
-		slices.Sort(item.keptFor)
-		item.keptFor = slices.Compact(item.keptFor)
-		list = append(list, item)
-	}
-	return list, nil
-}
-
-func (s *service) ListImages(ctx context.Context, _ *connect.Request[nodekeepv1.ListImagesRequest]) (*connect.Response[nodekeepv1.ListImagesResponse], error) {
-	images, err := s.images(ctx)
-	if err != nil {
-		return nil, err
-	}
-	response := &nodekeepv1.ListImagesResponse{}
-	for _, image := range images {
-		response.Images = append(response.Images, &nodekeepv1.Image{
-			Id: image.ID, Names: image.Names, CreateTime: timestamppb.New(image.CreatedAt), SizeBytes: image.Size, OwnBytes: image.Own,
-			Containers: image.containers, KeptFor: image.keptFor,
-		})
-	}
-	return connect.NewResponse(response), nil
-}
 
 // volumeOwner returns the title of what a volume belongs to, or an empty text.
 func volumeOwner(all map[string]apps.App, volume docker.Volume, containers []docker.Container) string {
@@ -229,69 +121,6 @@ func (s *service) registerDocker() {
 	s.Changes.Handle("remove_image", s.planRemoveImage)
 	s.Changes.Handle("remove_volume", s.planRemoveVolume)
 	s.Changes.Handle("remove_container", s.planRemoveContainer)
-}
-
-func (s *service) planRemoveImage(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	image, err := s.unusedImage(ctx, c.GetRemoveImage().GetId())
-	if err != nil {
-		return nil, err
-	}
-	plan := &change.Plan{
-		Title: "Remove " + image.title(), Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_DOCKER}, Locks: []string{imagesLock},
-		Differences: []*nodekeepv1.Difference{{Label: "Free again", After: text.Size(image.Own)}}, Summary: text.Size(image.Own) + " are free again.",
-		Steps: []change.Step{{Title: "Remove " + image.title(), Do: func(ctx context.Context, _ *change.Run) error {
-			_, err := s.unusedImage(ctx, image.ID)
-			if err != nil { // Docker would take away its other names before it refuses the last one.
-				return err
-			}
-			return s.Docker.RemoveImage(ctx, image.ID)
-		}}},
-	}
-	if len(image.keptFor) > 0 {
-		plan.Warnings = []string{"To go back to the version before, " + strings.Join(image.keptFor, " and ") + " would have to download it again."}
-	}
-	return plan, nil
-}
-
-const imagesLock = "images"
-
-// unusedImage returns an image if no container uses it.
-func (s *service) unusedImage(ctx context.Context, id string) (usedImage, error) {
-	images, err := s.images(ctx)
-	if err != nil {
-		return usedImage{}, err
-	}
-	i := slices.IndexFunc(images, func(image usedImage) bool { return image.ID == id })
-	if i < 0 {
-		return usedImage{}, fault.New("This image is not here any more.")
-	}
-	if len(images[i].containers) > 0 {
-		return usedImage{}, fault.Newf("%s runs with this image.", images[i].containers[0])
-	}
-	return images[i], nil
-}
-
-// unusedImages are those that neither a container nor a version of an app needs, if there
-// are any.
-func (s *service) unusedImages(use storageUse) []rest {
-	if use.unused == 0 {
-		return nil
-	}
-	return []rest{{"Images that nobody needs", use.images, func(ctx context.Context, _ *change.Run) error {
-		images, err := s.images(ctx) // Somebody can need one in the meantime.
-		if err != nil {
-			return err
-		}
-		for _, image := range images {
-			if image.needed() {
-				continue
-			}
-			if err := s.Docker.RemoveImage(ctx, image.ID); err != nil && !errors.Is(err, docker.ErrNotFound) {
-				return err
-			}
-		}
-		return nil
-	}}}
 }
 
 func (s *service) findVolume(ctx context.Context, name string) (docker.Volume, error) {

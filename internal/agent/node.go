@@ -714,13 +714,21 @@ func (s *service) GetStorage(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	response.OldData = old
 	for _, rest := range s.rests(use) {
-		response.Removable = append(response.Removable, &nodekeepv1.StorageUse{Title: rest.title, SizeBytes: rest.size})
+		response.Removable = append(response.Removable, &nodekeepv1.StorageUse{Title: rest.title, SizeBytes: rest.size, Kind: rest.kind})
+		response.RemovableOnSystemBytes += rest.size
+	}
+	for _, old := range use.old {
+		if old.Disk != "" {
+			response.RemovableOnSystemBytes -= old.Size
+		}
 	}
 	for _, item := range []*nodekeepv1.StorageUse{
-		{Title: "Images of the containers", SizeBytes: images},
-		{Title: "Nodekeep and its services", SizeBytes: own},
-		{Title: "Log of the node", SizeBytes: use.log},
-		{Title: "Removed, and kept for 7 days", SizeBytes: kept},
+		{Title: "Images", SizeBytes: images, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_IMAGES},
+		{Title: "Nodekeep and its services", SizeBytes: own, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_SERVICES},
+		{Title: "What remains of builds", SizeBytes: use.builds, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_BUILDS},
+		{Title: "Downloads of installed packages", SizeBytes: use.downloads, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_DOWNLOADS},
+		{Title: "Log of the node", SizeBytes: use.log, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_LOG},
+		{Title: "Removed, and kept for 7 days", SizeBytes: kept, Kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_KEPT},
 	} {
 		if item.GetSizeBytes() > 0 {
 			response.Uses = append(response.Uses, item)
@@ -739,10 +747,8 @@ func small(number *int) *int32 {
 
 // storageUse is how much space some things take.
 type storageUse struct {
-	images, builds, downloads, log uint64
-	// unused is how many images nobody needs. They can share all they have with others, and
-	// then take no space of their own.
-	unused int
+	builds, downloads, log uint64
+	images                 cleaning
 	// old are the old copies of moved data that nobody needs.
 	old oldCopies
 }
@@ -755,32 +761,47 @@ func (s *service) usage(ctx context.Context) (storageUse, error) {
 	jobs.Go(func() { use.log, logErr = s.System.LogSize(ctx) })
 	use.downloads = s.System.Downloads()
 	images, err := s.images(ctx)
-	for _, image := range images {
-		if !image.needed() {
-			use.images += image.Own
-			use.unused++
-		}
-	}
+	sizes, sizeErr := s.sizing(ctx, images)
+	use.images = s.cleaning(images, sizes)
 	data, oldErr := s.movedData(ctx)
 	maps.DeleteFunc(data.old, func(_ string, old oldCopy) bool { return !s.reachable(ctx, data, old) || !s.loose(ctx, data, old) })
 	use.old = data.old
 	jobs.Wait()
-	return use, errors.Join(err, buildErr, logErr, oldErr)
+	return use, errors.Join(err, sizeErr, buildErr, logErr, oldErr)
 }
 
-// rest is something that nobody needs any more.
+// rest is something that nobody needs any more. Its removal returns how much space that has freed.
 type rest struct {
 	title  string
+	kind   nodekeepv1.StorageUseKind
 	size   uint64
-	remove func(ctx context.Context, run *change.Run) error
+	remove func(ctx context.Context, run *change.Run) (uint64, error)
+}
+
+// shrink removes something, and returns how much smaller it is then.
+func shrink(size func() (uint64, error), remove func() error) (uint64, error) {
+	before, err := size()
+	if err != nil {
+		return 0, err
+	}
+	failed := remove()
+	after, err := size()
+	if err != nil {
+		after = before
+	}
+	return before - min(before, after), errors.Join(failed, err)
 }
 
 func (s *service) rests(use storageUse) []rest {
-	return append(s.unusedImages(use), slices.DeleteFunc([]rest{
+	return append(s.imageRests(use.images), slices.DeleteFunc([]rest{
 		s.oldRest(use.old),
-		{"What remains of builds", use.builds, func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveBuildCache(ctx) }},
-		{"Downloads of installed packages", use.downloads, func(ctx context.Context, run *change.Run) error { return s.Packages.Clean(ctx, run.Log) }},
-		{"Log of the node above " + system.KeptLog, system.OldLog(use.log), func(ctx context.Context, _ *change.Run) error { return s.System.ShortenLog(ctx) }},
+		{"What remains of builds", nodekeepv1.StorageUseKind_STORAGE_USE_KIND_BUILDS, use.builds, func(ctx context.Context, _ *change.Run) (uint64, error) { return s.Docker.RemoveBuildCache(ctx) }},
+		{"Downloads of installed packages", nodekeepv1.StorageUseKind_STORAGE_USE_KIND_DOWNLOADS, use.downloads, func(ctx context.Context, run *change.Run) (uint64, error) {
+			return shrink(func() (uint64, error) { return s.System.Downloads(), nil }, func() error { return s.Packages.Clean(ctx, run.Log) })
+		}},
+		{"Log of the node above " + system.KeptLog, nodekeepv1.StorageUseKind_STORAGE_USE_KIND_LOG, system.OldLog(use.log), func(ctx context.Context, _ *change.Run) (uint64, error) {
+			return shrink(func() (uint64, error) { return s.System.LogSize(ctx) }, func() error { return s.System.ShortenLog(ctx) })
+		}},
 	}, func(r rest) bool { return r.size == 0 })...)
 }
 
@@ -796,18 +817,22 @@ func (s *service) planCleanUp(ctx context.Context, user store.User, c *nodekeepv
 	rests := s.rests(use)
 	if c.GetCleanUp().GetOnlyImages() {
 		plan.Title = "Clean up the images"
-		rests = s.unusedImages(use)
+		rests = s.imageRests(use.images)
 	}
 	if len(rests) == 0 {
 		return nil, fault.New("There is nothing to clean up.")
 	}
 	plan.Locks, plan.Topics = append(plan.Locks, imagesLock), append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
-	var total uint64
+	var freed uint64
 	for _, rest := range rests {
-		total += rest.size
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: rest.title, Before: text.Size(rest.size), After: "Removed"})
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remove: " + rest.title, Do: rest.remove})
+		plan.Steps = append(plan.Steps, change.Step{Title: "Remove: " + rest.title, Do: func(ctx context.Context, run *change.Run) error {
+			size, err := rest.remove(ctx, run)
+			freed += size
+			run.Log("Freed " + text.Size(size) + ".")
+			run.SetSummary("Freed " + text.Size(freed) + ".")
+			return err
+		}})
 	}
-	plan.Summary = "About " + text.Size(total) + " are free again."
 	return plan, nil
 }

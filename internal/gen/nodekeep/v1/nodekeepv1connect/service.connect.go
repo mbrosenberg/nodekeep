@@ -109,6 +109,9 @@ const (
 	// NodekeepServiceListFilesProcedure is the fully-qualified name of the NodekeepService's ListFiles
 	// RPC.
 	NodekeepServiceListFilesProcedure = "/nodekeep.v1.NodekeepService/ListFiles"
+	// NodekeepServiceGetFolderSizesProcedure is the fully-qualified name of the NodekeepService's
+	// GetFolderSizes RPC.
+	NodekeepServiceGetFolderSizesProcedure = "/nodekeep.v1.NodekeepService/GetFolderSizes"
 	// NodekeepServicePrepareDownloadProcedure is the fully-qualified name of the NodekeepService's
 	// PrepareDownload RPC.
 	NodekeepServicePrepareDownloadProcedure = "/nodekeep.v1.NodekeepService/PrepareDownload"
@@ -332,6 +335,8 @@ type NodekeepServiceClient interface {
 	ListFilePlaces(context.Context, *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error)
 	// ListFiles returns what is in a folder.
 	ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error)
+	// GetFolderSizes returns how much is in some folders. It takes a while.
+	GetFolderSizes(context.Context, *connect.Request[v1.GetFolderSizesRequest]) (*connect.Response[v1.GetFolderSizesResponse], error)
 	// PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
 	// shows it.
 	PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error)
@@ -624,6 +629,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceListFilesProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("ListFiles")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getFolderSizes: connect.NewClient[v1.GetFolderSizesRequest, v1.GetFolderSizesResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetFolderSizesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetFolderSizes")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -1033,6 +1045,7 @@ type nodekeepServiceClient struct {
 	getVolumeSizes          *connect.Client[v1.GetVolumeSizesRequest, v1.GetVolumeSizesResponse]
 	listFilePlaces          *connect.Client[v1.ListFilePlacesRequest, v1.ListFilePlacesResponse]
 	listFiles               *connect.Client[v1.ListFilesRequest, v1.ListFilesResponse]
+	getFolderSizes          *connect.Client[v1.GetFolderSizesRequest, v1.GetFolderSizesResponse]
 	prepareDownload         *connect.Client[v1.PrepareDownloadRequest, v1.PrepareDownloadResponse]
 	findFiles               *connect.Client[v1.FindFilesRequest, v1.FindFilesResponse]
 	startUpload             *connect.Client[v1.StartUploadRequest, v1.StartUploadResponse]
@@ -1209,6 +1222,11 @@ func (c *nodekeepServiceClient) ListFilePlaces(ctx context.Context, req *connect
 // ListFiles calls nodekeep.v1.NodekeepService.ListFiles.
 func (c *nodekeepServiceClient) ListFiles(ctx context.Context, req *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error) {
 	return c.listFiles.CallUnary(ctx, req)
+}
+
+// GetFolderSizes calls nodekeep.v1.NodekeepService.GetFolderSizes.
+func (c *nodekeepServiceClient) GetFolderSizes(ctx context.Context, req *connect.Request[v1.GetFolderSizesRequest]) (*connect.Response[v1.GetFolderSizesResponse], error) {
+	return c.getFolderSizes.CallUnary(ctx, req)
 }
 
 // PrepareDownload calls nodekeep.v1.NodekeepService.PrepareDownload.
@@ -1541,6 +1559,8 @@ type NodekeepServiceHandler interface {
 	ListFilePlaces(context.Context, *connect.Request[v1.ListFilePlacesRequest]) (*connect.Response[v1.ListFilePlacesResponse], error)
 	// ListFiles returns what is in a folder.
 	ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error)
+	// GetFolderSizes returns how much is in some folders. It takes a while.
+	GetFolderSizes(context.Context, *connect.Request[v1.GetFolderSizesRequest]) (*connect.Response[v1.GetFolderSizesResponse], error)
 	// PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
 	// shows it.
 	PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error)
@@ -1829,6 +1849,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceListFilesProcedure,
 		svc.ListFiles,
 		connect.WithSchema(nodekeepServiceMethods.ByName("ListFiles")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceGetFolderSizesHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetFolderSizesProcedure,
+		svc.GetFolderSizes,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetFolderSizes")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2259,6 +2286,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListFilePlacesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListFilesProcedure:
 			nodekeepServiceListFilesHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetFolderSizesProcedure:
+			nodekeepServiceGetFolderSizesHandler.ServeHTTP(w, r)
 		case NodekeepServicePrepareDownloadProcedure:
 			nodekeepServicePrepareDownloadHandler.ServeHTTP(w, r)
 		case NodekeepServiceFindFilesProcedure:
@@ -2474,6 +2503,10 @@ func (UnimplementedNodekeepServiceHandler) ListFilePlaces(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) ListFiles(context.Context, *connect.Request[v1.ListFilesRequest]) (*connect.Response[v1.ListFilesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListFiles is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetFolderSizes(context.Context, *connect.Request[v1.GetFolderSizesRequest]) (*connect.Response[v1.GetFolderSizesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetFolderSizes is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) PrepareDownload(context.Context, *connect.Request[v1.PrepareDownloadRequest]) (*connect.Response[v1.PrepareDownloadResponse], error) {

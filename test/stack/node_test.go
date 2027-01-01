@@ -160,8 +160,15 @@ func TestStorage(t *testing.T) {
 	if disks := before.GetDisks(); len(disks) != 3 || disks[0].GetHealth() != nodekeepv1.DiskHealth_DISK_HEALTH_GOOD || disks[0].GetWornPercent() != 3 || len(disks[0].GetMounts()) != 1 {
 		t.Errorf("disks = %v", before.GetDisks())
 	}
-	if len(before.GetRemovable()) != 3 || len(before.GetUses()) != 3 {
+	if len(before.GetRemovable()) != 3 || len(before.GetUses()) != 4 {
 		t.Errorf("storage = %v", before)
+	}
+	var sum uint64
+	for _, item := range before.GetRemovable() {
+		sum += item.GetSizeBytes()
+	}
+	if before.GetRemovableOnSystemBytes() != sum {
+		t.Errorf("a clean-up frees %d of %d on the disk of the system", before.GetRemovableOnSystemBytes(), sum)
 	}
 	b.must(cleanUp())
 	if left := storage().GetRemovable(); len(left) > 0 {

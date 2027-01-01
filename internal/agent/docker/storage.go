@@ -3,7 +3,6 @@ package docker
 import (
 	"cmp"
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -121,6 +120,18 @@ func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
 	return detail, nil
 }
 
+// BuiltHere reports whether an image was built on this node, and is in no registry.
+func (c *Client) BuiltHere(ctx context.Context, image Image) (bool, error) {
+	if len(image.Digests) == 0 {
+		return true, nil
+	}
+	// Where containerd stores the images, each one has its own ID as a digest, also without a registry.
+	if slices.ContainsFunc(image.Digests, func(name string) bool { return !strings.HasSuffix(name, "@"+image.ID) }) {
+		return false, nil
+	}
+	return c.builtHere(ctx, image.ID)
+}
+
 // builtHere reports whether an image was built on this node, and is in no registry. An older engine
 // does not know that, so the answer is no.
 func (c *Client) builtHere(ctx context.Context, name string) (bool, error) {
@@ -193,37 +204,6 @@ func (c *Client) VolumeSizes(ctx context.Context) (map[string]uint64, error) {
 		sizes[item.Name] = uint64(max(0, item.UsageData.Size))
 	}
 	return sizes, nil
-}
-
-// BuildCache returns how much space builds have left behind that no build needs right now.
-func (c *Client) BuildCache(ctx context.Context) (uint64, error) {
-	var usage struct {
-		BuildCache []struct {
-			Size          int64
-			InUse, Shared bool
-		}
-	}
-	if err := c.usage(ctx, "build-cache", &usage); err != nil {
-		return 0, err
-	}
-	var size uint64
-	for _, item := range usage.BuildCache {
-		if !item.InUse && !item.Shared {
-			size += uint64(max(0, item.Size))
-		}
-	}
-	return size, nil
-}
-
-// RemoveBuildCache deletes it.
-func (c *Client) RemoveBuildCache(ctx context.Context) error {
-	resp, err := accepted(send(ctx, c.slow, http.MethodPost, "/build/prune", url.Values{"all": {"1"}}, nil))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, err = io.Copy(io.Discard, resp.Body)
-	return err
 }
 
 // LayersSize returns how much space all images need together.

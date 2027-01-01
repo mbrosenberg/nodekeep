@@ -133,6 +133,10 @@ service NodekeepService {
   rpc ListFiles(ListFilesRequest) returns (ListFilesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // GetFolderSizes returns how much is in some folders. It takes a while.
+  rpc GetFolderSizes(GetFolderSizesRequest) returns (GetFolderSizesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // PrepareDownload returns the address of a file, or of a ZIP archive with several. The history
   // shows it.
   rpc PrepareDownload(PrepareDownloadRequest) returns (PrepareDownloadResponse);

@@ -31,6 +31,8 @@ message FilePlace {
   uint64 size_bytes = 3;
   // Why nobody can open it right now. Empty if it works.
   string blocked = 4;
+  // How much of the disk is used. 0 for everything else, and if nobody can open it.
+  uint64 used_bytes = 5;
 }
 
 // FileApp is an app with the places of its files.
@@ -38,6 +40,17 @@ message FileApp {
   string name = 1;
   string title = 2;
   repeated FilePlace places = 3;
+}
+
+message GetFolderSizesRequest {
+  FilePath folder = 1;
+  // Folders in it.
+  repeated string names = 2;
+}
+
+message GetFolderSizesResponse {
+  // By the name of the folder, in bytes. Those that take too long to count are missing.
+  map<string, uint64> sizes = 1;
 }
 
 message ListFilesRequest {

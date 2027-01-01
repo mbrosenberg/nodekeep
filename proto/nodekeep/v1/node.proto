@@ -215,6 +215,8 @@ message GetStorageResponse {
   repeated StorageUse removable = 3;
   // Old copies of moved data that only go one by one, because each can be the only one.
   repeated OldData old_data = 4;
+  // How much a clean-up frees on the disk with the system. Old copies can be on others.
+  uint64 removable_on_system_bytes = 5;
 }
 
 // OldData is a copy of data of an app that the app does not use any more.
@@ -317,6 +319,21 @@ enum DiskHealth {
 message StorageUse {
   string title = 1;
   uint64 size_bytes = 2;
+  StorageUseKind kind = 3;
+}
+
+enum StorageUseKind {
+  STORAGE_USE_KIND_UNSPECIFIED = 0;
+  STORAGE_USE_KIND_IMAGES = 1;
+  // Nodekeep and its services.
+  STORAGE_USE_KIND_SERVICES = 2;
+  STORAGE_USE_KIND_LOG = 3;
+  // What was removed, and is kept for 7 days.
+  STORAGE_USE_KIND_KEPT = 4;
+  STORAGE_USE_KIND_BUILDS = 5;
+  STORAGE_USE_KIND_DOWNLOADS = 6;
+  // Old copies of moved data.
+  STORAGE_USE_KIND_OLD_DATA = 7;
 }
 
 message GetAppSizesRequest {}
@@ -493,8 +510,8 @@ message RestoreService {
   bool completes = 2;
 }
 
-// CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
-// old lines of the log.
+// CleanUp removes what nobody needs: old versions of images, what remains of builds and downloads,
+// and old lines of the log. Images in use, and those that an Undo needs, stay.
 message CleanUp {
   // Leaves everything but the images as it is.
   bool only_images = 1;
