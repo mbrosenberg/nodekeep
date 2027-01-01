@@ -67,7 +67,7 @@ export function Scale({ label, total, segments, bands = [], small }: ScaleProps)
         {shown.map(({ index, from, size, text, bg, takes }) => (
           <div key={index} className={`absolute inset-y-0 transition-[left,width,opacity] duration-[600ms,600ms,160ms] motion-reduce:transition-none ${index > 0 ? 'border-ground-0 border-l-2' : ''} ${takes ? dimmed : ''}`} style={{ left: percent(from), width: percent(size) }}>
             <div className={`size-full overflow-hidden ${bg}`}>
-              {text && pixels(size) > widthOfText(text) + 16 && <span className={`text-ground-0 type-small flex h-full items-center pl-2.5 font-semibold whitespace-nowrap`}>{text}</span>}
+              {text && pixels(size) > widthOfText(text) + 16 && <span className="text-ground-0 type-small flex h-full items-center pl-2.5 font-semibold whitespace-nowrap">{text}</span>}
             </div>
           </div>
         ))}
@@ -92,7 +92,7 @@ export function Scale({ label, total, segments, bands = [], small }: ScaleProps)
       )}
       {/* Without the space above the scale, the names stand below it. */}
       {!isPlaced && width > 0 && (
-        <ul className="type-small text-bone-2 mt-4 mb-5 flex flex-col gap-1.5">
+        <ul className="type-small text-bone-2 mt-4 flex flex-col gap-1.5">
           {named.map(({ title, segment }) => (
             <li key={title} className="flex items-center gap-2">
               <span className={`size-2 flex-none ${segment.bg}`} />

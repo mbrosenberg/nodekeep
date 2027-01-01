@@ -27,7 +27,7 @@ export function AcceptHardening() {
           ))}
         </ul>
       )}
-      <p className="type-sentence text-bone-2">Nothing is fixed. It only does not count any more.</p>
+      <p className="type-sentence text-bone-2">Nothing is fixed. {others.length > 0 ? 'They only stop' : 'It only stops'} counting.</p>
       <TextField title="Reason" required value={reason} onChange={(reason) => change({ reason })} placeholder={others.length > 0 ? 'Why they can stay open' : 'Why it can stay open'} />
       <Toggle title="Only for a while" checked={until !== undefined} onChange={(on) => change({ until: on ? dayAfter(180) : undefined })} />
       {until !== undefined && <DateField title="Until" value={until} min={dayAfter(1)} max={dayAfter(364)} onChange={(until) => change({ until })} />}
