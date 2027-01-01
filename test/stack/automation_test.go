@@ -223,7 +223,9 @@ func TestPlaybook(t *testing.T) {
 	b.must(saveJob("", settings))
 	name := "every-morning"
 	b.refused(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePlaybook{RemovePlaybook: &nodekeepv1.RemovePlaybook{Name: "greeting"}}})
-	s.overdue(t, 0, "scan", "hardening", "versions", "backup")
+	// Those of Nodekeep would take their turn, such as one that is due at a full hour.
+	onlyOurs := func() { s.overdue(t, 0, "scan", "hardening", "versions", "backup") }
+	onlyOurs()
 	settings.Schedule = &nodekeepv1.Schedule{When: &nodekeepv1.Schedule_EveryHours{EveryHours: 1}}
 	b.must(saveJob(name, settings))
 	s.overdue(t, time.Hour, name)
@@ -234,6 +236,7 @@ func TestPlaybook(t *testing.T) {
 		t.Errorf("the last run of the playbook is %v", last)
 	}
 	b.must(savePlaybook("greeting", strings.Replace(content, "hello,", "hi,", 1)))
+	onlyOurs()
 	s.overdue(t, time.Hour, name)
 	s.tick(b, name)
 	if problem := b.job(name).GetProblem(); !strings.Contains(problem, "Check it first") {
@@ -245,6 +248,7 @@ func TestPlaybook(t *testing.T) {
 	settings.Schedule = daily(time.Now().UTC().Add(-3 * time.Hour).Format("15:04"))
 	b.must(saveJob(name, settings))
 	before := b.job(name).GetLastRun().GetId()
+	onlyOurs()
 	s.overdue(t, 20*time.Hour, name)
 	s.tick(b, name)
 	if job := b.job(name); job.GetLastRun().GetId() != before || !strings.Contains(job.GetProblem(), "did not start") {
