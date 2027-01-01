@@ -251,7 +251,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 		Scanner:  scanner,
 		Signed:   &signature.Checker{Registry: hosted.Registry, Verifier: fake.Verifier},
 		VPN:      tailscale,
-		Messages: messenger, ListenEmail: s.relay.listen, RelayPause: 50 * time.Millisecond,
+		Messages: messenger, ListenEmail: s.relay.listener(life), RelayPause: 50 * time.Millisecond,
 		Updater:    &update.Updater{Runner: host, HTTP: internet, Releases: update.Releases, StateDir: services.Dir, Verifier: fake.Verifier},
 		Recordings: filepath.Join(dir, "terminal"), TerminalTime: s.terminalTime, TerminalCheck: s.terminalCheck, TerminalPatience: s.terminalPatience,
 		System: node, Runner: host, Socket: s.Socket, TempDir: dir,
