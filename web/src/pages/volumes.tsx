@@ -28,7 +28,7 @@ export function VolumesPage() {
             columns={[
               { title: 'Volume', width: 360, cell: ({ name }) => <LongName>{shortName(name)}</LongName> },
               { title: 'App', width: 180, order: (a, b) => a.app.localeCompare(b.app), cell: ({ app }) => app },
-              { title: 'Used by', width: 260, rank: 3, stack: 'fact', cell: (volume) => <span className="text-bone-3">{unused(volume) ? 'nothing' : listOf(volume.containers)}</span> },
+              { title: 'Used by', width: 260, rank: 3, stack: 'fact', cell: (volume) => <span className="text-bone-3">{unused(volume) ? 'Not in use' : listOf(volume.containers)}</span> },
               {
                 title: 'Size',
                 width: 120,

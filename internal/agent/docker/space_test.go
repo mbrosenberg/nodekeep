@@ -83,23 +83,23 @@ func (b *builder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func TestRemoveImages(t *testing.T) {
 	always := func(context.Context, string) (bool, error) { return true, nil }
 	for name, test := range map[string]struct {
-		engine  builder
-		remains func(context.Context, string) (bool, error)
-		freed   uint64
-		left    int
-		fails   bool
+		engine builder
+		goes   func(context.Context, string) (bool, error)
+		freed  uint64
+		left   int
+		fails  bool
 	}{
-		"with what its build has left": {engine: builder{image: true}, remains: always, freed: 30},
-		"gone already":                 {engine: builder{}, remains: always},
-		"needed again":                 {engine: builder{image: true}, remains: func(context.Context, string) (bool, error) { return false, nil }, left: 2},
-		"nobody knows whether it is":   {engine: builder{image: true}, remains: func(context.Context, string) (bool, error) { return false, errors.New("no answer") }, left: 2, fails: true},
-		"refused by the engine":        {engine: builder{image: true, fails: true}, remains: always, left: 2, fails: true},
+		"with what its build has left": {engine: builder{image: true}, goes: always, freed: 30},
+		"gone already":                 {engine: builder{}, goes: always},
+		"needed again":                 {engine: builder{image: true}, goes: func(context.Context, string) (bool, error) { return false, nil }, left: 2},
+		"nobody knows whether it is":   {engine: builder{image: true}, goes: func(context.Context, string) (bool, error) { return false, errors.New("no answer") }, left: 2, fails: true},
+		"refused by the engine":        {engine: builder{image: true, fails: true}, goes: always, left: 2, fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if test.engine.image {
 				test.engine.records = []string{"first", "second"}
 			}
-			freed, err := NewClient(serveEngine(t, &test.engine), hostMB).RemoveImages(t.Context(), []string{"sha256:" + webID}, test.remains)
+			freed, err := NewClient(serveEngine(t, &test.engine), hostMB).RemoveImages(t.Context(), []string{"sha256:" + webID}, test.goes)
 			if freed != test.freed || (err != nil) != test.fails || len(test.engine.records) != test.left {
 				t.Errorf("freed %d, %v, and %v is left", freed, err, test.engine.records)
 			}

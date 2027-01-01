@@ -149,13 +149,13 @@ func (c *Client) prune(ctx context.Context, id string) (bool, error) {
 	return len(answer.CachesDeleted) > 0, err
 }
 
-// RemoveImages removes images with all their names, and returns how much space that has freed. Those
-// that remain reports false for, or that are gone already, are left out. It asks right before each one.
-func (c *Client) RemoveImages(ctx context.Context, ids []string, remains func(ctx context.Context, id string) (bool, error)) (uint64, error) {
+// RemoveImages removes images with all their names, and returns how much space that has freed. It asks
+// goes right before each one, and leaves out those that stay, or that are gone already.
+func (c *Client) RemoveImages(ctx context.Context, ids []string, goes func(ctx context.Context, id string) (bool, error)) (uint64, error) {
 	return c.freed(ctx, func(before []buildRecord) error {
 		var problems []error
 		for _, id := range ids {
-			ok, err := remains(ctx, id)
+			ok, err := goes(ctx, id)
 			if err == nil && ok {
 				err = c.RemoveImage(ctx, id)
 			}

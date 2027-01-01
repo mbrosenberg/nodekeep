@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -155,6 +157,43 @@ func TestCleanUpLeavesWhatIsUsedAgain(t *testing.T) {
 	run := b.finish(plan)
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || b.roles(toolsImage)[0] != roleInUse {
 		t.Errorf("run = %v", run)
+	}
+}
+
+// An app that changes can have just got the image that it is about to start with.
+func TestCleanUpWhileAnAppChanges(t *testing.T) {
+	s, b := admin(t)
+	b.setVersion("2.4.0", "2.4.1")
+	b.setVersion("2.4.1", "2.4.2")
+	oldest := photosName + ":2.4.0"
+	app := b.app("photos")
+	plan := b.plan(editApp(app, strings.Replace(app.GetCompose(), "photos:2.4.2", "photos:2.4.0", 1)))
+	s.Slow(2 * time.Second)
+	id := b.begin(plan)
+	b.must(cleanUp())
+	s.Slow(0)
+	if b.roles(oldest)[0] == roleGone {
+		t.Error("the image of the app that changes is gone")
+	}
+	if run, _ := b.follow(id); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || b.roles(oldest)[0] != roleInUse {
+		t.Errorf("run = %v", run)
+	}
+}
+
+// After a power failure in the middle, the next clean-up removes the rest.
+func TestCleanUpIsInterrupted(t *testing.T) {
+	_, b := admin(t)
+	b.setVersion("2.4.0", "2.4.1")
+	b.setVersion("2.4.1", "2.4.2")
+	names := []string{photosName + ":2.4.2", photosName + ":2.4.1", photosName + ":2.4.0", toolsImage}
+	id := b.killDuring(cleanUp(), before("journalctl", "--vacuum"))
+	b.restart(nil)
+	if run := b.repaired(id); run.Status != store.RunFailed {
+		t.Errorf("run = %+v", run)
+	}
+	b.must(cleanUp())
+	if got, want := b.roles(names...), []nodekeepv1.ImageRole{roleInUse, roleOneBack, roleGone, roleGone}; !slices.Equal(got, want) {
+		t.Errorf("roles = %v, want %v", got, want)
 	}
 }
 
