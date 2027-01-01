@@ -41,7 +41,7 @@ test('adds a person with a link for the first passkey', async ({ page }) => {
 })
 
 test('adds a group, and lets it open an address', async ({ page }) => {
-  await signIn(page, '/people')
+  await signIn(page, '/people/groups')
   await page.getByRole('textbox', { name: 'Name of a new group' }).fill('Friends')
   await page.getByRole('button', { name: 'Add group' }).click()
   await ended(page, 'Add the group Friends')
@@ -53,7 +53,7 @@ test('adds a group, and lets it open an address', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo' }).click()
   await ended(page, 'Undo: Change photos.home.example.dev')
 
-  await page.goto('/people')
+  await page.goto('/people/groups')
   await page.getByRole('button', { name: 'Remove Friends' }).click()
   await ended(page, 'Remove the group Friends')
 })

@@ -29,12 +29,13 @@ test('removes a volume that nobody uses', async ({ page }) => {
 })
 
 test('takes a container over', async ({ page }) => {
-  await signIn(page, '/docker/unmanaged')
-  await page.getByRole('link', { name: 'Take over' }).click()
+  await signIn(page, '/apps')
+  await page.getByRole('region', { name: 'Not managed' }).getByRole('link', { name: 'Take over' }).click()
   await expect(page.getByRole('heading', { name: 'Set up Wiki' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'compose.yaml' })).toHaveValue(/WIKI_PASSWORD: \$\{WIKI_PASSWORD\}/)
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Take over Wiki')
-  await page.goto('/docker/unmanaged')
-  await expect(page.getByText('Nodekeep manages all containers.')).toBeVisible()
+  await page.goto('/apps')
+  await expect(page.getByRole('row', { name: /^Wiki/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Not managed' })).toHaveCount(0)
 })

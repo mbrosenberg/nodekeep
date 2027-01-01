@@ -17,7 +17,8 @@ async function addFile(page: Page, ...files: { name: string; mimeType: string; b
 
 test('leads through the files of the disks and the apps', async ({ page }) => {
   await signIn(page)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Files' }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Storage' }).click()
+  await page.getByRole('navigation', { name: 'Storage' }).getByRole('link', { name: 'Files' }).click()
   const places = page.getByRole('navigation', { name: 'Places' })
   await expect(places.getByRole('link', { name: 'System 237 GB' })).toHaveAttribute('aria-current', 'true')
   await page.getByRole('link', { name: 'library' }).click()
@@ -280,7 +281,7 @@ test('says why the files of a disk are not there', async ({ page }) => {
   await expect(page.getByRole('main')).toContainText('It is not connected.')
   await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Show the disks' }).click()
-  await expect(page).toHaveURL(/\/nodes\/storage$/)
+  await expect(page).toHaveURL('/storage')
 })
 
 test('shows the places first on a phone', async ({ page }) => {

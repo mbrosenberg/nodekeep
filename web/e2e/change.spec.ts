@@ -79,7 +79,8 @@ test('comes back from a run to where the user was', async ({ page }) => {
 test('comes back to where the user has gone while a run was starting', async ({ page }) => {
   await signIn(page, '/apps')
   const menu = page.getByRole('navigation').first()
-  await menu.getByRole('link', { name: 'Platform' }).click()
+  await menu.getByRole('link', { name: 'Nodes' }).click()
+  await page.getByRole('navigation', { name: 'Nodes' }).getByRole('link', { name: 'Platform' }).click()
   let start = () => {}
   const wait = new Promise<void>((resolve) => (start = resolve))
   await page.route('**/PlanChange', async (route) => {

@@ -21,7 +21,6 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await expect(ports.getByRole('row', { name: /^445/ })).toContainText('smbd')
   await expect(ports.getByRole('row', { name: /^445/ })).not.toContainText('closed')
 
-  await page.getByRole('link', { name: 'Blocked' }).click()
   await page.getByRole('link', { name: 'Block 203.0.113.7' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('button', { name: 'Cancel' }).click()

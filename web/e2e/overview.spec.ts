@@ -8,6 +8,7 @@ test('shows the state of the node, and leads to what is behind it', async ({ pag
   await expect(main.getByRole('link', { name: /^Containers/ })).toContainText(/\d+ of \d+/)
   await expect(main.getByRole('link', { name: /^Patches/ })).toContainText('containers')
 
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Network' }).click()
   // The addresses of apps are behind the proxy.
   const exposure = page.getByRole('region', { name: 'Exposure' })
   await expect(exposure.getByRole('link', { name: /Traefik Port 80, 443/ })).toBeVisible()
@@ -34,20 +35,15 @@ test('shows how busy the node was over a longer time', async ({ page }) => {
 })
 
 test('warns of a disk that is nearly full, and leads to what uses it', async ({ page }) => {
-  let used = 95
-  await page.route('**/GetLoad', async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), cpuPercent: 12, memoryUsedBytes: '40', memoryTotalBytes: '100', diskUsedBytes: String(used), diskTotalBytes: '100' } })
-  })
+  let full = true
   const problem = { kind: 'HEALTH_PROBLEM_KIND_DISK_FULL', title: 'The system disk is nearly full', text: '5 GB of 100 GB are free. Remove what nobody needs.', subjects: ['/'] }
-  await page.route('**/GetHealth', (route) => route.fulfill({ json: { problems: used > 90 ? [problem] : [] } }))
+  await page.route('**/GetHealth', (route) => route.fulfill({ json: { problems: full ? [problem] : [] } }))
   let removable: object[] = []
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), removable } })
   })
   await signIn(page)
-  const bar = page.getByRole('banner')
   const main = page.getByRole('main')
   const note = main.getByText('The system disk is nearly full')
   await expect(note).toBeVisible()
@@ -58,13 +54,11 @@ test('warns of a disk that is nearly full, and leads to what uses it', async ({ 
   removable = [{ title: 'Images that nobody uses', sizeBytes: '5' }]
   await page.reload()
   await expect(main.getByRole('button', { name: 'Clean up the node' })).toBeVisible()
-  await expect(bar.getByText('nearly full')).toHaveCount(1)
-  await bar.getByRole('link', { name: 'DISK 95 % nearly full' }).click()
+  await main.getByRole('link', { name: 'Show: The system disk is nearly full' }).click()
   await expect(page).toHaveURL('/storage')
 
-  used = 60
+  full = false
   await page.goto('/')
-  await expect(bar.getByRole('link', { name: 'DISK 60 %', exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Load' })).toBeVisible()
   await expect(note).toHaveCount(0)
   await expect(main.getByRole('link', { name: /^Hardware/ })).toContainText('Good')
@@ -111,6 +105,6 @@ test('hides the first steps', async ({ page }) => {
   await steps.getByRole('button', { name: 'Hide the first steps' }).click()
   await expect(steps).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('region', { name: 'Exposure' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Load' })).toBeVisible()
   await expect(steps).toHaveCount(0)
 })
