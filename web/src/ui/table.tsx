@@ -159,6 +159,10 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const lengthOf = (some: readonly Group<T>[]) => some.reduce((sum, part) => sum + (isFolded(part) ? 0 : part.rows.length), 0)
   const total = lengthOf(parts)
   const fold = (part: Group<T>) => (onFold ? onFold(part.key) : setFolded((folded) => ({ ...folded, [part.key]: !isFolded(part) })))
+  const startOf = (at: number) => lengthOf(parts.slice(0, at))
+  // The title of a group is there even if its rows come only with the next ones.
+  const isLater = (at: number) => startOf(at) >= length
+  const isFoldedAt = (at: number) => (parts[at] !== undefined && isFolded(parts[at])) || isLater(at)
   /** Shows at least so many rows, in whole pages. */
   const reach = (rows: number) => setLength((length) => Math.max(length, Math.ceil(rows / pageLength) * pageLength))
 
@@ -169,7 +173,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   if (sight !== seen) {
     setSeen(sight)
     if (home) {
-      reach(lengthOf(parts.slice(0, parts.indexOf(home))) + sorted(home.rows).findIndex((row) => rowKey(row) === open) + 1)
+      reach(startOf(parts.indexOf(home)) + sorted(home.rows).findIndex((row) => rowKey(row) === open) + 1)
       if (!onFold && isFolded(home)) fold(home)
     }
   }
@@ -204,7 +208,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const chooseAll = chooser('Choose all', parts.flatMap((part) => part.rows))
   let left = length
   // Groups without open rows are lines next to each other.
-  const hasSpace = (before: Group<T> | undefined) => before !== undefined && before.rows.length > 0 && !isFolded(before)
+  const hasSpace = (at: number) => (parts[at]?.rows.length ?? 0) > 0 && !isFoldedAt(at)
 
   const showMore = () => {
     reach(length + pageLength)
@@ -308,11 +312,10 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
           ) : (
             parts.map((part, index) => {
               if (part.title === '') return <tbody key={part.key} className="@max-[640px]:block">{rowsOf(part)}</tbody>
-              // Its title is there even if its rows come only with the next ones.
-              const isLater = left <= 0 && !isFolded(part) && part.rows.length > 0
-              const hides = isFolded(part) || isLater
+              const hides = isFoldedAt(index)
               const toggleGroup = () => {
-                if (isLater) return reach(lengthOf(parts.slice(0, index)) + 1)
+                if (isLater(index)) reach(startOf(index) + 1)
+                if (isLater(index) && !isFolded(part)) return
                 // Whoever folds a group does not look at the row in it any more.
                 if (!hides && part === home) show({ open: undefined })
                 fold(part)
@@ -326,7 +329,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
               return (
                 <tbody key={part.key} className={`@max-[640px]:block ${hides || index === parts.length - 1 ? '' : ending}`}>
                   <tr className="@max-[640px]:block">
-                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 && hasSpace(parts[index - 1]) ? 'pt-6' : ''}`}>
+                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 && hasSpace(index - 1) ? 'pt-6' : ''}`}>
                       <div className="border-rule-2 flex min-h-9 items-center border-b">
                         {choice && <span className="flex w-7 flex-none">{chooser(`Choose all of ${part.title}`, part.rows)}</span>}
                         {part.rows.length === 0 ? (
