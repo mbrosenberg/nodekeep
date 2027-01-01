@@ -1,0 +1,220 @@
+syntax = "proto3";
+
+package nodekeep.v1;
+
+import "google/protobuf/timestamp.proto";
+import "nodekeep/v1/network.proto";
+import "nodekeep/v1/node.proto";
+import "nodekeep/v1/security.proto";
+import "nodekeep/v1/settings.proto";
+import "nodekeep/v1/vpn.proto";
+
+option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
+
+message GetOverviewRequest {}
+
+// GetOverviewResponse says how each area of the product is, in a few numbers and names. An area is
+// absent if nobody can find out now how it is.
+message GetOverviewResponse {
+  // When the agent has looked the last time.
+  google.protobuf.Timestamp check_time = 1;
+  AppsOverview apps = 2;
+  NetworkOverview network = 3;
+  PeopleOverview people = 4;
+  SecretsOverview secrets = 5;
+  SecurityOverview security = 6;
+  BackupsOverview backups = 7;
+  AutomationOverview automation = 8;
+  StorageOverview storage = 9;
+  NodeOverview node = 10;
+}
+
+message AppsOverview {
+  // By name.
+  repeated WorkloadOverview apps = 1;
+  // Containers that nobody manages, and that do not work.
+  repeated string broken_containers = 2;
+}
+
+// WorkloadOverview is how an app or a service of the platform is.
+message WorkloadOverview {
+  string name = 1;
+  string title = 2;
+  // Whether something of it runs.
+  bool runs = 3;
+  // Why it does not work. Empty if it does, or if somebody has stopped it.
+  string problem = 4;
+  // Whether a start helps, because something of it has ended. Otherwise, only a restart can.
+  bool needs_start = 5;
+  // Whether the problem is a disk that does not work.
+  bool waits_for_disk = 6;
+  // Whether Nodekeep has not repaired it yet after an interrupted run.
+  bool interrupted = 7;
+  // Whether somebody has stopped it, and who that was. Empty if nobody knows.
+  bool stopped = 8;
+  string stopped_by = 9;
+  // Whether that was the user who asks.
+  bool stopped_by_user = 10;
+  // Whether there is a newer Compose file in the repository of the app.
+  bool source_changed = 11;
+}
+
+message NetworkOverview {
+  // All addresses, also those of Nodekeep itself.
+  int32 addresses = 1;
+  int32 internet_addresses = 2;
+  bool firewall = 3;
+  // Ports that other devices reach at home or from the internet.
+  int32 open_ports = 4;
+  // Addresses whose certificate should have been renewed already.
+  repeated string overdue_certificates = 5;
+  // Addresses of devices that show another certificate than the accepted one.
+  repeated string other_certificates = 6;
+  // Addresses of devices that do not answer.
+  repeated string silent_devices = 7;
+  // Unspecified if Nodekeep has not set up the VPN.
+  VpnState vpn = 8;
+  // When the sign-in of the VPN ends, if that is soon.
+  google.protobuf.Timestamp vpn_end_time = 9;
+  // Whether the VPN leads to an address that the node had before.
+  bool vpn_misled = 10;
+}
+
+message PeopleOverview {
+  int32 people = 1;
+  int32 groups = 2;
+  // Names of those who cannot sign in yet.
+  repeated PersonOverview without_passkey = 3;
+  // Devices that nobody has accepted yet, the newest first.
+  repeated NewDevice new_devices = 4;
+  // Those who have only one passkey, and so nothing else if they lose it.
+  repeated PersonOverview with_one_passkey = 5;
+}
+
+message PersonOverview {
+  string id = 1;
+  string name = 2;
+  // Whether that is the user who asks.
+  bool own = 3;
+}
+
+// NewDevice is one from which somebody has signed in for the first time.
+message NewDevice {
+  PersonOverview person = 1;
+  string id = 2;
+  // Such as "Firefox on Windows". Empty if the browser has not said it.
+  string browser = 3;
+}
+
+message SecretsOverview {
+  int32 secrets = 1;
+  // Those that no container uses.
+  int32 unused = 2;
+  // How many reads OpenBao has refused within 7 days. Absent if its log cannot be read.
+  optional int32 refused_reads = 3;
+  // Apps that still run with an older value.
+  repeated WorkloadOverview outdated_apps = 4;
+}
+
+message SecurityOverview {
+  // When somebody has looked for vulnerabilities. Absent if nobody has.
+  google.protobuf.Timestamp scan_time = 1;
+  SecurityTotals totals = 2;
+  // The worst vulnerability of which attacks are known, and where it is. Empty if there is none.
+  string attacked_id = 3;
+  string attacked_title = 4;
+  // The patches that need no second thought, by ID, and how many others there are.
+  repeated string harmless_patches = 5;
+  int32 other_patches = 6;
+  // What could not be scanned.
+  repeated ScanTarget failed_targets = 7;
+  // Whether somebody has checked the hardening, and how many rules are open.
+  bool hardening_checked = 8;
+  int32 open_rules = 9;
+  // Newer versions of what apps and services of the platform run.
+  repeated WorkloadUpdate updates = 10;
+}
+
+// WorkloadUpdate is a newer version of an image of an app or a service.
+message WorkloadUpdate {
+  string workload = 1;
+  Patch patch = 2;
+}
+
+message BackupsOverview {
+  // At how many places the backups are. Zero if nobody has chosen one.
+  int32 places = 1;
+  // How many apps have a backup, and when the last one was made.
+  int32 apps = 2;
+  google.protobuf.Timestamp last_time = 3;
+  // Whether a restore was tested. It is for each item that was.
+  bool tested = 4;
+  // Why the backups cannot be read. Empty if they can.
+  string problem = 5;
+  // Titles of what had no backup the last time, because it has failed.
+  repeated string failed = 6;
+  // Why the second place has not got the new ones. Empty if it has.
+  string second_problem = 7;
+  // Titles of what a test could not restore.
+  repeated string broken = 8;
+  // Titles of what has no backup at all, and of what has had no new one for long.
+  repeated string missing = 9;
+  repeated string overdue = 10;
+  // Whether all places are on the disk that the apps are on.
+  bool on_one_disk = 11;
+}
+
+message AutomationOverview {
+  int32 jobs = 1;
+  // Jobs whose last run has failed, the newest first.
+  repeated FailedJob failed = 2;
+  // Jobs that do not run although they should.
+  repeated StuckJob stuck = 3;
+}
+
+message FailedJob {
+  string name = 1;
+  string title = 2;
+  string run_id = 3;
+  google.protobuf.Timestamp end_time = 4;
+  // Whether PlanChange can plan the change of the run again.
+  bool can_retry = 5;
+  // Whether nothing is left of what it has done.
+  bool went_back = 6;
+}
+
+message StuckJob {
+  string name = 1;
+  string title = 2;
+  string problem = 3;
+}
+
+message StorageOverview {
+  int32 file_systems = 1;
+  // The fullest one. That of the system has the path "/".
+  string path = 2;
+  uint64 used_bytes = 3;
+  uint64 total_bytes = 4;
+  // What is wrong with the disks, the worst first.
+  repeated HealthProblem problems = 5;
+  // How much space CleanUp frees. Absent while the disk of the system has enough space.
+  optional uint64 removable_bytes = 6;
+}
+
+message NodeOverview {
+  string host_name = 1;
+  google.protobuf.Timestamp boot_time = 2;
+  // What is wrong with the node, except for its disks, the worst first.
+  repeated HealthProblem problems = 3;
+  // Services of the platform that do not work.
+  repeated WorkloadOverview broken_services = 4;
+  // What waits for a restart: packages with a newer version, and rules of the hardening.
+  repeated string restart_for = 5;
+  repeated string restart_for_rules = 6;
+  // A newer version of Nodekeep. Empty if there is none.
+  string new_version = 7;
+  // What the settings have to be because the node has another address now, and the one from before.
+  // Absent if it still has the same one.
+  Settings moved_settings = 8;
+  string old_address = 9;
+}
