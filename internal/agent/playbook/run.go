@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,9 @@ type Job struct {
 	// Socket is that of the agent, and Run the ID of the run, which the modules of Nodekeep
 	// belong to.
 	Socket, Run string
+	// Begin hears of each task that begins, by its index in the playbook, in the order of them. It may
+	// be nil.
+	Begin func(task int)
 }
 
 // Log takes what happens.
@@ -54,6 +58,7 @@ type Log interface {
 // event is a line that the callback of the collection writes.
 type event struct {
 	Event  string   `json:"event"`
+	Line   int      `json:"line"`
 	Title  string   `json:"title"`
 	Text   string   `json:"text"`
 	Lines  []string `json:"lines"`
@@ -111,7 +116,7 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 		verb = "would change"
 	}
 	// problem is why Ansible does not begin, for example with a module that it does not know.
-	seen, failure, problem := map[string]bool{}, "", ""
+	seen, failure, problem, at := map[string]bool{}, "", "", -1
 	err = runner.Stream(ctx, command.Command{
 		Args: append(args, "--", book), Dir: job.Dir, Timeout: Timeout, MaxLine: 256 << 10,
 		Env: []string{
@@ -135,6 +140,10 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 		switch e.Event {
 		case "task":
 			log.Log(e.Title)
+			if next := understood.taskAt(e.Line); next > at && job.Begin != nil {
+				at = next
+				job.Begin(at)
+			}
 		case "result":
 			lines := e.Lines
 			if e.Status == "changed" {
@@ -162,4 +171,10 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 		err = errors.New(reason)
 	}
 	return changed, err
+}
+
+// taskAt returns the index of the task in a line, or -1. Ansible writes the variables in a name out,
+// so only the line tells which one it is.
+func (p Playbook) taskAt(line int) int {
+	return slices.IndexFunc(p.Tasks, func(task Task) bool { return line > 0 && task.Line == line })
 }

@@ -10,7 +10,9 @@ import type { AppSource } from "./app_pb";
 import { file_nodekeep_v1_app } from "./app_pb";
 import type { Run } from "./change_pb";
 import { file_nodekeep_v1_change } from "./change_pb";
-import type { JobSettings } from "./job_pb";
+import type { HistoryOutcome } from "./history_pb";
+import { file_nodekeep_v1_history } from "./history_pb";
+import type { JobSettings, Schedule } from "./job_pb";
 import { file_nodekeep_v1_job } from "./job_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -18,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/automation.proto.
  */
 export const file_nodekeep_v1_automation: GenFile = /*@__PURE__*/
-  fileDesc("Chxub2Rla2VlcC92MS9hdXRvbWF0aW9uLnByb3RvEgtub2Rla2VlcC52MSIRCg9MaXN0Sm9ic1JlcXVlc3QiRQoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAubm9kZWtlZXAudjEuSm9iEhEKCXRpbWVfem9uZRgCIAEoCSKGAgoDSm9iEgwKBG5hbWUYASABKAkSKgoIc2V0dGluZ3MYAiABKAsyGC5ub2Rla2VlcC52MS5Kb2JTZXR0aW5ncxIQCghidWlsdF9pbhgDIAEoCBIMCgRkb2VzGAQgASgJEioKBnN0YXJ0cxgFIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbmV4dF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiCghsYXN0X3J1bhgHIAEoCzIQLm5vZGVrZWVwLnYxLlJ1bhIPCgdwcm9ibGVtGAggASgJEhUKDXNjaGVkdWxlX3RleHQYCSABKAkiFgoUTGlzdFBsYXlib29rc1JlcXVlc3QiQQoVTGlzdFBsYXlib29rc1Jlc3BvbnNlEigKCXBsYXlib29rcxgBIAMoCzIVLm5vZGVrZWVwLnYxLlBsYXlib29rIu8CCghQbGF5Ym9vaxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSJgoGc291cmNlGAQgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYBSABKAkSDAoEam9icxgGIAMoCRIpCgVjaGVjaxgHIAEoCzIaLm5vZGVrZWVwLnYxLlBsYXlib29rQ2hlY2sSIgoIbGFzdF9ydW4YCCABKAsyEC5ub2Rla2VlcC52MS5SdW4SEgoKdGFza19jb3VudBgJIAEoBRIwCgl2YXJpYWJsZXMYCiADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1ZhcmlhYmxlEg8KB3NlY3JldHMYCyADKAkSGAoQY29tcHV0ZXNfc2VjcmV0cxgMIAEoCBIrCgZvcmlnaW4YDSABKAsyGy5ub2Rla2VlcC52MS5QbGF5Ym9va09yaWdpbiLOAQoOUGxheWJvb2tPcmlnaW4SCwoDdXJsGAEgASgJEg4KBmNvbW1pdBgCIAEoCRIvCgtjb21taXRfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbG9va190aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpuZXdlcl90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwcm9ibGVtGAYgASgJImEKDVBsYXlib29rQ2hlY2sSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMY2hhbmdlX2NvdW50GAIgASgFEhAKCGluX3BsYWNlGAMgASgIIjMKEkdldFBsYXlib29rUmVxdWVzdBIMCgRuYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUi1AEKE0dldFBsYXlib29rUmVzcG9uc2USJwoIcGxheWJvb2sYASABKAsyFS5ub2Rla2VlcC52MS5QbGF5Ym9vaxIPCgdjb250ZW50GAIgASgJEi4KCHZlcnNpb25zGAMgAygLMhwubm9kZWtlZXAudjEuUGxheWJvb2tWZXJzaW9uEigKBXRhc2tzGAQgAygLMhkubm9kZWtlZXAudjEuUGxheWJvb2tUYXNrEikKBW5ld2VyGAUgASgLMhoubm9kZWtlZXAudjEuTmV3ZXJQbGF5Ym9vayLIAQoNTmV3ZXJQbGF5Ym9vaxIOCgZjb21taXQYASABKAkSLwoLY29tbWl0X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEigKBWxpbmVzGAMgAygLMhkubm9kZWtlZXAudjEuQ29tcGFyZWRMaW5lEhQKDGNoYW5nZV9jb3VudBgEIAEoBRITCgtuZXdfc2VjcmV0cxgFIAMoCRIPCgdwcm9ibGVtGAYgASgJEhAKCHdhcm5pbmdzGAcgAygJIjsKDENvbXBhcmVkTGluZRIOCgZiZWZvcmUYASABKAUSDQoFYWZ0ZXIYAiABKAUSDAoEdGV4dBgDIAEoCSJhCg9QbGF5Ym9va1ZlcnNpb24SDgoGbnVtYmVyGAEgASgFEi8KC2NyZWF0ZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVhY3RvchgDIAEoCSJcChNSZWFkUGxheWJvb2tSZXF1ZXN0Eg8KB2NvbnRlbnQYASABKAkSJgoGc291cmNlGAIgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEgwKBHBhdGgYAyABKAkixwIKFFJlYWRQbGF5Ym9va1Jlc3BvbnNlEg8KB2NvbnRlbnQYASABKAkSJgoGc291cmNlGAIgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEigKBXRhc2tzGAMgAygLMhkubm9kZWtlZXAudjEuUGxheWJvb2tUYXNrEjAKCXZhcmlhYmxlcxgEIAMoCzIdLm5vZGVrZWVwLnYxLlBsYXlib29rVmFyaWFibGUSDwoHcHJvYmxlbRgFIAEoCRIQCgh3YXJuaW5ncxgGIAMoCRIOCgZjb21taXQYByABKAkSLwoLY29tbWl0X3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgsKA3VybBgJIAEoCRIPCgdzZWNyZXRzGAogAygJEhgKEGNvbXB1dGVzX3NlY3JldHMYCyABKAgibAoMUGxheWJvb2tUYXNrEg0KBXRpdGxlGAEgASgJEg4KBm1vZHVsZRgCIAEoCRInCgZlZmZlY3QYAyABKA4yFy5ub2Rla2VlcC52MS5UYXNrRWZmZWN0EhQKDHdhaXRfc2Vjb25kcxgEIAEoBSIvChBQbGF5Ym9va1ZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkiMwodTGlzdFJlcG9zaXRvcnlCcmFuY2hlc1JlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCSJUCh5MaXN0UmVwb3NpdG9yeUJyYW5jaGVzUmVzcG9uc2USEgoKcmVwb3NpdG9yeRgBIAEoCRIQCghicmFuY2hlcxgCIAMoCRIMCgRtb3JlGAMgASgIIkgKHkxpc3RSZXBvc2l0b3J5UGxheWJvb2tzUmVxdWVzdBImCgZzb3VyY2UYASABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2UikQEKH0xpc3RSZXBvc2l0b3J5UGxheWJvb2tzUmVzcG9uc2USJgoGc291cmNlGAEgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlEjIKCXBsYXlib29rcxgCIAMoCzIfLm5vZGVrZWVwLnYxLlJlcG9zaXRvcnlQbGF5Ym9vaxISCgppbmNvbXBsZXRlGAMgASgJIlYKElJlcG9zaXRvcnlQbGF5Ym9vaxIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJEhIKCnRhc2tfY291bnQYAyABKAUSDwoHcHJvYmxlbRgEIAEoCSpbCgpUYXNrRWZmZWN0EhsKF1RBU0tfRUZGRUNUX1VOU1BFQ0lGSUVEEAASGQoVVEFTS19FRkZFQ1RfR09FU19CQUNLEAESFQoRVEFTS19FRkZFQ1RfU1RBWVMQAkJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_change, file_nodekeep_v1_job]);
+  fileDesc("Chxub2Rla2VlcC92MS9hdXRvbWF0aW9uLnByb3RvEgtub2Rla2VlcC52MSIRCg9MaXN0Sm9ic1JlcXVlc3QiRQoQTGlzdEpvYnNSZXNwb25zZRIeCgRqb2JzGAEgAygLMhAubm9kZWtlZXAudjEuSm9iEhEKCXRpbWVfem9uZRgCIAEoCSKtAgoDSm9iEgwKBG5hbWUYASABKAkSKgoIc2V0dGluZ3MYAiABKAsyGC5ub2Rla2VlcC52MS5Kb2JTZXR0aW5ncxIQCghidWlsdF9pbhgDIAEoCBIMCgRkb2VzGAQgASgJEioKBnN0YXJ0cxgFIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoJbmV4dF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiCghsYXN0X3J1bhgHIAEoCzIQLm5vZGVrZWVwLnYxLlJ1bhIPCgdwcm9ibGVtGAggASgJEhUKDXNjaGVkdWxlX3RleHQYCSABKAkSJQoGcmVjZW50GAogAygLMhUubm9kZWtlZXAudjEuSm9iU3RhcnQicgoISm9iU3RhcnQSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoHb3V0Y29tZRgCIAEoDjIbLm5vZGVrZWVwLnYxLkhpc3RvcnlPdXRjb21lEg4KBnJ1bl9pZBgDIAEoCSJBChZQcmV2aWV3U2NoZWR1bGVSZXF1ZXN0EicKCHNjaGVkdWxlGAEgASgLMhUubm9kZWtlZXAudjEuU2NoZWR1bGUiggEKF1ByZXZpZXdTY2hlZHVsZVJlc3BvbnNlEgwKBHRleHQYASABKAkSKgoGc3RhcnRzGAIgAygLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBItCgluZXh0X3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhYKFExpc3RQbGF5Ym9va3NSZXF1ZXN0IkEKFUxpc3RQbGF5Ym9va3NSZXNwb25zZRIoCglwbGF5Ym9va3MYASADKAsyFS5ub2Rla2VlcC52MS5QbGF5Ym9vayKBAwoIUGxheWJvb2sSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFEiYKBnNvdXJjZRgEIAEoCzIWLm5vZGVrZWVwLnYxLkFwcFNvdXJjZRIMCgRwYXRoGAUgASgJEgwKBGpvYnMYBiADKAkSKQoFY2hlY2sYByABKAsyGi5ub2Rla2VlcC52MS5QbGF5Ym9va0NoZWNrEiIKCGxhc3RfcnVuGAggASgLMhAubm9kZWtlZXAudjEuUnVuEhIKCnRhc2tfY291bnQYCSABKAUSMAoJdmFyaWFibGVzGAogAygLMh0ubm9kZWtlZXAudjEuUGxheWJvb2tWYXJpYWJsZRIPCgdzZWNyZXRzGAsgAygJEhgKEGNvbXB1dGVzX3NlY3JldHMYDCABKAgSKwoGb3JpZ2luGA0gASgLMhsubm9kZWtlZXAudjEuUGxheWJvb2tPcmlnaW4SEAoIdGVtcGxhdGUYDiABKAkiHgocTGlzdFBsYXlib29rVGVtcGxhdGVzUmVxdWVzdCJRCh1MaXN0UGxheWJvb2tUZW1wbGF0ZXNSZXNwb25zZRIwCgl0ZW1wbGF0ZXMYASADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1RlbXBsYXRlIqsBChBQbGF5Ym9va1RlbXBsYXRlEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDQoFYWJvdXQYAyABKAkSDwoHY29udGVudBgEIAEoCRIoCgV0YXNrcxgFIAMoCzIZLm5vZGVrZWVwLnYxLlBsYXlib29rVGFzaxIwCgl2YXJpYWJsZXMYBiADKAsyHS5ub2Rla2VlcC52MS5QbGF5Ym9va1ZhcmlhYmxlIs4BCg5QbGF5Ym9va09yaWdpbhILCgN1cmwYASABKAkSDgoGY29tbWl0GAIgASgJEi8KC2NvbW1pdF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBItCglsb29rX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCm5ld2VyX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YBiABKAkiYQoNUGxheWJvb2tDaGVjaxIoCgR0aW1lGAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxjaGFuZ2VfY291bnQYAiABKAUSEAoIaW5fcGxhY2UYAyABKAgiMwoSR2V0UGxheWJvb2tSZXF1ZXN0EgwKBG5hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBSLUAQoTR2V0UGxheWJvb2tSZXNwb25zZRInCghwbGF5Ym9vaxgBIAEoCzIVLm5vZGVrZWVwLnYxLlBsYXlib29rEg8KB2NvbnRlbnQYAiABKAkSLgoIdmVyc2lvbnMYAyADKAsyHC5ub2Rla2VlcC52MS5QbGF5Ym9va1ZlcnNpb24SKAoFdGFza3MYBCADKAsyGS5ub2Rla2VlcC52MS5QbGF5Ym9va1Rhc2sSKQoFbmV3ZXIYBSABKAsyGi5ub2Rla2VlcC52MS5OZXdlclBsYXlib29rIsgBCg1OZXdlclBsYXlib29rEg4KBmNvbW1pdBgBIAEoCRIvCgtjb21taXRfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKAoFbGluZXMYAyADKAsyGS5ub2Rla2VlcC52MS5Db21wYXJlZExpbmUSFAoMY2hhbmdlX2NvdW50GAQgASgFEhMKC25ld19zZWNyZXRzGAUgAygJEg8KB3Byb2JsZW0YBiABKAkSEAoId2FybmluZ3MYByADKAkiOwoMQ29tcGFyZWRMaW5lEg4KBmJlZm9yZRgBIAEoBRINCgVhZnRlchgCIAEoBRIMCgR0ZXh0GAMgASgJImEKD1BsYXlib29rVmVyc2lvbhIOCgZudW1iZXIYASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAMgASgJIlwKE1JlYWRQbGF5Ym9va1JlcXVlc3QSDwoHY29udGVudBgBIAEoCRImCgZzb3VyY2UYAiABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USDAoEcGF0aBgDIAEoCSLHAgoUUmVhZFBsYXlib29rUmVzcG9uc2USDwoHY29udGVudBgBIAEoCRImCgZzb3VyY2UYAiABKAsyFi5ub2Rla2VlcC52MS5BcHBTb3VyY2USKAoFdGFza3MYAyADKAsyGS5ub2Rla2VlcC52MS5QbGF5Ym9va1Rhc2sSMAoJdmFyaWFibGVzGAQgAygLMh0ubm9kZWtlZXAudjEuUGxheWJvb2tWYXJpYWJsZRIPCgdwcm9ibGVtGAUgASgJEhAKCHdhcm5pbmdzGAYgAygJEg4KBmNvbW1pdBgHIAEoCRIvCgtjb21taXRfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASCwoDdXJsGAkgASgJEg8KB3NlY3JldHMYCiADKAkSGAoQY29tcHV0ZXNfc2VjcmV0cxgLIAEoCCJsCgxQbGF5Ym9va1Rhc2sSDQoFdGl0bGUYASABKAkSDgoGbW9kdWxlGAIgASgJEicKBmVmZmVjdBgDIAEoDjIXLm5vZGVrZWVwLnYxLlRhc2tFZmZlY3QSFAoMd2FpdF9zZWNvbmRzGAQgASgFIocBChBQbGF5Ym9va1ZhcmlhYmxlEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkSDQoFdGl0bGUYAyABKAkSJwoEa2luZBgEIAEoDjIZLm5vZGVrZWVwLnYxLlZhcmlhYmxlS2luZBIMCgRoaW50GAUgASgJEhAKCHJlcXVpcmVkGAYgASgIIjMKHUxpc3RSZXBvc2l0b3J5QnJhbmNoZXNSZXF1ZXN0EhIKCnJlcG9zaXRvcnkYASABKAkiVAoeTGlzdFJlcG9zaXRvcnlCcmFuY2hlc1Jlc3BvbnNlEhIKCnJlcG9zaXRvcnkYASABKAkSEAoIYnJhbmNoZXMYAiADKAkSDAoEbW9yZRgDIAEoCCJICh5MaXN0UmVwb3NpdG9yeVBsYXlib29rc1JlcXVlc3QSJgoGc291cmNlGAEgASgLMhYubm9kZWtlZXAudjEuQXBwU291cmNlIpEBCh9MaXN0UmVwb3NpdG9yeVBsYXlib29rc1Jlc3BvbnNlEiYKBnNvdXJjZRgBIAEoCzIWLm5vZGVrZWVwLnYxLkFwcFNvdXJjZRIyCglwbGF5Ym9va3MYAiADKAsyHy5ub2Rla2VlcC52MS5SZXBvc2l0b3J5UGxheWJvb2sSEgoKaW5jb21wbGV0ZRgDIAEoCSJWChJSZXBvc2l0b3J5UGxheWJvb2sSDAoEcGF0aBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgp0YXNrX2NvdW50GAMgASgFEg8KB3Byb2JsZW0YBCABKAkqWwoKVGFza0VmZmVjdBIbChdUQVNLX0VGRkVDVF9VTlNQRUNJRklFRBAAEhkKFVRBU0tfRUZGRUNUX0dPRVNfQkFDSxABEhUKEVRBU0tfRUZGRUNUX1NUQVlTEAIqjwEKDFZhcmlhYmxlS2luZBIdChlWQVJJQUJMRV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRVkFSSUFCTEVfS0lORF9BUFAQARIWChJWQVJJQUJMRV9LSU5EX0FQUFMQAhIXChNWQVJJQUJMRV9LSU5EX0xJTkVTEAMSGAoUVkFSSUFCTEVfS0lORF9TV0lUQ0gQBEJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app, file_nodekeep_v1_change, file_nodekeep_v1_history, file_nodekeep_v1_job]);
 
 /**
  * @generated from message nodekeep.v1.ListJobsRequest
@@ -125,6 +127,13 @@ export type Job = Message<"nodekeep.v1.Job"> & {
    * @generated from field: string schedule_text = 9;
    */
   scheduleText: string;
+
+  /**
+   * When it has started in the last 24 hours, and how that went, the oldest first.
+   *
+   * @generated from field: repeated nodekeep.v1.JobStart recent = 10;
+   */
+  recent: JobStart[];
 };
 
 /**
@@ -133,6 +142,87 @@ export type Job = Message<"nodekeep.v1.Job"> & {
  */
 export const JobSchema: GenMessage<Job> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_automation, 2);
+
+/**
+ * JobStart is one time at which a job has looked at something, or changed something.
+ *
+ * @generated from message nodekeep.v1.JobStart
+ */
+export type JobStart = Message<"nodekeep.v1.JobStart"> & {
+  /**
+   * @generated from field: google.protobuf.Timestamp time = 1;
+   */
+  time?: Timestamp | undefined;
+
+  /**
+   * @generated from field: nodekeep.v1.HistoryOutcome outcome = 2;
+   */
+  outcome: HistoryOutcome;
+
+  /**
+   * Empty if it has found nothing new, and has left no run because of that.
+   *
+   * @generated from field: string run_id = 3;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.JobStart.
+ * Use `create(JobStartSchema)` to create a new message.
+ */
+export const JobStartSchema: GenMessage<JobStart> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 3);
+
+/**
+ * @generated from message nodekeep.v1.PreviewScheduleRequest
+ */
+export type PreviewScheduleRequest = Message<"nodekeep.v1.PreviewScheduleRequest"> & {
+  /**
+   * @generated from field: nodekeep.v1.Schedule schedule = 1;
+   */
+  schedule?: Schedule | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.PreviewScheduleRequest.
+ * Use `create(PreviewScheduleRequestSchema)` to create a new message.
+ */
+export const PreviewScheduleRequestSchema: GenMessage<PreviewScheduleRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 4);
+
+/**
+ * @generated from message nodekeep.v1.PreviewScheduleResponse
+ */
+export type PreviewScheduleResponse = Message<"nodekeep.v1.PreviewScheduleResponse"> & {
+  /**
+   * When it starts, in words, such as "Every day at 04:30".
+   *
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * When it starts in the next 48 hours, the soonest first.
+   *
+   * @generated from field: repeated google.protobuf.Timestamp starts = 2;
+   */
+  starts: Timestamp[];
+
+  /**
+   * When it starts next. Absent if nobody knows.
+   *
+   * @generated from field: google.protobuf.Timestamp next_time = 3;
+   */
+  nextTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message nodekeep.v1.PreviewScheduleResponse.
+ * Use `create(PreviewScheduleResponseSchema)` to create a new message.
+ */
+export const PreviewScheduleResponseSchema: GenMessage<PreviewScheduleResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 5);
 
 /**
  * @generated from message nodekeep.v1.ListPlaybooksRequest
@@ -145,7 +235,7 @@ export type ListPlaybooksRequest = Message<"nodekeep.v1.ListPlaybooksRequest"> &
  * Use `create(ListPlaybooksRequestSchema)` to create a new message.
  */
 export const ListPlaybooksRequestSchema: GenMessage<ListPlaybooksRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 3);
+  messageDesc(file_nodekeep_v1_automation, 6);
 
 /**
  * @generated from message nodekeep.v1.ListPlaybooksResponse
@@ -162,7 +252,7 @@ export type ListPlaybooksResponse = Message<"nodekeep.v1.ListPlaybooksResponse">
  * Use `create(ListPlaybooksResponseSchema)` to create a new message.
  */
 export const ListPlaybooksResponseSchema: GenMessage<ListPlaybooksResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 4);
+  messageDesc(file_nodekeep_v1_automation, 7);
 
 /**
  * Playbook is one that the user has written, for Ansible.
@@ -253,6 +343,13 @@ export type Playbook = Message<"nodekeep.v1.Playbook"> & {
    * @generated from field: nodekeep.v1.PlaybookOrigin origin = 13;
    */
   origin?: PlaybookOrigin | undefined;
+
+  /**
+   * Title of the template that it is the same as. Empty for all others.
+   *
+   * @generated from field: string template = 14;
+   */
+  template: string;
 };
 
 /**
@@ -260,7 +357,83 @@ export type Playbook = Message<"nodekeep.v1.Playbook"> & {
  * Use `create(PlaybookSchema)` to create a new message.
  */
 export const PlaybookSchema: GenMessage<Playbook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 5);
+  messageDesc(file_nodekeep_v1_automation, 8);
+
+/**
+ * @generated from message nodekeep.v1.ListPlaybookTemplatesRequest
+ */
+export type ListPlaybookTemplatesRequest = Message<"nodekeep.v1.ListPlaybookTemplatesRequest"> & {
+};
+
+/**
+ * Describes the message nodekeep.v1.ListPlaybookTemplatesRequest.
+ * Use `create(ListPlaybookTemplatesRequestSchema)` to create a new message.
+ */
+export const ListPlaybookTemplatesRequestSchema: GenMessage<ListPlaybookTemplatesRequest> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 9);
+
+/**
+ * @generated from message nodekeep.v1.ListPlaybookTemplatesResponse
+ */
+export type ListPlaybookTemplatesResponse = Message<"nodekeep.v1.ListPlaybookTemplatesResponse"> & {
+  /**
+   * @generated from field: repeated nodekeep.v1.PlaybookTemplate templates = 1;
+   */
+  templates: PlaybookTemplate[];
+};
+
+/**
+ * Describes the message nodekeep.v1.ListPlaybookTemplatesResponse.
+ * Use `create(ListPlaybookTemplatesResponseSchema)` to create a new message.
+ */
+export const ListPlaybookTemplatesResponseSchema: GenMessage<ListPlaybookTemplatesResponse> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 10);
+
+/**
+ * PlaybookTemplate is a playbook that comes with Nodekeep. It runs once a job takes it.
+ *
+ * @generated from message nodekeep.v1.PlaybookTemplate
+ */
+export type PlaybookTemplate = Message<"nodekeep.v1.PlaybookTemplate"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * What it is for, in a sentence.
+   *
+   * @generated from field: string about = 3;
+   */
+  about: string;
+
+  /**
+   * @generated from field: string content = 4;
+   */
+  content: string;
+
+  /**
+   * @generated from field: repeated nodekeep.v1.PlaybookTask tasks = 5;
+   */
+  tasks: PlaybookTask[];
+
+  /**
+   * @generated from field: repeated nodekeep.v1.PlaybookVariable variables = 6;
+   */
+  variables: PlaybookVariable[];
+};
+
+/**
+ * Describes the message nodekeep.v1.PlaybookTemplate.
+ * Use `create(PlaybookTemplateSchema)` to create a new message.
+ */
+export const PlaybookTemplateSchema: GenMessage<PlaybookTemplate> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_automation, 11);
 
 /**
  * PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.
@@ -315,7 +488,7 @@ export type PlaybookOrigin = Message<"nodekeep.v1.PlaybookOrigin"> & {
  * Use `create(PlaybookOriginSchema)` to create a new message.
  */
 export const PlaybookOriginSchema: GenMessage<PlaybookOrigin> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 6);
+  messageDesc(file_nodekeep_v1_automation, 12);
 
 /**
  * @generated from message nodekeep.v1.PlaybookCheck
@@ -346,7 +519,7 @@ export type PlaybookCheck = Message<"nodekeep.v1.PlaybookCheck"> & {
  * Use `create(PlaybookCheckSchema)` to create a new message.
  */
 export const PlaybookCheckSchema: GenMessage<PlaybookCheck> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 7);
+  messageDesc(file_nodekeep_v1_automation, 13);
 
 /**
  * @generated from message nodekeep.v1.GetPlaybookRequest
@@ -370,7 +543,7 @@ export type GetPlaybookRequest = Message<"nodekeep.v1.GetPlaybookRequest"> & {
  * Use `create(GetPlaybookRequestSchema)` to create a new message.
  */
 export const GetPlaybookRequestSchema: GenMessage<GetPlaybookRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 8);
+  messageDesc(file_nodekeep_v1_automation, 14);
 
 /**
  * @generated from message nodekeep.v1.GetPlaybookResponse
@@ -413,7 +586,7 @@ export type GetPlaybookResponse = Message<"nodekeep.v1.GetPlaybookResponse"> & {
  * Use `create(GetPlaybookResponseSchema)` to create a new message.
  */
 export const GetPlaybookResponseSchema: GenMessage<GetPlaybookResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 9);
+  messageDesc(file_nodekeep_v1_automation, 15);
 
 /**
  * NewerPlaybook is a file on GitHub that has changed since Nodekeep has copied it.
@@ -473,7 +646,7 @@ export type NewerPlaybook = Message<"nodekeep.v1.NewerPlaybook"> & {
  * Use `create(NewerPlaybookSchema)` to create a new message.
  */
 export const NewerPlaybookSchema: GenMessage<NewerPlaybook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 10);
+  messageDesc(file_nodekeep_v1_automation, 16);
 
 /**
  * ComparedLine is a line of two texts.
@@ -506,7 +679,7 @@ export type ComparedLine = Message<"nodekeep.v1.ComparedLine"> & {
  * Use `create(ComparedLineSchema)` to create a new message.
  */
 export const ComparedLineSchema: GenMessage<ComparedLine> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 11);
+  messageDesc(file_nodekeep_v1_automation, 17);
 
 /**
  * @generated from message nodekeep.v1.PlaybookVersion
@@ -533,7 +706,7 @@ export type PlaybookVersion = Message<"nodekeep.v1.PlaybookVersion"> & {
  * Use `create(PlaybookVersionSchema)` to create a new message.
  */
 export const PlaybookVersionSchema: GenMessage<PlaybookVersion> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 12);
+  messageDesc(file_nodekeep_v1_automation, 18);
 
 /**
  * ReadPlaybookRequest has the text of a playbook, or says where on GitHub it is.
@@ -562,7 +735,7 @@ export type ReadPlaybookRequest = Message<"nodekeep.v1.ReadPlaybookRequest"> & {
  * Use `create(ReadPlaybookRequestSchema)` to create a new message.
  */
 export const ReadPlaybookRequestSchema: GenMessage<ReadPlaybookRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 13);
+  messageDesc(file_nodekeep_v1_automation, 19);
 
 /**
  * @generated from message nodekeep.v1.ReadPlaybookResponse
@@ -639,7 +812,7 @@ export type ReadPlaybookResponse = Message<"nodekeep.v1.ReadPlaybookResponse"> &
  * Use `create(ReadPlaybookResponseSchema)` to create a new message.
  */
 export const ReadPlaybookResponseSchema: GenMessage<ReadPlaybookResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 14);
+  messageDesc(file_nodekeep_v1_automation, 20);
 
 /**
  * @generated from message nodekeep.v1.PlaybookTask
@@ -675,9 +848,11 @@ export type PlaybookTask = Message<"nodekeep.v1.PlaybookTask"> & {
  * Use `create(PlaybookTaskSchema)` to create a new message.
  */
 export const PlaybookTaskSchema: GenMessage<PlaybookTask> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 15);
+  messageDesc(file_nodekeep_v1_automation, 21);
 
 /**
+ * PlaybookVariable is a value that a job or a run can change.
+ *
  * @generated from message nodekeep.v1.PlaybookVariable
  */
 export type PlaybookVariable = Message<"nodekeep.v1.PlaybookVariable"> & {
@@ -687,9 +862,37 @@ export type PlaybookVariable = Message<"nodekeep.v1.PlaybookVariable"> & {
   name: string;
 
   /**
+   * What the playbook itself has there.
+   *
    * @generated from field: string value = 2;
    */
   value: string;
+
+  /**
+   * What the field for it is called, such as "Older than days".
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: nodekeep.v1.VariableKind kind = 4;
+   */
+  kind: VariableKind;
+
+  /**
+   * What to enter, in a sentence. Only templates have that.
+   *
+   * @generated from field: string hint = 5;
+   */
+  hint: string;
+
+  /**
+   * Whether it does not work without a value.
+   *
+   * @generated from field: bool required = 6;
+   */
+  required: boolean;
 };
 
 /**
@@ -697,7 +900,7 @@ export type PlaybookVariable = Message<"nodekeep.v1.PlaybookVariable"> & {
  * Use `create(PlaybookVariableSchema)` to create a new message.
  */
 export const PlaybookVariableSchema: GenMessage<PlaybookVariable> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 16);
+  messageDesc(file_nodekeep_v1_automation, 22);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoryBranchesRequest
@@ -716,7 +919,7 @@ export type ListRepositoryBranchesRequest = Message<"nodekeep.v1.ListRepositoryB
  * Use `create(ListRepositoryBranchesRequestSchema)` to create a new message.
  */
 export const ListRepositoryBranchesRequestSchema: GenMessage<ListRepositoryBranchesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 17);
+  messageDesc(file_nodekeep_v1_automation, 23);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoryBranchesResponse
@@ -749,7 +952,7 @@ export type ListRepositoryBranchesResponse = Message<"nodekeep.v1.ListRepository
  * Use `create(ListRepositoryBranchesResponseSchema)` to create a new message.
  */
 export const ListRepositoryBranchesResponseSchema: GenMessage<ListRepositoryBranchesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 18);
+  messageDesc(file_nodekeep_v1_automation, 24);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoryPlaybooksRequest
@@ -768,7 +971,7 @@ export type ListRepositoryPlaybooksRequest = Message<"nodekeep.v1.ListRepository
  * Use `create(ListRepositoryPlaybooksRequestSchema)` to create a new message.
  */
 export const ListRepositoryPlaybooksRequestSchema: GenMessage<ListRepositoryPlaybooksRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 19);
+  messageDesc(file_nodekeep_v1_automation, 25);
 
 /**
  * @generated from message nodekeep.v1.ListRepositoryPlaybooksResponse
@@ -799,7 +1002,7 @@ export type ListRepositoryPlaybooksResponse = Message<"nodekeep.v1.ListRepositor
  * Use `create(ListRepositoryPlaybooksResponseSchema)` to create a new message.
  */
 export const ListRepositoryPlaybooksResponseSchema: GenMessage<ListRepositoryPlaybooksResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 20);
+  messageDesc(file_nodekeep_v1_automation, 26);
 
 /**
  * RepositoryPlaybook is a file in a repository that is a list of plays.
@@ -837,7 +1040,7 @@ export type RepositoryPlaybook = Message<"nodekeep.v1.RepositoryPlaybook"> & {
  * Use `create(RepositoryPlaybookSchema)` to create a new message.
  */
 export const RepositoryPlaybookSchema: GenMessage<RepositoryPlaybook> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_automation, 21);
+  messageDesc(file_nodekeep_v1_automation, 27);
 
 /**
  * TaskEffect says what happens to the work of a task if a later one fails.
@@ -872,4 +1075,52 @@ export enum TaskEffect {
  */
 export const TaskEffectSchema: GenEnum<TaskEffect> = /*@__PURE__*/
   enumDesc(file_nodekeep_v1_automation, 0);
+
+/**
+ * VariableKind says with which field somebody gives a variable its value.
+ *
+ * @generated from enum nodekeep.v1.VariableKind
+ */
+export enum VariableKind {
+  /**
+   * A line of text.
+   *
+   * @generated from enum value: VARIABLE_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The name of an app.
+   *
+   * @generated from enum value: VARIABLE_KIND_APP = 1;
+   */
+  APP = 1,
+
+  /**
+   * Names of apps with a space in between, in their order.
+   *
+   * @generated from enum value: VARIABLE_KIND_APPS = 2;
+   */
+  APPS = 2,
+
+  /**
+   * A text with several lines.
+   *
+   * @generated from enum value: VARIABLE_KIND_LINES = 3;
+   */
+  LINES = 3,
+
+  /**
+   * True or false.
+   *
+   * @generated from enum value: VARIABLE_KIND_SWITCH = 4;
+   */
+  SWITCH = 4,
+}
+
+/**
+ * Describes the enum nodekeep.v1.VariableKind.
+ */
+export const VariableKindSchema: GenEnum<VariableKind> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_automation, 1);
 

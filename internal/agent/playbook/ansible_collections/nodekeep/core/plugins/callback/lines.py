@@ -10,6 +10,7 @@ author: Nodekeep
 
 import difflib
 import json
+import re
 
 from ansible import context
 from ansible.errors import AnsibleError
@@ -67,11 +68,16 @@ class CallbackModule(CallbackBase):
     def _write(self, **event):
         self._display.display(json.dumps(event))
 
+    def _begin(self, task):
+        # It is the path of the playbook, and the line and perhaps the column after it.
+        place = re.search(r"\.yml:(\d+)(?::\d+)?$", str(task.get_path() or ""))
+        self._write(event="task", title=task.get_name(), line=int(place.group(1)) if place else 0)
+
     def v2_playbook_on_task_start(self, task, is_conditional):
-        self._write(event="task", title=task.get_name())
+        self._begin(task)
 
     def v2_playbook_on_handler_task_start(self, task):
-        self._write(event="task", title=task.get_name())
+        self._begin(task)
 
     def _lines(self, result):
         if result.get("_ansible_no_log"):

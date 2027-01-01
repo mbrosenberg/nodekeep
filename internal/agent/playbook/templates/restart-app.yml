@@ -1,0 +1,21 @@
+- name: Restart an app
+  hosts: localhost
+  gather_facts: false
+  vars:
+    app: ""
+    address: ""
+  tasks:
+    - name: Restart the app
+      nodekeep.core.app:
+        name: "{{ app }}"
+        state: restarted
+
+    - name: Wait until its address answers
+      ansible.builtin.uri:
+        url: "{{ address }}"
+        timeout: 5
+      register: answer
+      until: answer is succeeded
+      retries: 20
+      delay: 4
+      when: address != ""

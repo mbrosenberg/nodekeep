@@ -171,6 +171,12 @@ const (
 	// NodekeepServiceListJobsProcedure is the fully-qualified name of the NodekeepService's ListJobs
 	// RPC.
 	NodekeepServiceListJobsProcedure = "/nodekeep.v1.NodekeepService/ListJobs"
+	// NodekeepServicePreviewScheduleProcedure is the fully-qualified name of the NodekeepService's
+	// PreviewSchedule RPC.
+	NodekeepServicePreviewScheduleProcedure = "/nodekeep.v1.NodekeepService/PreviewSchedule"
+	// NodekeepServiceListPlaybookTemplatesProcedure is the fully-qualified name of the
+	// NodekeepService's ListPlaybookTemplates RPC.
+	NodekeepServiceListPlaybookTemplatesProcedure = "/nodekeep.v1.NodekeepService/ListPlaybookTemplates"
 	// NodekeepServiceListPlaybooksProcedure is the fully-qualified name of the NodekeepService's
 	// ListPlaybooks RPC.
 	NodekeepServiceListPlaybooksProcedure = "/nodekeep.v1.NodekeepService/ListPlaybooks"
@@ -381,6 +387,10 @@ type NodekeepServiceClient interface {
 	DownloadBackup(context.Context, *connect.Request[v1.DownloadBackupRequest]) (*connect.ServerStreamForClient[v1.DownloadBackupResponse], error)
 	// ListJobs returns what Nodekeep does by itself, and when.
 	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	// PreviewSchedule says when a job with a schedule would start.
+	PreviewSchedule(context.Context, *connect.Request[v1.PreviewScheduleRequest]) (*connect.Response[v1.PreviewScheduleResponse], error)
+	// ListPlaybookTemplates returns the playbooks that come with Nodekeep.
+	ListPlaybookTemplates(context.Context, *connect.Request[v1.ListPlaybookTemplatesRequest]) (*connect.Response[v1.ListPlaybookTemplatesResponse], error)
 	// ListPlaybooks returns the playbooks of the user.
 	ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error)
 	// GetPlaybook returns the text of a playbook.
@@ -778,6 +788,20 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		previewSchedule: connect.NewClient[v1.PreviewScheduleRequest, v1.PreviewScheduleResponse](
+			httpClient,
+			baseURL+NodekeepServicePreviewScheduleProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("PreviewSchedule")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listPlaybookTemplates: connect.NewClient[v1.ListPlaybookTemplatesRequest, v1.ListPlaybookTemplatesResponse](
+			httpClient,
+			baseURL+NodekeepServiceListPlaybookTemplatesProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListPlaybookTemplates")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		listPlaybooks: connect.NewClient[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse](
 			httpClient,
 			baseURL+NodekeepServiceListPlaybooksProcedure,
@@ -1078,6 +1102,8 @@ type nodekeepServiceClient struct {
 	listBackupFiles         *connect.Client[v1.ListBackupFilesRequest, v1.ListBackupFilesResponse]
 	downloadBackup          *connect.Client[v1.DownloadBackupRequest, v1.DownloadBackupResponse]
 	listJobs                *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
+	previewSchedule         *connect.Client[v1.PreviewScheduleRequest, v1.PreviewScheduleResponse]
+	listPlaybookTemplates   *connect.Client[v1.ListPlaybookTemplatesRequest, v1.ListPlaybookTemplatesResponse]
 	listPlaybooks           *connect.Client[v1.ListPlaybooksRequest, v1.ListPlaybooksResponse]
 	getPlaybook             *connect.Client[v1.GetPlaybookRequest, v1.GetPlaybookResponse]
 	readPlaybook            *connect.Client[v1.ReadPlaybookRequest, v1.ReadPlaybookResponse]
@@ -1340,6 +1366,16 @@ func (c *nodekeepServiceClient) DownloadBackup(ctx context.Context, req *connect
 // ListJobs calls nodekeep.v1.NodekeepService.ListJobs.
 func (c *nodekeepServiceClient) ListJobs(ctx context.Context, req *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
 	return c.listJobs.CallUnary(ctx, req)
+}
+
+// PreviewSchedule calls nodekeep.v1.NodekeepService.PreviewSchedule.
+func (c *nodekeepServiceClient) PreviewSchedule(ctx context.Context, req *connect.Request[v1.PreviewScheduleRequest]) (*connect.Response[v1.PreviewScheduleResponse], error) {
+	return c.previewSchedule.CallUnary(ctx, req)
+}
+
+// ListPlaybookTemplates calls nodekeep.v1.NodekeepService.ListPlaybookTemplates.
+func (c *nodekeepServiceClient) ListPlaybookTemplates(ctx context.Context, req *connect.Request[v1.ListPlaybookTemplatesRequest]) (*connect.Response[v1.ListPlaybookTemplatesResponse], error) {
+	return c.listPlaybookTemplates.CallUnary(ctx, req)
 }
 
 // ListPlaybooks calls nodekeep.v1.NodekeepService.ListPlaybooks.
@@ -1620,6 +1656,10 @@ type NodekeepServiceHandler interface {
 	DownloadBackup(context.Context, *connect.Request[v1.DownloadBackupRequest], *connect.ServerStream[v1.DownloadBackupResponse]) error
 	// ListJobs returns what Nodekeep does by itself, and when.
 	ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error)
+	// PreviewSchedule says when a job with a schedule would start.
+	PreviewSchedule(context.Context, *connect.Request[v1.PreviewScheduleRequest]) (*connect.Response[v1.PreviewScheduleResponse], error)
+	// ListPlaybookTemplates returns the playbooks that come with Nodekeep.
+	ListPlaybookTemplates(context.Context, *connect.Request[v1.ListPlaybookTemplatesRequest]) (*connect.Response[v1.ListPlaybookTemplatesResponse], error)
 	// ListPlaybooks returns the playbooks of the user.
 	ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error)
 	// GetPlaybook returns the text of a playbook.
@@ -2013,6 +2053,20 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServicePreviewScheduleHandler := connect.NewUnaryHandler(
+		NodekeepServicePreviewScheduleProcedure,
+		svc.PreviewSchedule,
+		connect.WithSchema(nodekeepServiceMethods.ByName("PreviewSchedule")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListPlaybookTemplatesHandler := connect.NewUnaryHandler(
+		NodekeepServiceListPlaybookTemplatesProcedure,
+		svc.ListPlaybookTemplates,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListPlaybookTemplates")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceListPlaybooksHandler := connect.NewUnaryHandler(
 		NodekeepServiceListPlaybooksProcedure,
 		svc.ListPlaybooks,
@@ -2355,6 +2409,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceDownloadBackupHandler.ServeHTTP(w, r)
 		case NodekeepServiceListJobsProcedure:
 			nodekeepServiceListJobsHandler.ServeHTTP(w, r)
+		case NodekeepServicePreviewScheduleProcedure:
+			nodekeepServicePreviewScheduleHandler.ServeHTTP(w, r)
+		case NodekeepServiceListPlaybookTemplatesProcedure:
+			nodekeepServiceListPlaybookTemplatesHandler.ServeHTTP(w, r)
 		case NodekeepServiceListPlaybooksProcedure:
 			nodekeepServiceListPlaybooksHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetPlaybookProcedure:
@@ -2616,6 +2674,14 @@ func (UnimplementedNodekeepServiceHandler) DownloadBackup(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) ListJobs(context.Context, *connect.Request[v1.ListJobsRequest]) (*connect.Response[v1.ListJobsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListJobs is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) PreviewSchedule(context.Context, *connect.Request[v1.PreviewScheduleRequest]) (*connect.Response[v1.PreviewScheduleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.PreviewSchedule is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListPlaybookTemplates(context.Context, *connect.Request[v1.ListPlaybookTemplatesRequest]) (*connect.Response[v1.ListPlaybookTemplatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListPlaybookTemplates is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListPlaybooks(context.Context, *connect.Request[v1.ListPlaybooksRequest]) (*connect.Response[v1.ListPlaybooksResponse], error) {

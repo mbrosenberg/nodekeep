@@ -1,0 +1,21 @@
+- name: Check an address and send a message
+  hosts: localhost
+  gather_facts: false
+  vars:
+    address: ""
+  tasks:
+    - name: Ask the address
+      ansible.builtin.uri:
+        url: "{{ address }}"
+        timeout: 20
+      register: answer
+      until: answer is succeeded
+      retries: 2
+      delay: 5
+      ignore_errors: true
+
+    - name: Send a message if it does not answer
+      nodekeep.core.message:
+        title: "{{ address }} does not answer"
+        text: "{{ answer.msg | default('') }}"
+      when: answer is failed

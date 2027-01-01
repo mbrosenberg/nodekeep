@@ -210,6 +210,14 @@ service NodekeepService {
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // PreviewSchedule says when a job with a schedule would start.
+  rpc PreviewSchedule(PreviewScheduleRequest) returns (PreviewScheduleResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListPlaybookTemplates returns the playbooks that come with Nodekeep.
+  rpc ListPlaybookTemplates(ListPlaybookTemplatesRequest) returns (ListPlaybookTemplatesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // ListPlaybooks returns the playbooks of the user.
   rpc ListPlaybooks(ListPlaybooksRequest) returns (ListPlaybooksResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;

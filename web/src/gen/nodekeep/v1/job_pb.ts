@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { SavePlaybook } from "./playbook_pb";
+import { file_nodekeep_v1_playbook } from "./playbook_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file nodekeep/v1/job.proto.
  */
 export const file_nodekeep_v1_job: GenFile = /*@__PURE__*/
-  fileDesc("ChVub2Rla2VlcC92MS9qb2IucHJvdG8SC25vZGVrZWVwLnYxItEBCgtKb2JTZXR0aW5ncxINCgV0aXRsZRgBIAEoCRIKCgJvbhgCIAEoCBInCghzY2hlZHVsZRgDIAEoCzIVLm5vZGVrZWVwLnYxLlNjaGVkdWxlEhAKCHBsYXlib29rGAQgASgJEjoKCXZhcmlhYmxlcxgFIAMoCzInLm5vZGVrZWVwLnYxLkpvYlNldHRpbmdzLlZhcmlhYmxlc0VudHJ5GjAKDlZhcmlhYmxlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEibAoIU2NoZWR1bGUSFQoLZXZlcnlfaG91cnMYASABKAVIABInCgVkYWlseRgCIAEoCzIWLm5vZGVrZWVwLnYxLlRpbWVPZkRheUgAEhgKDm5ld192ZXJzaW9uX29mGAMgASgJSABCBgoEd2hlbiInCglUaW1lT2ZEYXkSDAoEdGltZRgBIAEoCRIMCgRkYXlzGAIgAygFIkMKB1NhdmVKb2ISDAoEbmFtZRgBIAEoCRIqCghzZXR0aW5ncxgCIAEoCzIYLm5vZGVrZWVwLnYxLkpvYlNldHRpbmdzIhkKCVJlbW92ZUpvYhIMCgRuYW1lGAEgASgJIhYKBlJ1bkpvYhIMCgRuYW1lGAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw");
+  fileDesc("ChVub2Rla2VlcC92MS9qb2IucHJvdG8SC25vZGVrZWVwLnYxItEBCgtKb2JTZXR0aW5ncxINCgV0aXRsZRgBIAEoCRIKCgJvbhgCIAEoCBInCghzY2hlZHVsZRgDIAEoCzIVLm5vZGVrZWVwLnYxLlNjaGVkdWxlEhAKCHBsYXlib29rGAQgASgJEjoKCXZhcmlhYmxlcxgFIAMoCzInLm5vZGVrZWVwLnYxLkpvYlNldHRpbmdzLlZhcmlhYmxlc0VudHJ5GjAKDlZhcmlhYmxlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifwoIU2NoZWR1bGUSFQoLZXZlcnlfaG91cnMYASABKAVIABInCgVkYWlseRgCIAEoCzIWLm5vZGVrZWVwLnYxLlRpbWVPZkRheUgAEhgKDm5ld192ZXJzaW9uX29mGAMgASgJSAASEQoHYnlfaGFuZBgEIAEoCEgAQgYKBHdoZW4iJwoJVGltZU9mRGF5EgwKBHRpbWUYASABKAkSDAoEZGF5cxgCIAMoBSKQAQoHU2F2ZUpvYhIMCgRuYW1lGAEgASgJEioKCHNldHRpbmdzGAIgASgLMhgubm9kZWtlZXAudjEuSm9iU2V0dGluZ3MSEgoIdGVtcGxhdGUYAyABKAlIABItCghwbGF5Ym9vaxgEIAEoCzIZLm5vZGVrZWVwLnYxLlNhdmVQbGF5Ym9va0gAQggKBmJyaW5ncyIrCglSZW1vdmVKb2ISDAoEbmFtZRgBIAEoCRIQCghwbGF5Ym9vaxgCIAEoCCIWCgZSdW5Kb2ISDAoEbmFtZRgBIAEoCUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_nodekeep_v1_playbook]);
 
 /**
  * JobSettings are what the user decides about a job.
@@ -86,6 +88,14 @@ export type Schedule = Message<"nodekeep.v1.Schedule"> & {
      */
     value: string;
     case: "newVersionOf";
+  } | {
+    /**
+     * It has no time of its own, and starts only when somebody runs it.
+     *
+     * @generated from field: bool by_hand = 4;
+     */
+    value: boolean;
+    case: "byHand";
   } | { case: undefined; value?: undefined };
 };
 
@@ -123,7 +133,8 @@ export const TimeOfDaySchema: GenMessage<TimeOfDay> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_job, 2);
 
 /**
- * SaveJob adds a job or changes one.
+ * SaveJob adds a job or changes one. Whoever saves it has seen what its playbook does, so its first run
+ * may check this version by itself.
  *
  * @generated from message nodekeep.v1.SaveJob
  */
@@ -139,6 +150,31 @@ export type SaveJob = Message<"nodekeep.v1.SaveJob"> & {
    * @generated from field: nodekeep.v1.JobSettings settings = 2;
    */
   settings?: JobSettings | undefined;
+
+  /**
+   * A playbook that a new job brings along. Both are there afterwards, or none of them. The settings
+   * then name no playbook.
+   *
+   * @generated from oneof nodekeep.v1.SaveJob.brings
+   */
+  brings: {
+    /**
+     * Name of a template. If there is a playbook that still is the same as the template, the job takes
+     * that one.
+     *
+     * @generated from field: string template = 3;
+     */
+    value: string;
+    case: "template";
+  } | {
+    /**
+     * Without a name, it gets a free one.
+     *
+     * @generated from field: nodekeep.v1.SavePlaybook playbook = 4;
+     */
+    value: SavePlaybook;
+    case: "playbook";
+  } | { case: undefined; value?: undefined };
 };
 
 /**
@@ -156,6 +192,13 @@ export type RemoveJob = Message<"nodekeep.v1.RemoveJob"> & {
    * @generated from field: string name = 1;
    */
   name: string;
+
+  /**
+   * Whether its playbook goes too. An undo of a job that has brought one needs that.
+   *
+   * @generated from field: bool playbook = 2;
+   */
+  playbook: boolean;
 };
 
 /**

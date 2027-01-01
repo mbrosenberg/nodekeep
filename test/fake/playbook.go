@@ -24,7 +24,7 @@ func play(c command.Command, yield func(string)) error {
 		if task.Module == "ansible.builtin.debug" {
 			status = "ok"
 		}
-		for _, event := range []map[string]string{{"event": "task", "title": task.Title}, {"event": "result", "title": task.Title, "status": status}} {
+		for _, event := range []map[string]any{{"event": "task", "title": task.Title, "line": task.Line}, {"event": "result", "title": task.Title, "status": status}} {
 			line, err := json.Marshal(event)
 			if err != nil {
 				return err

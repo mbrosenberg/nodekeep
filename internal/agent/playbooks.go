@@ -45,6 +45,8 @@ type playbookFile struct {
 	Source  apps.Source `json:"source,omitzero"`
 	// Path is that of the file in the repository of the source.
 	Path string `json:"path,omitempty"`
+	// Template is the name of the template that the content is from, as long as nobody has changed it.
+	Template string `json:"template,omitempty"`
 	// Commit is the last change of the file there, and CommitTime when that was. Both are empty if
 	// somebody has changed the content here. Base is the commit that it had before then.
 	Commit     string    `json:"commit,omitempty"`
@@ -80,10 +82,10 @@ func (s *service) registerPlaybooks() {
 	s.Changes.Handle("update_playbook", s.planUpdatePlaybook)
 	s.Changes.Handle("remove_playbook", s.planRemovePlaybook)
 	s.Changes.Handle("check_playbook", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		return s.planPlaybook(ctx, c.GetCheckPlaybook().GetName(), c.GetCheckPlaybook().GetVariables(), true)
+		return s.planPlaybook(ctx, c.GetCheckPlaybook().GetName(), c.GetCheckPlaybook().GetVariables(), onlyCheck)
 	})
 	s.Changes.Handle("run_playbook", func(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		return s.planPlaybook(ctx, c.GetRunPlaybook().GetName(), c.GetRunPlaybook().GetVariables(), false)
+		return s.planPlaybook(ctx, c.GetRunPlaybook().GetName(), c.GetRunPlaybook().GetVariables(), onlyChecked)
 	})
 }
 
@@ -120,12 +122,39 @@ func readable(err error) error {
 	return err
 }
 
-func variablesToProto(book playbook.Playbook) []*nodekeepv1.PlaybookVariable {
+var variableKinds = map[playbook.Kind]nodekeepv1.VariableKind{
+	playbook.Line: nodekeepv1.VariableKind_VARIABLE_KIND_UNSPECIFIED, playbook.App: nodekeepv1.VariableKind_VARIABLE_KIND_APP, playbook.Apps: nodekeepv1.VariableKind_VARIABLE_KIND_APPS,
+	playbook.Lines: nodekeepv1.VariableKind_VARIABLE_KIND_LINES, playbook.Switch: nodekeepv1.VariableKind_VARIABLE_KIND_SWITCH,
+}
+
+func variablesToProto(variables []playbook.Variable) []*nodekeepv1.PlaybookVariable {
 	var list []*nodekeepv1.PlaybookVariable
-	for _, variable := range book.Variables {
-		list = append(list, &nodekeepv1.PlaybookVariable{Name: variable.Name, Value: variable.Value})
+	for _, v := range variables {
+		list = append(list, &nodekeepv1.PlaybookVariable{Name: v.Name, Value: v.Value, Title: v.Title(), Kind: variableKinds[v.Kind], Hint: v.Hint, Required: v.Required})
 	}
 	return list
+}
+
+// variablesOf returns the variables of a playbook with what its template knows about them.
+func (f playbookFile) variablesOf(book playbook.Playbook) []playbook.Variable {
+	if template := playbook.FindTemplate(f.Template); template != nil {
+		return template.Describe(book.Variables)
+	}
+	return book.Variables
+}
+
+func (s *service) ListPlaybookTemplates(context.Context, *connect.Request[nodekeepv1.ListPlaybookTemplatesRequest]) (*connect.Response[nodekeepv1.ListPlaybookTemplatesResponse], error) {
+	response := &nodekeepv1.ListPlaybookTemplatesResponse{}
+	for _, template := range playbook.Templates() {
+		book, err := playbook.Read(template.Content)
+		if err != nil {
+			return nil, err
+		}
+		response.Templates = append(response.Templates, &nodekeepv1.PlaybookTemplate{
+			Name: template.Name, Title: template.Title, About: template.About, Content: template.Content, Tasks: tasksToProto(book), Variables: variablesToProto(template.Describe(book.Variables)),
+		})
+	}
+	return connect.NewResponse(response), nil
 }
 
 type storedPlaybook struct {
@@ -194,8 +223,11 @@ func (s *service) playbookFacts(ctx context.Context) (playbookFacts, error) {
 func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name string, book playbook.Playbook, stored storedPlaybook) (*nodekeepv1.Playbook, error) {
 	item := &nodekeepv1.Playbook{
 		Name: name, Description: book.Description, Version: int32(stored.version), Source: sourceToProto(stored.Source), Path: stored.Path, //nolint:gosec // It counts up from one.
-		TaskCount: int32(len(book.Tasks)), Variables: variablesToProto(book), //nolint:gosec // The text is short.
+		TaskCount: int32(len(book.Tasks)), Variables: variablesToProto(stored.variablesOf(book)), //nolint:gosec // The text is short.
 		Secrets: book.Secrets, ComputesSecrets: book.ComputesSecrets, Origin: originToProto(stored, facts.news[name]),
+	}
+	if template := playbook.FindTemplate(stored.Template); template != nil {
+		item.Template = template.Title
 	}
 	check, err := s.checkOf(ctx, name, stored.version)
 	if err != nil {
@@ -258,7 +290,7 @@ func (s *service) ReadPlaybook(ctx context.Context, req *connect.Request[nodekee
 	if err != nil {
 		response.Problem = text.Sentence(err.Error())
 	}
-	response.Variables, response.Warnings, response.Tasks = variablesToProto(book), book.Warnings, tasksToProto(book)
+	response.Variables, response.Warnings, response.Tasks = variablesToProto(book.Variables), book.Warnings, tasksToProto(book)
 	response.Secrets, response.ComputesSecrets = book.Secrets, book.ComputesSecrets
 	known, err := s.Apps.All(ctx)
 	if err != nil {
@@ -275,8 +307,8 @@ func (s *service) ReadPlaybook(ctx context.Context, req *connect.Request[nodekee
 func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	request := c.GetSavePlaybook()
 	name := request.GetName()
-	if !compose.ValidName.MatchString(name) {
-		return nil, fault.New("The name may have lowercase letters, digits, and dashes only.")
+	if err := newPlaybookName(name); err != nil {
+		return nil, err
 	}
 	before, version, err := store.Optional[playbookFile](ctx, s.Store, kindPlaybook, name)
 	if err != nil {
@@ -289,6 +321,18 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
+	return s.planWantedPlaybook(ctx, user, name, version, before, after, request)
+}
+
+func newPlaybookName(name string) error {
+	if !compose.ValidName.MatchString(name) {
+		return fault.New("The name may have lowercase letters, digits, and dashes only.")
+	}
+	return nil
+}
+
+// planWantedPlaybook plans to save what wantedPlaybook has returned. version is the newest one, or zero.
+func (s *service) planWantedPlaybook(ctx context.Context, user store.User, name string, version int, before, after playbookFile, request *nodekeepv1.SavePlaybook) (*change.Plan, error) {
 	// Nothing may be there of a file that is older than the saved one. What is known of the one from
 	// before says on what its copy is based, in case somebody takes that again.
 	news := playbookNews{Source: after.Source, Path: after.Path, Commit: after.Commit, CommitTime: after.CommitTime, Content: after.Content, At: time.Now().UTC()}
@@ -431,6 +475,8 @@ func (f playbookFile) origin() string {
 	switch {
 	case f.Content == "":
 		return ""
+	case f.Template != "":
+		return "A template"
 	case f.Source.Repository == "":
 		return "Written here"
 	}
@@ -465,8 +511,28 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	return plan, nil
 }
 
+// errUnchecked tells that nobody has seen what a playbook does.
+func errUnchecked(name string) error {
+	return fault.Newf("Nobody knows yet what this version of %s changes. Check it first.", name)
+}
+
+// playbookMode says what a plan does with a playbook.
+type playbookMode int
+
+const (
+	// onlyCheck finds out what it would change.
+	onlyCheck playbookMode = iota
+	// onlyChecked runs it if somebody has checked this version.
+	onlyChecked
+	// checkFirst also runs it if nobody has. It checks it as the first step then.
+	checkFirst
+)
+
+// maxParts is up to how many tasks of a playbook stand in a run on their own.
+const maxParts = 40
+
 // planPlaybook plans to run a playbook, or to find out what it would change.
-func (s *service) planPlaybook(ctx context.Context, name string, variables map[string]string, checkOnly bool) (*change.Plan, error) {
+func (s *service) planPlaybook(ctx context.Context, name string, variables map[string]string, mode playbookMode) (*change.Plan, error) {
 	book, stored, err := s.loadPlaybook(ctx, name, 0)
 	if err != nil {
 		return nil, err
@@ -478,8 +544,8 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	if err != nil {
 		return nil, err
 	}
-	if !checkOnly && last.Version == 0 {
-		return nil, fault.Newf("Nobody knows yet what this version of %s changes. Check it first.", name)
+	if mode == onlyChecked && last.Version == 0 {
+		return nil, errUnchecked(name)
 	}
 	missing, err := s.Packages.Missing(ctx, []string{playbook.Package})
 	if err != nil {
@@ -488,14 +554,14 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	plan := automationPlan("Run the playbook " + name)
 	plan.Subject, plan.Locks = name, []string{playbookLock}
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_WORKLOADS)
-	if checkOnly {
+	if mode == onlyCheck {
 		plan.Title = "Check the playbook " + name
 		// The modules run as root, and nothing but themselves keeps them from changing something.
 		plan.ReadOnly, plan.Sensitive = len(missing) == 0, true
 	} else {
 		// A job in the meantime would hold what the playbook needs, such as the backups.
 		plan.Locks = append(plan.Locks, jobLock)
-		plan.Warnings = append(plan.Warnings, "The playbook may change everything on this node. "+lastCheck(last))
+		plan.Warnings = append(plan.Warnings, strings.TrimSpace("The playbook may change everything on this node. "+lastCheck(last)))
 	}
 	if len(missing) > 0 {
 		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Package " + playbook.Package, After: "Installed"})
@@ -504,41 +570,61 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 			return s.Packages.Install(ctx, run.Log, missing...)
 		}})
 	}
-	step := change.Step{Title: "Run the playbook", Do: func(ctx context.Context, run *change.Run) error {
-		if stored.Commit != "" {
-			defer s.secretLimits.set(run.ID(), book.Secrets)()
+	perform := func(checkOnly bool) func(context.Context, *change.Run) error {
+		return func(ctx context.Context, run *change.Run) error {
+			return s.runPlaybook(ctx, run, name, book, stored, variables, checkOnly)
 		}
-		changed, err := playbook.Run(ctx, s.Runner, playbook.Job{
-			Dir: filepath.Join(s.Platform.Compose.RuntimeDir, "playbook"), TempDir: s.TempDir, Content: stored.Content, Variables: variables, Check: checkOnly, Socket: s.Socket, Run: run.ID(),
-		}, run)
-		if err != nil {
-			return err
+	}
+	if mode == onlyCheck || last.Version == 0 {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Find out what it would change", Do: perform(true)})
+	}
+	if mode == onlyCheck {
+		return plan, nil
+	}
+	plan.Stays = true // Only what Nodekeep has done for it goes back, and not what its own tasks have.
+	step := change.Step{Title: "Run the playbook", Do: perform(false), UndoTimeout: playbook.Timeout, Undo: func(ctx context.Context, run *change.Run) error { return run.TakeBackChildren(ctx) }}
+	if len(book.Tasks) <= maxParts {
+		for _, task := range book.Tasks {
+			step.Parts = append(step.Parts, change.Part{Title: task.Title, Lasts: task.Effect != playbook.GoesBack})
 		}
-		result := playbookCheck{Version: stored.version, At: time.Now(), Changes: len(changed), InPlace: !checkOnly}
-		switch count := text.Count(len(changed), "task", "tasks"); {
-		case checkOnly && len(changed) == 0:
-			run.SetNothingNew(name + " would change nothing.")
-		case checkOnly:
-			run.SetSummary(count + " of " + name + " would change something.")
-		case len(changed) == 0:
-			run.SetNothingNew(name + " had nothing to change.")
-		default:
-			run.SetSummary(count + " of " + name + " changed something.")
-		}
-		return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), result)
-	}}
-	if checkOnly {
-		step.Title = "Find out what it would change"
-	} else {
-		plan.Stays = true // Only what Nodekeep has done for it goes back, and not what its own tasks have.
-		step.UndoTimeout = playbook.Timeout
-		step.Undo = func(ctx context.Context, run *change.Run) error { return run.TakeBackChildren(ctx) }
 	}
 	plan.Steps = append(plan.Steps, step)
 	return plan, nil
 }
 
+// runPlaybook performs a playbook as a step of a run, and remembers what it has changed.
+func (s *service) runPlaybook(ctx context.Context, run *change.Run, name string, book playbook.Playbook, stored storedPlaybook, variables map[string]string, checkOnly bool) error {
+	if stored.Commit != "" {
+		defer s.secretLimits.set(run.ID(), book.Secrets)()
+	}
+	job := playbook.Job{
+		Dir: filepath.Join(s.Platform.Compose.RuntimeDir, "playbook"), TempDir: s.TempDir, Content: stored.Content, Variables: variables, Check: checkOnly, Socket: s.Socket, Run: run.ID(),
+	}
+	if !checkOnly {
+		job.Begin = run.Part
+	}
+	changed, err := playbook.Run(ctx, s.Runner, job, run)
+	if err != nil {
+		return err
+	}
+	result := playbookCheck{Version: stored.version, At: time.Now(), Changes: len(changed), InPlace: !checkOnly}
+	switch count := text.Count(len(changed), "task", "tasks"); {
+	case checkOnly && len(changed) == 0:
+		run.SetNothingNew(name + " would change nothing.")
+	case checkOnly:
+		run.SetSummary(count + " of " + name + " would change something.")
+	case len(changed) == 0:
+		run.SetNothingNew(name + " had nothing to change.")
+	default:
+		run.SetSummary(count + " of " + name + " changed something.")
+	}
+	return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), result)
+}
+
 func lastCheck(check playbookCheck) string {
+	if check.Version == 0 {
+		return ""
+	}
 	if check.InPlace {
 		return fmt.Sprintf("It ran last on %s, and changed %s.", text.When(check.At), text.Count(check.Changes, "thing", "things"))
 	}

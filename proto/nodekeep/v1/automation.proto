@@ -5,6 +5,7 @@ package nodekeep.v1;
 import "google/protobuf/timestamp.proto";
 import "nodekeep/v1/app.proto";
 import "nodekeep/v1/change.proto";
+import "nodekeep/v1/history.proto";
 import "nodekeep/v1/job.proto";
 
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
@@ -37,6 +38,29 @@ message Job {
   string problem = 8;
   // When it starts, in words, such as "Sundays at 04:20".
   string schedule_text = 9;
+  // When it has started in the last 24 hours, and how that went, the oldest first.
+  repeated JobStart recent = 10;
+}
+
+// JobStart is one time at which a job has looked at something, or changed something.
+message JobStart {
+  google.protobuf.Timestamp time = 1;
+  HistoryOutcome outcome = 2;
+  // Empty if it has found nothing new, and has left no run because of that.
+  string run_id = 3;
+}
+
+message PreviewScheduleRequest {
+  Schedule schedule = 1;
+}
+
+message PreviewScheduleResponse {
+  // When it starts, in words, such as "Every day at 04:30".
+  string text = 1;
+  // When it starts in the next 48 hours, the soonest first.
+  repeated google.protobuf.Timestamp starts = 2;
+  // When it starts next. Absent if nobody knows.
+  google.protobuf.Timestamp next_time = 3;
 }
 
 message ListPlaybooksRequest {}
@@ -70,6 +94,25 @@ message Playbook {
   bool computes_secrets = 12;
   // Absent if the playbook was written here.
   PlaybookOrigin origin = 13;
+  // Title of the template that it is the same as. Empty for all others.
+  string template = 14;
+}
+
+message ListPlaybookTemplatesRequest {}
+
+message ListPlaybookTemplatesResponse {
+  repeated PlaybookTemplate templates = 1;
+}
+
+// PlaybookTemplate is a playbook that comes with Nodekeep. It runs once a job takes it.
+message PlaybookTemplate {
+  string name = 1;
+  string title = 2;
+  // What it is for, in a sentence.
+  string about = 3;
+  string content = 4;
+  repeated PlaybookTask tasks = 5;
+  repeated PlaybookVariable variables = 6;
 }
 
 // PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.
@@ -190,9 +233,32 @@ enum TaskEffect {
   TASK_EFFECT_STAYS = 2;
 }
 
+// PlaybookVariable is a value that a job or a run can change.
 message PlaybookVariable {
   string name = 1;
+  // What the playbook itself has there.
   string value = 2;
+  // What the field for it is called, such as "Older than days".
+  string title = 3;
+  VariableKind kind = 4;
+  // What to enter, in a sentence. Only templates have that.
+  string hint = 5;
+  // Whether it does not work without a value.
+  bool required = 6;
+}
+
+// VariableKind says with which field somebody gives a variable its value.
+enum VariableKind {
+  // A line of text.
+  VARIABLE_KIND_UNSPECIFIED = 0;
+  // The name of an app.
+  VARIABLE_KIND_APP = 1;
+  // Names of apps with a space in between, in their order.
+  VARIABLE_KIND_APPS = 2;
+  // A text with several lines.
+  VARIABLE_KIND_LINES = 3;
+  // True or false.
+  VARIABLE_KIND_SWITCH = 4;
 }
 
 message ListRepositoryBranchesRequest {

@@ -1,0 +1,29 @@
+- name: Update an app safely
+  hosts: localhost
+  gather_facts: false
+  vars:
+    app: ""
+    address: ""
+  tasks:
+    - name: Back the app up and update it
+      nodekeep.core.app:
+        name: "{{ app }}"
+        version: newest
+      register: update
+
+    - name: Wait until its address answers
+      ansible.builtin.uri:
+        url: "{{ address }}"
+        timeout: 5
+      register: answer
+      until: answer is succeeded
+      retries: 20
+      delay: 4
+      when: address != ""
+
+    - name: Send a message if it has a newer version
+      nodekeep.core.message:
+        title: "{{ app }} runs with a newer version"
+      when: update is changed
+      # It is still up to date if messages go nowhere.
+      ignore_errors: true

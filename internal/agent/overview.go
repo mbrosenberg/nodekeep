@@ -462,8 +462,12 @@ func (s *pass) lookAtAutomation(ctx context.Context, found *nodekeepv1.GetOvervi
 		if err != nil {
 			return err
 		}
-		if state.Problem != "" {
-			automation.Stuck = append(automation.Stuck, &nodekeepv1.StuckJob{Name: job.name, Title: job.Title, Problem: state.Problem})
+		problem, err := s.problemOf(ctx, job, state)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			automation.Stuck = append(automation.Stuck, &nodekeepv1.StuckJob{Name: job.name, Title: job.Title, Problem: problem})
 		}
 		if run, ok := runs[job.name]; ok && run.Status == store.RunFailed {
 			automation.Failed = append(automation.Failed, &nodekeepv1.FailedJob{

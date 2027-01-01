@@ -46,7 +46,7 @@ func TestRead(t *testing.T) {
 	if book.Description != "Release the shop" || len(book.Tasks) != 4 {
 		t.Errorf("Read() = %+v", book)
 	}
-	if first := book.Tasks[0]; first != (Task{Title: "Back up the shop", Module: "nodekeep.core.backup", App: "shop"}) || book.Tasks[1].Title != "nodekeep.core.app" {
+	if first := book.Tasks[0]; first != (Task{Title: "Back up the shop", Module: "nodekeep.core.backup", App: "shop", Line: 9}) || book.Tasks[1].Title != "nodekeep.core.app" {
 		t.Errorf("tasks = %+v", book.Tasks)
 	}
 	if !slices.Equal(book.Variables, []Variable{{Name: "release", Value: "newest"}, {Name: "api_token", Value: "abc"}}) {
