@@ -12,7 +12,7 @@ export interface TimeDraft {
 }
 
 /** What a form knows about a job. */
-export interface JobDraft extends TimeDraft {
+interface JobDraft extends TimeDraft {
   title: string
   playbook: string
   variables: Record<string, string>

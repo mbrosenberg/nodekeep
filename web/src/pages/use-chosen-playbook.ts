@@ -20,7 +20,7 @@ interface Wanted {
   content: string
 }
 
-export interface ChosenPlaybook {
+interface ChosenPlaybook {
   title: string
   reading: Reading
   /** The commit at which the user sees the file. */
