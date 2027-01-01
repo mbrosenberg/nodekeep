@@ -101,6 +101,7 @@ Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says 
 | An order that somebody can choose | `order` of a column. The address has it as `sort` |
 | A choice of several rows | `choice`, and a `FilterRow` above the table, which shows what somebody can do with them |
 | Groups that fold | `groups` in place of `rows` |
+| A picture with a scale in a column | `head` of the column for the scale, and `line` for a line through all rows, such as the one for now |
 | The rest of a long list | Nothing: the table shows 100 rows at first. `more` loads those that are still on the node |
 
 - **The buttons** of a row are in `Actions`, in a column without a title: at most one, which the state of the row calls for, and a menu with everything else. For what runs, `Power` and `ServicePower` decide that, see [`offers.ts`](../web/src/pages/offers.ts). What removes the row is the last one in it. With `about`, the row says what a run does with it.
@@ -129,7 +130,7 @@ A run that has failed can be tried again: the agent plans the same change once m
 - **What somebody can do** is a part of it: cancel, undo, or try again. After a removal, it also says until when the undo works. A run that goes back already cannot be canceled.
 - **It costs little.** The agent has the runs in memory, and does not ask the disk again and again. Without a page that watches, nothing happens. The lines of a log are not in it: a page that shows one run gets them from `StreamRun`.
 - **Only administrators see it.** The agent looks at the session again before each answer, so the stream ends with the session.
-- **The steps of a playbook** are runs of their own. They are there while they go on, and in the history later.
+- **The steps of a playbook** are its tasks. What a task changes in an app is a run of its own, whose steps are parts of that task. They are there while they go on, and in the history later.
 
 ### The history
 
@@ -379,11 +380,12 @@ The agent mounts a disk for backups only while it uses it. For SFTP, the node ha
 
 ## Automation
 
-A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything. The search for new versions leaves a run only if there is something new.
+A job starts a change by itself: at a time, every few hours, or after there is a new version of an app. Four jobs come with Nodekeep. They back up everything and test a restore, scan for vulnerabilities, look for new versions, and check the hardening. None of them installs anything. The search for new versions leaves a run only if there is something new. Otherwise the agent remembers only when it has looked, for the line of time in the list of jobs.
 
 Your own jobs run [playbooks](playbooks.md) for Ansible. The agent installs `ansible-core` from Debian with the first one, and runs a playbook as root on this node:
 
-- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever saves a job agrees to its later runs.
+- **A check comes first.** It says what a playbook would change, and Nodekeep runs a playbook only after a check of the same version. Whoever saves a job agrees to its later runs. If they have seen that version in the form, its first run makes the check itself.
+- **One change saves a playbook and its job**, and one undo takes both back. A template is a playbook that comes with the agent, see [`template.go`](../internal/agent/playbook/template.go). The form asks for its variables, and the agent works out from the name and the value of each which field fits, such as the list of apps.
 - **Apps change through Nodekeep.** The modules of the collection `nodekeep.core` ask the agent for the same plans that the web interface does. Each one is a run of its own in the history, below the run of the playbook.
 - **If a task fails**, Nodekeep takes back what the playbook has changed in apps. What other modules have changed on the node stays.
 - **The text is checked before it is saved.** A playbook is one file for this node, and nothing in it may change something during a check.

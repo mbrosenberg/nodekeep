@@ -18,6 +18,7 @@ import { newest, targetsOf } from './patches'
 import { keyOfSecret } from './secret-texts'
 import { wordsOf } from './security-filter'
 import { isAdded } from './routes'
+import { nameOfPlaybook } from './automation-texts'
 
 interface Found {
   title: string
@@ -130,10 +131,11 @@ function actionsIn({ workloads, services, jobs, playbooks, security, backups }: 
     ...updateAll(platform, 'Platform'),
     ...backupsIn(backups),
     ...(jobs?.jobs ?? []).map((job) => action({ word: 'Run', change: { case: 'runJob', value: { name: job.name } } }, job.settings?.title || job.name, 'Job')),
-    ...(playbooks?.playbooks ?? []).flatMap(({ name, check }) => {
+    ...(playbooks?.playbooks ?? []).flatMap((playbook) => {
+      const { name, check } = playbook
       const offers: Offer[] = [{ word: 'Check', change: { case: 'checkPlaybook', value: { name } } }]
       if (check) offers.push({ word: 'Run', change: { case: 'runPlaybook', value: { name } } })
-      return offers.map((offer) => action(offer, name, 'Playbook'))
+      return offers.map((offer) => action(offer, nameOfPlaybook(playbook), 'Playbook'))
     }),
     action({ word: 'Scan', change: { case: 'scan', value: {} } }, 'everything', 'Security', 'all'),
     ...targets.filter((target) => target.kind === TargetKind.NODE).map((node) => action({ word: 'Scan', change: { case: 'scan', value: { targets: [node.id] } } }, 'the node', 'Security')),
@@ -192,7 +194,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...(secrets?.secrets ?? []).map((secret) => place({ title: secret.name, kind: 'Secret', detail: secret.owner, link: { to: '/secrets', search: { open: keyOfSecret(secret) } } })),
     ...(people?.people ?? []).filter((person) => !person.keptUntil).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
     ...(jobs?.jobs ?? []).map(({ name, settings }) => place({ title: settings?.title || name, kind: 'Job', link: { to: '/automation/job', search: { name } } })),
-    ...(playbooks?.playbooks ?? []).map(({ name, description }) => place({ title: name, kind: 'Playbook', detail: description, link: { to: '/automation/playbook', search: { name } } })),
+    ...(playbooks?.playbooks ?? []).map((playbook) => place({ title: nameOfPlaybook(playbook), kind: 'Playbook', detail: playbook.description && playbook.name, link: { to: '/automation/playbook', search: { name: playbook.name } } })),
     ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'System service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),
     ...(volumes?.volumes ?? []).map(({ name, app, hasFiles }) =>
       place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/storage/files', search: { volume: name } } : { to: '/storage/volumes' } }, name),

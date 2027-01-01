@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -440,7 +441,7 @@ func (s *service) failedJobs(ctx context.Context, known *told) ([]news, error) {
 		run := last[item.name]
 		id, message := "", messages.Message{}
 		if state.Problem != "" {
-			id, message = state.Problem, messages.Message{Title: "The job " + item.Title + " did not start", Text: state.Problem, Link: "/automation"}
+			id, message = state.Problem, messages.Message{Title: "The job " + item.Title + " did not start", Text: state.Problem, Link: "/automation/job?" + url.Values{"name": {item.name}}.Encode()}
 		} else if run.Status == store.RunFailed {
 			id, message = run.ID, messages.Message{Title: "The job " + item.Title + " has failed", Text: run.Summary, Link: "/runs/" + run.ID}
 		} else if run.Status == store.RunRunning {

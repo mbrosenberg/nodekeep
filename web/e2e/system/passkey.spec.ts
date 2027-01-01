@@ -262,17 +262,16 @@ async function renewAccess(page: Page) {
 
 /** Runs a playbook with the Ansible of Debian. */
 async function runPlaybook(page: Page) {
-  await page.goto('https://home.example.test/automation/playbook')
-  await page.getByRole('textbox', { name: 'Name' }).fill('restart-notes')
+  await page.goto('https://home.example.test/automation/add-playbook?from=here')
   await page.getByRole('textbox', { name: 'Playbook' }).fill(playbook)
-  await expect(page.getByText('The playbook can run.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Name' }).fill('restart-notes')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the playbook restart-notes')
-  await page.goto('https://home.example.test/automation/playbooks')
-  await page.getByRole('button', { name: 'Check restart-notes' }).click()
+  await page.goto('https://home.example.test/automation/playbook?name=restart-notes')
+  await page.getByRole('button', { name: 'Check', exact: true }).click()
   await ended(page, 'Check the playbook restart-notes')
-  await page.goto('https://home.example.test/automation/playbooks')
-  await page.getByRole('button', { name: 'Run restart-notes' }).click()
+  await page.goto('https://home.example.test/automation/playbook?name=restart-notes')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
   await ended(page, 'Run the playbook restart-notes')
 }
 
