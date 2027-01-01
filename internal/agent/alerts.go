@@ -241,7 +241,7 @@ func (s *service) newAttackers(ctx context.Context, known *toldSecurity) ([]news
 	if len(lines) == 0 {
 		return nil, nil
 	}
-	return []news{securityMessage("Blocked "+text.Count(len(lines), "attacker", "attackers"), namedLines(lines), "/firewall", learn)}, nil
+	return []news{securityMessage("Blocked "+text.Count(len(lines), "attacker", "attackers"), namedLines(lines), "/network/firewall#blocked", learn)}, nil
 }
 
 // newTunnels returns the addresses for home that a tunnel leads to.
@@ -273,9 +273,9 @@ func (s *service) newTunnels(ctx context.Context, known *toldSecurity) ([]news, 
 			left[host] = at
 			continue
 		}
-		link, advice := "/routing/address?host="+host, "turn on “Reachable from the internet” for it"
+		link, advice := "/network/address?host="+host, "turn on “Reachable from the internet” for it"
 		if route.App == platform.Nodekeep || route.App == platform.PocketID {
-			link, advice = "/routing/domain", "turn on “Open Nodekeep from the internet”"
+			link, advice = "/network/domain", "turn on “Open Nodekeep from the internet”"
 		}
 		found = append(found, securityMessage("A tunnel leads to "+host, "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or "+advice+". A VPN that runs in a container looks like a tunnel too.", link, func() {
 			known.Tunnels[host] = at

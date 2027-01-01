@@ -304,7 +304,7 @@ func (p *place) locked(name string, whole bool) error {
 func (p *place) usedBy(user folderUser) error {
 	advice := "Give it another folder in its Compose file first."
 	if user.app != "" && user.volume == "" && host.Within(user.folder, systemFolder) {
-		advice = "Use Move data under Nodes, Storage, to bring it to another disk."
+		advice = "Use Move data under Storage, Disks, to bring it to another disk."
 		if !p.placements[user.app].On(user.folder) { // Otherwise, the Compose file does not name this folder.
 			advice += " For another folder on the same one, change its Compose file first."
 		}

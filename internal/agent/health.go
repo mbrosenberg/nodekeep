@@ -306,7 +306,7 @@ func (s *service) lookAtUsedDisks(ctx context.Context, l *look) error {
 		}
 		l.found = append(l.found, ailment{key: key, kind: nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_MISSING, subjects: []string{name}, problem: problem{
 			lasting{Kind: aboutDisk, Over: "The disk " + name + over}, messages.Message{
-				Title: "The disk " + name + " " + trouble.state, Text: trouble.advice + " What needs it stands still until then, and then starts by itself.", Link: "/nodes/storage",
+				Title: "The disk " + name + " " + trouble.state, Text: trouble.advice + " What needs it stands still until then, and then starts by itself.", Link: "/storage",
 			},
 		}})
 	}
@@ -332,7 +332,7 @@ func (s *service) lookAtDisks(ctx context.Context, l *look, disks []knownDisk) e
 		failures = append(failures, err)
 		name := disk.name()
 		message := func(title, reason, advice string) messages.Message {
-			return messages.Message{Title: name + title, Text: reason + holds.text + advice, Link: "/nodes/storage"}
+			return messages.Message{Title: name + title, Text: reason + holds.text + advice, Link: "/storage"}
 		}
 		if state == nodekeepv1.DiskHealth_DISK_HEALTH_FAILING {
 			advice := " Back up now, and replace the disk."
@@ -414,7 +414,7 @@ func (s *service) lookAtSpace(l *look, disks []knownDisk) error {
 		l.found = append(l.found, ailment{
 			key: key, kind: nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FULL, subjects: []string{mount.Path},
 			problem: problem{lasting{Kind: aboutDisk, Over: "Solved: " + text.Uncapitalize(name) + " has enough space again"}, messages.Message{
-				Title: name + " is nearly full", Text: fmt.Sprintf("%s of %s are free. Remove what nobody needs, such as an old app with its data.", text.Size(mount.Free()), text.Size(mount.Total)), Link: "/nodes/storage",
+				Title: name + " is nearly full", Text: fmt.Sprintf("%s of %s are free. Remove what nobody needs, such as an old app with its data.", text.Size(mount.Free()), text.Size(mount.Total)), Link: "/storage",
 			}},
 		})
 	}
@@ -878,13 +878,13 @@ func (s *service) addKills(ctx context.Context, waiting *stopped, number uint64,
 			if slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.ID == kill.Container }) {
 				title, all.Link = w.title, "/apps/"+w.name
 				if w.service != nil {
-					all.Link = "/platform"
+					all.Link = "/nodes/platform"
 				}
 			}
 		}
 		for _, item := range others {
 			if item.ID == kill.Container {
-				title, all.Link = item.Name, "/docker/unmanaged"
+				title, all.Link = item.Name, "/apps#not-managed"
 			}
 		}
 		all.Programs, all.Titles = append(all.Programs, text.Clean(kill.Program)), append(all.Titles, title)

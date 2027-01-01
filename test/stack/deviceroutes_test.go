@@ -82,7 +82,7 @@ func TestDeviceAddress(t *testing.T) {
 		"There is no group":          setRoute("", nasRoute(func(r *nodekeepv1.Route) { r.Host, r.Groups = "tv", []string{"nobody"} })),
 		"leads to a device":          setRoute("nas.home.example.dev", &nodekeepv1.Route{Host: "nas", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_EVERYONE}),
 		"leads to an app":            setRoute("photos.home.example.dev", nasRoute(nil)),
-		"under DNS":                  setRoute("", nasRoute(func(r *nodekeepv1.Route) { r.Host = "printer" })),
+		"under Network, Names":       setRoute("", nasRoute(func(r *nodekeepv1.Route) { r.Host = "printer" })),
 		"leads to 192.168.1.30 alre": setRoute("", nasRoute(nil)),
 		"one of its containers":      {Change: &nodekeepv1.Change_AddApp{AddApp: &nodekeepv1.AddApp{Name: "tv", Title: "TV", Compose: "services:\n  web:\n    image: ghcr.io/example/tv:1.0.0\n", Route: nasRoute(nil)}}},
 	} {

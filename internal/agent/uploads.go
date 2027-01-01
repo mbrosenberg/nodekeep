@@ -595,7 +595,7 @@ func (s *service) unfinishedIn(ctx context.Context, folder string) error {
 	}
 	for _, u := range all {
 		if u.Done == nil && u.Folder != "" && host.Within(path.Join(u.Folder, u.Path, path.Dir(u.Name)), folder) {
-			return fault.Newf("Somebody adds the file %s to %s right now. Wait for it, or cancel it under Files.", path.Base(u.Name), u.Title)
+			return fault.Newf("Somebody adds the file %s to %s right now. Wait for it, or cancel it under Storage, Files.", path.Base(u.Name), u.Title)
 		}
 	}
 	return nil

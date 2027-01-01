@@ -164,7 +164,7 @@ func TestMoveData(t *testing.T) {
 		t.Errorf("refused = %q", got)
 	}
 	b.must(stop("photos", "photos-db"))
-	if got := b.refused(removeFiles(inFolder("/srv/films", ""), "albums")); !strings.HasSuffix(got, "Photos uses the folder /srv/films/albums. Use Move data under Nodes, Storage, to bring it to another disk.") {
+	if got := b.refused(removeFiles(inFolder("/srv/films", ""), "albums")); !strings.HasSuffix(got, "Photos uses the folder /srv/films/albums. Use Move data under Storage, Disks, to bring it to another disk.") {
 		t.Errorf("refused = %q", got)
 	}
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
