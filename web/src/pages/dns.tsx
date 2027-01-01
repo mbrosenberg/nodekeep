@@ -46,9 +46,9 @@ function Names({ names }: { names: Name[] }) {
       rowKey={({ name }) => name}
       empty="There is none."
       columns={[
-        { title: 'Name', width: 360, cell: ({ name }) => <LongName>{name}</LongName> },
-        { title: 'Leads to', width: 220, cell: ({ address }) => <LongName className="text-bone-2">{address}</LongName> },
-        { title: 'From', width: 220, cell: ({ own }) => <span className="text-bone-3">{own ? 'Nodekeep, for its addresses' : 'You'}</span> },
+        { title: 'Name', width: 310, cell: ({ name }) => <LongName>{name}</LongName> },
+        { title: 'Leads to', width: 180, cell: ({ address }) => <LongName className="text-bone-2">{address}</LongName> },
+        { title: 'From', width: 270, cell: ({ own }) => <span className="text-bone-3">{own ? 'Nodekeep, for its addresses' : 'You'}</span> },
         {
           title: '',
           width: 140,
