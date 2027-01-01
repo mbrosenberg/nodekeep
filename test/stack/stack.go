@@ -91,19 +91,19 @@ type Stack struct {
 	// looks who has it on the screen, and terminalPatience how long a shell goes on when nobody has.
 	// All of them hold from the next start of the agent on.
 	terminalTime, terminalCheck, terminalPatience time.Duration
+	// trial is how long the user can try whether signing in still works. It holds from the
+	// next start of the agent on, too.
+	trial time.Duration
 }
 
 // runs is the version of Nodekeep.
 var runs = version.Info{Version: "1.0.0"}
 
-// trial is how long the user can try whether signing in still works.
-var trial = 3 * time.Minute
-
 // Start starts everything on free ports, or the web interface on address if it is not
 // empty. dir takes the sockets.
 func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err error) {
 	people := fake.NewPeople()
-	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Mail: fake.NewMailServer(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second, terminalPatience: 30 * time.Second}
+	s := &Stack{Identity: fake.NewIdentity(people), Engine: fake.NewEngine(filepath.Join(dir, "volumes")), Vault: fake.NewVault(), People: people, Internet: fake.NewInternet(), Home: &fake.Home{}, VPN: fake.NewTailscale(), Mail: fake.NewMailServer(), Socket: filepath.Join(dir, "agent.sock"), dir: dir, terminalTime: 30 * time.Minute, terminalCheck: 30 * time.Second, terminalPatience: 30 * time.Second, trial: 3 * time.Minute}
 	s.certificateLifetime.Store(int64(60 * 24 * time.Hour))
 	if err := addVolumes(s.Engine); err != nil {
 		return nil, err
@@ -245,7 +245,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	srv := agent.NewServer(agent.Options{
 		Version: runs, Allowlist: allowlist, Store: s.Store, Events: bus, Changes: changes,
 		Docker: engine, Host: collector, Platform: services, Apps: hosted, Metrics: recorder, Backups: backups, Databases: databases,
-		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: trial,
+		Packages: packages, Hardening: &hardening.Node{Root: s.Host.Root, Runner: host, Packages: packages}, Trial: s.trial,
 		StrainTime: 10 * time.Minute, // The memory is that of this computer, which may be short of it for a moment.
 		Firewall:   &firewall.Firewall{File: filepath.Join(dir, "firewall.nft"), Runner: host, Root: s.Host.Root, Bridges: engine.Bridges},
 		Names:      known, Outgoing: &outgoing.Log{File: filepath.Join(dir, "outgoing.json")},

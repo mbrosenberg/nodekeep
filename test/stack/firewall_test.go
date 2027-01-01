@@ -61,12 +61,14 @@ func TestFirewall(t *testing.T) {
 		t.Errorf("port 443 is allowed by %v", got)
 	}
 
-	// Nobody presses Keep.
 	plan := b.plan(setFirewall(true))
 	if !slices.ContainsFunc(plan.GetWarnings(), func(warning string) bool { return strings.Contains(warning, "port 8088 of wiki") }) {
 		t.Errorf("warnings = %v", plan.GetWarnings())
 	}
-	if run, _ := b.follow(b.begin(plan)); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Host.Rules() != "" || b.firewall().GetOn() {
+	// Nobody presses Keep.
+	var run *nodekeepv1.Run
+	s.withoutAnswer(t, func() { run, _ = b.apply(setFirewall(true)) })
+	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || s.Host.Rules() != "" || b.firewall().GetOn() {
 		t.Errorf("without an answer, the firewall stays: %v", run)
 	}
 

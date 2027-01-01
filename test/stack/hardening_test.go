@@ -45,8 +45,17 @@ func acceptHardening(reason string, ids ...string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: reason != "", Reason: reason}}}
 }
 
-// Nobody waits for minutes in a test.
-func init() { trial = time.Second }
+// withoutAnswer lets the questions of runs end soon while it does something. Everywhere else
+// they have the time of a real node, so that no answer comes too late on a busy computer.
+func (s *Stack) withoutAnswer(t *testing.T, do func()) {
+	t.Helper()
+	usual := s.trial
+	s.trial = time.Second
+	s.restart(t)
+	do()
+	s.trial = usual
+	s.restart(t)
+}
 
 func undo(run *nodekeepv1.Run) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: run.GetId()}}}
@@ -71,7 +80,9 @@ func TestHardening(t *testing.T) {
 		_, err := os.Stat(filepath.Join(s.Host.Root, name))
 		return err == nil
 	}
-	run, lines := b.apply(fixHardening("umask", "sudo-log"))
+	var run *nodekeepv1.Run
+	var lines []string
+	s.withoutAnswer(t, func() { run, lines = b.apply(fixHardening("umask", "sudo-log")) })
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !there(settings) || there(access) {
 		t.Fatalf("run = %v, settings = %v, access = %v, log:\n%s", run, there(settings), there(access), strings.Join(lines, "\n"))
 	}
@@ -83,7 +94,8 @@ func TestHardening(t *testing.T) {
 	}
 
 	// Alone, it fails.
-	if run, _ = b.apply(fixHardening("sudo-log")); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
+	s.withoutAnswer(t, func() { run, _ = b.apply(fixHardening("sudo-log")) })
+	if run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
 		t.Errorf("run = %v, access = %v", run, there(access))
 	}
 }
