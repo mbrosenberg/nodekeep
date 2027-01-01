@@ -1,5 +1,7 @@
 import { createRootRoute, createRoute, createRouter, redirect, retainSearchParams } from '@tanstack/react-router'
 import { newPlaceOf } from './moved'
+import { AcceptVulnerabilities } from './pages/accept-cves'
+import { AcceptHardening } from './pages/accept-rules'
 import { AddAppPage } from './pages/add-app'
 import { AppEmailPage } from './pages/app-email'
 import { AppConfigurationPage, AppConnectionsPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
@@ -13,10 +15,11 @@ import { ImagesPage, VolumesPage } from './pages/docker'
 import { FirewallPage } from './pages/firewall'
 import { RulePanel } from './pages/firewall-rule'
 import { FilesPage } from './pages/files'
-import { AcceptHardening, HardeningPage } from './pages/hardening'
+import { HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
 import { readHistoryFilter } from './pages/history-filter'
+import { VulnerabilitiesPage } from './pages/cve-list'
 import { DatabasePage } from './pages/database'
 import { DnsPage, NamePanel, ResolverPanel } from './pages/dns'
 import { DomainPage } from './pages/domain'
@@ -35,12 +38,12 @@ import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
 import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
 import { AddPerson, PeoplePage, PersonPage } from './pages/people'
+import { PatchesPage } from './pages/patch-list'
 import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
 import { AddSecret, ChangeSecret } from './pages/secret-forms'
 import { SecretsPage } from './pages/secrets'
-import { PatchesPage, VulnerabilitiesPage } from './pages/security'
 import { readFilter, searchText } from './pages/security-filter'
 import { SecurityOverviewPage } from './pages/security-overview'
 import { NodeSecurityPage, PlacePage } from './pages/security-place'
@@ -51,13 +54,13 @@ import { readSpan } from './pages/usage-span'
 import { type Order, orders } from './pages/use-files'
 import { VersionPage } from './pages/version'
 import { VpnPage } from './pages/vpn'
-import { AcceptVulnerability, VulnerabilityPage } from './pages/vulnerability'
 import { AppsPage } from './pages/apps'
 import { PlatformPage } from './pages/platform'
 import { NotFound, Root } from './ui/root'
 import { rememberPages } from './ui/way-back'
 
 const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
+const texts = (value: unknown) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [])
 
 const root = createRootRoute({
   component: Root,
@@ -81,7 +84,7 @@ const firewall = createRoute({ getParentRoute: () => root, path: '/network/firew
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage })
 const groups = createRoute({ getParentRoute: () => root, path: '/people/groups', component: GroupsPage })
 const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretsPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), of: search.of === 'apps' || search.of === 'platform' ? (search.of as 'apps' | 'platform') : undefined }) })
-const vulnerability = createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage })
+const vulnerabilities = createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter })
 const hardening = createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter })
 const system = createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage })
 
@@ -126,11 +129,11 @@ const routes = root.addChildren([
       validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
     }),
   ]),
-  vulnerability.addChildren([
-    createRoute({ getParentRoute: () => vulnerability, path: 'accept', component: AcceptVulnerability }),
+  vulnerabilities.addChildren([
+    createRoute({ getParentRoute: () => vulnerabilities, path: 'accept', component: AcceptVulnerabilities, validateSearch: (search: Record<string, unknown>) => ({ ids: texts(search.ids), targets: texts(search.targets) }) }),
   ]),
   hardening.addChildren([
-    createRoute({ getParentRoute: () => hardening, path: 'accept', component: AcceptHardening, validateSearch: (search: Record<string, unknown>) => ({ rules: Array.isArray(search.rules) ? search.rules.filter((id) => typeof id === 'string') : [] }) }),
+    createRoute({ getParentRoute: () => hardening, path: 'accept', component: AcceptHardening, validateSearch: (search: Record<string, unknown>) => ({ rules: texts(search.rules) }) }),
   ]),
   system.addChildren([
     createRoute({ getParentRoute: () => system, path: 'add-key', component: AddKey }),
@@ -171,10 +174,9 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/people/$id', component: PersonPage }),
   // Its page has no menu, so the root shows it.
   createRoute({ getParentRoute: () => root, path: '/start' }),
-  createRoute({ getParentRoute: () => root, path: '/security', component: SecurityOverviewPage, validateSearch: (search: Record<string, unknown>) => ({ ...readFilter(search), map: flag(search.map), place: text(search.place) }) }),
+  createRoute({ getParentRoute: () => root, path: '/security', component: SecurityOverviewPage, validateSearch: (search: Record<string, unknown>) => ({ ...readFilter(search), map: flag(search.map), clean: flag(search.clean), days: search.days === 90 || search.days === 365 ? (search.days as 90 | 365) : undefined }) }),
   createRoute({ getParentRoute: () => root, path: '/security/place', component: PlacePage, validateSearch: (search: Record<string, unknown>) => ({ id: text(search.id) ?? '' }) }),
   createRoute({ getParentRoute: () => root, path: '/security/patches', component: PatchesPage, validateSearch: readFilter }),
-  createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter }),
   createRoute({ getParentRoute: () => root, path: '/backups', component: BackupsPage }),
   createRoute({ getParentRoute: () => root, path: '/backups/target', component: BackupTargetPage, validateSearch: (search: Record<string, unknown>) => ({ second: flag(search.second) }) }),
   createRoute({ getParentRoute: () => root, path: '/backups/$name', component: RestorePage, validateSearch: (search: Record<string, unknown>) => ({ backup: text(search.backup), replace: flag(search.replace) }) }),

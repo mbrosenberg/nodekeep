@@ -45,6 +45,8 @@ export interface Group<T> {
   key: string
   title: string
   note?: ReactNode
+  /** What it says below the heads of some columns, by their titles. It takes the place of the note. */
+  facts?: Record<string, ReactNode>
   /** One without rows only has its title and its note. */
   rows: readonly T[]
   /** Whether somebody has to open it first. */
@@ -193,6 +195,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const kept = columns.reduce((sum, { width = 0, keep }) => sum + (keep ? width : 0), 0)
   const full = Math.min(space, shares)
   const shareOf = (width: number, keep?: boolean) => (keep ? width / full : (width / (shares - kept)) * (1 - kept / full))
+  const widthOf = ({ width = 0, keep }: Column<T> = { title: '', cell: () => null }) => shareOf(width, keep) * (space - (choice ? chooserWidth : 0))
   // What belongs to a row begins below its name.
   const before = columns.slice(0, Math.max(nameAt, 0))
   const isBelowName = space >= ranked[2] && before.length > 0 && shares > 0
@@ -322,7 +325,13 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
               }
               const title = (
                 <>
-                  <span className="font-semibold">{part.title}</span>
+                  <span className="font-semibold" style={part.facts && space >= wide ? { width: widthOf(columns[0]) - opener - 8 } : undefined}>{part.title}</span>
+                  {part.facts &&
+                    columns.slice(1).map((column) => (
+                      <span key={column.title} className="type-small text-bone-3 empty:@max-[640px]:hidden" style={space >= wide ? { width: widthOf(column) - 8 } : undefined}>
+                        {part.facts?.[column.title]}
+                      </span>
+                    ))}
                   {part.note !== undefined && <span className="type-small text-bone-3">{part.note}</span>}
                 </>
               )
@@ -380,7 +389,8 @@ function Detail({ open, span, indent, children }: { open: boolean; span: number;
     <tr className="@max-[640px]:block">
       <td colSpan={span} className="bg-ground-2 border-rule-2 border-b shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)] @max-[640px]:block">
         <div onTransitionEnd={({ target, currentTarget }) => target === currentTarget && !open && setThere(false)} className={`grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'grid-rows-[1fr] starting:grid-rows-[0fr]' : 'grid-rows-[0fr]'}`}>
-          <div className="border-rule-1 min-h-0 overflow-hidden border-t" inert={!open}>
+          {/* Nothing can scroll it while it opens, so that what is in it stays where somebody clicks. */}
+          <div className="border-rule-1 min-h-0 overflow-clip border-t" inert={!open}>
             <div className="flex flex-col gap-5 pr-6 pb-6 [--label:120px] @max-[640px]:pr-0" style={{ paddingLeft: indent }}>{children()}</div>
           </div>
         </div>

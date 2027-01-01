@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
 )
@@ -43,8 +45,17 @@ func acceptHardening(reason string, ids ...string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptHardening{AcceptHardening: &nodekeepv1.AcceptHardening{RuleIds: ids, Accepted: reason != "", Reason: reason}}}
 }
 
-// Nobody waits for minutes in a test.
-func init() { trial = time.Second }
+// withoutAnswer lets the questions of runs end soon while it does something. Everywhere else
+// they have the time of a real node, so that no answer comes too late on a busy computer.
+func (s *Stack) withoutAnswer(t *testing.T, do func()) {
+	t.Helper()
+	usual := s.trial
+	s.trial = time.Second
+	s.restart(t)
+	do()
+	s.trial = usual
+	s.restart(t)
+}
 
 func undo(run *nodekeepv1.Run) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: run.GetId()}}}
@@ -69,7 +80,9 @@ func TestHardening(t *testing.T) {
 		_, err := os.Stat(filepath.Join(s.Host.Root, name))
 		return err == nil
 	}
-	run, lines := b.apply(fixHardening("umask", "sudo-log"))
+	var run *nodekeepv1.Run
+	var lines []string
+	s.withoutAnswer(t, func() { run, lines = b.apply(fixHardening("umask", "sudo-log")) })
 	if run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !there(settings) || there(access) {
 		t.Fatalf("run = %v, settings = %v, access = %v, log:\n%s", run, there(settings), there(access), strings.Join(lines, "\n"))
 	}
@@ -81,7 +94,8 @@ func TestHardening(t *testing.T) {
 	}
 
 	// Alone, it fails.
-	if run, _ = b.apply(fixHardening("sudo-log")); run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
+	s.withoutAnswer(t, func() { run, _ = b.apply(fixHardening("sudo-log")) })
+	if run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || there(access) {
 		t.Errorf("run = %v, access = %v", run, there(access))
 	}
 }
@@ -173,7 +187,7 @@ func TestRulesFromOlderVersion(t *testing.T) {
 }
 
 func TestAcceptRules(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	b.checkHardening()
 	const older, newer = "The television needs it.", "Not at home."
 	b.must(acceptHardening(older, "sharing"))
@@ -200,10 +214,83 @@ func TestAcceptRules(t *testing.T) {
 	b.undo(run)
 	accepted(map[string]string{"sharing": older, "forwarding": docker, "clients": ""})
 
+	// One that ends by itself is open again after that, and a day of the past ends nothing.
+	until := func(at time.Time) *nodekeepv1.Change {
+		change := acceptHardening(newer, "umask")
+		change.GetAcceptHardening().UntilTime = timestamppb.New(at)
+		return change
+	}
+	b.refused(until(time.Now().AddDate(0, 0, -1)))
+	b.refused(until(time.Now().AddDate(2, 0, 0)))
+	end := time.Now().Add(time.Hour)
+	b.must(until(end))
+	if got := b.rule("umask").GetUntilTime(); !got.AsTime().Equal(end) {
+		t.Errorf("until = %v", got)
+	}
+	run = b.must(acceptHardening("", "umask"))
+	b.undo(run)
+	if got := b.rule("umask").GetUntilTime(); !got.AsTime().Equal(end) {
+		t.Errorf("after the undo, until = %v", got)
+	}
+	over := map[string]any{"accepted": true, "reason": newer, "until": time.Now().Add(-time.Hour)}
+	for _, id := range []string{"umask", "forwarding"} {
+		if err := store.Save(t.Context(), s.Store, "Alex", "hardening", id, over); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Nodekeep does not accept one itself after the user has, and does not do so any more.
+	accepted(map[string]string{"umask": "", "forwarding": ""})
+
+	// What an undo brings back can be over by then. That does not keep the others back.
+	soon := time.Now().Add(2 * time.Second)
+	b.must(until(soon))
+	run = b.must(acceptHardening(older, "umask", "clients", "sharing"))
+	if run.GetTitle() != "Accept 2 rules" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	time.Sleep(time.Until(soon))
+	b.undo(run)
+	accepted(map[string]string{"umask": "", "clients": "", "sharing": older})
+
 	b.refused(acceptHardening(newer, "umask", "unknown"))
 	b.refused(acceptHardening(newer))
 	b.refused(acceptHardening(older, "sharing"))
 	b.refused(acceptHardening("", "umask"))
+}
+
+// TestContainersAfterTheCheck checks that a new app with power over the node shows at once, without
+// another check.
+func TestContainersAfterTheCheck(t *testing.T) {
+	_, b := admin(t)
+	powerful := func() (names []string) {
+		t.Helper()
+		response, err := b.api.ListHardening(t.Context(), connect.NewRequest(&nodekeepv1.ListHardeningRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(response.Msg.GetContainers()) == 0 {
+			t.Error("there is no container")
+		}
+		for _, container := range response.Msg.GetContainers() {
+			if len(container.GetPowers()) > 0 {
+				names = append(names, container.GetName())
+			}
+			if strings.HasPrefix(container.GetName(), "nodekeep") || strings.HasPrefix(container.GetName(), "traefik") {
+				t.Errorf("%s belongs to Nodekeep", container.GetName())
+			}
+		}
+		return names
+	}
+	before := powerful()
+	b.checkHardening()
+	problems := len(b.rule("docker-power").GetProblems())
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: 'ghcr.io/example/photos:2.4.1', privileged: true}}"}))
+	if after := powerful(); len(after) != len(before)+1 || !slices.Contains(after, "links-web") {
+		t.Errorf("containers with power = %v, before %v", after, before)
+	}
+	if rule := b.rule("docker-power"); rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_OPEN || len(rule.GetProblems()) <= problems {
+		t.Errorf("rule = %v", rule)
+	}
 }
 
 // Reading the whole disk again takes too long, and still an undo opens the rule again.

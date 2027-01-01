@@ -96,3 +96,25 @@ func TestNewestIsNotInDoubt(t *testing.T) {
 		})
 	}
 }
+
+// TestLoweredBy checks that a day names only the patches that explain why the risk is lower.
+func TestLoweredBy(t *testing.T) {
+	photos, openssl, curl := appliedPatch{"Photos", 78}, appliedPatch{"openssl", 42}, appliedPatch{"curl", 12}
+	tests := map[string]struct {
+		before, after int32
+		patched       []appliedPatch
+		want          []string
+	}{
+		"all that were worse than what is left":      {78, 21, []appliedPatch{openssl, photos, curl}, []string{"openssl", "Photos"}},
+		"one that was applied twice":                 {78, 42, []appliedPatch{photos, photos}, []string{"Photos"}},
+		"somebody has accepted the worst one":        {78, 31, []appliedPatch{openssl}, nil},
+		"one that was found and closed the same day": {42, 21, []appliedPatch{photos, openssl}, []string{"Photos", "openssl"}},
+		"the risk is as it was":                      {78, 78, []appliedPatch{curl}, nil},
+		"nothing":                                    {78, 21, nil, nil},
+	}
+	for name, test := range tests {
+		if got := (securityDay{Risk: test.after, Patched: test.patched}).loweredBy(test.before); !slices.Equal(got, test.want) {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+}

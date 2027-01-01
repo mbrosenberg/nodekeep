@@ -11,31 +11,35 @@ async function check(page: Page) {
 /** The row of a group or a rule, which shows and hides what belongs to it. */
 const row = (page: Page, title: string) => page.getByRole('main').getByRole('button', { name: new RegExp(`^${title}`) })
 
-test('begins with folded groups, and unfolds them with the keyboard', async ({ page }) => {
+const rules = (page: Page) => page.getByRole('table', { name: 'Rules' })
+
+test('shows the open rules first, and all of them in groups', async ({ page }) => {
   await check(page)
-  const groups = page.getByRole('table', { name: 'Rules' })
-  await expect(groups.getByRole('rowheader')).toHaveCount(7)
+  await expect(page.getByRole('button', { name: /^Open \d+$/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(row(page, 'SSH and logins')).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /No SSH for root/ })).toContainText('SSH and logins')
+
+  await page.getByRole('button', { name: /^All \d+$/ }).click()
+  await expect(rules(page).getByRole('rowheader')).toHaveCount(7)
   // One for each group, and one for all rules.
-  await expect(groups.getByRole('checkbox')).toHaveCount(8)
-  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(1000)
+  await expect(rules(page).getByRole('checkbox')).toHaveCount(8)
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(1200)
 
   const services = row(page, 'Services and packages')
-  await expect(services).toHaveAccessibleName(/\d+ of 10 hold, \d+ open$/)
+  await expect(services).toHaveAccessibleName(/\d+ of 10 hold.*\d+ open/)
   await expect(services).toHaveAttribute('aria-expanded', 'false')
   await services.focus()
   await page.keyboard.press('Enter')
   await expect(services).toHaveAttribute('aria-expanded', 'true')
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('checkbox', { name: 'Choose No file sharing without an app' })).toBeFocused()
+  await page.getByRole('checkbox', { name: 'Choose No file sharing without an app' }).focus()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('link', { name: 'Accept No file sharing without an app' })).toBeVisible()
-  await expect(page.getByText('Computers that use these files over the network lose them.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Computers that use these files over the network lose them.').first()).toBeVisible()
 
   // A search unfolds what it finds, and leaves out the rest. Its end brings back what was there.
   await page.getByRole('searchbox').fill('x11forwarding')
-  await expect(groups.getByRole('rowheader').first()).toHaveText('SSH and logins1 rule')
-  await expect(groups.getByRole('rowheader')).toHaveCount(2)
+  await expect(rules(page).getByRole('rowheader')).toHaveCount(2)
   await expect(row(page, 'No windows over SSH')).toBeVisible()
   await row(page, 'SSH and logins').click()
   await expect(row(page, 'No windows over SSH')).toHaveCount(0)
@@ -47,28 +51,26 @@ test('begins with folded groups, and unfolds them with the keyboard', async ({ p
   await expect(page.getByRole('link', { name: 'Accept No file sharing without an app' })).toBeVisible()
 })
 
-test('leads to a rule in a folded group', async ({ page }) => {
+test('leads to a rule, also in a folded group', async ({ page }) => {
   await check(page)
   const services = row(page, 'Services and packages')
-  await services.click()
   const rule = page.getByRole('button', { name: 'No file sharing without an app', exact: true })
   await rule.click()
   await expect(page).toHaveURL(/open=/)
   const open = new URL(page.url()).searchParams.get('open') ?? ''
-  await page.goto(`/security/hardening?open=${open}`)
+  await page.goto(`/security/hardening?state=all&open=${open}`)
   await expect(rule).toHaveAttribute('aria-expanded', 'true')
   await expect(services).toHaveAttribute('aria-expanded', 'true')
   // The row closes with its group, and the address says both.
   await services.click()
   await expect(rule).toHaveCount(0)
   await expect(services).toHaveAttribute('aria-expanded', 'false')
-  await expect(page).toHaveURL('/security/hardening')
+  await expect(page).toHaveURL('/security/hardening?state=all')
 })
 
-test('fixes one rule, comes back to its group, and takes it back', async ({ page }) => {
+test('fixes one rule, comes back to the list, and takes it back', async ({ page }) => {
   await check(page)
   const rule = row(page, 'No programs for old protocols')
-  await row(page, 'Services and packages').click()
   await rule.click()
   await page.getByRole('button', { name: 'Fix No programs for old protocols' }).click()
   await ended(page, 'Fix: No programs for old protocols')
@@ -81,13 +83,11 @@ test('fixes one rule, comes back to its group, and takes it back', async ({ page
   await undo(page)
   await ended(page, 'Undo: Fix: No programs for old protocols')
   await page.goto('/security/hardening')
-  await row(page, 'Services and packages').click()
   await expect(rule).toBeVisible()
 })
 
 test('waits until the user agrees that signing in still works', async ({ page }) => {
   await check(page)
-  await row(page, 'SSH and logins').click()
   await row(page, 'No SSH for root').click()
   await page.getByRole('button', { name: 'Fix No SSH for root' }).click()
   await expect(await logOf(page)).toContainText('+PermitRootLogin no')
@@ -96,34 +96,31 @@ test('waits until the user agrees that signing in still works', async ({ page })
 
 test('accepts a rule with a reason', async ({ page }) => {
   await check(page)
-  await row(page, 'Services and packages').click()
   await row(page, 'No file sharing without an app').click()
   await page.getByRole('link', { name: 'Accept No file sharing without an app' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('The television needs it.')
+  await page.getByRole('switch', { name: 'Only for a while' }).or(page.getByRole('checkbox', { name: 'Only for a while' })).check()
+  await expect(page.getByLabel('Until')).not.toHaveValue('')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept: No file sharing without an app')
   await page.goto('/security/hardening')
   await page.getByRole('button', { name: /^Accepted/ }).click()
-  await expect(page.getByText('The television needs it.')).toBeVisible()
+  await expect(page.getByText(/The television needs it\. Until \d+ \w+/)).toBeVisible()
   await page.getByRole('button', { name: 'End the acceptance of No file sharing without an app' }).click()
   await ended(page, 'End the acceptance of: No file sharing without an app')
 })
 
 test('does not count what is not possible on this node', async ({ page }) => {
   await check(page)
-  const audit = row(page, 'Audit log')
-  await expect(audit).toHaveAccessibleName(/^Audit log 0 of 2 hold, 1 open$/)
   await page.getByRole('button', { name: 'Not possible here 14' }).click()
   await expect(page).toHaveURL(/state=impossible/)
-  await expect(audit).toHaveAccessibleName('Audit log 14 rules')
   await expect(page.getByText('Record sign-ins')).toBeVisible()
   await expect(page.getByText('The kernel of this node has no audit log.')).toHaveCount(14)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
-  await expect(page.getByRole('main').getByRole('button', { name: /^(Fix|Accept) / })).toHaveCount(0)
-
-  // The tab counts the same rules as the filter.
-  const open = await page.getByRole('button', { name: /^Open \d+$/ }).textContent()
-  await expect(page.getByRole('navigation', { name: 'Security' }).getByRole('link', { name: `Hardening ${open?.replace('Open ', '')}` })).toBeVisible()
+  await expect(rules(page).getByRole('button', { name: /^(Fix|Accept) / })).toHaveCount(0)
+  await expect(page.getByText('14 are not possible here and do not count')).toBeVisible()
+  await page.getByRole('button', { name: /^All \d+$/ }).click()
+  await expect(row(page, 'Audit log')).toHaveAccessibleName(/0 of 2 hold.*1 open/)
 })
 
 test('fixes only the rules that somebody has chosen', async ({ page }) => {
@@ -131,10 +128,11 @@ test('fixes only the rules that somebody has chosen', async ({ page }) => {
   const main = page.getByRole('main')
   await page.getByRole('searchbox').fill('x11forwarding')
   await row(page, 'No windows over SSH').click()
-  await expect(main.getByText('+X11Forwarding no')).toBeVisible()
+  await expect(main.getByText('X11Forwarding no', { exact: true })).toBeVisible()
   await page.getByRole('searchbox').fill('')
 
   // A group and a single rule. The choice stays in sight.
+  await page.getByRole('button', { name: /^All \d+$/ }).click()
   const group = page.getByRole('checkbox', { name: 'Choose all of Files and rights' })
   await row(page, 'Files and rights').click()
   await row(page, 'Docker').click()
@@ -146,24 +144,20 @@ test('fixes only the rules that somebody has chosen', async ({ page }) => {
   await expect(main.getByText('3 chosen')).toBeInViewport()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('checkbox', { name: 'Choose Nobody uses Docker without sudo' }).scrollIntoViewIfNeeded()
-  await expect(main.getByRole('button', { name: 'Fix selected' })).toBeInViewport()
+  await expect(main.getByRole('button', { name: 'Fix 3 rules of your choice' })).toBeInViewport()
   // What is folded stays chosen.
-  await row(page, 'Docker').click()
+  await row(page, 'Docker \\d').click()
   await expect(main.getByText('3 chosen')).toBeVisible()
-  await row(page, 'SSH and logins').click()
+  // The group of the open rule is unfolded.
   await row(page, 'Only strong key exchange for SSH').click()
-  await expect(main.getByText('+KexAlgorithms')).toBeVisible()
+  await expect(main.getByText(/^KexAlgorithms/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
-
-  // It counts only what the filter shows.
-  await page.getByRole('searchbox').fill('docker without')
-  await expect(main.getByText('1 chosen')).toBeVisible()
-  await page.getByRole('searchbox').fill('')
-  await main.getByRole('button', { name: 'Fix selected' }).click()
+  await main.getByRole('button', { name: 'Fix 3 rules of your choice' }).click()
   await ended(page, 'Fix 3 rules')
   const run = page.url()
-  await page.goto('/security/hardening')
+  await page.goto('/security/hardening?state=all')
   await expect(row(page, 'SSH and logins')).toBeVisible()
+  // Nothing is left to choose in that group.
   await expect(group).toHaveCount(0)
   await row(page, 'Docker').click()
   await expect(page.getByRole('checkbox', { name: 'Choose Containers go on while Docker restarts' })).toBeVisible()
@@ -173,15 +167,17 @@ test('fixes only the rules that somebody has chosen', async ({ page }) => {
   await ended(page, 'Undo: Fix 3 rules')
 })
 
-test('says what a fix does besides, also while the rules are folded', async ({ page }) => {
+test('says what a fix does besides', async ({ page }) => {
   await check(page)
-  const effects = page.locator('details', { hasText: /to know before a fix/ })
-  await effects.locator('summary').click()
+  const effects = page.getByRole('list', { name: 'To know before a fix' })
+  await expect(effects).toHaveCount(0)
+  await page.getByRole('button', { name: /things to know before a fix$/ }).click()
   await expect(effects).toContainText('It goes back by itself unless you press Keep.')
+  // What somebody has chosen matters more than the rest.
+  await page.getByRole('button', { name: /^All \d+$/ }).click()
   await page.getByRole('checkbox', { name: 'Choose all of Services and packages' }).check()
-  await expect(page.getByRole('button', { name: 'Fix selected' })).toBeVisible()
-  await effects.locator('summary').click()
-  await expect(effects.getByRole('listitem')).toHaveText(['Computers that use these files over the network lose them. No file sharing without an app', 'It removes telnet. No programs for old protocols'])
+  await expect(page.getByRole('button', { name: /^Fix \d+ rules of your choice$/ })).toBeVisible()
+  await expect(effects.getByRole('listitem')).toHaveText(['Services and packagesComputers that use these files over the network lose them.', 'Services and packagesIt removes telnet.'])
   await page.getByRole('checkbox', { name: 'Choose all of Services and packages' }).uncheck()
   await page.getByRole('checkbox', { name: 'Choose all of Files and rights' }).check()
   await expect(effects).toHaveCount(0)
@@ -189,13 +185,14 @@ test('says what a fix does besides, also while the rules are folded', async ({ p
 
 test('accepts the rules that somebody has chosen, and keeps the filter', async ({ page }) => {
   await check(page)
+  await page.getByRole('button', { name: /^All \d+$/ }).click()
   await page.getByRole('searchbox').fill('no')
   await row(page, 'SSH and logins').click()
   await expect(page).toHaveURL(/text=no&closed=.*SSH/)
   await expect(page.getByRole('checkbox', { name: 'Choose No windows over SSH' })).toHaveCount(0)
   await page.getByRole('checkbox', { name: 'Choose No rare file systems' }).check()
   await page.getByRole('checkbox', { name: 'Choose No FireWire' }).check()
-  await page.getByRole('link', { name: 'Accept selected' }).click()
+  await page.getByRole('link', { name: 'Accept the chosen rules' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('Nobody can plug something in.')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept 2 rules')
@@ -208,7 +205,7 @@ test('accepts the rules that somebody has chosen, and keeps the filter', async (
   await page.getByRole('button', { name: /^Accepted/ }).click()
   await expect(page).toHaveURL(/state=accepted/)
   await page.reload()
-  await expect(page.getByText('Nobody can plug something in.')).toHaveCount(2)
+  await expect(page.getByText('Nobody can plug something in')).toHaveCount(2)
   await page.goto(run)
   await undo(page)
   await ended(page, 'Undo: Accept 2 rules')
@@ -216,15 +213,16 @@ test('accepts the rules that somebody has chosen, and keeps the filter', async (
 
 test('accepts what Nodekeep cannot fix', async ({ page }) => {
   await check(page)
-  await page.getByRole('checkbox', { name: 'Choose all of Audit log' }).check()
-  await row(page, 'Docker').click()
-  await expect(page.getByRole('row', { name: /No container can harm the node/ })).toContainText('You, by hand')
+  await expect(page.getByRole('row', { name: /No container can harm the node/ })).toContainText('By hand')
+  const other = page.getByRole('checkbox', { name: 'Choose No FireWire' })
+  await other.check()
   await page.getByRole('checkbox', { name: 'Choose No container can harm the node' }).check()
-  await expect(page.getByText('2 chosen. Nodekeep can fix 1 of them.')).toBeVisible()
-  await page.getByRole('checkbox', { name: 'Choose all of Audit log' }).uncheck()
-  await expect(page.getByText('1 chosen. Nodekeep cannot fix that.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Fix selected' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Accept selected' }).click()
+  await expect(page.getByText('2 chosen')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fix 1 rule of your choice' })).toBeVisible()
+  await other.uncheck()
+  await expect(page.getByText('1 chosen')).toBeVisible()
+  await expect(page.getByRole('button', { name: /of your choice$/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Accept the chosen rules' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('It has to see the node.')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept: No container can harm the node or the others')

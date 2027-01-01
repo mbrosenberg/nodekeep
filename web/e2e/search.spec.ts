@@ -57,7 +57,7 @@ test('finds what is on the node', async ({ page }) => {
   await open('photos.home', /Address$/, /\/network\/address\?host=photos/)
   await open('db_pass', /^DB_PASSWORD Photos Secret$/, /\/secrets\?open=apps%2Fphotos%2FDB_PASSWORD/)
   await open('alex@', /^Alex Example/, /\/people\//)
-  await open('2099-0101', /^CVE-2099-0101/, '/security/cves/CVE-2099-0101')
+  await open('2099-0101', /^CVE-2099-0101/, '/security/cves?open=CVE-2099-0101')
   await open('openssl', /Package$/, '/security/cves?text=openssl')
   await open('example/photos', /Image$/, /\/storage\/images\?text=/)
   await expect(page.getByRole('main').getByRole('row').filter({ hasText: 'example/photos' })).toHaveCount(1)

@@ -214,7 +214,9 @@ Most vulnerabilities never matter to a home server, so each one gets a risk from
 | Attacks | 100 % if they are known already, 85 % or 70 % if one within 30 days has a likelihood of 10 % or 1 %, and 50 % otherwise |
 | From where somebody can reach the place | 100 % from the internet, 80 % from home, 50 % from other containers only |
 
-A place, such as the node or an image, is as risky as its worst vulnerability, and the whole node as its worst place. The web interface also says what the risk is after all patches. A vulnerability that somebody has accepted does not count.
+A place, such as the node or an image, is as risky as its worst vulnerability, and the whole node as its worst place. The web interface also says what the risk is after all patches, and how much of it each patch takes away. A vulnerability that somebody has accepted does not count.
+
+For each day, the agent keeps how high the risk was at the end, and what has changed it: a vulnerability that is new, or patches. The line over time shows that for up to a year. It names nothing if something else was the reason, such as an older vulnerability that is attacked now, or a risk that somebody has accepted.
 
 A patch changes one thing:
 
@@ -229,7 +231,7 @@ To find a new version, the agent reads the tags of an image, and compares only t
 
 The agent also asks the registry for the signatures of the image that runs and of the newer one, and checks them with the keys of the public Sigstore. It remembers who has signed an image by its digest, so it notices a version from somebody else also if the older signatures are gone. If a newer image has one more signature, only those that the older one has too count for the next versions. A repository counts by its number, so another one that takes over its name is somebody else. An image without a signature stays without a check, and so does one that runs already if nobody can say who has signed it. The log says so then. The check does not notice if a registry gives an older image of the same repository the name of a newer version.
 
-Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse.
+Each one is a plan with an undo. A container that does not get healthy with the new image goes back to the old one. An accepted risk leaves the list until a day, and comes back earlier if it turns out to be worse. Somebody can accept several in one run, with one reason, and its undo brings all of them back. Where a risk was accepted before, the undo brings that back too, but only if it still holds: its day is not over, and the vulnerability is not worse than it was then.
 
 ## Addresses, names, and the domain
 
@@ -340,7 +342,7 @@ About 100 rules follow the CIS Benchmark for Debian 13, Level 1 Server, and add 
 - Rules that do not fit a home server, such as "No IP forwarding" on a node with Docker, are accepted from the start, with the reason. The user can decide otherwise.
 - A rule that this node cannot fulfill as it is, such as the audit log on a kernel without one, is "Not possible here". It does not count as open, and nobody has to fix or accept it. The page says why. If the user can do something about it, such as add an SSH key first or take `audit=0` out of the options of the kernel, the rule stays open and says what to do.
 - After a restart that Nodekeep has started, it compares the node with the rules again. Another kernel can make a rule possible, and then it is open. What somebody has accepted stays accepted.
-- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both in the details of a rule, and what a run does besides also next to the button that starts it. The user chooses rules one by one, by group, or all together, and fixes or accepts them in one run. The fix compares the node with these rules once more.
+- The check also keeps what a fix changes and what it does besides, such as a restart of Docker. The web interface shows both in the details of a rule, and what a run does besides also next to the button that starts it. The user chooses rules one by one, by group, or all together, and fixes or accepts them in one run. An acceptance can end on a day, and then the rule is open again, also if Nodekeep has accepted it itself at first. The fix compares the node with these rules once more.
 - What could lock out the user changes last, and on trial: the run waits until the user has signed in again and presses `Keep`. If nobody does so in 3 minutes, it goes back.
 - If the agent ends during a fix, for example because the power fails, it brings back the old state when it starts again.
 

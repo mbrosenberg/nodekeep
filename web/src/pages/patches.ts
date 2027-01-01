@@ -1,7 +1,15 @@
 import { type ListVulnerabilitiesResponse, type Patch, PatchKind, Reach, type ScanTarget, TargetKind, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 
-/** The patches that somebody can apply without a second thought. */
-export const harmless = (patches: Patch[]) => patches.filter((patch) => patch.harmless)
+const isImage = ({ kind }: Patch) => kind === PatchKind.VERSION || kind === PatchKind.REBUILD
+
+/** What a run does for some patches: a newer image comes in place of the patches for the packages in the older one. */
+export function together(patches: Patch[]) {
+  const replaced = new Set(patches.filter(isImage).map(({ target }) => target))
+  return patches.filter((patch) => isImage(patch) || !replaced.has(patch.target))
+}
+
+/** The patches that somebody can apply at once without a second thought. */
+export const harmless = (patches: Patch[]) => together(patches.filter((patch) => patch.harmless))
 
 /** What Update installs: a new first number only if there is nothing else, and nothing that may be from somebody else. */
 export function newest(updates: Patch[]) {

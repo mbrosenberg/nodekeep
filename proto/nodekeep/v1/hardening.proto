@@ -12,6 +12,16 @@ message ListHardeningResponse {
   // In the order of their groups. Empty if nobody has checked yet.
   repeated HardeningRule rules = 1;
   google.protobuf.Timestamp check_time = 2;
+  // The containers as they are now, also without a check. Those of the platform are not there,
+  // because Nodekeep decides itself what they may do. Empty also if Docker does not answer.
+  repeated ConfinedContainer containers = 3;
+}
+
+// ConfinedContainer says whether a container is shut off from the node.
+message ConfinedContainer {
+  string name = 1;
+  // What it can do with the node or other containers, in words. Empty for most.
+  repeated string powers = 2;
 }
 
 // HardeningRule says how one thing on the node should be.
@@ -37,6 +47,8 @@ message HardeningRule {
   repeated string lines = 10;
   // Whether the user has to do something on the node itself.
   bool terminal = 11;
+  // When the acceptance ends. Absent if it does not end by itself.
+  google.protobuf.Timestamp until_time = 12;
 }
 
 enum HardeningState {
@@ -70,4 +82,6 @@ message AcceptHardening {
   bool accepted = 2;
   // Empty if the rules are not accepted any more.
   string reason = 3;
+  // When the rules are open again. Absent if the acceptance does not end by itself.
+  google.protobuf.Timestamp until_time = 4;
 }

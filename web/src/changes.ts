@@ -68,6 +68,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   scan: { doing: 'Scanning', aside: true },
   checkHardening: { doing: 'Checking' },
   acceptVulnerability: quick,
+  acceptVulnerabilities: quick,
   endAcceptance: quick,
   acceptHardening: quick,
 

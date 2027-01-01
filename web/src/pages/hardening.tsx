@@ -1,18 +1,18 @@
-import { Outlet, useSearch } from '@tanstack/react-router'
-import { useState } from 'react'
+import { Link, Outlet, useSearch } from '@tanstack/react-router'
+import { type ReactNode, useState } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
-import { Actions, ButtonLink, ChangeButton, Filters, Slot } from '../ui/action'
-import { useDraft } from '../ui/draft'
-import { SearchField, TextField } from '../ui/form'
-import { count, when } from '../ui/format'
-import { PanelForm } from '../ui/panel-form'
-import { Difference, Empty, Line, Load, Status } from '../ui/parts'
+import { Actions, ButtonLink, ChangeButton, Filters, LinkButton, Slot } from '../ui/action'
+import { SearchField } from '../ui/form'
+import { count, nearDay, when } from '../ui/format'
 import type { MarkKind } from '../ui/mark'
-import { useForm } from '../ui/propose'
-import { type Column, Table } from '../ui/table'
+import { Difference, Empty, Facts, Load, Status } from '../ui/parts'
+import { Scale } from '../ui/scale'
+import { Strip, Strong } from '../ui/strip'
+import { type Column, type Group, Table } from '../ui/table'
+import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
-import { canFix, effectsOf, foldGroup, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
-import { RestartNote } from './restart-note'
+import { canFix, changeOf, effectsOf, foldGroup, groupsOf, type HardeningFilter, holding, isGrouped, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
+import { RestartNode, RestartNote } from './restart-note'
 import { SecurityFrame } from './security'
 import { nothing } from './security-filter'
 import { useHardening } from './vulnerabilities'
@@ -26,16 +26,32 @@ const states: Record<HardeningState, { mark: MarkKind; text: string }> = {
   [HardeningState.IMPOSSIBLE]: { mark: 'none', text: 'Not possible here' },
 }
 
+const check = { case: 'checkHardening', value: {} } as const
+
 export function HardeningPage() {
   const hardening = useHardening()
   const { data } = hardening
+  const fixable = data?.rules.filter(canFix) ?? []
   return (
     <SecurityFrame
       tab="Hardening"
-      text={data && (data.checkTime ? `Checked ${when(data.checkTime)}. ${shareOf(data.rules)} They follow the CIS Benchmark for Debian 13, Level 1 Server.` : 'Nobody has compared the node with the rules yet.')}
-      actions={<ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} />}
+      text={data?.checkTime && `Checked ${when(data.checkTime)}. ${shareOf(data.rules)} They follow the CIS Benchmark for Debian 13, Level 1 Server.`}
+      actions={
+        data?.checkTime && (
+          <>
+            <ChangeButton word="Check" subject="the hardening" change={check} />
+            {fixable.length > 0 && (
+              <span data-takes className="contents">
+                <ChangeButton word="Fix all" subject="rules that Nodekeep can fix" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />
+              </span>
+            )}
+          </>
+        )
+      }
     >
-      <Load from={hardening}>{(data) => (data.checkTime ? <Rules data={data} /> : <Empty>Start a check to see how well this node is protected.</Empty>)}</Load>
+      <Load from={hardening}>
+        {(data) => (data.checkTime ? <Rules data={data} /> : <Empty action={<ChangeButton word="Check" subject="the hardening" kind="filled" change={check} />}>Nobody has compared the node with the rules yet. A check changes nothing.</Empty>)}
+      </Load>
       <Outlet />
     </SecurityFrame>
   )
@@ -46,183 +62,264 @@ function shareOf(rules: HardeningRule[]) {
   return `${hold} of ${of} rules hold.`
 }
 
+const idsOf = (rules: HardeningRule[]) => rules.map((rule) => rule.id)
+
 function Rules({ data }: { data: ListHardeningResponse }) {
   const filter = useSearch({ from: '/security/hardening' })
   const [chosen, setChosen] = useState<string[]>([])
   const found = rulesIn(data.rules, filter)
   // There is no button for a state that no rule has.
-  const filters = stateFilters.filter(({ state, matches }) => !state || state === filter.state || data.rules.some(matches))
-  const shown = found.filter((stateFilters.find(({ state }) => state === filter.state) ?? stateFilters[0]).matches)
-  const fixable = shown.filter(canFix)
+  const filters = stateFilters.filter(({ state, matches }) => !state || state === 'all' || state === filter.state || data.rules.some(matches))
+  const chosenFilter = filters.findIndex(({ state }) => state === filter.state)
+  const shown = found.filter(filters[chosenFilter]?.matches ?? isOpen)
   // A fix or a filter can take one away while it is chosen.
   const selected = shown.filter((rule) => isOpen(rule) && chosen.includes(rule.id))
-  const change = useShow<HardeningFilter>()
+  const fixable = selected.filter(canFix)
+  const change = useShow<HardeningFilter & { open: string }>()
   const search = (changed: HardeningFilter) => change({ ...changed, closed: undefined })
-  const searching = isSearch(filter)
-  const groups = groupsOf(data.rules)
-    .map(({ title, rules }) => ({ title, all: rules, rules: rules.filter((rule) => shown.includes(rule)) }))
-    .filter(({ rules }) => !searching || rules.length > 0)
+  const grouped = isGrouped(filter)
+  const groups = groupsOf(data.rules).map(({ title, rules }): Group<HardeningRule> => ({
+    key: title,
+    title,
+    facts: factsOf(rules),
+    rows: rules.filter((rule) => shown.includes(rule)),
+    folded: !isUnfolded(filter, title),
+  }))
   return (
     <>
       <RestartNote />
-      <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">
-        <Filters
-          label="State"
-          filters={filters.map(({ title, matches }) => ({ title, count: found.filter(matches).length }))}
-          chosen={filters.findIndex(({ state }) => state === filter.state)}
-          onChoose={(index) => search({ state: filters[index]?.state })}
-        />
-        <div className="min-w-56 flex-1 max-md:w-full max-md:flex-none">
-          <SearchField title="Rule or setting" value={filter.text ?? ''} onChange={(text) => search({ text: text || undefined })} />
-        </div>
-      </div>
-      {selected.length > 0 ? <Selected rules={selected} /> : fixable.length > 1 && <Fixable rules={fixable} />}
+      <Plate rules={data.rules} selected={selected} />
+      <FilterRow
+        chosen={{
+          count: selected.length,
+          onClear: () => setChosen([]),
+          actions: (
+            <>
+              {fixable.length > 0 && <ChangeButton word={`Fix ${fixable.length} ${fixable.length === 1 ? 'rule' : 'rules'}`} subject="of your choice" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />}
+              <AcceptLink label="Accept the chosen rules" rules={selected} />
+            </>
+          ),
+        }}
+      >
+        {selected.length === 0 && (
+          <>
+            <SearchField title="Rule or setting" value={filter.text ?? ''} onChange={(text) => search({ text: text || undefined })} />
+            <Filters label="State" filters={filters.map(({ title, matches }) => ({ title, count: found.filter(matches).length }))} chosen={chosenFilter} onChoose={(index) => search({ state: filters[index]?.state })} />
+          </>
+        )}
+      </FilterRow>
       <Table
         label="Rules"
-        groups={groups.map(({ title, all, rules }) => ({ key: title, title, note: searching ? count(rules.length, 'rule') : numbersOf(all), rows: rules, folded: !isUnfolded(filter, title) }))}
-        onFold={(title) => change(foldGroup(filter, title))}
+        compact
+        {...(grouped ? { groups: groups.filter(({ rows }) => rows.length > 0), onFold: (title: string) => change(foldGroup(filter, title)) } : { rows: shown })}
         rowKey={({ id }) => id}
-        empty={filter.text ? nothing : 'There is none.'}
-        columns={columns(filter.state)}
+        empty={isSearch(filter) ? nothing : filter.state ? 'There is none.' : 'No rule is open.'}
+        columns={columns(grouped)}
         choice={shown.some(isOpen) ? { chosen: idsOf(selected), onChoose: setChosen, label: ({ title }) => title, can: isOpen } : undefined}
-        detail={{ of: (rule) => <Details rule={rule} />, label: ({ title }) => title, can: isOpen }}
+        detail={{ of: (rule) => <Details rule={rule} />, label: ({ title }) => title }}
       />
     </>
   )
 }
 
-/** Each state has its own list, so only the list of all rules names it. */
-const columns = (state: HardeningFilter['state']): Column<HardeningRule>[] => [
-  {
-    title: 'Rule',
-    width: 800,
-    cell: (rule) => (
-      <>
-        <span className="type-name">{rule.title}</span>
-        <span className="second-line">{textOf(rule)}</span>
-      </>
-    ),
-  },
-  ...(state === 'all' ? [{ title: 'State', stack: 'side' as const, width: 180, cell: (rule: HardeningRule) => <Status mark={states[rule.state].mark}>{states[rule.state].text}</Status> }] : []),
-  ...(state === undefined ? [{ title: 'Who fixes it', stack: 'side' as const, width: 180, cell: (rule: HardeningRule) => <span className="text-bone-2">{rule.canFix ? 'Nodekeep' : 'You, by hand'}</span> }] : []),
-  {
-    title: '',
-    width: 90,
-    cell: (rule) =>
-      rule.state === HardeningState.ACCEPTED && (
-        <Actions>
-          <ChangeButton word="End" subject={`the acceptance of ${rule.title}`} change={{ case: 'acceptHardening', value: { ruleIds: [rule.id], accepted: false } }} />
-        </Actions>
-      ),
-  },
-]
-
-/** Says for example "7 of 10 hold, 3 open". */
-function numbersOf(rules: HardeningRule[]) {
+/** How many rules hold, and how many more could. */
+function Plate({ rules, selected }: { rules: HardeningRule[]; selected: HardeningRule[] }) {
+  const [knows, setKnows] = useState(false)
   const { hold, of } = holding(rules)
-  const open = rules.filter(isOpen).length
-  return [of > 0 ? `${hold} of ${of} hold` : 'Not possible here', open > 0 && `${open} open`].filter(Boolean).join(', ')
-}
-
-const idsOf = (rules: HardeningRule[]) => rules.map((rule) => rule.id)
-
-function Fixable({ rules }: { rules: HardeningRule[] }) {
+  const numberOf = (state: HardeningState) => rules.filter((rule) => rule.state === state).length
+  const [open, accepted, waiting, impossible] = [HardeningState.OPEN, HardeningState.ACCEPTED, HardeningState.RESTART, HardeningState.IMPOSSIBLE].map(numberOf)
+  const all = rules.filter(canFix)
+  const byHand = (open ?? 0) - all.length
+  // What somebody is about to fix matters more than the rest.
+  const effects = effectsOf(selected.some(canFix) ? selected.filter(canFix) : all)
+  const isOne = (number?: number) => number === 1
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <p className="type-sentence text-bone-2 min-w-0 flex-1">Nodekeep can fix {count(rules.length, 'rule')}.</p>
-        <ChangeButton word="Fix all" subject="rules that Nodekeep can fix" change={{ case: 'fixHardening', value: { ruleIds: idsOf(rules) } }} />
-      </div>
-      <Effects rules={rules} />
-    </div>
-  )
-}
-
-/** What the user has to know before the fix of several rules, also of those that are folded. */
-function Effects({ rules }: { rules: HardeningRule[] }) {
-  const effects = effectsOf(rules)
-  if (effects.length === 0) return null
-  return (
-    <details>
-      <summary className="text-bone-3 cursor-pointer">{count(effects.length, 'thing')} to know before a fix</summary>
-      <ul className="border-rule-1 mt-2 flex max-h-60 flex-col gap-1 overflow-y-auto border-l pl-3">
-        {effects.map(([effect, titles]) => (
-          <li key={effect}>
-            {effect} <span className="text-bone-3">{titles.length > 1 ? count(titles.length, 'rule') : titles[0]}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
-  )
-}
-
-/** Opens the panel that asks for a reason. What the page shows stays. */
-function AcceptLink({ word, label, rules }: { word: 'Accept' | 'Accept selected'; label?: string; rules: HardeningRule[] }) {
-  const filter = useSearch({ from: '/security/hardening' })
-  return <ButtonLink word={word} label={label} to="/security/hardening/accept" search={{ ...filter, rules: idsOf(rules) }} resetScroll={false} />
-}
-
-/** What can be done with all rules that somebody has chosen. */
-function Selected({ rules }: { rules: HardeningRule[] }) {
-  const fixable = rules.filter(canFix)
-  return (
-    <div className="raised sticky top-3 z-20 flex md:top-15 flex-col gap-3 py-2 pr-2 pl-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 max-md:basis-full">
-          {rules.length} chosen{fixable.length < rules.length && (fixable.length > 0 ? `. Nodekeep can fix ${fixable.length} of them.` : '. Nodekeep cannot fix that.')}
-        </p>
-        <AcceptLink word="Accept selected" rules={rules} />
-        {fixable.length > 0 && <ChangeButton word="Fix selected" subject="rules" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />}
-      </div>
-      <Effects rules={fixable} />
-    </div>
-  )
-}
-
-function textOf({ state, reason, problems, why }: HardeningRule) {
-  if (state === HardeningState.ACCEPTED) return reason
-  return state === HardeningState.IMPOSSIBLE ? problems.join(' ') : why
-}
-
-/** What a rule needs, and what can be done with it. */
-function Details({ rule }: { rule: HardeningRule }) {
-  return (
-    <div className="flex flex-col gap-3 pt-3">
-      {rule.problems.map((problem) => (
-        <Line key={problem} mark="better">
-          {problem}
-        </Line>
-      ))}
-      {rule.effects.length > 0 && <p>{rule.effects.join(' ')}</p>}
-      {rule.lines.length > 0 && <Difference lines={rule.lines} />}
-      <Slot className="flex gap-2">
-        {rule.canFix && <ChangeButton word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} />}
-        {rule.terminal && <ButtonLink word="Open terminal" to="/nodes/terminal" />}
-        <AcceptLink word="Accept" label={`Accept ${rule.title}`} rules={[rule]} />
-      </Slot>
-    </div>
-  )
-}
-
-/** Asks why rules may stay open. */
-export function AcceptHardening() {
-  const { rules: ids } = useSearch({ from: '/security/hardening/accept' })
-  const rules = useHardening().data?.rules.filter((rule) => ids.includes(rule.id)) ?? []
-  const { draft, change, savedBy, failed } = useDraft('accept', { reason: '' })
-  const form = useForm({ to: '/security/hardening' }, { savedBy, failed }, 'Accept')
-  const [only, ...others] = rules
-  if (!only) return null
-  return (
-    <PanelForm title={others.length > 0 ? `Accept ${count(rules.length, 'rule')}` : `Accept ${only.title}`} word="Accept" form={form} onSubmit={() => form.propose.mutate({ case: 'acceptHardening', value: { ruleIds: idsOf(rules), accepted: true, reason: draft.reason } })}>
-      {others.length > 0 && (
-        <ul className="text-bone-2 flex flex-col gap-1">
-          {rules.map(({ id, title }) => (
-            <li key={id}>{title}</li>
+    <div>
+      <section aria-label="Rules that hold" className="plate @container px-4 pt-6 md:px-8 md:pt-8">
+        <div className="flex flex-col gap-y-4 @min-[720px]:flex-row">
+          <p className="w-49 flex-none">
+            <span className="type-small text-bone-3 block">Rules that hold</span>
+            <span className="type-figure-medium mt-5 inline-block">{hold}</span> <span className="type-small text-bone-3 ml-1">of {of}</span>
+          </p>
+          <div className="mt-auto min-w-0 flex-1">
+            <Scale
+              small
+              label={`${hold} of ${of} rules hold. Nodekeep can fix ${all.length}. ${byHand} need your hand.`}
+              total={Math.max(of, 1)}
+              segments={[
+                { size: hold, text: `${hold} hold`, bg: 'bg-ash' },
+                { title: 'Fix all', size: all.length, text: `+${all.length}`, bg: 'bg-bone-1', takes: true },
+                { title: 'By hand', size: byHand, text: String(byHand), bg: 'bg-bone-1' },
+              ]}
+            />
+          </div>
+        </div>
+        <Strip
+          facts={[
+            <>
+              <Strong>{open === 0 ? 'None' : open}</Strong> {isOne(open) || open === 0 ? 'is' : 'are'} open
+            </>,
+            all.length > 0 && (
+              <>
+                Nodekeep can fix <Strong>{all.length}</Strong>
+              </>
+            ),
+            Boolean(accepted || waiting) && (
+              <>
+                {accepted ? (
+                  <>
+                    <Strong>{accepted}</Strong> {isOne(accepted) ? 'is' : 'are'} accepted{waiting ? ', ' : ''}
+                  </>
+                ) : null}
+                {waiting ? (
+                  <>
+                    <Strong>{waiting}</Strong> {isOne(waiting) ? 'holds' : 'hold'} after a restart
+                  </>
+                ) : null}
+              </>
+            ),
+            Boolean(impossible) && (
+              <>
+                <Strong>{impossible}</Strong> {isOne(impossible) ? 'is' : 'are'} not possible here and {isOne(impossible) ? 'does' : 'do'} not count
+              </>
+            ),
+          ]}
+          note={
+            effects.length > 0 && (
+              <LinkButton aria-expanded={knows} onClick={() => setKnows(!knows)}>
+                {count(effects.length, 'thing')} to know before a fix
+              </LinkButton>
+            )
+          }
+        />
+      </section>
+      {knows && effects.length > 0 && (
+        <ul aria-label="To know before a fix" className="grid gap-x-10 gap-y-4 px-4 pt-4 sm:grid-cols-2 md:px-8 lg:grid-cols-3">
+          {effects.map(({ effect, groups }) => (
+            <li key={effect}>
+              <span className="type-small text-bone-3 block">{groups.join(', ')}</span>
+              {effect}
+            </li>
           ))}
         </ul>
       )}
-      <p className="type-sentence text-bone-2">Nothing is fixed. It only does not count any more.</p>
-      <TextField title="Reason" required value={draft.reason} onChange={(reason) => change({ reason })} placeholder={others.length > 0 ? 'Why they can stay open' : 'Why it can stay open'} />
-    </PanelForm>
+    </div>
+  )
+}
+
+/** What the line of a group says below the heads of the columns. */
+function factsOf(rules: HardeningRule[]): Record<string, ReactNode> {
+  const { hold, of } = holding(rules)
+  const numberOf = (state: HardeningState) => rules.filter((rule) => rule.state === state).length
+  const open = numberOf(HardeningState.OPEN)
+  const others = ([[HardeningState.ACCEPTED, 'accepted'], [HardeningState.RESTART, 'after a restart'], [HardeningState.IMPOSSIBLE, 'not possible here']] as const).flatMap(([state, text]) => (numberOf(state) > 0 ? [`${numberOf(state)} ${text}`] : []))
+  return {
+    State: of > 0 ? `${hold} of ${of} hold` : 'None can hold here',
+    Note: (open > 0 || others.length > 0) && (
+      <span className="flex gap-x-5">
+        {open > 0 && <Status mark="better">{open} open</Status>}
+        {others.join(', ')}
+      </span>
+    ),
+  }
+}
+
+const columns = (grouped: boolean): Column<HardeningRule>[] => [
+  {
+    title: 'Rule',
+    width: 515,
+    cell: (rule) => (
+      <>
+        <span className={grouped ? '' : 'type-name'}>
+          <span className={isDone(rule) ? 'text-bone-3' : 'font-medium'}>{rule.title}</span>
+        </span>
+        {!grouped && <span className="second-line">{rule.group}</span>}
+      </>
+    ),
+  },
+  { title: 'State', stack: 'side', width: 168, cell: ({ state }) => <Status mark={states[state].mark}>{states[state].text}</Status> },
+  { title: 'Note', rank: 2, stack: 'line', width: 336, cell: (rule) => <span className="text-bone-2">{noteOf(rule)}</span> },
+  {
+    title: '',
+    width: 101,
+    cell: (rule) => (
+      <Actions>
+        <RuleAction rule={rule} />
+      </Actions>
+    ),
+  },
+]
+
+/** Whether there is nothing to do about a rule. */
+const isDone = ({ state }: HardeningRule) => state === HardeningState.FULFILLED || state === HardeningState.IMPOSSIBLE
+
+/** The most important thing to know about a rule, in a few words. */
+function noteOf({ state, canFix, effects, reason, problems, untilTime }: HardeningRule) {
+  switch (state) {
+    case HardeningState.OPEN:
+      return canFix ? effects[0] : 'By hand'
+    case HardeningState.ACCEPTED:
+      return [reason.replace(/\.$/, ''), untilTime && `Until ${nearDay(untilTime)}`].filter(Boolean).join('. ')
+    case HardeningState.IMPOSSIBLE:
+      return problems.join(' ')
+  }
+}
+
+/** The one thing to do about a rule. */
+function RuleAction({ rule }: { rule: HardeningRule }) {
+  switch (rule.state) {
+    case HardeningState.OPEN:
+      return rule.canFix ? <ChangeButton word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} /> : <AcceptLink label={`Accept ${rule.title}`} rules={[rule]} />
+    case HardeningState.ACCEPTED:
+      return <ChangeButton word="End" subject={`the acceptance of ${rule.title}`} change={{ case: 'acceptHardening', value: { ruleIds: [rule.id], accepted: false } }} />
+    case HardeningState.RESTART:
+      return <RestartNode />
+  }
+}
+
+/** Opens the panel that asks for a reason. What the page shows stays. */
+function AcceptLink({ label, rules }: { label: string; rules: HardeningRule[] }) {
+  const shown = useSearch({ from: '/security/hardening' })
+  return <ButtonLink word="Accept" label={label} to="/security/hardening/accept" search={{ ...shown, rules: idsOf(rules) }} resetScroll={false} />
+}
+
+/** What a rule is good for, what it needs, and what else can be done with it. */
+function Details({ rule }: { rule: HardeningRule }) {
+  const { state, why, problems, effects, lines, reason, untilTime, terminal } = rule
+  const change = changeOf(lines)
+  const facts: [string, ReactNode][] = []
+  const listed = (texts: string[]) => texts.map((text) => <span key={text} className="block">{text}</span>)
+  const code = (text: string) => <span className="type-mono wrap-anywhere">{text}</span>
+  if (change) {
+    facts.push(['Now', change.before ? code(change.before) : 'Not set there'], ['With the fix', change.after ? code(change.after) : 'Not set there any more'])
+    if (change.place) facts.push(['Where', code(change.place)])
+  }
+  if (reason) facts.push(['Reason', `${reason}${untilTime ? ` Until ${when(untilTime)}.` : ''}`])
+  if (problems.length > 0) facts.push([state === HardeningState.IMPOSSIBLE ? 'Why not' : rule.canFix ? 'Look at' : 'By hand', listed(problems)])
+  if (effects.length > 0) facts.push(['To know', listed(effects)])
+  if (canFix(rule)) {
+    facts.push([
+      'Way back',
+      <>
+        Undo in{' '}
+        <Link to="/history" className="link">
+          History
+        </Link>{' '}
+        brings back how it was.
+      </>,
+    ])
+  }
+  return (
+    <div className="flex flex-col gap-4 pt-4 [--label:140px]">
+      <p className="type-sentence text-bone-2 max-w-[72ch]">{why}.</p>
+      {facts.length > 0 && <Facts facts={facts} />}
+      {!change && lines.length > 0 && <Difference lines={lines} />}
+      {(canFix(rule) || (isOpen(rule) && terminal)) && (
+        <Slot className="-ml-2 flex flex-wrap items-center gap-2">
+          {canFix(rule) && <AcceptLink label={`Accept ${rule.title}`} rules={[rule]} />}
+          {terminal && <ButtonLink word="Open terminal" kind="plain" to="/nodes/terminal" />}
+        </Slot>
+      )}
+    </div>
   )
 }

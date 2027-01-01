@@ -79,6 +79,10 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		add(nodekeepv1.SubjectKind_SUBJECT_KIND_IMAGE, item.RemoveImage.GetId())
 	case *nodekeepv1.Change_AcceptVulnerability:
 		add(aboutVulnerability, item.AcceptVulnerability.GetId())
+	case *nodekeepv1.Change_AcceptVulnerabilities:
+		for _, risk := range item.AcceptVulnerabilities.GetVulnerabilities() {
+			add(aboutVulnerability, risk.GetId())
+		}
 	case *nodekeepv1.Change_EndAcceptance:
 		add(aboutVulnerability, item.EndAcceptance.GetId())
 	case *nodekeepv1.Change_FixHardening:
