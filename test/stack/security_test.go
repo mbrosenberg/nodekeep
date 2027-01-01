@@ -78,8 +78,8 @@ func TestSummary(t *testing.T) {
 			fixable[item.GetId()] = true
 		}
 	}
-	if len(found) == 0 || int(got.GetTotals().GetVulnerabilities()) != len(found) || int(got.GetTotals().GetFixable()) != len(fixable) ||
-		int(got.GetNodePatches()+got.GetContainerPatches()) != len(all.GetPatches()) || len(got.GetTargets()) != len(all.GetTargets()) || got.GetScanTime() == nil {
+	if len(found) == 0 || int(all.GetTotals().GetVulnerabilities()) != len(found) || int(all.GetTotals().GetFixable()) != len(fixable) ||
+		len(got.GetTargets()) != len(all.GetTargets()) || all.GetScanTime() == nil {
 		t.Errorf("summary = %v", got)
 	}
 	var patches, closed int32
@@ -130,7 +130,7 @@ func TestRisk(t *testing.T) {
 	b.scan(&nodekeepv1.Scan{})
 	day := func(security *nodekeepv1.ListVulnerabilitiesResponse) {
 		t.Helper()
-		if days := security.GetDays(); len(days) != 1 || days[0].GetRisk() != security.GetVulnerabilities()[0].GetRisk() || days[0].GetVulnerabilities() != b.summary().GetTotals().GetVulnerabilities() {
+		if days := security.GetDays(); len(days) != 1 || days[0].GetRisk() != security.GetVulnerabilities()[0].GetRisk() || days[0].GetVulnerabilities() != security.GetTotals().GetVulnerabilities() {
 			t.Errorf("days = %v", days)
 		}
 	}

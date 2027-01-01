@@ -66,7 +66,7 @@ message GetSessionResponse {
 // WaitingRun goes back by itself unless somebody agrees to it.
 message WaitingRun {
   string id = 1;
-  string title = 2;
+  reserved 2;
 }
 
 // User is a person who is signed in.
@@ -80,6 +80,5 @@ message User {
 // Node is a server that Nodekeep manages.
 message Node {
   string name = 1;
-  // For example "Debian GNU/Linux 13 (trixie)".
-  string operating_system = 2;
+  reserved 2;
 }

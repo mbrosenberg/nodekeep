@@ -79,10 +79,16 @@ func nodePlan(title string) *change.Plan {
 	return &change.Plan{Title: title, Locks: []string{nodeLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE}}
 }
 
+// nodeName returns what the node is called. Without the file of Debian, the kernel knows it.
+func (s *service) nodeName() string {
+	name, _ := s.Host.Name()
+	return cmp.Or(s.System.Name(), name)
+}
+
 func (s *service) GetNode(ctx context.Context, _ *connect.Request[nodekeepv1.GetNodeRequest]) (*connect.Response[nodekeepv1.GetNodeResponse], error) {
-	name, release := s.Host.Name()
+	_, release := s.Host.Name()
 	response := &nodekeepv1.GetNodeResponse{
-		HostName: cmp.Or(s.System.Name(), name), Model: s.System.Model(), OperatingSystem: release, Architecture: runtime.GOARCH,
+		HostName: s.nodeName(), Model: s.System.Model(), OperatingSystem: release, Architecture: runtime.GOARCH,
 		CpuCount: int32(runtime.NumCPU()), TimeZone: s.System.TimeZone(), WatchesPower: s.System.WatchesPower(), //nolint:gosec // No computer has that many.
 	}
 	response.Kernel, _ = s.Host.Kernel()

@@ -28,7 +28,19 @@ func (f Finding) save(ctx context.Context, tx *sql.Tx) error {
 // SaveFact stores what the node has found out about something. Unlike a document, it has no
 // earlier versions.
 func (s *Store) SaveFact(ctx context.Context, kind, name string, value any) error {
-	return write(ctx, s.db, func(tx *sql.Tx) error { return Finding{kind, name, value}.save(ctx, tx) })
+	return s.SaveFacts(ctx, Finding{kind, name, value})
+}
+
+// SaveFacts is SaveFact for several things, of which the store then has all or none.
+func (s *Store) SaveFacts(ctx context.Context, findings ...Finding) error {
+	return write(ctx, s.db, func(tx *sql.Tx) error {
+		for _, finding := range findings {
+			if err := finding.save(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // SaveFactOf is SaveFact for what the node has found out about a document. It stores nothing if

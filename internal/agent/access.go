@@ -295,10 +295,9 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 	response := &nodekeepv1.GetSessionResponse{User: &nodekeepv1.User{Name: who.Name, Email: who.Email, Admin: who.admin}}
 	if who.admin {
 		response.Version = s.Version.Version
-		name, system := s.Host.Name()
-		response.Node = &nodekeepv1.Node{Name: name, OperatingSystem: system}
+		response.Node = &nodekeepv1.Node{Name: s.nodeName()}
 		if run := s.Changes.Asking(); run != nil {
-			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID(), Title: run.State().Title}
+			response.WaitingRun = &nodekeepv1.WaitingRun{Id: run.ID()}
 		}
 	}
 	return connect.NewResponse(response), nil

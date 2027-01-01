@@ -12,12 +12,7 @@ message GetSecuritySummaryRequest {}
 message GetSecuritySummaryResponse {
   // The node comes first.
   repeated ScanTarget targets = 1;
-  reserved 2, 3;
-  int32 node_patches = 4;
-  int32 container_patches = 5;
-  // Absent if nobody has looked yet.
-  google.protobuf.Timestamp scan_time = 6;
-  SecurityTotals totals = 7;
+  reserved 2 to 7;
   // The harmless patches for the node.
   int32 node_closing_patches = 8;
   // How many of the vulnerabilities of the node these close.

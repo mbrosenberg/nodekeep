@@ -93,8 +93,7 @@ message NodeService {
   bool can_restart = 6;
   // Whether the node works without it.
   bool can_stop = 7;
-  // Whether it starts with the node, or as soon as somebody asks it.
-  bool starts_with_node = 8;
+  reserved 8;
   // What it does in a few words, such as "Shares folders with other devices". Empty if Nodekeep
   // does not know the program. Then only the description says something.
   string purpose = 9;
@@ -178,13 +177,6 @@ enum ServiceState {
   SERVICE_STATE_STOPPED = 2;
   SERVICE_STATE_STARTING = 3;
   SERVICE_STATE_FAILED = 4;
-}
-
-message GetHealthRequest {}
-
-message GetHealthResponse {
-  // The worst ones first.
-  repeated HealthProblem problems = 1;
 }
 
 // HealthProblem is something that is wrong with the node itself for as long as it is there.

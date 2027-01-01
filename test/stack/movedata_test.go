@@ -869,14 +869,11 @@ func TestFailingDiskAsksToMove(t *testing.T) {
 	note := func() *nodekeepv1.HealthProblem {
 		t.Helper()
 		b.disk("/srv/films") // The page asks the disk how it is.
-		response, err := b.api.GetHealth(t.Context(), connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		i := slices.IndexFunc(response.Msg.GetProblems(), func(problem *nodekeepv1.HealthProblem) bool {
+		problems := b.problems()
+		i := slices.IndexFunc(problems, func(problem *nodekeepv1.HealthProblem) bool {
 			return problem.GetKind() == nodekeepv1.HealthProblemKind_HEALTH_PROBLEM_KIND_DISK_FAILS
 		})
-		return response.Msg.GetProblems()[i]
+		return problems[i]
 	}
 	if got := note(); len(got.GetSubjects()) > 0 || !strings.Contains(got.GetText(), "Back up now") {
 		t.Errorf("problem = %v", got)

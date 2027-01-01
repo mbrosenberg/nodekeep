@@ -199,7 +199,7 @@ func (s *service) returnPlace(ctx context.Context, user store.User, id string, t
 func (s *service) planRemoveSecret(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	path, name := c.GetRemoveSecret().GetPath(), c.GetRemoveSecret().GetName()
 	value := ""
-	plan, err := s.planSecrets(ctx, path, "Remove "+name, func(values map[string]string) error {
+	plan, err := s.planSecrets(ctx, path, "Remove "+name, false, func(values map[string]string) error {
 		value = values[name]
 		delete(values, name)
 		return nil
@@ -284,7 +284,7 @@ func (s *service) planReturnSecret(ctx context.Context, id string, thing keptThi
 	if err != nil {
 		return nil, err
 	}
-	plan, err := s.planSecrets(ctx, thing.Key, "Bring back "+thing.Title, func(values map[string]string) error {
+	plan, err := s.planSecrets(ctx, thing.Key, "Bring back "+thing.Title, false, func(values map[string]string) error {
 		if _, exists := values[thing.Title]; exists {
 			return errSecretThere(thing.Title)
 		}

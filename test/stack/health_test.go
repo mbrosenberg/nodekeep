@@ -22,13 +22,16 @@ const (
 	failing = `{"smart_status":{"passed":false},"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":214,"string":"214"}}]}}`
 )
 
+// problems returns what the overview says is wrong with the disks and the rest of the node.
+func (b *browser) problems() []*nodekeepv1.HealthProblem {
+	b.Helper()
+	overview := b.overview()
+	return slices.Concat(overview.GetStorage().GetProblems(), overview.GetNode().GetProblems())
+}
+
 func (b *browser) health() (titles []string) {
 	b.Helper()
-	response, err := b.api.GetHealth(b.Context(), connect.NewRequest(&nodekeepv1.GetHealthRequest{}))
-	if err != nil {
-		b.Fatal(err)
-	}
-	for _, problem := range response.Msg.GetProblems() {
+	for _, problem := range b.problems() {
 		titles = append(titles, problem.GetTitle())
 	}
 	return titles

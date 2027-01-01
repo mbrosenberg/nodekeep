@@ -44,9 +44,6 @@ const (
 	// NodekeepServiceGetOverviewProcedure is the fully-qualified name of the NodekeepService's
 	// GetOverview RPC.
 	NodekeepServiceGetOverviewProcedure = "/nodekeep.v1.NodekeepService/GetOverview"
-	// NodekeepServiceGetHealthProcedure is the fully-qualified name of the NodekeepService's GetHealth
-	// RPC.
-	NodekeepServiceGetHealthProcedure = "/nodekeep.v1.NodekeepService/GetHealth"
 	// NodekeepServiceListWorkloadsProcedure is the fully-qualified name of the NodekeepService's
 	// ListWorkloads RPC.
 	NodekeepServiceListWorkloadsProcedure = "/nodekeep.v1.NodekeepService/ListWorkloads"
@@ -297,8 +294,6 @@ type NodekeepServiceClient interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// GetOverview says in a few numbers and names how each area of the product is, and what is wrong there.
 	GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error)
-	// GetHealth returns what is wrong with the node itself.
-	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
@@ -487,13 +482,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceGetOverviewProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("GetOverview")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
-		getHealth: connect.NewClient[v1.GetHealthRequest, v1.GetHealthResponse](
-			httpClient,
-			baseURL+NodekeepServiceGetHealthProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("GetHealth")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -1047,7 +1035,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type nodekeepServiceClient struct {
 	getSession              *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
 	getOverview             *connect.Client[v1.GetOverviewRequest, v1.GetOverviewResponse]
-	getHealth               *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	listWorkloads           *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
 	getContainer            *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
 	listSamples             *connect.Client[v1.ListSamplesRequest, v1.ListSamplesResponse]
@@ -1138,11 +1125,6 @@ func (c *nodekeepServiceClient) GetSession(ctx context.Context, req *connect.Req
 // GetOverview calls nodekeep.v1.NodekeepService.GetOverview.
 func (c *nodekeepServiceClient) GetOverview(ctx context.Context, req *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error) {
 	return c.getOverview.CallUnary(ctx, req)
-}
-
-// GetHealth calls nodekeep.v1.NodekeepService.GetHealth.
-func (c *nodekeepServiceClient) GetHealth(ctx context.Context, req *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
-	return c.getHealth.CallUnary(ctx, req)
 }
 
 // ListWorkloads calls nodekeep.v1.NodekeepService.ListWorkloads.
@@ -1551,8 +1533,6 @@ type NodekeepServiceHandler interface {
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
 	// GetOverview says in a few numbers and names how each area of the product is, and what is wrong there.
 	GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error)
-	// GetHealth returns what is wrong with the node itself.
-	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
 	ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error)
 	// GetContainer describes one container.
@@ -1737,13 +1717,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetOverviewProcedure,
 		svc.GetOverview,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetOverview")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
-	)
-	nodekeepServiceGetHealthHandler := connect.NewUnaryHandler(
-		NodekeepServiceGetHealthProcedure,
-		svc.GetHealth,
-		connect.WithSchema(nodekeepServiceMethods.ByName("GetHealth")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2296,8 +2269,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceGetSessionHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetOverviewProcedure:
 			nodekeepServiceGetOverviewHandler.ServeHTTP(w, r)
-		case NodekeepServiceGetHealthProcedure:
-			nodekeepServiceGetHealthHandler.ServeHTTP(w, r)
 		case NodekeepServiceListWorkloadsProcedure:
 			nodekeepServiceListWorkloadsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetContainerProcedure:
@@ -2473,10 +2444,6 @@ func (UnimplementedNodekeepServiceHandler) GetSession(context.Context, *connect.
 
 func (UnimplementedNodekeepServiceHandler) GetOverview(context.Context, *connect.Request[v1.GetOverviewRequest]) (*connect.Response[v1.GetOverviewResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetOverview is not implemented"))
-}
-
-func (UnimplementedNodekeepServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetHealth is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListWorkloads(context.Context, *connect.Request[v1.ListWorkloadsRequest]) (*connect.Response[v1.ListWorkloadsResponse], error) {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +270,80 @@ func TestLoginsOfCopy(t *testing.T) {
 	}
 	if _, err := one.reading(repository{env: []string{"RESTIC_CACHE_DIR=/x"}}); err != nil {
 		t.Errorf("reading() = %v", err)
+	}
+}
+
+// TestAttempts checks what the node remembers of the last nights, also of backups that are gone.
+func TestAttempts(t *testing.T) {
+	b, now := testBackups(t, func() {}), time.Now().UTC().Truncate(time.Second)
+	night := func(ago int) time.Time { return now.AddDate(0, 0, -ago) }
+	edit := func(change func(*Status)) {
+		t.Helper()
+		if err := b.update(t.Context(), change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saw := func(want ...string) {
+		t.Helper()
+		status, err := b.Status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempts, err := b.Attempts(t.Context(), status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, attempt := range attempts {
+			line := fmt.Sprintf("%s %d", attempt.Item, int(now.Sub(attempt.At).Hours()/24))
+			if attempt.BeforeChange {
+				line += " before"
+			}
+			if attempt.Problem != "" {
+				line += " " + attempt.Problem
+			}
+			if attempt.Test != nil {
+				line += " tested" + attempt.Test.Problem
+			}
+			got = append(got, line)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("attempts = %q, want %q", got, want)
+		}
+	}
+	// An older Nodekeep has only noted which backups there are.
+	if err := b.Store.SaveFact(t.Context(), kind, first.status, Status{
+		Backups: []Backup{{ID: "b", Item: "photos", At: night(1), BeforeChange: true}, {ID: "a", Item: "photos", At: night(20)}, {ID: "old", Item: "photos", At: night(40)}},
+		Tests:   map[string]Test{"a": {At: night(20)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saw("photos 20 tested", "photos 1 before")
+	edit(func(status *Status) { status.Failures["photos"] = Failure{At: now, Problem: "full"} })
+	// The next one works, and the old ones go away.
+	edit(func(status *Status) { status.Failures, status.Tests, status.Backups = nil, nil, status.Backups[:1] })
+	saw("photos 20 tested", "photos 1 before", "photos 0 full")
+	// Another place has copies with IDs of their own.
+	if err := b.Store.RemoveFact(t.Context(), kind, first.status); err != nil {
+		t.Fatal(err)
+	}
+	edit(func(status *Status) {
+		status.Backups = []Backup{{ID: "copy", Item: "photos", At: night(1), BeforeChange: true}}
+	})
+	edit(func(status *Status) { status.Tests["copy"] = Test{At: now, Problem: " damaged"} })
+	saw("photos 20 tested", "photos 1 before tested damaged", "photos 0 full")
+	// Another app with the same name did not fail.
+	if err := b.Forget(t.Context(), "alex", "photos"); err != nil {
+		t.Fatal(err)
+	}
+	saw("photos 20 tested", "photos 1 before tested damaged")
+	// What says nothing new about them does not write them again.
+	before := time.Now()
+	edit(func(status *Status) { status.CleanedAt = now })
+	if err := b.Store.ForgetFacts(t.Context(), kind, before); err != nil {
+		t.Fatal(err)
+	}
+	if attempts, err := store.OptionalFact[[]Attempt](t.Context(), b.Store, kind, attemptsName); err != nil || attempts != nil {
+		t.Errorf("the attempts were written again: %v, %v", attempts, err)
 	}
 }

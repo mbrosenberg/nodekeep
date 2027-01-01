@@ -54,11 +54,35 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	response, err := s.describeBackups(ctx, status)
+	if err != nil {
+		return nil, err
+	}
+	known, err := s.Backups.Attempts(ctx, status)
+	if err != nil {
+		return nil, err
+	}
+	attempts := map[string][]*nodekeepv1.BackupAttempt{}
+	for _, attempt := range known {
+		result := &nodekeepv1.BackupAttempt{Time: timestamppb.New(attempt.At), BeforeChange: attempt.BeforeChange, Problem: text.Sentence(attempt.Problem)}
+		if attempt.Test != nil {
+			result.TestTime, result.TestProblem = timestamppb.New(attempt.Test.At), text.Sentence(attempt.Test.Problem)
+		}
+		attempts[attempt.Item] = append(attempts[attempt.Item], result)
+	}
+	for _, item := range response.GetItems() {
+		item.Attempts = attempts[item.GetName()]
+	}
+	return connect.NewResponse(response), nil
+}
+
+// describeBackups says all about the backups but what happened in each of the last nights.
+func (s *service) describeBackups(ctx context.Context, status backup.Status) (*nodekeepv1.GetBackupsResponse, error) {
 	target, err := s.Backups.Target(ctx)
 	if err != nil && !errors.Is(err, backup.ErrNoTarget) {
 		return nil, err
 	}
-	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, Problem: text.Sentence(status.Problem)}
+	response := &nodekeepv1.GetBackupsResponse{StoredBytes: status.Stored, FreeBytes: status.Free, TotalBytes: status.Total, Problem: text.Sentence(status.Problem)}
 	if err == nil {
 		withApps, err := s.withApps(ctx, target)
 		if err != nil {
@@ -89,6 +113,9 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 	gone := slices.DeleteFunc(slices.Sorted(maps.Keys(saved)), func(name string) bool { return slices.Contains(items, name) })
 	for _, name := range slices.Concat(items, gone) {
 		item := &nodekeepv1.BackupItem{Name: name, Title: backupTitle(name, all[name]), Present: slices.Contains(items, name)}
+		if contents, ok := status.Contents[name]; ok {
+			item.Contents = &nodekeepv1.BackupContents{Volumes: int32(contents.Volumes), Folders: int32(contents.Folders), Secrets: int32(contents.Secrets)} //nolint:gosec // A few.
+		}
 		for _, saved := range saved[name] {
 			result := &nodekeepv1.Backup{Id: saved.ID, CreateTime: timestamppb.New(saved.At), SizeBytes: saved.Size, BeforeChange: saved.BeforeChange}
 			if test, ok := status.Tests[saved.ID]; ok {
@@ -105,7 +132,7 @@ func (s *service) GetBackups(ctx context.Context, _ *connect.Request[nodekeepv1.
 		}
 		response.Items = append(response.Items, item)
 	}
-	return connect.NewResponse(response), nil
+	return response, nil
 }
 
 const (
@@ -270,7 +297,7 @@ func (s *service) secondPlace(ctx context.Context) (*nodekeepv1.SecondBackupPlac
 	if err != nil {
 		return nil, err
 	}
-	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target, withApps), Problem: text.Sentence(status.Problem), FreeBytes: status.Free}
+	place := &nodekeepv1.SecondBackupPlace{Target: targetToProto(*target, withApps), Problem: text.Sentence(status.Problem), FreeBytes: status.Free, TotalBytes: status.Total, StoredBytes: status.Stored}
 	if !status.At.IsZero() {
 		place.CopyTime = timestamppb.New(status.At)
 	}
@@ -289,7 +316,7 @@ func targetToProto(target backup.Target, withApps bool) *nodekeepv1.BackupTarget
 	result := &nodekeepv1.BackupTarget{Title: target.Title(), WithApps: withApps}
 	switch {
 	case target.Folder != nil:
-		result.Place = &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: target.Folder.Disk, Path: target.Folder.Path}}
+		result.Place = &nodekeepv1.BackupTarget_Folder{Folder: &nodekeepv1.BackupFolder{Disk: target.Folder.Disk, DiskName: target.Folder.Name, Path: target.Folder.Path}}
 	case target.Server != nil:
 		result.Place = &nodekeepv1.BackupTarget_Server{Server: &nodekeepv1.BackupServer{Host: target.Server.Host, Port: int32(target.Server.Port), User: target.Server.User, Path: target.Server.Path}} //nolint:gosec // A port.
 	case target.Bucket != nil:

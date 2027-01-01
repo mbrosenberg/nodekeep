@@ -199,7 +199,7 @@ func TestRefusedToken(t *testing.T) {
 		if _, err := c.Repository(t.Context(), "example/budget"); !errors.Is(err, refused) {
 			t.Errorf("Repository() of a private one = %v", err)
 		}
-		if _, err := c.Repositories(t.Context()); !errors.Is(err, refused) {
+		if _, err := c.Repositories(t.Context(), "old"); !errors.Is(err, refused) {
 			t.Errorf("Repositories() = %v", err)
 		}
 		if err := c.Check(t.Context(), "old"); !errors.Is(err, refused) {
@@ -216,7 +216,7 @@ func TestManyRepositories(t *testing.T) {
 			count := min(100, max(0, there-(page-1)*100))
 			return http.StatusOK, "[" + strings.TrimSuffix(strings.Repeat("{},", count), ",") + "]"
 		})
-		if list, err := c.Repositories(t.Context()); err != nil || len(list) != want {
+		if list, err := c.Repositories(t.Context(), "old"); err != nil || len(list) != want {
 			t.Errorf("%d of %d repositories, %v", len(list), there, err)
 		}
 	}

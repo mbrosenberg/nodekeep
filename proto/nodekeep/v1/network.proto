@@ -14,9 +14,7 @@ message GetNetworkRequest {}
 // GetNetworkResponse is everything about addresses and names.
 message GetNetworkResponse {
   Settings settings = 1;
-  // The IPv4 address that the node has right now. If it is not that of the settings, the
-  // router has given it another one.
-  string address = 2;
+  reserved 2;
   // First those of Nodekeep itself, without an app. Then those of the apps, by host.
   repeated Address addresses = 3;
   // Names at home.

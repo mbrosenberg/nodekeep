@@ -150,6 +150,12 @@ func TestBackUpAndRestore(t *testing.T) {
 		if len(item.GetBackups()) != 1 || item.GetProblem() != "" {
 			t.Errorf("item = %v", item)
 		}
+		if attempts := item.GetAttempts(); len(attempts) != 1 || !attempts[0].GetTime().AsTime().Equal(item.GetBackups()[0].GetCreateTime().AsTime()) {
+			t.Errorf("attempts = %v", attempts)
+		}
+		if contents := item.GetContents(); (contents == nil) != (item.GetName() == "@node") || item.GetName() == "photos" && (contents.GetVolumes() != 1 || contents.GetSecrets() == 0) {
+			t.Errorf("contents of %s = %v", item.GetName(), contents)
+		}
 	}
 	if db := s.Engine.Find("photos-db"); db.Pauses() != 1 || db.Paused {
 		t.Errorf("the database stood still %d times, and stands still: %v", db.Pauses(), db.Paused)
@@ -422,6 +428,9 @@ func TestBackupThatFails(t *testing.T) {
 		if (item.GetProblem() != "") != (item.GetName() == "photos") {
 			t.Errorf("item = %v", item)
 		}
+		if attempts := item.GetAttempts(); item.GetName() == "photos" && (len(attempts) != 1 || attempts[0].GetProblem() == "") {
+			t.Errorf("attempts = %v", attempts)
+		}
 	}
 	if b.backups().GetProblem() == "" {
 		t.Error("nothing says that the place does not answer")
@@ -685,7 +694,7 @@ func TestSecondPlace(t *testing.T) {
 	before := read(photo)
 	b.must(backUp("photos"))
 	b.must(setTarget(&nodekeepv1.SetBackupTarget{Second: true, Target: onDisk("/copies")}))
-	if second := b.backups().GetSecond(); second.GetTarget().GetTitle() != "/copies on USB disk backup" || second.GetCopyTime() == nil || second.GetProblem() != "" {
+	if second := b.backups().GetSecond(); second.GetTarget().GetTitle() != "/copies on USB disk backup" || second.GetCopyTime() == nil || second.GetProblem() != "" || second.GetStoredBytes() == 0 || second.GetTotalBytes() < second.GetFreeBytes() || second.GetFreeBytes() == 0 {
 		t.Errorf("second place = %v", second)
 	}
 	b.must(backUp())

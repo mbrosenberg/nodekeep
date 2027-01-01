@@ -97,6 +97,21 @@ func TestOverviewOfTheNode(t *testing.T) {
 	}
 }
 
+// TestOverviewOfNewProblem has a disk that gets full while the overview still remembers how it was. The
+// look at the node finds that first, and the storage knows it with the next answer.
+func TestOverviewOfNewProblem(t *testing.T) {
+	s, b := admin(t)
+	if isFull(b.overview().GetStorage()) {
+		t.Fatal("the disk is full already")
+	}
+	s.Host.SetSpace("/", 100<<30, 8<<30)
+	b.must(stop("photos", "photos-web"))
+	b.overview()
+	if storage := b.overview().GetStorage(); !isFull(storage) {
+		t.Errorf("storage = %v, want a full disk", storage)
+	}
+}
+
 // TestOverviewWithoutDocker checks that what the agent knows without Docker is still there. A full
 // disk can be the reason why Docker does not answer.
 func TestOverviewWithoutDocker(t *testing.T) {

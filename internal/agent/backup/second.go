@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -20,8 +21,12 @@ type SecondStatus struct {
 	// At is when it had all backups. It is zero if it never had.
 	At time.Time `json:"at,omitzero"`
 	// Problem is why it did not get the new ones the last time.
-	Problem   string    `json:"problem,omitempty"`
+	Problem string `json:"problem,omitempty"`
+	// Stored is how much space all copies need. It is zero if nobody has measured that.
+	Stored uint64 `json:"stored,omitempty"`
+	// Free and Total are the space at the place, if it says that.
 	Free      *uint64   `json:"free,omitempty"`
+	Total     *uint64   `json:"total,omitempty"`
 	CleanedAt time.Time `json:"cleaned_at,omitzero"`
 }
 
@@ -113,7 +118,12 @@ func (b *Backups) Copy(ctx context.Context, log Log) error {
 				return context.Cause(copying)
 			}
 			err = also(err, to.tidy(ctx, log, true, &status.CleanedAt))
-			status.Free = to.free()
+			status.Free, status.Total = to.space()
+			if stored, err := to.size(ctx); err != nil { // Only a number is missing.
+				slog.Warn("cannot measure the copies of the backups", "error", err)
+			} else {
+				status.Stored = stored
+			}
 			return err
 		})
 	})

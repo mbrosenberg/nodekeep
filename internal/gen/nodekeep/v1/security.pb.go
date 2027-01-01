@@ -348,12 +348,7 @@ func (*GetSecuritySummaryRequest) Descriptor() ([]byte, []int) {
 type GetSecuritySummaryResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The node comes first.
-	Targets          []*ScanTarget `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
-	NodePatches      int32         `protobuf:"varint,4,opt,name=node_patches,json=nodePatches,proto3" json:"node_patches,omitempty"`
-	ContainerPatches int32         `protobuf:"varint,5,opt,name=container_patches,json=containerPatches,proto3" json:"container_patches,omitempty"`
-	// Absent if nobody has looked yet.
-	ScanTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
-	Totals   *SecurityTotals        `protobuf:"bytes,7,opt,name=totals,proto3" json:"totals,omitempty"`
+	Targets []*ScanTarget `protobuf:"bytes,1,rep,name=targets,proto3" json:"targets,omitempty"`
 	// The harmless patches for the node.
 	NodeClosingPatches int32 `protobuf:"varint,8,opt,name=node_closing_patches,json=nodeClosingPatches,proto3" json:"node_closing_patches,omitempty"`
 	// How many of the vulnerabilities of the node these close.
@@ -395,34 +390,6 @@ func (*GetSecuritySummaryResponse) Descriptor() ([]byte, []int) {
 func (x *GetSecuritySummaryResponse) GetTargets() []*ScanTarget {
 	if x != nil {
 		return x.Targets
-	}
-	return nil
-}
-
-func (x *GetSecuritySummaryResponse) GetNodePatches() int32 {
-	if x != nil {
-		return x.NodePatches
-	}
-	return 0
-}
-
-func (x *GetSecuritySummaryResponse) GetContainerPatches() int32 {
-	if x != nil {
-		return x.ContainerPatches
-	}
-	return 0
-}
-
-func (x *GetSecuritySummaryResponse) GetScanTime() *timestamppb.Timestamp {
-	if x != nil {
-		return x.ScanTime
-	}
-	return nil
-}
-
-func (x *GetSecuritySummaryResponse) GetTotals() *SecurityTotals {
-	if x != nil {
-		return x.Totals
 	}
 	return nil
 }
@@ -2166,16 +2133,12 @@ var File_nodekeep_v1_security_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\n" +
 	"\x1anodekeep/v1/security.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x1b\n" +
-	"\x19GetSecuritySummaryRequest\"\xec\x02\n" +
+	"\x19GetSecuritySummaryRequest\"\xa8\x01\n" +
 	"\x1aGetSecuritySummaryResponse\x121\n" +
-	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x12!\n" +
-	"\fnode_patches\x18\x04 \x01(\x05R\vnodePatches\x12+\n" +
-	"\x11container_patches\x18\x05 \x01(\x05R\x10containerPatches\x127\n" +
-	"\tscan_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\x123\n" +
-	"\x06totals\x18\a \x01(\v2\x1b.nodekeep.v1.SecurityTotalsR\x06totals\x120\n" +
+	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x120\n" +
 	"\x14node_closing_patches\x18\b \x01(\x05R\x12nodeClosingPatches\x12\x1f\n" +
 	"\vnode_closed\x18\t \x01(\x05R\n" +
-	"nodeClosedJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x8b\x01\n" +
+	"nodeClosedJ\x04\b\x02\x10\b\"\x8b\x01\n" +
 	"\x0eSecurityTotals\x12\x12\n" +
 	"\x04risk\x18\x01 \x01(\x05R\x04risk\x12!\n" +
 	"\fpatched_risk\x18\x02 \x01(\x05R\vpatchedRisk\x12(\n" +
@@ -2405,45 +2368,43 @@ var file_nodekeep_v1_security_proto_goTypes = []any{
 }
 var file_nodekeep_v1_security_proto_depIdxs = []int32{
 	11, // 0: nodekeep.v1.GetSecuritySummaryResponse.targets:type_name -> nodekeep.v1.ScanTarget
-	27, // 1: nodekeep.v1.GetSecuritySummaryResponse.scan_time:type_name -> google.protobuf.Timestamp
-	7,  // 2: nodekeep.v1.GetSecuritySummaryResponse.totals:type_name -> nodekeep.v1.SecurityTotals
-	11, // 3: nodekeep.v1.ListVulnerabilitiesResponse.targets:type_name -> nodekeep.v1.ScanTarget
-	14, // 4: nodekeep.v1.ListVulnerabilitiesResponse.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
-	15, // 5: nodekeep.v1.ListVulnerabilitiesResponse.patches:type_name -> nodekeep.v1.Patch
-	26, // 6: nodekeep.v1.ListVulnerabilitiesResponse.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
-	27, // 7: nodekeep.v1.ListVulnerabilitiesResponse.scan_time:type_name -> google.protobuf.Timestamp
-	10, // 8: nodekeep.v1.ListVulnerabilitiesResponse.days:type_name -> nodekeep.v1.SecurityDay
-	7,  // 9: nodekeep.v1.ListVulnerabilitiesResponse.totals:type_name -> nodekeep.v1.SecurityTotals
-	27, // 10: nodekeep.v1.SecurityDay.time:type_name -> google.protobuf.Timestamp
-	1,  // 11: nodekeep.v1.ScanTarget.reach:type_name -> nodekeep.v1.Reach
-	27, // 12: nodekeep.v1.ScanTarget.scan_time:type_name -> google.protobuf.Timestamp
-	2,  // 13: nodekeep.v1.ScanTarget.kind:type_name -> nodekeep.v1.TargetKind
-	15, // 14: nodekeep.v1.ScanTarget.update:type_name -> nodekeep.v1.Patch
-	12, // 15: nodekeep.v1.ScanTarget.version_check:type_name -> nodekeep.v1.VersionCheck
-	3,  // 16: nodekeep.v1.VersionCheck.state:type_name -> nodekeep.v1.VersionState
-	27, // 17: nodekeep.v1.VersionCheck.check_time:type_name -> google.protobuf.Timestamp
-	27, // 18: nodekeep.v1.VersionCheck.fail_time:type_name -> google.protobuf.Timestamp
-	13, // 19: nodekeep.v1.VersionCheck.database_offers:type_name -> nodekeep.v1.DatabaseOffer
-	0,  // 20: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
-	4,  // 21: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
-	18, // 22: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
-	27, // 23: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
-	14, // 24: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
-	11, // 25: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
-	15, // 26: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
-	26, // 27: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
-	27, // 28: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
-	27, // 29: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	0,  // 30: nodekeep.v1.AcceptVulnerability.severity:type_name -> nodekeep.v1.Severity
-	25, // 31: nodekeep.v1.AcceptVulnerabilities.vulnerabilities:type_name -> nodekeep.v1.VulnerabilityInPlaces
-	27, // 32: nodekeep.v1.AcceptVulnerabilities.until_time:type_name -> google.protobuf.Timestamp
-	27, // 33: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
-	0,  // 34: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
-	35, // [35:35] is the sub-list for method output_type
-	35, // [35:35] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	11, // 1: nodekeep.v1.ListVulnerabilitiesResponse.targets:type_name -> nodekeep.v1.ScanTarget
+	14, // 2: nodekeep.v1.ListVulnerabilitiesResponse.vulnerabilities:type_name -> nodekeep.v1.Vulnerability
+	15, // 3: nodekeep.v1.ListVulnerabilitiesResponse.patches:type_name -> nodekeep.v1.Patch
+	26, // 4: nodekeep.v1.ListVulnerabilitiesResponse.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
+	27, // 5: nodekeep.v1.ListVulnerabilitiesResponse.scan_time:type_name -> google.protobuf.Timestamp
+	10, // 6: nodekeep.v1.ListVulnerabilitiesResponse.days:type_name -> nodekeep.v1.SecurityDay
+	7,  // 7: nodekeep.v1.ListVulnerabilitiesResponse.totals:type_name -> nodekeep.v1.SecurityTotals
+	27, // 8: nodekeep.v1.SecurityDay.time:type_name -> google.protobuf.Timestamp
+	1,  // 9: nodekeep.v1.ScanTarget.reach:type_name -> nodekeep.v1.Reach
+	27, // 10: nodekeep.v1.ScanTarget.scan_time:type_name -> google.protobuf.Timestamp
+	2,  // 11: nodekeep.v1.ScanTarget.kind:type_name -> nodekeep.v1.TargetKind
+	15, // 12: nodekeep.v1.ScanTarget.update:type_name -> nodekeep.v1.Patch
+	12, // 13: nodekeep.v1.ScanTarget.version_check:type_name -> nodekeep.v1.VersionCheck
+	3,  // 14: nodekeep.v1.VersionCheck.state:type_name -> nodekeep.v1.VersionState
+	27, // 15: nodekeep.v1.VersionCheck.check_time:type_name -> google.protobuf.Timestamp
+	27, // 16: nodekeep.v1.VersionCheck.fail_time:type_name -> google.protobuf.Timestamp
+	13, // 17: nodekeep.v1.VersionCheck.database_offers:type_name -> nodekeep.v1.DatabaseOffer
+	0,  // 18: nodekeep.v1.Vulnerability.severity:type_name -> nodekeep.v1.Severity
+	4,  // 19: nodekeep.v1.Patch.kind:type_name -> nodekeep.v1.PatchKind
+	18, // 20: nodekeep.v1.GetVulnerabilityResponse.places:type_name -> nodekeep.v1.VulnerablePlace
+	27, // 21: nodekeep.v1.GetVulnerabilityResponse.publish_time:type_name -> google.protobuf.Timestamp
+	14, // 22: nodekeep.v1.VulnerablePlace.vulnerability:type_name -> nodekeep.v1.Vulnerability
+	11, // 23: nodekeep.v1.VulnerablePlace.target:type_name -> nodekeep.v1.ScanTarget
+	15, // 24: nodekeep.v1.VulnerablePlace.patch:type_name -> nodekeep.v1.Patch
+	26, // 25: nodekeep.v1.VulnerablePlace.accepted:type_name -> nodekeep.v1.AcceptedVulnerability
+	27, // 26: nodekeep.v1.VulnerablePlace.first_seen_time:type_name -> google.protobuf.Timestamp
+	27, // 27: nodekeep.v1.AcceptVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	0,  // 28: nodekeep.v1.AcceptVulnerability.severity:type_name -> nodekeep.v1.Severity
+	25, // 29: nodekeep.v1.AcceptVulnerabilities.vulnerabilities:type_name -> nodekeep.v1.VulnerabilityInPlaces
+	27, // 30: nodekeep.v1.AcceptVulnerabilities.until_time:type_name -> google.protobuf.Timestamp
+	27, // 31: nodekeep.v1.AcceptedVulnerability.until_time:type_name -> google.protobuf.Timestamp
+	0,  // 32: nodekeep.v1.AcceptedVulnerability.severity:type_name -> nodekeep.v1.Severity
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_security_proto_init() }

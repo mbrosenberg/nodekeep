@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/session.proto.
  */
 export const file_nodekeep_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSKwAQoNU2lnbkluUmVxdWVzdBIVCghpZF90b2tlbhgBIAEoCUIDgAEBEg0KBW5vbmNlGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHYWRkcmVzcxgEIAEoCRIOCgZ0dW5uZWwYBSABKAgSEgoKdXNlcl9hZ2VudBgGIAEoCRIZCgxkZXZpY2VfdG9rZW4YByABKAlCA4ABARIbCg5yZXBsYWNlZF90b2tlbhgIIAEoCUIDgAEBIl0KDlNpZ25JblJlc3BvbnNlEhoKDXNlc3Npb25fdG9rZW4YASABKAlCA4ABARIvCgtleHBpcmVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIjgKDFZpc2l0UmVxdWVzdBIMCgRob3N0GAEgASgJEhoKDXNlc3Npb25fdG9rZW4YAiABKAlCA4ABASJgCg1WaXNpdFJlc3BvbnNlEhAKCGFkbWl0dGVkGAEgASgIEhAKCHVzZXJuYW1lGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZW1haWwYBCABKAkSDgoGZ3JvdXBzGAUgAygJIhMKEUdldFNlc3Npb25SZXF1ZXN0IpUBChJHZXRTZXNzaW9uUmVzcG9uc2USHwoEdXNlchgBIAEoCzIRLm5vZGVrZWVwLnYxLlVzZXISHwoEbm9kZRgCIAEoCzIRLm5vZGVrZWVwLnYxLk5vZGUSDwoHdmVyc2lvbhgDIAEoCRIsCgt3YWl0aW5nX3J1bhgEIAEoCzIXLm5vZGVrZWVwLnYxLldhaXRpbmdSdW4iJwoKV2FpdGluZ1J1bhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCSIyCgRVc2VyEgwKBG5hbWUYASABKAkSDQoFZW1haWwYAiABKAkSDQoFYWRtaW4YAyABKAgiLgoETm9kZRIMCgRuYW1lGAEgASgJEhgKEG9wZXJhdGluZ19zeXN0ZW0YAiABKAlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("Chlub2Rla2VlcC92MS9zZXNzaW9uLnByb3RvEgtub2Rla2VlcC52MSKwAQoNU2lnbkluUmVxdWVzdBIVCghpZF90b2tlbhgBIAEoCUIDgAEBEg0KBW5vbmNlGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHYWRkcmVzcxgEIAEoCRIOCgZ0dW5uZWwYBSABKAgSEgoKdXNlcl9hZ2VudBgGIAEoCRIZCgxkZXZpY2VfdG9rZW4YByABKAlCA4ABARIbCg5yZXBsYWNlZF90b2tlbhgIIAEoCUIDgAEBIl0KDlNpZ25JblJlc3BvbnNlEhoKDXNlc3Npb25fdG9rZW4YASABKAlCA4ABARIvCgtleHBpcmVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiEAoOU2lnbk91dFJlcXVlc3QiEQoPU2lnbk91dFJlc3BvbnNlIjgKDFZpc2l0UmVxdWVzdBIMCgRob3N0GAEgASgJEhoKDXNlc3Npb25fdG9rZW4YAiABKAlCA4ABASJgCg1WaXNpdFJlc3BvbnNlEhAKCGFkbWl0dGVkGAEgASgIEhAKCHVzZXJuYW1lGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFZW1haWwYBCABKAkSDgoGZ3JvdXBzGAUgAygJIhMKEUdldFNlc3Npb25SZXF1ZXN0IpUBChJHZXRTZXNzaW9uUmVzcG9uc2USHwoEdXNlchgBIAEoCzIRLm5vZGVrZWVwLnYxLlVzZXISHwoEbm9kZRgCIAEoCzIRLm5vZGVrZWVwLnYxLk5vZGUSDwoHdmVyc2lvbhgDIAEoCRIsCgt3YWl0aW5nX3J1bhgEIAEoCzIXLm5vZGVrZWVwLnYxLldhaXRpbmdSdW4iHgoKV2FpdGluZ1J1bhIKCgJpZBgBIAEoCUoECAIQAyIyCgRVc2VyEgwKBG5hbWUYASABKAkSDQoFZW1haWwYAiABKAkSDQoFYWRtaW4YAyABKAgiGgoETm9kZRIMCgRuYW1lGAEgASgJSgQIAhADQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.SignInRequest
@@ -258,11 +258,6 @@ export type WaitingRun = Message<"nodekeep.v1.WaitingRun"> & {
    * @generated from field: string id = 1;
    */
   id: string;
-
-  /**
-   * @generated from field: string title = 2;
-   */
-  title: string;
 };
 
 /**
@@ -313,13 +308,6 @@ export type Node = Message<"nodekeep.v1.Node"> & {
    * @generated from field: string name = 1;
    */
   name: string;
-
-  /**
-   * For example "Debian GNU/Linux 13 (trixie)".
-   *
-   * @generated from field: string operating_system = 2;
-   */
-  operatingSystem: string;
 };
 
 /**

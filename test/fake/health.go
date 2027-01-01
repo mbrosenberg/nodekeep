@@ -91,6 +91,13 @@ func (h *Host) FailService(name string, failed bool) {
 	h.setUnit(name, unit)
 }
 
+// StartsWithNode reports whether a service starts with the node.
+func (h *Host) StartsWithNode(name string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.unit(name).file == "enabled"
+}
+
 // kernelLine is something that the kernel has said since the start of the node with an ID.
 type kernelLine struct {
 	boot, text string

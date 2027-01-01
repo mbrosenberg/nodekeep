@@ -57,7 +57,7 @@ func (b *browser) service(name string) *nodekeepv1.NodeService {
 func (b *browser) isWhole() {
 	b.Helper()
 	item := b.service("smbd")
-	if item.GetState() != nodekeepv1.ServiceState_SERVICE_STATE_RUNNING || !item.GetStartsWithNode() || item.GetVerdict() != notNeeded {
+	if item.GetState() != nodekeepv1.ServiceState_SERVICE_STATE_RUNNING || !b.stack.Host.StartsWithNode("smbd.service") || item.GetVerdict() != notNeeded {
 		b.Errorf("smbd = %v", item)
 	}
 	host := b.stack.Host
@@ -422,7 +422,9 @@ func TestServicesOfTheOverview(t *testing.T) {
 	}
 	// Nobody has done it here, and the next look at the health of the node finds it out.
 	s.Host.FailService("fancontrol.service", false)
-	b.health()
+	if err := s.Agent.WatchNode(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if got := b.overview().GetServices(); len(got.GetFailed()) != 0 || got.GetRunning() != want.GetRunning()+1 {
 		t.Errorf("services = %v after all work again", got)
 	}

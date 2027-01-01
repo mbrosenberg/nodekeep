@@ -84,13 +84,13 @@ Turn the firewall on as well. Whoever guesses passwords or looks for gaps from t
 
 ## Set up backups
 
-Under Backups, choose where they go. A folder of the node is the simplest place, and brings back what somebody deletes or breaks. If the disk of the node breaks, only backups on another disk help, and only a place outside of your home survives a fire or a thief.
+Under **Backups**, press `Add place` and choose where they go. A folder of the node is the simplest place, and brings back what somebody deletes or breaks. If the disk of the node breaks, only backups on another disk help, and only a place outside of your home survives a fire or a thief.
 
-Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you. The page Backups shows it again.
+Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you. The page Backups shows it again, under How it is set up.
 
-Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
+Press `Add place` again for a second one, to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while. If the first place breaks, `Swap places` uses the second one in its place.
 
-**Data** on the page of an app shows its backups, and whether a test could restore the last one. A switch at each volume leaves it out of the next backups, such as one with films that you have elsewhere. To bring something back, open an app under Backups. `Restore` brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
+**Data** on the page of an app shows its last 30 nights, its backups, and whether a test could restore one. A switch at each volume leaves it out of the next backups, such as one with films that you have elsewhere. The page Backups shows the nights of all apps, and what has failed. To bring something back, press `Restore` next to an app there. It brings back the whole app, next to the running one or in its place. `Show files` shows what is in the backup, to restore or download a single file, a folder, or a volume.
 
 If the power fails in the middle of that, Nodekeep brings back the data of before when the node runs again, and starts the app. If the disk with the backups is not there, the app stays stopped and says so. Connect the disk, and press `Try again`, or wait: Nodekeep tries it again by itself.
 
@@ -111,7 +111,7 @@ If a message says that somebody has signed in from a new device, open it. The pa
 
 If a message says that somebody has turned on the terminal of the node, and it was not you, open it and press `Turn off`. Then sign out all devices of that person, and look at the recording to see what has happened.
 
-A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address on the same page. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
+A node that is down cannot say so. For that, let a service somewhere else wait for its **sign of life**: make a check at [Healthchecks.io](https://healthchecks.io), a push monitor in an [Uptime Kuma](https://uptime.kuma.pet) that runs on another machine, or anything else that takes a GET request. Enter its address under Settings, Sign of life. Nodekeep calls it every 5 minutes, and once when you save, so a wrong address fails at once. Tell the service to expect a call every 5 minutes, and to wait 10 more before it calls you, because a restart of the node takes a moment too. If you empty the field, the calls stop. Turn off the check at the service then as well.
 
 ## Update Nodekeep
 

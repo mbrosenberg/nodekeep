@@ -109,7 +109,14 @@ Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says 
 - **What somebody has to know** is a `Note`: one line with its sign, and the button that helps. Nothing to show is one sentence, with the button for the first one. `Load` says what the page waits for, and what went wrong.
 - **The keyboard** has one stop for a table. The arrows go from row to row, `Enter` opens one, a space chooses it, and `Tab` goes on to its buttons. `Esc` closes the open row, and goes back to it.
 - **Names and values** of one thing are `Facts`, also inside an open row. Settings with a button each are an `Item`. How each part of an area is, with one action at most, is a `Ledger`.
-- **How often something happened** in each hour of the last day is a `ColumnsChart`. What belongs to a picture as numbers is a `Strip` below it.
+- **How often something happened** in each hour of the last day is a `ColumnsChart`. When something happened to each of several things, such as the backups of 30 nights, is a line for each in `Lanes`. What belongs to a picture as numbers is a `Strip` below it.
+
+### Phones, keyboards, and eyes
+
+- **On a phone**, the menu is a bar at the bottom, and a run or a short form is a sheet. No page scrolls to the side: a table becomes lines, and only a log, a chart, or a file scrolls in its own frame. Everything that a finger presses is at least 40 px high. What is drawn smaller, such as a link of its own, gets a larger area with the class `target`. A link in the middle of a sentence stays as it is.
+- **With a keyboard**, the first stop is a link to the content. Then come the menu, the bar, and the page. All tabs are one stop, and so are the choices of a filter: the arrows go through them, and open what they reach. `Ctrl K` or `/` opens the search, and `Esc` closes what is open and goes back to where somebody was. [`keyboard.spec.ts`](../web/e2e/keyboard.spec.ts) goes through all pages.
+- **Colors** are tokens in [`index.css`](../web/src/index.css). [`colors.test.ts`](../web/src/colors.test.ts) calculates the contrast of each pair that stands on a page. A color never says something alone: a sign or a word says it too.
+- **Motion** ends at once for somebody whose device asks for less of it. One rule in `index.css` does that for everything, so a new animation needs nothing.
 
 ## Every change is a plan
 
@@ -374,6 +381,7 @@ There is no password on a command line, and none in a log: the scripts inside of
 - **A restored app** starts next to the running one, with an address of its own that only administrators can open, or takes its place. In that case, the agent makes a backup of the running one first, and an undo brings it back. So does the agent itself [after an interruption](#after-an-interruption).
 - **A volume, a folder, or a file** comes back on its own, while everything else of the app stays as it is. The app stands still meanwhile, and there is a backup and an undo here too. If another container uses the same files, the user has to stop it first. A folder that has backups of Nodekeep in it does not come back as a whole, because they would be deleted. The agent does not follow a link on the way to a file, because a container can put one there that leads out of its volume. The user can also download a file, or a folder as a ZIP file of up to 2 GB. The history shows who has done so.
 - **A whole node** comes back with `nodekeepctl restore`: the settings, the people with their passkeys, the secrets, and then each app from its newest backup. If that stops too early, the same command goes on. A file next to the database says until the end what is back already: the settings, the secrets, and the data of an app never come back a second time over newer ones. Backups that the node itself makes meanwhile do not count, because it does not have everything yet. If somebody has started an app before all of its data was back, it stays as it is, and the run names it: `Restore` under `Backups` brings back the rest.
+- **The last 31 days** of attempts are a fact of their own: when, whether it worked, and whether a test could restore it. So the page shows a night also after its backup has gone away, or after the backups have got another place. See [`attempts.go`](../internal/agent/backup/attempts.go).
 - **Old backups** go away by themselves. What remains is all of the last 3 days, one for each of 14 days, 8 weeks, and 12 months.
 
 The agent mounts a disk for backups only while it uses it. For SFTP, the node has a key of its own, which comes from the recovery key: a new node can therefore open the old backups without another change on the server.
