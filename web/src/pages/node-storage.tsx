@@ -289,10 +289,10 @@ function Removed() {
             title: 'Kept until',
             cell: ({ endTime }) =>
               endTime && (
-                <>
+                <span className="whitespace-nowrap">
                   <span className="text-muted md:hidden">until </span>
                   {nearDay(endTime)}
-                </>
+                </span>
               ),
           },
           {
