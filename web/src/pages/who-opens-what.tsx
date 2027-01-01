@@ -5,6 +5,7 @@ import { Section } from '../ui/parts'
 import type { Step } from '../ui/path-layout'
 import { PathPicture } from '../ui/path-picture'
 import { Access } from '../gen/nodekeep/v1/route_pb'
+import { groupsFor, presentIn } from './members'
 import { isAdded } from './routes'
 import { useNetwork } from './use-network'
 
@@ -24,22 +25,22 @@ function withoutGroup(addresses: Address[]) {
 export function WhoOpensWhat({ data: { people: everyone, groups } }: { data: ListPeopleResponse }) {
   const addresses = useNetwork().data?.addresses
   if (!addresses) return null
-  const people = everyone.filter(({ keptUntil }) => !keptUntil)
-  const into = people.flatMap(({ id, groups }) => groups.map((group): Step => [id, group]))
+  const people = presentIn(everyone)
+  const into = people.flatMap((person) => groupsFor(person).map((group): Step => [person.id, group]))
   const own = window.location.hostname
   const admins = groups.find(({ admins }) => admins)
   const out = groups.flatMap(({ name, hosts }) => [...(name === admins?.name ? [own] : []), ...hosts].map((host): Step => [name, host]))
   const hosts = [...new Set(out.map(([, host]) => host))]
   const titleOf = (host: string) => (host === own ? 'Nodekeep' : (addresses.find(({ route }) => route?.host === host)?.title ?? host))
-  const membersOf = (group: string) => people.filter((person) => person.groups.includes(group))
-  const toAll = hosts.filter((host) => people.length > 1 && people.every((person) => out.some(([group, other]) => other === host && person.groups.includes(group)))).map(titleOf)
+  const openersIn = (group: string) => people.filter((person) => groupsFor(person).includes(group)).length
+  const toAll = hosts.filter((host) => people.length > 1 && people.every((person) => out.some(([group, other]) => other === host && groupsFor(person).includes(group)))).map(titleOf)
   return (
     <Section title="Who opens what" note="A person opens what the groups of the person open">
       <PathPicture
         label="Who opens what"
         columns={[
-          { title: 'Person', stops: people.map(({ id, name, passkeys }) => ({ key: id, title: name, text: passkeys.length > 0 ? count(passkeys.length, 'passkey') : 'No passkey yet' })) },
-          { title: 'Group', stops: groups.map(({ name, title, admins }) => ({ key: name, title, text: admins ? 'Can change everything' : count(membersOf(name).length, 'person', 'people') })) },
+          { title: 'Person', stops: people.map(({ id, name, passkeys, blocked }) => ({ key: id, title: name, text: blocked ? 'Blocked' : passkeys.length > 0 ? count(passkeys.length, 'passkey') : 'No passkey yet' })) },
+          { title: 'Group', stops: groups.map(({ name, title, admins }) => ({ key: name, title, text: admins ? 'Can change everything' : count(openersIn(name), 'person', 'people') })) },
           { title: 'Opens', stops: hosts.map((host) => ({ key: host, title: titleOf(host), text: host, mono: true })) },
         ]}
         into={into}
@@ -47,7 +48,7 @@ export function WhoOpensWhat({ data: { people: everyone, groups } }: { data: Lis
         facts={[
           admins && (
             <>
-              <strong className="text-bone-1 font-semibold">{membersOf(admins.name).length}</strong> of {count(people.length, 'person', 'people')} can change everything
+              <strong className="text-bone-1 font-semibold">{openersIn(admins.name)}</strong> of {count(people.length, 'person', 'people')} can change everything
             </>
           ),
           toAll.length > 0 && (

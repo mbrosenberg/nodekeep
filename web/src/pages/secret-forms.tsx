@@ -5,7 +5,7 @@ import { Choice, Fields, SelectField, TextField } from '../ui/form'
 import { PanelForm } from '../ui/panel-form'
 import { useForm } from '../ui/propose'
 import { parseEnv } from './env-file'
-import { isOfApp } from './secret-texts'
+import { isOfApp, keyOfSecret } from './secret-texts'
 import { useSecrets } from './use-secrets'
 
 const ways = [
@@ -64,7 +64,7 @@ export function ChangeSecret() {
   const { path, name } = useSearch({ from: '/secrets/change' })
   const { draft, change, savedBy, failed } = useDraft(`value of ${path}/${name}`, { way: 'own' as 'own' | 'random', value: '' })
   const { way, value } = draft
-  const form = useForm({ to: '/secrets', search: { open: `${path}/${name}` } }, { savedBy, failed })
+  const form = useForm({ to: '/secrets', search: { open: keyOfSecret({ path, name }) } }, { savedBy, failed })
   const save = () => form.propose.mutate({ case: 'setSecrets', value: { path, values: [{ name, value: way === 'random' ? '' : value }] } })
   return (
     <PanelForm title={`Change ${name}`} form={form} disabled={way === 'own' && !value} onSubmit={save}>

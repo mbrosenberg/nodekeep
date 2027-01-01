@@ -8,6 +8,7 @@ import { Choice, Fields, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
 import { Item, Load, Note, Section } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { keyOfSecret } from './secret-texts'
 
 const useRepositories = () => useCall(['repositories'], (signal) => api.listRepositories({}, { signal }), { topics: [Topic.SECRETS] })
 
@@ -37,7 +38,8 @@ const hasToken = ({ connected, imagesConnected }: ListRepositoriesResponse, kind
 
 /** Leads to a token that Nodekeep has already. */
 function ChangeToken({ kind }: { kind: TokenKind }) {
-  return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/change" search={{ path: 'platform/github', name: kinds[kind].token, open: `platform/github/${kinds[kind].token}` }} />
+  const secret = { path: 'platform/github', name: kinds[kind].token }
+  return <ButtonLink word="Change" label={`Change the ${kinds[kind].field.toLowerCase()}`} to="/secrets/change" search={{ ...secret, open: keyOfSecret(secret) }} />
 }
 
 const codeOf = (error: unknown) => ConnectError.from(error).code

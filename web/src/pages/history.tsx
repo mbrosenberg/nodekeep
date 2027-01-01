@@ -109,7 +109,6 @@ function Entries({ pages, isSearch, more }: { pages: ListHistoryResponse[]; isSe
   return (
     <HistoryTable
       label="History"
-      rows={entries}
       // Whoever looks for something wants to see it.
       groups={daysOf(entries, isSearch ? 'all' : opened)}
       empty="Nothing matches."

@@ -8,7 +8,7 @@ import { Load, Section, Status } from '../ui/parts'
 import { type Column, Table } from '../ui/table'
 import { NameLink } from '../ui/table-parts'
 import { ContainerName } from './container-name'
-import { stateOf, stateOfAll } from './container-state'
+import { isBroken, stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { NodeFrame } from './node'
 import { Power } from './power'
@@ -53,7 +53,7 @@ const columns: Column<Row>[] = [
     title: 'Service',
     cell: ({ workload, container }) =>
       container ? (
-        <span className="block md:pl-6">
+        <span className="block @min-[640px]:pl-6">
           <ContainerName container={container} />
         </span>
       ) : (
@@ -95,7 +95,7 @@ const columns: Column<Row>[] = [
       const { workload, container } = row
       const only = onlyOf(row)
       const subject = container?.name ?? workload.title
-      const power = { single: container !== undefined, subject, workload: workload.name, containers: containersOf(row), canStop: workload.canStop }
+      const power = { single: container !== undefined, subject, workload: workload.name, containers: containersOf(row), canStop: workload.canStop, broken: !container && isBroken(workload) }
       return (
         <Actions about={aboutOf(row)} of={subject} more={<Power part="menu" {...power} />}>
           {only && <ChangeVersion workload={workload.name} container={only} />}

@@ -187,7 +187,7 @@ function Uses({ uses, disks }: { uses: StorageUse[]; disks: Disk[] }) {
           { title: 'App', cell: ({ app, title }) => (app ? <Link to="/apps/$name" params={{ name: app }} className="break-all hover:underline">{title}</Link> : title) },
           { title: 'Files', cell: (row) => <Size of={row.filesBytes} /> },
           { title: 'Database', cell: (row) => <Size of={row.databaseBytes} what="in its database" /> },
-          { title: 'On', cell: (row) => <span className="max-md:text-bone-3">{row.disks.join(', ')}</span> },
+          { title: 'On', cell: (row) => <span className="@max-[640px]:text-bone-3">{row.disks.join(', ')}</span> },
         ]}
       />
     </Section>
@@ -199,10 +199,10 @@ const Size = ({ of, what }: { of: bigint; what?: string }) =>
   of > 0n ? (
     <>
       {bytes(of)}
-      {what && <span className="md:hidden"> {what}</span>}
+      {what && <span className="@min-[640px]:hidden"> {what}</span>}
     </>
   ) : (
-    <span className="text-bone-3 max-md:hidden">none</span>
+    <span className="text-bone-3 @max-[640px]:hidden">none</span>
   )
 
 function CleanUp({ removable }: { removable: StorageUse[] }) {
@@ -290,7 +290,7 @@ function Removed() {
             cell: ({ endTime }) =>
               endTime && (
                 <span className="whitespace-nowrap">
-                  <span className="text-bone-3 md:hidden">until </span>
+                  <span className="text-bone-3 @min-[640px]:hidden">until </span>
                   {nearDay(endTime)}
                 </span>
               ),

@@ -1,6 +1,6 @@
 import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, Outlet, useSearch } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { api, Topic, useCall } from '../api'
 import type { GetSecretResponse, ListSecretsResponse, Secret, SecretUse, SecretVersion } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, Slot } from '../ui/action'
@@ -11,7 +11,8 @@ import { RowContext } from '../ui/row-context'
 import { type Column, Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
-import { afterChange, isOfApp, keyOfSecret, lastRead, readersOf } from './secret-texts'
+import { finds, nothing, wordsOf } from './security-filter'
+import { afterChange, appOf, isOfApp, keyOfSecret, lastRead, readersOf } from './secret-texts'
 import { useSecretValue } from './use-secret-value'
 import { useSecrets } from './use-secrets'
 
@@ -26,7 +27,7 @@ function Outdated({ secrets }: { secrets: Secret[] }) {
       key={path}
       mark="look"
       title={`${secrets[0]?.owner} still runs with an old ${secrets.map((secret) => secret.name).join(', ')}`}
-      action={<ChangeButton word="Restart" subject={secrets[0]?.owner ?? ''} change={{ case: 'restart', value: { workload: path.replace('apps/', ''), container: '' } }} />}
+      action={<ChangeButton word="Restart" subject={secrets[0]?.owner ?? ''} change={{ case: 'restart', value: { workload: appOf(path), container: '' } }} />}
     >
       It gets the new value when it starts again.
     </Note>
@@ -65,7 +66,7 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
     width: 140,
     cell: ({ path, owner }) =>
       apps.has(path) && isOfApp({ path }) ? (
-        <Link to="/apps/$name" params={{ name: path.replace('apps/', '') }} className="hover:underline">
+        <Link to="/apps/$name" params={{ name: appOf(path) }} className="hover:underline">
           {owner}
         </Link>
       ) : (
@@ -94,8 +95,8 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
 ]
 
 /** The value as dots, until somebody asks for it. */
-function useValueFact(secret: Secret): [string, ReactNode, ReactNode] {
-  const { value, isPending, isCopied, show, hide, copy } = useSecretValue(secret)
+function useValueFact(secret: Secret, version: number | undefined): [string, ReactNode, ReactNode] {
+  const { value, isPending, isCopied, show, hide, copy } = useSecretValue(secret, version)
   const subject = `of ${subjectOf(secret)}`
   return [
     'Value',
@@ -153,7 +154,7 @@ function versionFact(secret: Secret, { version, createTime, actor }: SecretVersi
 }
 
 function Opened({ data, secret }: { data: GetSecretResponse; secret: Secret }) {
-  const value = useValueFact(secret)
+  const value = useValueFact(secret, data.versions[0]?.version)
   return (
     <>
       <Facts
@@ -165,7 +166,7 @@ function Opened({ data, secret }: { data: GetSecretResponse; secret: Secret }) {
           [
             'Read by',
             readersOf(data),
-            <Link key="reads" to="/history" search={{ show: 'secrets', text: secret.name }} className="link">
+            <Link key="reads" to="/history" search={{ show: 'secrets', text: secret.owner }} className="link">
               Show in History
             </Link>,
           ],
@@ -200,8 +201,8 @@ function Secrets({ data: { secrets, owners } }: { data: ListSecretsResponse }) {
     { key: 'apps', title: 'Of your apps', rows: secrets.filter(isOfApp) },
     { key: 'platform', title: 'Of the platform', rows: secrets.filter((secret) => !isOfApp(secret)) },
   ] as const
-  const wanted = text.trim().toLowerCase()
-  const isWanted = ({ name, owner, description, containers }: Secret) => [name, owner, description, ...containers].some((word) => word.toLowerCase().includes(wanted))
+  const fits = finds(text)
+  const isWanted = ({ name, owner, description, containers }: Secret) => fits(wordsOf(name, owner, description, ...containers))
   const shown = groups.filter(({ key }) => of === undefined || key === of).map((group) => ({ ...group, rows: group.rows.filter(isWanted) })).filter(({ rows }) => rows.length > 0)
   return (
     <>
@@ -213,12 +214,11 @@ function Secrets({ data: { secrets, owners } }: { data: ListSecretsResponse }) {
         </FilterRow>
         <Table
           label="Secrets"
-          rows={secrets}
           groups={shown.map((group) => ({ ...group, note: group.rows.length }))}
           rowKey={keyOfSecret}
           columns={columns(new Set(owners.map(({ path }) => path)))}
           detail={{ of: (secret) => <Detail secret={secret} />, label: (secret) => subjectOf(secret) }}
-          empty={wanted ? 'No secret matches.' : 'There are no secrets here yet.'}
+          empty={text || of ? nothing : 'There are no secrets here yet.'}
         />
       </div>
     </>
@@ -227,6 +227,7 @@ function Secrets({ data: { secrets, owners } }: { data: ListSecretsResponse }) {
 
 function summaryOf({ secrets, refusedReads }: ListSecretsResponse) {
   const all = `${count(secrets.length, 'secret')}, all in OpenBao.`
+  if (refusedReads === undefined) return `${all} Its log cannot be read, so nobody knows who has read them.`
   if (refusedReads === 0) return `${all} No read was refused this week.`
   return (
     <>
@@ -243,10 +244,18 @@ export function SecretsPage() {
   const secrets = useSecrets()
   const { data } = secrets
   const { open } = useSearch({ strict: false }) as { open?: string }
-  const isGone = open !== undefined && data !== undefined && !data.secrets.some((secret) => keyOfSecret(secret) === open)
+  const show = useShow<{ open: string }>()
+  const isMissing = open !== undefined && data !== undefined && !data.secrets.some((secret) => keyOfSecret(secret) === open)
+  // Whoever has just removed it knows that it is gone.
+  const [seen, setSeen] = useState<string>()
+  if (data && !isMissing && seen !== open) setSeen(open)
+  const isRemoved = isMissing && seen === open
+  useEffect(() => {
+    if (isRemoved) show({ open: undefined })
+  }, [isRemoved, show])
   return (
     <Page title="Secrets" text={data && summaryOf(data)} actions={<ButtonLink word="Add secret" to="/secrets/add" resetScroll={false} />}>
-      {isGone && <Note mark="none" title="There is no such secret" />}
+      {isMissing && !isRemoved && <Note mark="none" title="There is no such secret" />}
       <Load from={secrets}>{(data) => <Secrets data={data} />}</Load>
       <Outlet />
     </Page>

@@ -1,6 +1,5 @@
 import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { useSearch } from '@tanstack/react-router'
-import { api, useCall } from '../api'
 import type { Sample } from '../gen/nodekeep/v1/container_pb'
 import { Filters } from '../ui/action'
 import { Chart, Charts } from '../ui/chart'
@@ -8,6 +7,7 @@ import { bytes, clock, shortDay, when } from '../ui/format'
 import { Load, Section } from '../ui/parts'
 import { useShow } from '../ui/way-back'
 import { type Span, spans } from './usage-span'
+import { useSamples } from './use-samples'
 
 const pointsOf = (samples: Sample[], value: (sample: Sample) => number) =>
   samples.filter((sample): sample is Sample & { time: Timestamp } => sample.time !== undefined).map((sample) => ({ time: sample.time, value: value(sample) }))
@@ -19,7 +19,7 @@ const endsOf = ([first]: Sample[], until: number) => (first?.time && until - tim
 export function Usage({ containers, limit }: { containers?: string[]; limit?: bigint }) {
   const { days }: Span = useSearch({ strict: false })
   const show = useShow<Span>()
-  const loaded = useCall(['samples', containers, days], (signal) => api.listSamples({ containers, days }, { signal }), { every: 60 })
+  const loaded = useSamples(containers, days)
   return (
     <Section title="Load" actions={<Filters label="Time" filters={spans} chosen={spans.findIndex((span) => span.days === days)} onChoose={(index) => show({ days: spans[index]?.days })} />}>
       <Load from={loaded}>

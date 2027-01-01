@@ -51,7 +51,7 @@ export function AddressesPage() {
                 cell: ({ route, certificate }) => (
                   <span className="block xl:min-w-48">
                     <LongName>{route?.host ?? ''}</LongName>
-                    <span className="second-line max-md:hidden">
+                    <span className="second-line @max-[640px]:hidden">
                       {certificate?.endTime ? `Certificate until ${dayOf(certificate.endTime)}` : 'No certificate yet'}
                     </span>
                   </span>

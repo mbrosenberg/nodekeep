@@ -106,7 +106,6 @@ function Places({ data: { targets, patches } }: { data: ListVulnerabilitiesRespo
   return (
     <Table
       label="Where they are"
-      rows={targets}
       groups={groups.filter(({ rows }) => rows.length > 0)}
       rowKey={({ id }) => id}
       empty="There is nothing to scan."

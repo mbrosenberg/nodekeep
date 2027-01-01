@@ -15,7 +15,6 @@ const paths = {
     </>
   ),
   arrow: <path d="M2 8h11M9 4l4 4-4 4" />,
-  bin: <path d="M2.5 4.5h11M6 4.5V2.75h4V4.5M4 4.5v8.75h8V4.5" />,
   box: (
     <>
       <rect x="2.75" y="4.75" width="10.5" height="7.5" />
@@ -72,7 +71,6 @@ const paths = {
   play: <path d="M5 3.5v9L12.5 8z" />,
   plus: <path d="M8 3v10M3 8h10" />,
   pulse: <path d="M1.5 8.5H5L7 3.5l2.5 9L11 8.5h3.5" />,
-  restart: <path d="M12.5 5.25A5.25 5.25 0 1 0 13.25 8M13.25 2v3.5h-3.5" />,
   screen: (
     <>
       <rect x="2.75" y="3.25" width="10.5" height="7.5" />
@@ -100,7 +98,6 @@ const paths = {
       <path d="M6.25 4.5h5.25v5.25" />
     </>
   ),
-  stop: <rect x="4" y="4" width="8" height="8" />,
   units: (
     <>
       <rect x="2.75" y="3.25" width="10.5" height="3.5" />

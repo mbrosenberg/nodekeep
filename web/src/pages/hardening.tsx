@@ -79,7 +79,6 @@ function Rules({ data }: { data: ListHardeningResponse }) {
       {selected.length > 0 ? <Selected rules={selected} /> : fixable.length > 1 && <Fixable rules={fixable} />}
       <Table
         label="Rules"
-        rows={shown}
         groups={groups.map(({ title, all, rules }) => ({ key: title, title, note: searching ? count(rules.length, 'rule') : numbersOf(all), rows: rules, folded: !isUnfolded(filter, title) }))}
         onFold={(title) => change(foldGroup(filter, title))}
         rowKey={({ id }) => id}

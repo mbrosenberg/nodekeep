@@ -1,3 +1,4 @@
+import type { Job } from '../gen/nodekeep/v1/automation_pb'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { count, dayOf, listOf, nearDay } from '../ui/format'
 import type { Group } from '../ui/table'
@@ -12,6 +13,12 @@ export interface FoldedRuns {
 export type HistoryRow = HistoryEntry | FoldedRuns
 
 export const isFold = (row: HistoryRow): row is FoldedRuns => 'fold' in row
+
+/** Says which job has done something. One that is gone has only its name left. */
+export function jobOf({ run }: HistoryEntry, jobs: Pick<Job, 'name' | 'settings'>[]) {
+  if (!run?.job) return 'Job'
+  return `Job ${jobs.find(({ name }) => name === run.job)?.settings?.title || run.job}`
+}
 
 /** Another entry can be about the same run, such as that of its recording. */
 export function keyOfRow(row: HistoryRow) {

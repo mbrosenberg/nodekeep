@@ -15,20 +15,23 @@ async function fetchValue({ path, name }: Secret) {
   return (await api.getRunResult({ runId: run.id })).value
 }
 
-/** The value of a secret, for as long as somebody needs to read it. Nothing else keeps it. */
-export function useSecretValue(secret: Secret) {
-  const [value, setValue] = useState<string>()
+/** The value of a version of a secret, for as long as somebody needs to read it. Nothing else keeps it. */
+export function useSecretValue(secret: Secret, version: number | undefined) {
+  // Another version has another value, so nothing of this is true for it.
+  const [known, setKnown] = useState<{ value: string; version?: number }>()
+  const [copied, setCopied] = useState<{ version?: number }>()
+  const value = known?.version === version ? known?.value : undefined
   const [isPending, setPending] = useState(false)
-  const [isCopied, setCopied] = useState(false)
   const tell = useTell()
   const notice = useNotice()
-  const hide = () => setValue(undefined)
+  const show = (value: string) => setKnown({ value, version })
+  const hide = () => setKnown(undefined)
 
   useEffect(() => {
-    if (value === undefined) return
-    const timer = setTimeout(() => setValue(undefined), shownFor)
+    if (!known) return
+    const timer = setTimeout(() => setKnown(undefined), shownFor)
     return () => clearTimeout(timer)
-  }, [value])
+  }, [known])
 
   const get = async (then: (value: string) => void | Promise<void>) => {
     setPending(true)
@@ -44,11 +47,11 @@ export function useSecretValue(secret: Secret) {
     get(async (value) => {
       try {
         await navigator.clipboard.writeText(value)
-        setCopied(true)
+        setCopied({ version })
       } catch {
-        setValue(value)
+        show(value)
         notice('The browser does not allow it. Select the value instead.')
       }
     })
-  return { value, isPending, isCopied, show: () => get(setValue), hide, copy }
+  return { value, isPending, isCopied: copied !== undefined && copied.version === version, show: () => get(show), hide, copy }
 }

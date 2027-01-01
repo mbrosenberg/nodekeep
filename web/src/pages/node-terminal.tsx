@@ -84,8 +84,8 @@ function Recordings({ recordings }: { recordings: Recording[] }) {
             title: 'Commands',
             cell: ({ commands }) => (
               <>
-                <span className="max-md:hidden">{commands}</span>
-                <span className="md:hidden">{count(commands, 'command')}</span>
+                <span className="@max-[640px]:hidden">{commands}</span>
+                <span className="@min-[640px]:hidden">{count(commands, 'command')}</span>
               </>
             ),
           },

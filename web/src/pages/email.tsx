@@ -98,7 +98,7 @@ function Apps({ email: { apps, problem } }: { email: GetEmailResponse }) {
             stack: 'line',
             cell: ({ last }) => (
               <>
-                <span className="text-bone-3 md:hidden">Last email </span>
+                <span className="text-bone-3 @min-[640px]:hidden">Last email </span>
                 {last ? <EmailOutcome email={last} withTime /> : <span className="text-bone-3">never</span>}
               </>
             ),

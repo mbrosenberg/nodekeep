@@ -10,12 +10,11 @@ import { Section } from '../ui/parts'
 import { PanelForm } from '../ui/panel-form'
 import { useForm } from '../ui/propose'
 import { Table } from '../ui/table'
+import { membersOf, presentIn } from './members'
 import { PeopleFrame } from './people-frame'
 import { useNetwork } from './use-network'
 import { usePeople } from './use-people'
 import { WhoOpensWhat } from './who-opens-what'
-
-const membersOf = (people: Person[], group: string) => people.filter((person) => !person.keptUntil && person.groups.includes(group))
 
 /** An address by the name of what it leads to, with a link to that. */
 function OpenedLink({ host, addresses = [] }: { host: string; addresses?: Address[] }) {
@@ -107,12 +106,14 @@ export function ChangeGroup() {
   const { group: name } = useSearch({ from: '/people/groups/change' })
   const data = usePeople().data
   const group = data?.groups.find((group) => group.name === name && !group.admins)
-  return group && <GroupForm key={group.name} group={group} people={data?.people ?? []} />
+  const people = data?.people ?? []
+  // Somebody else can change it in the meantime. The form then begins with that, and keeps what this user has typed.
+  return group && <GroupForm key={JSON.stringify([name, group.title, membersOf(people, name).map(({ id }) => id)])} group={group} people={people} />
 }
 
 /** A new group, or one that is there. */
 function GroupForm({ group, people }: { group?: Group; people: Person[] }) {
-  const present = people.filter(({ keptUntil }) => !keptUntil)
+  const present = presentIn(people)
   const { draft, change, savedBy, failed } = useDraft(`group ${group?.name ?? ''}`, { title: group?.title ?? '', members: group ? membersOf(people, group.name).map(({ id }) => id) : [] })
   const form = useForm({ to: '/people/groups' }, { savedBy, failed }, group ? 'Save' : 'Add group')
   // Somebody may have removed a person.

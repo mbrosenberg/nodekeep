@@ -34,7 +34,8 @@ export function useRowKeys(table: RefObject<HTMLTableElement | null>) {
     if (!table.current || !row || event.defaultPrevented) return
     if (event.key === ' ') {
       const box = row.querySelector<HTMLInputElement>('input[data-choice]')
-      const isButton = event.target instanceof HTMLButtonElement && event.target.ariaExpanded === null
+      // Only the chevron of the row does nothing else with it that somebody could want.
+      const isButton = event.target instanceof HTMLButtonElement && !('opens' in event.target.dataset)
       if (!box || event.target === box || isButton) return
       event.preventDefault()
       box.click()

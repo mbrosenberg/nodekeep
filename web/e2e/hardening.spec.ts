@@ -47,6 +47,24 @@ test('begins with folded groups, and unfolds them with the keyboard', async ({ p
   await expect(page.getByRole('link', { name: 'Accept No file sharing without an app' })).toBeVisible()
 })
 
+test('leads to a rule in a folded group', async ({ page }) => {
+  await check(page)
+  const services = row(page, 'Services and packages')
+  await services.click()
+  const rule = page.getByRole('button', { name: 'No file sharing without an app', exact: true })
+  await rule.click()
+  await expect(page).toHaveURL(/open=/)
+  const open = new URL(page.url()).searchParams.get('open') ?? ''
+  await page.goto(`/security/hardening?open=${open}`)
+  await expect(rule).toHaveAttribute('aria-expanded', 'true')
+  await expect(services).toHaveAttribute('aria-expanded', 'true')
+  // The row closes with its group, and the address says both.
+  await services.click()
+  await expect(rule).toHaveCount(0)
+  await expect(services).toHaveAttribute('aria-expanded', 'false')
+  await expect(page).toHaveURL('/security/hardening')
+})
+
 test('fixes one rule, comes back to its group, and takes it back', async ({ page }) => {
   await check(page)
   const rule = row(page, 'No programs for old protocols')

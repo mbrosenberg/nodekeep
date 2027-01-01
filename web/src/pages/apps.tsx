@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { api, useCall } from '../api'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { useActivity } from '../runs'
@@ -11,14 +10,16 @@ import { Spark } from '../ui/spark'
 import { type Column, Table } from '../ui/table'
 import { NameLink } from '../ui/table-parts'
 import { failedUpdateOf, mainOf, stateOfApp, summaryOf } from './app-row'
-import { runs } from './container-state'
+import { isBroken, runs } from './container-state'
 import { NotManaged } from './not-managed'
+import { neededOf } from './offers'
 import { newVersionOf, targetsOf } from './patches'
 import { Power } from './power'
 import { addressOf } from './routes'
 import { VersionNote } from './release-notes'
 import { PlaceRisk } from './severity'
 import { ChangeVersion, CheckVersions, UpdateAll, UpdateButton } from './update'
+import { useSamples } from './use-samples'
 import { useWorkloads } from './use-workloads'
 import { newestVersionOf, tagOf } from './versions'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
@@ -95,7 +96,7 @@ function Version({ app }: { app: Workload }) {
 /** What the containers of an app use now, and have used in the last day. */
 function Use({ app }: { app: Workload }) {
   const names = namesOf(app)
-  const { data } = useCall(['samples', names, undefined], (signal) => api.listSamples({ containers: names }, { signal }), { every: 60 })
+  const { data } = useSamples(names)
   if (!app.containers.some(runs)) return null
   return (
     <span className="flex gap-3.5">
@@ -113,8 +114,9 @@ function AppActions({ app }: { app: Workload }) {
   const names = namesOf(app)
   const targets = useTargetsOf(names)
   const main = mainOf(app)?.name
-  const power = { subject: app.title, workload: app.name, containers: app.containers, canStop: app.canStop }
-  const stopped = !app.containers.some(runs)
+  const power = { subject: app.title, workload: app.name, containers: app.containers, canStop: app.canStop, broken: isBroken(app) }
+  // What gets it to work comes first, and a newer version can wait.
+  const needed = neededOf(power)
   const update = <UpdateButton subject={app.title} workload={app.name} containers={names} />
   return (
     <Actions
@@ -122,7 +124,7 @@ function AppActions({ app }: { app: Workload }) {
       of={app.title}
       more={
         <>
-          {stopped && update}
+          {needed && update}
           <Power part="menu" {...power} />
           <CheckVersions containers={names} of={app.title} />
           {targets.length > 0 && <ChangeButton word="Scan" subject={app.title} change={{ case: 'scan', value: { targets: targets.map(({ id }) => id) } }} />}
@@ -132,7 +134,7 @@ function AppActions({ app }: { app: Workload }) {
       }
     >
       <Power part="row" {...power} />
-      {!stopped && (targets.some((target) => target.update) ? update : main && <ChangeVersion workload={app.name} container={main} />)}
+      {!needed && (targets.some((target) => target.update) ? update : main && <ChangeVersion workload={app.name} container={main} />)}
     </Actions>
   )
 }

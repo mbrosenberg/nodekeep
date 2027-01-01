@@ -20,8 +20,12 @@ test('adds a secret, shows it once, and removes it', async ({ page }) => {
   const secrets = page.getByRole('table', { name: 'Secrets' })
   await expect(secrets).toContainText('apps/recipes/MAPS_KEY')
   await expect(secrets).toContainText('by Alex Example')
+  const row = secrets.getByRole('row').filter({ has: secret })
+  await expect(row).toContainText('Not yet')
   await page.getByRole('button', { name: 'Show value of MAPS_KEY of Recipes' }).click()
   await expect(page.getByText('fake-maps-key')).toBeVisible()
+  // The list knows at once who has looked at it.
+  await expect(row).toContainText('by Alex Example')
   await page.getByRole('button', { name: 'Hide value of MAPS_KEY of Recipes' }).click()
   await expect(page.getByText('fake-maps-key')).toHaveCount(0)
   await show(page, 'Show MAPS_KEY of Recipes')
@@ -29,17 +33,22 @@ test('adds a secret, shows it once, and removes it', async ({ page }) => {
 
   // Another value is a new version, and the one before can come back.
   await ok(page)
+  await page.getByRole('button', { name: 'Show value of MAPS_KEY of Recipes' }).click()
+  await expect(page.getByText('fake-maps-key')).toBeVisible()
   await page.getByRole('link', { name: 'Change MAPS_KEY of Recipes' }).click()
   await page.getByLabel('New value', { exact: true }).last().fill('fake-other-key')
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save MAPS_KEY of Recipes')
   await ok(page)
   await expect(secret).toHaveAttribute('aria-expanded', 'true')
+  // What it was before is not its value any more.
+  await expect(page.getByRole('button', { name: 'Show value of MAPS_KEY of Recipes' })).toBeVisible()
+  await expect(page.getByText('fake-maps-key')).toHaveCount(0)
   await page.getByRole('button', { name: 'Restore version 1 of MAPS_KEY' }).click()
   await ended(page, /^(Restore|Go back to) /)
   await ok(page)
 
-  await page.goto('/history?show=secrets')
+  await page.getByRole('link', { name: 'Show in History' }).click()
   await expect(page.getByRole('row').filter({ hasText: 'MAPS_KEY' }).first()).toContainText('Alex Example')
   await page.goto('/secrets')
   await secret.click()
@@ -94,6 +103,9 @@ test('leaves nothing on the screen that is gone', async ({ page }) => {
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
   await expect(page.getByRole('button', { name: 'OLD_KEY of Recipes', exact: true })).toHaveCount(0)
+  // Whoever has just removed it knows that.
+  await expect(page).not.toHaveURL(/open=/)
+  await expect(page.getByText('There is no such secret')).toHaveCount(0)
   await page.goto(open)
   await expect(page.getByText('There is no such secret')).toBeVisible()
 })

@@ -143,7 +143,8 @@ function Tried({ test, newer }: { test: DatabaseTest; newer: DatabaseVersion }) 
               cell: (check) => (
                 <>
                   {check.title}
-                  <span className="text-bone-3 block md:hidden">{check.now ? `Now ${check.now}, then ${check.newer}` : check.newer}</span>
+                  {/* The two columns with it need more space. */}
+                  <span className="text-bone-3 block @min-[800px]:hidden">{check.now ? `Now ${check.now}, then ${check.newer}` : check.newer}</span>
                 </>
               ),
             },

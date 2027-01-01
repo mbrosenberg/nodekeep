@@ -9,11 +9,12 @@ import { RunLink } from '../ui/live'
 import { Note, Status, Waiting } from '../ui/parts'
 import { useRetry } from '../ui/propose'
 import { runStatuses } from '../ui/run-status'
-import { type Column, type Group, Table } from '../ui/table'
+import { type Column, type Rows, Table } from '../ui/table'
 import { useWatchedRun } from '../watch-run'
-import { type HistoryRow, isFold, keyOfRow } from './history-rows'
+import { type HistoryRow, isFold, jobOf, keyOfRow } from './history-rows'
 import { useLogParts } from './log-parts'
 import { Differences, RunOutput, RunSteps } from './run-parts'
+import { useJobs } from './use-automation'
 import { Warnings } from './warnings'
 
 const isRunning = ({ run }: HistoryEntry) => run?.status === RunStatus.RUNNING
@@ -86,10 +87,8 @@ function Detail({ run: id }: { run: string }) {
   )
 }
 
-interface HistoryTableProps {
+type HistoryTableProps = Rows<HistoryRow> & {
   label: string
-  rows: HistoryEntry[] | undefined
-  groups?: Group<HistoryRow>[]
   /** Tells to show the day too, for a list without titles for days. */
   dated?: boolean
   empty: ReactNode
@@ -99,14 +98,15 @@ interface HistoryTableProps {
 }
 
 /** What has happened, one line each. A run opens, and shows its steps. */
-export function HistoryTable({ label, rows, groups, dated = false, empty, onUnfold, more }: HistoryTableProps) {
+export function HistoryTable({ label, dated = false, empty, onUnfold, more, ...rows }: HistoryTableProps) {
+  const jobs = useJobs().data?.jobs ?? []
   const columns: Column<HistoryRow>[] = [
     { title: 'When', stack: 'fact', width: dated ? 148 : 88, keep: true, cell: (row) => !isFold(row) && row.time && <span className="type-mono text-bone-3 leading-4 whitespace-nowrap">{dated ? when(row.time) : clock(row.time)}</span> },
     {
       title: 'Who',
       stack: 'fact',
       width: 168,
-      cell: (row) => (isFold(row) ? <span className="text-bone-3">Jobs</span> : row.actor === scheduler ? <span className="text-bone-3">Job</span> : <span className="text-bone-2 break-words">{nameOf(row.actor)}</span>),
+      cell: (row) => (isFold(row) ? <span className="text-bone-3">Jobs</span> : row.actor === scheduler ? <span className="text-bone-3 break-words">{jobOf(row, jobs)}</span> : <span className="text-bone-2 break-words">{nameOf(row.actor)}</span>),
     },
     { title: 'What', stack: 'name', width: dated ? 524 : 584, cell: (row) => (isFold(row) ? <span className="text-bone-3">{row.text}</span> : <What entry={row} />) },
     { title: 'Result', stack: 'side', width: 140, cell: (row) => !isFold(row) && <Result entry={row} /> },
@@ -130,8 +130,7 @@ export function HistoryTable({ label, rows, groups, dated = false, empty, onUnfo
       compact
       label={label}
       columns={columns}
-      rows={rows}
-      groups={groups}
+      {...rows}
       rowKey={keyOfRow}
       empty={empty}
       more={more}
@@ -141,7 +140,7 @@ export function HistoryTable({ label, rows, groups, dated = false, empty, onUnfo
         of: (row) =>
           !isFold(row) &&
           row.run && (
-            <div className={`flex max-w-[calc(560px+var(--at))] flex-col gap-4 pt-1 [&>ol:first-child]:border-t-0 @min-[960px]:pl-(--at) ${dated ? '[--at:calc(17.28cqw+102px)]' : '[--at:calc(16.28cqw+54px)]'} @max-[960px]:[--at:0px]`}>
+            <div className="flex max-w-[560px] flex-col gap-4 pt-1 [&>ol:first-child]:border-t-0">
               <Detail run={row.run.id} />
             </div>
           ),

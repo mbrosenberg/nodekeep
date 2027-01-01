@@ -3,6 +3,7 @@ import { Button } from '../ui/action'
 import { lately, nameOf } from '../ui/format'
 import { Load, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
+import { finds, wordsOf } from './security-filter'
 
 interface SecretReadsProps {
   /** Shows only what has this in it. */
@@ -15,7 +16,7 @@ interface SecretReadsProps {
 /** Who has asked OpenBao for what. */
 export function SecretReads({ text, problems = false, onProblems }: SecretReadsProps) {
   const reads = useCall(['secret-reads'], (signal) => api.listSecretReads({}, { signal }), { topics: [Topic.SECRETS, Topic.RUNS], every: 60 })
-  const wanted = text.toLowerCase()
+  const fits = finds(text)
   return (
     <Load from={reads}>
       {({ reads }) => (
@@ -23,9 +24,9 @@ export function SecretReads({ text, problems = false, onProblems }: SecretReadsP
           <Table
             compact
             label="Secret reads"
-            rows={reads.map((read, index) => ({ ...read, index })).filter((read) => (read.refused || !problems) && [read.actor, read.action, read.target, read.address].some((word) => word.toLowerCase().includes(wanted)))}
+            rows={reads.map((read, index) => ({ ...read, index })).filter((read) => (read.refused || !problems) && fits(wordsOf(read.actor, read.action, read.target, read.address)))}
             rowKey={(read) => String(read.index)}
-            empty={wanted ? 'Nothing matches.' : problems ? 'OpenBao has refused nothing.' : 'Nobody has read a secret yet.'}
+            empty={text ? 'Nothing matches.' : problems ? 'OpenBao has refused nothing.' : 'Nobody has read a secret yet.'}
             columns={[
               { title: 'When', stack: 'fact', width: 140, cell: (read) => read.time && <span className="text-bone-2">{lately(read.time)}</span> },
               { title: 'Who', stack: 'fact', width: 168, cell: (read) => nameOf(read.actor) },

@@ -21,6 +21,9 @@ export function stateOf(container: Container): { mark: MarkKind; text: string } 
   }
 }
 
+/** Whether a workload has a problem that a start of its containers can solve. One that waits for a disk goes on waiting. */
+export const isBroken = ({ problem, waitsForDisk }: Workload) => problem !== '' && !waitsForDisk
+
 const order: MarkKind[] = ['wrong', 'look', 'running', 'good', 'off']
 
 /**

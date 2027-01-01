@@ -49,7 +49,7 @@ After an update of Nodekeep, an open page loads itself again. It waits while som
 
 ### Lists
 
-Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says what the columns are, and gives the rows. The table does the rest.
+Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says what the columns are, and gives the rows, or groups with rows. The table does the rest.
 
 ```tsx
 <Section title="Jobs" note="What happens by itself">
@@ -73,16 +73,16 @@ Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says 
 | One line for each row, in a list that gets long | `compact` |
 | Less columns where there is less space | `rank`: a column of rank 2 needs 960 px for the table, and one of rank 3 needs 800 |
 | A good order on a phone, where a row becomes a few lines | `stack`: `name` and `side` are the first line, `line` has one of its own, all of `fact` share one, and `none` is not there |
-| Details below a row | `detail`. One row is open at a time, and the address has it as `open` |
+| Details below a row, from where its name begins | `detail`. One row is open at a time, and the address has it as `open`. A link to it also unfolds its group, and shows the rows before it |
 | An order that somebody can choose | `order` of a column. The address has it as `sort` |
 | A choice of several rows | `choice`, and a `FilterRow` above the table, which shows what somebody can do with them |
-| Groups that fold | `groups` |
+| Groups that fold | `groups` in place of `rows` |
 | The rest of a long list | Nothing: the table shows 100 rows at first. `more` loads those that are still on the node |
 
-- **The buttons** of a row are in `Actions`, in a column without a title: at most one, which the state of the row calls for, and a menu with everything else. What removes the row is the last one in it. With `about`, the row says what a run does with it.
+- **The buttons** of a row are in `Actions`, in a column without a title: at most one, which the state of the row calls for, and a menu with everything else. For what runs, `Power` and `ServicePower` decide that, see [`offers.ts`](../web/src/pages/offers.ts). What removes the row is the last one in it. With `about`, the row says what a run does with it.
 - **Above a table** is a `FilterRow`, with the search, the choices, and a sentence. What they choose belongs in the address, see `useShow`.
 - **What somebody has to know** is a `Note`: one line with its sign, and the button that helps. Nothing to show is one sentence, with the button for the first one. `Load` says what the page waits for, and what went wrong.
-- **The keyboard** has one stop for a table. The arrows go from row to row, `Enter` opens one, a space chooses it, and `Tab` goes on to its buttons. `Esc` closes the open row.
+- **The keyboard** has one stop for a table. The arrows go from row to row, `Enter` opens one, a space chooses it, and `Tab` goes on to its buttons. `Esc` closes the open row, and goes back to it.
 - **Names and values** of one thing are `Facts`, also inside an open row. Settings with a button each are an `Item`.
 
 ## Every change is a plan

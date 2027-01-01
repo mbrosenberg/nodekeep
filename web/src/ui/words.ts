@@ -97,7 +97,6 @@ const words = {
   Download: {},
   'Only problems': {},
   Follow: {},
-  'Show older': { kind: 'link' },
   'Show more': { kind: 'link' },
   'Show all': { kind: 'link' },
   Hide: { kind: 'plain' },

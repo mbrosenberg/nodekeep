@@ -63,8 +63,8 @@ export function ServicesPage() {
                 {
                   title: '',
                   cell: (service) => (
-                    <Actions about={{ kind: SubjectKind.SERVICE, name: service.name }} of={service.name} more={<ServicePower service={service} only="others" />}>
-                      <ServicePower service={service} only="start" />
+                    <Actions about={{ kind: SubjectKind.SERVICE, name: service.name }} of={service.name} more={<ServicePower service={service} part="menu" />}>
+                      <ServicePower service={service} part="row" />
                     </Actions>
                   ),
                 },

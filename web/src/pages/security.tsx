@@ -119,15 +119,19 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
                     <>
                       <span className="type-name block break-words">{patch.title}</span>
                       <span className="type-mono text-bone-3 block wrap-anywhere">{versionsOf(patch)}</span>
-                      {targets.get(patch.target)?.title !== patch.title && (
-                        <span className="block md:hidden">
-                          <Places ids={[patch.target]} targets={targets} />
-                        </span>
-                      )}
                     </>
                   ),
                 },
-                { title: 'Where', rank: 3, cell: (patch) => <Places ids={[patch.target]} targets={targets} /> },
+                {
+                  title: 'Where',
+                  stack: 'line',
+                  cell: (patch) => (
+                    // Right below its own name, it would say the same again.
+                    <span className={targets.get(patch.target)?.title === patch.title ? '@max-[640px]:hidden' : ''}>
+                      <Places ids={[patch.target]} targets={targets} />
+                    </span>
+                  ),
+                },
                 { title: 'Risk before and after', cell: (patch) => <Effect patch={patch} /> },
                 { title: 'Closes', cell: (patch) => <SeverityBar numbers={patch} /> },
                 {

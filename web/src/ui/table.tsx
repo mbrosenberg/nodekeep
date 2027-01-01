@@ -1,5 +1,5 @@
 import { useSearch } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, type RefCallback, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, type RefCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { LinkButton } from './action'
 import { CheckBox } from './form'
 import { number } from './format'
@@ -17,7 +17,7 @@ import { useShow } from './way-back'
  *
  *     <Table label="Jobs" columns={columns} rows={jobs} rowKey={(job) => job.name} empty="No jobs yet." />
  *
- * Rows that are undefined are still on their way. The open row and the order are in the address, as
+ * A list in groups has groups in place of rows. Those that are undefined are still on their way. The open row and the order are in the address, as
  * open and sort, so that a link can lead to them.
  */
 export interface Column<T> {
@@ -51,15 +51,19 @@ export interface Group<T> {
   folded?: boolean
 }
 
-interface TableProps<T> {
+/** A table has either rows, or groups with rows. They are undefined as long as they are loading. */
+export type Rows<T> =
+  | { rows: readonly T[] | undefined; groups?: never; onFold?: never }
+  | {
+      groups: readonly Group<T>[] | undefined
+      rows?: never
+      /** Folds or unfolds a group, for a page that has it in its address. Otherwise the table does that. */
+      onFold?: (group: string) => void
+    }
+
+type TableProps<T> = Rows<T> & {
   label: string
   columns: Column<T>[]
-  /** Undefined as long as they are loading. */
-  rows: readonly T[] | undefined
-  /** The rows in groups, in place of rows. */
-  groups?: readonly Group<T>[]
-  /** Keeps which groups are folded, for a page that has it in its address. Otherwise the table does that. */
-  onFold?: (group: string, folded: boolean) => void
   rowKey: (row: T) => string
   /** What to say if there are no rows, and what to do then. */
   empty: ReactNode
@@ -85,36 +89,42 @@ const places: Record<Place, string> = {
   side: '@max-[640px]:order-2 @max-[640px]:max-w-1/2 @max-[640px]:text-right',
   line: '@max-[640px]:order-4 @max-[640px]:mt-1 @max-[640px]:basis-full',
   fact: '@max-[640px]:order-5 @max-[640px]:mt-1.5',
-  none: '@max-[640px]:hidden',
+  none: '',
 }
-/** How much space a table needs for its columns of a lower rank. The classes say the same. */
+/** From which width on a row is one line. The classes say the same. */
+const wide = 640
+/** How much space a table needs for its columns of a lower rank. */
 const ranked = { 2: 960, 3: 800 }
-const ranks = { 2: '@max-[960px]:@min-[640px]:hidden', 3: '@max-[800px]:@min-[640px]:hidden' }
+
+/** What is at the left of the first column: the chevron of a row that opens, and the box to choose it. */
+const opener = 20
+const chooserWidth = 28
 
 interface Cell {
   place: Place
   className: string
 }
 
-/** Where the cells of each column are. */
-function cellsOf<T>(columns: Column<T>[], compact: boolean): Cell[] {
+/** The columns that a table has space for, each with where its cells are. */
+function columnsIn<T>(columns: Column<T>[], space: number, compact: boolean): (Column<T> & Cell)[] {
   const named = columns.some(({ stack }) => stack === 'name')
   const places_ = columns.map(({ title, rank, stack }, index): Place => stack ?? (title !== '' && index === 0 && !named ? 'name' : rank ? 'none' : 'fact'))
   const hasFacts = columns.some(({ title }, index) => title !== '' && places_[index] === 'fact')
-  return columns.map(({ title, rank, align }, index) => {
+  return columns.flatMap((column, index) => {
+    const { title, rank, align } = column
     const place = places_[index] ?? 'fact'
+    if (space < wide ? place === 'none' : rank && space < ranked[rank]) return []
     const isButtons = title === ''
-    const space = isButtons ? (compact ? '@min-[640px]:py-1' : '@min-[640px]:py-2') : compact ? '@min-[640px]:pt-2 @min-[640px]:pb-[7px]' : '@min-[640px]:pt-[13px] @min-[640px]:pb-3'
+    const padding = isButtons ? (compact ? '@min-[640px]:py-1' : '@min-[640px]:py-2') : compact ? '@min-[640px]:pt-2 @min-[640px]:pb-[7px]' : '@min-[640px]:pt-[13px] @min-[640px]:pb-3'
     // The buttons have a line of their own if one of them has a word. Otherwise, they are at the end of the last line.
     const stacked = isButtons ? `${hasFacts ? '@max-[640px]:order-6' : '@max-[640px]:order-3'} @max-[640px]:ml-auto @max-[640px]:has-[[data-main]>*]:order-6 @max-[640px]:has-[[data-main]>*]:mt-3 @max-[640px]:has-[[data-main]>*]:basis-full` : places[place]
-    return { place, className: `${stacked} ${rank ? ranks[rank] : ''} ${space} ${align === 'right' ? '@min-[640px]:text-right' : 'text-left'} ${isButtons ? 'align-top' : 'align-baseline'} @max-[640px]:empty:hidden @min-[640px]:pr-5 @min-[640px]:last:pr-0 font-normal` }
+    return { ...column, place, className: `${stacked} ${padding} ${align === 'right' ? '@min-[640px]:text-right' : 'text-left'} ${isButtons ? 'align-top' : 'align-baseline'} @max-[640px]:empty:hidden @min-[640px]:pr-5 @min-[640px]:last:pr-0 font-normal` }
   })
 }
 
-export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, emptyAction, compact = false, detail, choice, more }: TableProps<T>) {
-  const box = useRef<HTMLDivElement>(null)
+export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, empty, emptyAction, compact = false, detail, choice, more }: TableProps<T>) {
+  const [box, space] = useWidth()
   const table = useRef<HTMLTableElement>(null)
-  const space = useWidth(box) ?? Infinity
   const keys = useRowKeys(table)
   const [length, setLength] = useState(pageLength)
   const [folded, setFolded] = useState<Record<string, boolean>>({})
@@ -126,10 +136,13 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
   useEffect(() => {
     if (open === undefined) return
     const press = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !table.current?.querySelector('[data-open]')) return
+      const row = table.current?.querySelector('[data-open]')
+      if (event.key !== 'Escape' || event.defaultPrevented || !row) return
       // A menu, a field, and the panel do something else with it.
       if (document.querySelector(':popover-open') || (event.target instanceof Element && event.target.closest('#panel, aside, dialog, input, textarea'))) return
       event.preventDefault()
+      // What has the focus goes away with the details.
+      if (row.nextElementSibling?.contains(document.activeElement)) row.querySelector<HTMLElement>('[data-opens]')?.focus()
       show({ open: undefined })
     }
     // It comes before the panel, which has the same key.
@@ -137,23 +150,49 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
     return () => document.removeEventListener('keydown', press, { capture: true })
   }, [open, show])
 
-  const byTitle = columns.find(({ title, order }) => order && (sort === title || sort === `-${title}`))
+  const byTitle = all.find(({ title, order }) => order && (sort === title || sort === `-${title}`))
   const turned = sort?.startsWith('-') ? -1 : 1
   const sorted = (list: readonly T[]) => (byTitle?.order ? list.toSorted((a, b) => turned * (byTitle.order?.(a, b) ?? 0)) : list)
   const parts: readonly Group<T>[] = groups ?? [{ key: '', title: '', rows: rows ?? [] }]
   const isLoading = rows === undefined && groups === undefined
   const isFolded = ({ key, folded: first = false }: Group<T>) => (onFold ? first : (folded[key] ?? first))
-  const total = parts.reduce((sum, part) => sum + (isFolded(part) ? 0 : part.rows.length), 0)
-  if (!isLoading && (groups ? groups.length : total) === 0) return <Empty action={emptyAction}>{empty}</Empty>
+  const lengthOf = (some: readonly Group<T>[]) => some.reduce((sum, part) => sum + (isFolded(part) ? 0 : part.rows.length), 0)
+  const total = lengthOf(parts)
+  const fold = (part: Group<T>) => (onFold ? onFold(part.key) : setFolded((folded) => ({ ...folded, [part.key]: !isFolded(part) })))
+  /** Shows at least so many rows, in whole pages. */
+  const reach = (rows: number) => setLength((length) => Math.max(length, Math.ceil(rows / pageLength) * pageLength))
 
-  const cells = cellsOf(columns, compact)
-  const nameAt = cells.findIndex(({ place }) => place === 'name')
-  // A cell that spans more columns than there are would make new ones.
-  const span = columns.filter(({ rank }) => !(rank === 2 ? space < ranked[2] : rank === 3 && space < ranked[3])).length + (choice ? 1 : 0)
+  // A link can lead to a row in a folded group, or after many others.
+  const home = open === undefined ? undefined : parts.find((part) => part.rows.some((row) => rowKey(row) === open))
+  const sight = home && JSON.stringify([open, home.key, sort])
+  const [seen, setSeen] = useState<string>()
+  if (sight !== seen) {
+    setSeen(sight)
+    if (home) {
+      reach(lengthOf(parts.slice(0, parts.indexOf(home))) + sorted(home.rows).findIndex((row) => rowKey(row) === open) + 1)
+      if (!onFold && isFolded(home)) fold(home)
+    }
+  }
+  const unfoldInAddress = useEffectEvent(() => {
+    if (onFold && home && isFolded(home)) onFold(home.key)
+  })
+  useEffect(() => unfoldInAddress(), [open, home?.key])
+
+  if (!isLoading && (groups ? groups.length : total) === 0) return <Empty action={emptyAction}>{empty}</Empty>
+  // The rows come with the width, so that nobody asks for what a hidden cell would have shown.
+  if (space === undefined) return <div ref={box} />
+
+  const columns = columnsIn(all, space, compact)
+  const nameAt = columns.findIndex(({ place }) => place === 'name')
+  const span = columns.length + (choice ? 1 : 0)
   const shares = columns.reduce((sum, { width = 0 }) => sum + width, 0)
   const kept = columns.reduce((sum, { width = 0, keep }) => sum + (keep ? width : 0), 0)
   const full = Math.min(space, shares)
-  const widthOf = (width?: number, keep?: boolean) => (width ? { width: `${(keep ? width / full : (width / (shares - kept)) * (1 - kept / full)) * 100}%` } : undefined)
+  const shareOf = (width: number, keep?: boolean) => (keep ? width / full : (width / (shares - kept)) * (1 - kept / full))
+  // What belongs to a row begins below its name.
+  const before = columns.slice(0, Math.max(nameAt, 0))
+  const isBelowName = space >= ranked[2] && before.length > 0 && shares > 0
+  const indent = (choice ? chooserWidth : 0) + (isBelowName ? before.reduce((sum, { width = 0, keep }) => sum + shareOf(width, keep), 0) * (space - (choice ? chooserWidth : 0)) : opener)
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
   const chooser = (label: string, rows: readonly T[]) => {
     if (!choice) return null
@@ -168,7 +207,7 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
   const hasSpace = (before: Group<T> | undefined) => before !== undefined && before.rows.length > 0 && !isFolded(before)
 
   const showMore = () => {
-    setLength(length + pageLength)
+    reach(length + pageLength)
     if (length + pageLength > total) more?.()
   }
   const toggle = (key: string) => show({ open: key === open ? undefined : key })
@@ -204,9 +243,9 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
           {columns.map((column, at) => {
             const Cell = at === nameAt ? 'th' : 'td'
             return (
-              <Cell key={column.title} scope={at === nameAt ? 'row' : undefined} className={`${cells[at]?.className} ${detail && at === 0 ? '@min-[640px]:pl-5' : ''}`}>
+              <Cell key={column.title} scope={at === nameAt ? 'row' : undefined} className={`${column.className} ${detail && at === 0 ? '@min-[640px]:pl-5' : ''}`}>
                 {canOpen && at === 0 && (
-                  <button type="button" aria-expanded={isOpen} aria-label={detail.label(row)} onClick={() => toggle(key)} className={`text-bone-3 group-hover/row:text-bone-1 absolute -left-1 flex h-5 w-5 items-center justify-center rounded-sm @max-[640px]:top-4 ${choice ? '@min-[640px]:left-6' : ''} ${compact ? '@min-[640px]:top-2' : '@min-[640px]:top-[13px]'}`}>
+                  <button type="button" data-opens aria-expanded={isOpen} aria-label={detail.label(row)} onClick={() => toggle(key)} className={`text-bone-3 group-hover/row:text-bone-1 absolute -left-1 flex h-5 w-5 items-center justify-center rounded-sm @max-[640px]:top-4 ${choice ? '@min-[640px]:left-6' : ''} ${compact ? '@min-[640px]:top-2' : '@min-[640px]:top-[13px]'}`}>
                     <Icon name="chevron" size={12} className={`transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`} />
                   </button>
                 )}
@@ -216,7 +255,7 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
           })}
         </tr>,
         canOpen && (
-          <Detail key={`${key} detail`} open={isOpen} span={span} indent={choice ? 'pl-12' : 'pl-5'}>
+          <Detail key={`${key} detail`} open={isOpen} span={span} indent={indent}>
             {() => detail.of(row)}
           </Detail>
         ),
@@ -242,8 +281,8 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
                   )}
                 </th>
               )}
-              {columns.map(({ title, rank, width, keep, align, order }) => (
-                <th key={title} scope="col" style={widthOf(width, keep)} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${rank ? ranks[rank] : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
+              {columns.map(({ title, width, keep, align, order }) => (
+                <th key={title} scope="col" style={width ? { width: `${shareOf(width, keep) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
                   {title === '' ? (
                     <span className="sr-only">Actions</span>
                   ) : order ? (
@@ -269,8 +308,15 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
           ) : (
             parts.map((part, index) => {
               if (part.title === '') return <tbody key={part.key} className="@max-[640px]:block">{rowsOf(part)}</tbody>
-              const hides = isFolded(part)
-              if (left <= 0 && !hides && part.rows.length > 0) return null
+              // Its title is there even if its rows come only with the next ones.
+              const isLater = left <= 0 && !isFolded(part) && part.rows.length > 0
+              const hides = isFolded(part) || isLater
+              const toggleGroup = () => {
+                if (isLater) return reach(lengthOf(parts.slice(0, index)) + 1)
+                // Whoever folds a group does not look at the row in it any more.
+                if (!hides && part === home) show({ open: undefined })
+                fold(part)
+              }
               const title = (
                 <>
                   <span className="font-semibold">{part.title}</span>
@@ -286,7 +332,7 @@ export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, 
                         {part.rows.length === 0 ? (
                           <span className="flex flex-wrap items-center gap-x-2 py-1.5 pl-5">{title}</span>
                         ) : (
-                          <button type="button" aria-expanded={!hides} onClick={() => (onFold ? onFold(part.key, !hides) : setFolded({ ...folded, [part.key]: !hides }))} className="group/fold flex min-h-9 flex-1 flex-wrap items-center gap-x-2 py-1.5 text-left -outline-offset-2!">
+                          <button type="button" aria-expanded={!hides} onClick={toggleGroup} className="group/fold flex min-h-9 flex-1 flex-wrap items-center gap-x-2 py-1.5 text-left -outline-offset-2!">
                             <Icon name="chevron" size={12} className={`text-bone-3 group-hover/fold:text-bone-1 ${hides ? '' : 'rotate-90'}`} />
                             {title}
                           </button>
@@ -323,7 +369,7 @@ const arrive: RefCallback<HTMLElement> = (row) => {
 }
 
 /** What belongs to an open row. It is there until it has closed. */
-function Detail({ open, span, indent, children }: { open: boolean; span: number; indent: string; children: () => ReactNode }) {
+function Detail({ open, span, indent, children }: { open: boolean; span: number; indent: number; children: () => ReactNode }) {
   const [isThere, setThere] = useState(open)
   if (open && !isThere) setThere(true)
   if (!isThere) return null
@@ -332,7 +378,7 @@ function Detail({ open, span, indent, children }: { open: boolean; span: number;
       <td colSpan={span} className="bg-ground-2 border-rule-2 border-b shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)] @max-[640px]:block">
         <div onTransitionEnd={({ target, currentTarget }) => target === currentTarget && !open && setThere(false)} className={`grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'grid-rows-[1fr] starting:grid-rows-[0fr]' : 'grid-rows-[0fr]'}`}>
           <div className="border-rule-1 min-h-0 overflow-hidden border-t" inert={!open}>
-            <div className={`flex flex-col gap-5 pr-6 pb-6 [--label:120px] ${indent} @max-[640px]:pr-0`}>{children()}</div>
+            <div className="flex flex-col gap-5 pr-6 pb-6 [--label:120px] @max-[640px]:pr-0" style={{ paddingLeft: indent }}>{children()}</div>
           </div>
         </div>
       </td>
