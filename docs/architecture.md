@@ -47,6 +47,44 @@ If a run has failed, the form still has everything that the user has entered, to
 
 After an update of Nodekeep, an open page loads itself again. It waits while somebody has entered something, uploads files, or looks at a run, while a change that they have started there goes on or waits for another one, and while a receipt is there. The panel offers `Reload`, see [`newer.ts`](../web/src/newer.ts).
 
+### Lists
+
+Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says what the columns are, and gives the rows. The table does the rest.
+
+```tsx
+<Section title="Jobs" note="What happens by itself">
+  <Table
+    label="Jobs"
+    rows={jobs}
+    rowKey={(job) => job.name}
+    empty="There is no job yet."
+    columns={[
+      { title: 'Job', width: 400, cell: (job) => <NameLink to="/automation/job" search={{ name: job.name }}>{job.title}</NameLink> },
+      { title: 'State', stack: 'side', width: 180, cell: (job) => <Status mark="good">{job.state}</Status> },
+      { title: 'Took', rank: 3, width: 120, align: 'right', cell: (job) => job.took },
+      { title: '', width: 160, cell: (job) => <Actions of={job.title} more={<ChangeButton word="Remove" … />}><ChangeButton word="Run" … /></Actions> },
+    ]}
+  />
+</Section>
+```
+
+| To get | Use |
+| --- | --- |
+| One line for each row, in a list that gets long | `compact` |
+| Less columns where there is less space | `rank`: a column of rank 2 needs 960 px for the table, and one of rank 3 needs 800 |
+| A good order on a phone, where a row becomes a few lines | `stack`: `name` and `side` are the first line, `line` has one of its own, all of `fact` share one, and `none` is not there |
+| Details below a row | `detail`. One row is open at a time, and the address has it as `open` |
+| An order that somebody can choose | `order` of a column. The address has it as `sort` |
+| A choice of several rows | `choice`, and a `FilterRow` above the table, which shows what somebody can do with them |
+| Groups that fold | `groups` |
+| The rest of a long list | Nothing: the table shows 100 rows at first. `more` loads those that are still on the node |
+
+- **The buttons** of a row are in `Actions`, in a column without a title: at most one, which the state of the row calls for, and a menu with everything else. What removes the row is the last one in it. With `about`, the row says what a run does with it.
+- **Above a table** is a `FilterRow`, with the search, the choices, and a sentence. What they choose belongs in the address, see `useShow`.
+- **What somebody has to know** is a `Note`: one line with its sign, and the button that helps. Nothing to show is one sentence, with the button for the first one. `Load` says what the page waits for, and what went wrong.
+- **The keyboard** has one stop for a table. The arrows go from row to row, `Enter` opens one, a space chooses it, and `Tab` goes on to its buttons. `Esc` closes the open row.
+- **Names and values** of one thing are `Facts`, also inside an open row. Settings with a button each are an `Item`.
+
 ## Every change is a plan
 
 `PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once, and shows what the plan says together with the run. What somebody removes stays for a while, see [Removed things](#removed-things).
@@ -67,6 +105,13 @@ A run that has failed can be tried again: the agent plans the same change once m
 - **It costs little.** The agent has the runs in memory, and does not ask the disk again and again. Without a page that watches, nothing happens. The lines of a log are not in it: a page that shows one run gets them from `StreamRun`.
 - **Only administrators see it.** The agent looks at the session again before each answer, so the stream ends with the session.
 - **The steps of a playbook** are runs of their own. They are there while they go on, and in the history later.
+
+### The history
+
+The history has each run, each sign-in, each look at a secret, and each terminal. `ListHistory` finds entries by a text, a kind, a person, and a time. `GetHistoryOverview` counts what happened when, for the picture above the list.
+
+- **A run that looked for something and found nothing new** says so itself, with `SetNothingNew`. The page puts those of a schedule into one row for each day, so that the changes are easy to find.
+- **Who has read a secret** comes from three places. An app that asks OpenBao itself is in the log of OpenBao. Any other app gets its secrets when its containers are created. And whoever looks at a value does that with a run.
 
 ### After an interruption
 
@@ -186,7 +231,7 @@ An address can also lead to a device at home, such as a NAS, or to an app with `
 
 ## People and visits
 
-Pocket ID keeps the accounts, but nobody is an administrator there. People, groups, and passkeys change through plans of Nodekeep, as everything else. At least one administrator with a passkey always remains.
+Pocket ID keeps the accounts, but nobody is an administrator there. People, groups, and passkeys change through plans of Nodekeep, as everything else. At least one administrator with a passkey always remains. The page People shows which person opens what, and through which group. Which group opens an address is a setting of the address.
 
 Traefik asks `nodekeep-server` about each request to an app that needs a sign-in, and the server asks the agent. The agent looks at the session and at the address:
 
