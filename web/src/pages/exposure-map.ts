@@ -5,16 +5,16 @@ import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { type GetVpnResponse, VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { count } from '../ui/format'
-import type { Tone } from '../ui/tone'
+import type { MarkKind } from '../ui/mark'
 import { stateOfAll } from './container-state'
-import { toneOfRisk } from './risk-look'
+import { markOfRisk } from './risk-look'
 
 /** Something that others can reach, or the ones who do. */
 export interface Place {
   id: string
   title: string
   text: string
-  tone: Tone
+  mark: MarkKind
   /** 0 for who comes, 1 for the way in, 2 for what it leads to, and 3 for what is behind it. */
   column: 0 | 1 | 2 | 3
   /** Name of the app, if it is one. */
@@ -72,36 +72,36 @@ export function mapOf({ on, ports }: GetFirewallResponse, { apps, platform }: Li
   for (const [owner, { ports, internet }] of order) {
     const id = `door ${owner}`
     const title = owner === 'sshd' ? 'SSH' : (platform.find(({ containers }) => containers.some(({ name }) => name === owner))?.title ?? owner)
-    places.push({ id, title, text: `Port ${[...ports].sort((a, b) => a - b).join(', ')}`, tone: internet && owner !== front ? 'high' : 'muted', column: 1 })
+    places.push({ id, title, text: `Port ${[...ports].sort((a, b) => a - b).join(', ')}`, mark: internet && owner !== front ? 'look' : 'none', column: 1 })
     for (const from of inside) ways.push({ from, to: id, internet: false })
     if (internet) ways.push({ from: 'internet', to: id, internet: true })
   }
 
   for (const { app, internet, risk } of found.slice(0, most)) {
     const id = `app ${app.name}`
-    const tone = app.problem ? 'critical' : (toneOfRisk(risk) ?? 'muted')
-    places.push({ id, title: app.title, text: risk > 0 && !app.problem ? `Risk ${risk}` : stateOfAll(app).text, tone, column: 2, app: app.name })
+    const mark = app.problem ? 'wrong' : (markOfRisk(risk) ?? 'none')
+    places.push({ id, title: app.title, text: risk > 0 && !app.problem ? `Risk ${risk}` : stateOfAll(app).text, mark, column: 2, app: app.name })
     ways.push({ from: `door ${front}`, to: id, internet })
     const behind = app.containers.filter(({ name }) => app.routes.every((route) => route.container !== name))
     if (behind.length > 0) {
       const names = behind.map((container) => container.name.replace(`${app.name}-`, ''))
       const own = behind.some((container) => doors.has(container.name))
-      places.push({ id: `behind ${app.name}`, title: names.join(', '), text: own ? 'Has an open port' : 'Only for this app', tone: 'muted', column: 3, app: app.name })
+      places.push({ id: `behind ${app.name}`, title: names.join(', '), text: own ? 'Has an open port' : 'Only for this app', mark: 'none', column: 3, app: app.name })
       ways.push({ from: id, to: `behind ${app.name}`, internet })
     }
   }
 
   const shown = devices.slice(0, Math.max(0, most - found.length))
   for (const { title, broken, host, internet, unasked } of shown) {
-    const [text, tone]: [string, Tone] = internet && unasked ? ['No sign-in', 'critical'] : broken ? ['Does not work', 'critical'] : ['Device at home', 'muted']
-    places.push({ id: `device ${host}`, title, text, tone, column: 2, host })
+    const [text, mark]: [string, MarkKind] = internet && unasked ? ['No sign-in', 'wrong'] : broken ? ['Does not work', 'wrong'] : ['Device at home', 'none']
+    places.push({ id: `device ${host}`, title, text, mark, column: 2, host })
     ways.push({ from: `door ${front}`, to: `device ${host}`, internet })
   }
 
   const outside = ways.some((way) => way.internet)
-  places.push({ id: 'internet', title: 'Internet', text: outside ? 'Through your router' : 'Reaches nothing', tone: 'muted', column: 0 })
-  places.push({ id: 'home', title: 'Home', text: 'Your own network', tone: 'muted', column: 0 })
-  if (vpn?.state === VpnState.ON) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), tone: 'muted', column: 0 })
+  places.push({ id: 'internet', title: 'Internet', text: outside ? 'Through your router' : 'Reaches nothing', mark: 'none', column: 0 })
+  places.push({ id: 'home', title: 'Home', text: 'Your own network', mark: 'none', column: 0 })
+  if (vpn?.state === VpnState.ON) places.push({ id: 'vpn', title: 'VPN', text: count(vpn.devices.length, 'device'), mark: 'none', column: 0 })
   return { places, ways, more: found.slice(most).length + devices.length - shown.length }
 }
 

@@ -2,6 +2,7 @@ import type { Timestamp } from '@bufbuild/protobuf/wkt'
 import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from './action'
 import { clockWithSeconds, count, dayOf, dayWithTime } from './format'
+import { Mark } from './mark'
 import { Section } from './parts'
 import { saveFile } from './save-file'
 
@@ -18,7 +19,7 @@ export interface LogLine {
 /** More lines than anyone reads would make the page slow. The file has all of them. */
 const most = 1000
 
-const levels = { problem: 'text-critical', warning: 'text-medium' }
+const marks = { problem: 'wrong', warning: 'look' } as const
 
 function download(name: string, lines: LogLine[]) {
   const text = lines.map((line) => [line.time && dayWithTime(line.time), line.source, line.text].filter(Boolean).join(' ')).join('\n')
@@ -43,11 +44,12 @@ interface LogProps {
   missing?: string
 }
 
-const Row = memo(function Row({ line, marked }: { line: LogLine; marked?: boolean }) {
+const Row = memo(function Row({ line }: { line: LogLine }) {
   return (
-    <li className={`${marked && line.level === 'problem' ? 'bg-critical-bg' : ''} px-4 py-0.5 max-md:pl-8 max-md:-indent-4 max-md:wrap-anywhere max-md:whitespace-pre-wrap md:flex md:w-max md:min-w-full md:gap-4 md:whitespace-pre ${line.level ? levels[line.level] : ''}`}>
-      <span className="text-muted max-md:mr-2">{line.time && clockWithSeconds(line.time)}</span>
-      {line.source && <span className="text-primary max-md:mr-2">{line.source}</span>}
+    <li className="relative pr-4 pl-6 max-md:pl-10 max-md:-indent-4 max-md:wrap-anywhere max-md:whitespace-pre-wrap md:flex md:w-max md:min-w-full md:gap-4 md:whitespace-pre">
+      {line.level && <Mark kind={marks[line.level]} className="absolute top-[5px] left-2" />}
+      <span className="text-bone-3 max-md:mr-2">{line.time && clockWithSeconds(line.time)}</span>
+      {line.source && <span className="text-bone-2 max-md:mr-2">{line.source}</span>}
       {line.text}
     </li>
   )
@@ -64,7 +66,7 @@ function byDay(lines: LogLine[]) {
   })
 }
 
-const box = 'border-line bg-log overflow-auto rounded-[10px] border py-2 text-[12.5px]'
+const box = 'plate type-mono-small overflow-auto py-3'
 
 /** What something has written before it ended, with its problems marked. */
 export function LastLines({ name, lines }: { name: string; lines: LogLine[] }) {
@@ -73,7 +75,7 @@ export function LastLines({ name, lines }: { name: string; lines: LogLine[] }) {
     <Section title={title} note="kept from the start that failed" actions={<Button word="Download" label={`Download the last lines of ${name}`} onClick={() => download(name, lines)} />}>
       <ol tabIndex={0} aria-label={title} className={`max-h-[50vh] ${box}`}>
         {lines.map((line) => (
-          <Row key={line.key} line={line} marked />
+          <Row key={line.key} line={line} />
         ))}
       </ol>
     </Section>
@@ -106,15 +108,15 @@ export const Log = memo(function Log({ name, lines, live, problems, onProblems, 
     >
       {fields}
       <ol ref={list} onScroll={scrolled} tabIndex={0} aria-label="Log" className={`max-h-[70vh] ${box}`}>
-        {lines.length > most && <li className="text-muted px-4 py-0.5">Download the log to see older lines</li>}
+        {lines.length > most && <li className="text-bone-3 px-6">Download the log to see older lines</li>}
         {rows.map(({ line, day }) => (
           <Fragment key={line.key}>
-            {day && <li className="text-muted px-4 py-0.5">{day}</li>}
+            {day && <li className="text-bone-3 px-6">{day}</li>}
             <Row line={line} />
           </Fragment>
         ))}
-        {!waiting && lines.length === 0 && <li className="text-muted px-4 py-0.5">Nothing.</li>}
-        {live && <li className="text-muted px-4 py-0.5">waiting for more output</li>}
+        {!waiting && lines.length === 0 && <li className="text-bone-3 px-6">Nothing.</li>}
+        {live && <li className="text-bone-3 px-6">waiting for more output</li>}
       </ol>
     </Section>
   )

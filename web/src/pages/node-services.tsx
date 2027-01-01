@@ -5,23 +5,23 @@ import { SearchField } from '../ui/form'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
 import { Load, Page, Section, Status, Table } from '../ui/parts'
-import type { Tone } from '../ui/tone'
+import type { MarkKind } from '../ui/mark'
 import { useShow } from '../ui/way-back'
 import { NodeFrame } from './node'
 import { ServicePower } from './service-power'
 import { useServices } from './use-node'
 
-const states: Record<ServiceState, { tone: Tone; text: string }> = {
-  [ServiceState.UNSPECIFIED]: { tone: 'muted', text: 'Unknown' },
-  [ServiceState.RUNNING]: { tone: 'good', text: 'Runs' },
-  [ServiceState.STOPPED]: { tone: 'muted', text: 'Stopped' },
-  [ServiceState.STARTING]: { tone: 'running', text: 'Starting' },
-  [ServiceState.FAILED]: { tone: 'critical', text: 'Failed' },
+const states: Record<ServiceState, { mark: MarkKind; text: string }> = {
+  [ServiceState.UNSPECIFIED]: { mark: 'none', text: 'Unknown' },
+  [ServiceState.RUNNING]: { mark: 'good', text: 'Runs' },
+  [ServiceState.STOPPED]: { mark: 'off', text: 'Stopped' },
+  [ServiceState.STARTING]: { mark: 'running', text: 'Starting' },
+  [ServiceState.FAILED]: { mark: 'wrong', text: 'Failed' },
 }
 
 function ServiceStateOf({ service }: { service: NodeService }) {
-  const { tone, text } = states[service.state]
-  return <Status tone={tone}>{text}</Status>
+  const { mark, text } = states[service.state]
+  return <Status mark={mark}>{text}</Status>
 }
 
 export function ServicesPage() {
@@ -50,7 +50,7 @@ export function ServicesPage() {
                       <Link to="/nodes/services/$name" params={{ name: service.name }} className="break-all hover:underline">
                         {service.name}
                       </Link>
-                      <span className="text-muted block font-sans">{service.description}</span>
+                      <span className="second-line">{service.description}</span>
                     </>
                   ),
                 },

@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { App, Composition } from '../gen/nodekeep/v1/app_pb'
-import { Icon } from '../ui/icons'
-import { Lines, Load, LongName, Note, Section } from '../ui/parts'
+import { Line, Load, LongName, Note, Rows, Section } from '../ui/parts'
 import { useComposition } from './use-composition'
 import { Warnings } from './warnings'
 
@@ -23,37 +22,34 @@ export function Findings({ composition, missing: tell = true, app }: FindingsPro
   return (
     <>
       <Section title="Containers">
-        <Lines>
+        <Rows>
           {composition.services.map((service) => (
-            <div key={service.name} className="px-4 py-2.5">
+            <div key={service.name} className="py-2.5">
               {service.container}
-              <LongName className="text-muted block">{service.image}</LongName>
+              <LongName className="text-bone-3 block">{service.image}</LongName>
             </div>
           ))}
-        </Lines>
+        </Rows>
       </Section>
       {(missing.length > 0 || composition.warnings.length > 0) && (
         <Section title="What to know">
-          <Lines>
+          <Rows>
             {missing.map((variable) => (
-              <p key={variable.name} className="flex gap-3 px-4 py-2.5 font-sans">
-                <Icon name="key" />
-                <span>
-                  {variable.name} has no value yet.{' '}
-                  {app && variable.signOn ? (
-                    <Link to="/apps/$name/configuration" params={{ name: app }} className="link">
-                      Turn on the single sign-on
-                    </Link>
-                  ) : (
-                    <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
-                      Add it
-                    </Link>
-                  )}
-                </span>
-              </p>
+              <Line key={variable.name} mark="look" className="py-2.5">
+                {variable.name} has no value yet.{' '}
+                {app && variable.signOn ? (
+                  <Link to="/apps/$name/configuration" params={{ name: app }} className="link">
+                    Turn on the single sign-on
+                  </Link>
+                ) : (
+                  <Link to="/secrets/add" search={{ path: app && `apps/${app}`, name: variable.name }} className="link">
+                    Add it
+                  </Link>
+                )}
+              </Line>
             ))}
             <Warnings warnings={composition.warnings} />
-          </Lines>
+          </Rows>
         </Section>
       )}
     </>

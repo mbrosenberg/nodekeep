@@ -4,8 +4,8 @@ import { type HardeningRule, HardeningState, type ListHardeningResponse } from '
 import { Button, ButtonLink, ChangeButton, Filters, Fold } from '../ui/action'
 import { CheckBox, SearchField, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Difference, Empty, Load, Status } from '../ui/parts'
-import type { Tone } from '../ui/tone'
+import { Difference, Empty, Line, Load, Rows, Status } from '../ui/parts'
+import type { MarkKind } from '../ui/mark'
 import { usePropose } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
@@ -14,13 +14,13 @@ import { SecurityFrame } from './security'
 import { nothing } from './security-filter'
 import { useHardening } from './vulnerabilities'
 
-const states: Record<HardeningState, { tone: Tone; text: string }> = {
-  [HardeningState.UNSPECIFIED]: { tone: 'muted', text: 'Unknown' },
-  [HardeningState.FULFILLED]: { tone: 'good', text: 'Holds' },
-  [HardeningState.OPEN]: { tone: 'high', text: 'Open' },
-  [HardeningState.ACCEPTED]: { tone: 'muted', text: 'Accepted' },
-  [HardeningState.RESTART]: { tone: 'medium', text: 'After a restart' },
-  [HardeningState.IMPOSSIBLE]: { tone: 'muted', text: 'Not possible here' },
+const states: Record<HardeningState, { mark: MarkKind; text: string }> = {
+  [HardeningState.UNSPECIFIED]: { mark: 'none', text: 'Unknown' },
+  [HardeningState.FULFILLED]: { mark: 'good', text: 'Holds' },
+  [HardeningState.OPEN]: { mark: 'better', text: 'Open' },
+  [HardeningState.ACCEPTED]: { mark: 'off', text: 'Accepted' },
+  [HardeningState.RESTART]: { mark: 'waits', text: 'After a restart' },
+  [HardeningState.IMPOSSIBLE]: { mark: 'none', text: 'Not possible here' },
 }
 
 export function HardeningPage() {
@@ -68,7 +68,8 @@ function Rules({ data }: { data: ListHardeningResponse }) {
       <RestartNote />
       <div role="search" aria-label="Filter" className="flex flex-wrap items-center gap-2">
         <Filters
-          filters={filters.map(({ title, matches }) => `${title} ${found.filter(matches).length}`)}
+          label="State"
+          filters={filters.map(({ title, matches }) => ({ title, count: found.filter(matches).length }))}
           chosen={filters.findIndex(({ state }) => state === filter.state)}
           onChoose={(index) => search({ state: filters[index]?.state })}
         />
@@ -80,12 +81,12 @@ function Rules({ data }: { data: ListHardeningResponse }) {
       {groups.length === 0 ? (
         <Empty>{filter.text ? nothing : 'There is none.'}</Empty>
       ) : (
-        <ul aria-label="Groups" className="card [&>*+*]:border-line [&>*+*]:border-t">
+        <Rows label="Groups">
           {groups.map(({ title, all, rules }) => (
             <Group
               key={title}
               title={title}
-              numbers={searching ? <span className="text-muted">{count(rules.length, 'rule')}</span> : <Numbers rules={all} />}
+              numbers={searching ? <span className="text-bone-3">{count(rules.length, 'rule')}</span> : <Numbers rules={all} />}
               choice={choice(`Choose all of ${title}`, rules)}
               open={rules.length > 0 && isUnfolded(filter, title)}
               onToggle={rules.length > 0 ? () => change(foldGroup(filter, title)) : undefined}
@@ -102,7 +103,7 @@ function Rules({ data }: { data: ListHardeningResponse }) {
               ))}
             </Group>
           ))}
-        </ul>
+        </Rows>
       )}
     </>
   )
@@ -114,8 +115,8 @@ function Numbers({ rules }: { rules: HardeningRule[] }) {
   const open = rules.filter(isOpen).length
   return (
     <>
-      <span className="text-muted md:w-32">{of > 0 ? `${hold} of ${of} hold` : 'Not possible here'}</span>
-      <span className="text-high md:w-16 md:text-right">{open > 0 && `${open} open`}</span>
+      <span className="text-bone-3 md:w-32">{of > 0 ? `${hold} of ${of} hold` : 'Not possible here'}</span>
+      <span className="text-bone-1 md:w-16 md:text-right">{open > 0 && `${open} open`}</span>
     </>
   )
 }
@@ -159,19 +160,19 @@ function Group({ title, numbers, choice, open, onToggle, children }: RowProps & 
   const list = useId()
   return (
     <li>
-      <div className="flex min-h-14 items-center gap-4 px-4">
+      <div className="flex min-h-12 items-center gap-4">
         {choice}
         <h2 className="flex min-w-0 flex-1">
           <Face open={open} controls={list} onToggle={onToggle}>
-            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-4 font-mono text-[13px] font-normal">
-              <span className="flex-1 font-sans text-sm font-semibold max-md:basis-full">{title}</span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline type-cell gap-x-4 font-normal">
+              <span className="type-name flex-1 max-md:basis-full">{title}</span>
               {numbers}
             </span>
           </Face>
         </h2>
       </div>
       {open && (
-        <ul id={list} aria-label={title} className="bg-side border-line [&>*+*]:border-line border-t [&>*+*]:border-t">
+        <ul id={list} aria-label={title} className="rows border-rule-1 border-t md:pl-8">
           {children}
         </ul>
       )}
@@ -183,9 +184,9 @@ const idsOf = (rules: HardeningRule[]) => rules.map((rule) => rule.id)
 
 function Fixable({ rules }: { rules: HardeningRule[] }) {
   return (
-    <div className="flex flex-col gap-2 px-4">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <p className="text-muted min-w-0 flex-1 font-sans">Nodekeep can fix {count(rules.length, 'rule')}.</p>
+        <p className="type-sentence text-bone-2 min-w-0 flex-1">Nodekeep can fix {count(rules.length, 'rule')}.</p>
         <ChangeButton word="Fix all" subject="rules that Nodekeep can fix" change={{ case: 'fixHardening', value: { ruleIds: idsOf(rules) } }} />
       </div>
       <Effects rules={rules} />
@@ -198,12 +199,12 @@ function Effects({ rules }: { rules: HardeningRule[] }) {
   const effects = effectsOf(rules)
   if (effects.length === 0) return null
   return (
-    <details className="font-sans">
-      <summary className="text-muted cursor-pointer">{count(effects.length, 'thing')} to know before a fix</summary>
-      <ul className="border-line mt-2 flex max-h-60 flex-col gap-1 overflow-y-auto border-l pl-3">
+    <details>
+      <summary className="text-bone-3 cursor-pointer">{count(effects.length, 'thing')} to know before a fix</summary>
+      <ul className="border-rule-1 mt-2 flex max-h-60 flex-col gap-1 overflow-y-auto border-l pl-3">
         {effects.map(([effect, titles]) => (
           <li key={effect}>
-            {effect} <span className="text-muted">{titles.length > 1 ? count(titles.length, 'rule') : titles[0]}</span>
+            {effect} <span className="text-bone-3">{titles.length > 1 ? count(titles.length, 'rule') : titles[0]}</span>
           </li>
         ))}
       </ul>
@@ -216,9 +217,9 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
   const [asking, setAsking] = useState(false)
   const fixable = rules.filter(canFix)
   return (
-    <div className="border-primary bg-surface sticky top-3 z-10 flex flex-col gap-3 rounded-[10px] border px-4 py-2.5">
+    <div className="raised sticky top-3 z-10 flex flex-col gap-3 py-2 pr-2 pl-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 font-sans max-md:basis-full">
+        <p className="flex-1 max-md:basis-full">
           {rules.length} chosen{fixable.length < rules.length && (fixable.length > 0 ? `. Nodekeep can fix ${fixable.length} of them.` : '. Nodekeep cannot fix that.')}
         </p>
         <Button word="Accept selected" pressed={asking} onClick={() => setAsking(!asking)} />
@@ -232,24 +233,24 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
 
 function Rule({ rule, choice, withState, open, onToggle }: RowProps & { rule: HardeningRule; withState: boolean }) {
   const details = useId()
-  const { tone, text } = states[rule.state]
+  const { mark, text } = states[rule.state]
   const accepted = rule.state === HardeningState.ACCEPTED
   return (
-    <li className="px-4 py-1">
+    <li className="py-1">
       <div className="flex items-center gap-4">
         {choice}
         <Face open={open} controls={details} onToggle={onToggle}>
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 py-1">
-            <span className="min-w-0 flex-[1_1_210px] font-sans">
-              <span className="block font-semibold">{rule.title}</span>
-              <span className="text-muted block">{textOf(rule)}</span>
+            <span className="min-w-0 flex-[1_1_210px]">
+              <span className="block font-medium">{rule.title}</span>
+              <span className="second-line">{textOf(rule)}</span>
             </span>
             {withState ? (
               <span className="md:w-40">
-                <Status tone={tone}>{text}</Status>
+                <Status mark={mark}>{text}</Status>
               </span>
             ) : (
-              isOpen(rule) && !rule.canFix && <span className="text-muted text-xs">By hand</span>
+              isOpen(rule) && !rule.canFix && <span className="text-bone-3 type-small">By hand</span>
             )}
           </span>
         </Face>
@@ -273,16 +274,16 @@ function textOf({ state, reason, problems, why }: HardeningRule) {
 function Details({ id, rule }: { id: string; rule: HardeningRule }) {
   const [asking, setAsking] = useState(false)
   return (
-    <div id={id} className="flex flex-col gap-3 pt-1 pb-3 pl-9 md:pl-15">
+    <div id={id} className="flex flex-col gap-3 pt-1 pb-4 pl-9">
       {rule.problems.map((problem) => (
-        <p key={problem} className="text-medium font-sans wrap-anywhere">
+        <Line key={problem} mark="better">
           {problem}
-        </p>
+        </Line>
       ))}
-      {rule.effects.length > 0 && <p className="font-sans">{rule.effects.join(' ')}</p>}
+      {rule.effects.length > 0 && <p>{rule.effects.join(' ')}</p>}
       {rule.lines.length > 0 && <Difference lines={rule.lines} />}
       <div className="flex gap-2">
-        {rule.canFix && <ChangeButton quiet word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} />}
+        {rule.canFix && <ChangeButton word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} />}
         {rule.terminal && <ButtonLink word="Open terminal" to="/nodes/terminal" />}
         <Button word="Accept" label={`Accept ${rule.title}`} pressed={asking} onClick={() => setAsking(!asking)} />
       </div>

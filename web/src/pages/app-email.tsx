@@ -26,7 +26,7 @@ export function AppEmailPage() {
         if (!app) {
           return (
             <Page title={`Emails of ${title}`} name={title} path={path}>
-              <Note tone="calm" title="This app cannot send emails" />
+              <Note mark="none" title="This app cannot send emails" />
             </Page>
           )
         }
@@ -36,7 +36,7 @@ export function AppEmailPage() {
             name={title}
             text={app.about}
             path={path}
-            status={app.on ? <Status tone="good">may send</Status> : <Status tone="muted">sends nothing</Status>}
+            status={app.on ? <Status mark="good">may send</Status> : <Status mark="off">sends nothing</Status>}
             actions={
               app.on && (
                 <>
@@ -53,7 +53,7 @@ export function AppEmailPage() {
                 <Values email={email} app={app} />
               </>
             ) : (
-              <Note tone="high" title="There is no mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
+              <Note mark="look" title="There is no mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
                 Without one, no app can send emails.
               </Note>
             )}
@@ -89,11 +89,11 @@ function Variables({ app }: { app: EmailApp }) {
     <Section title={where ? 'In the app' : 'Variables'} note={!where && 'the app gets them when it starts'}>
       <form onSubmit={save} className="flex flex-col gap-3">
         {gone.length > 0 && (
-          <Note tone="high" title={`${title} has no service ${gone.join(', ')} any more`}>
+          <Note mark="look" title={`${title} has no service ${gone.join(', ')} any more`}>
             Nobody gets the variables that it had. Enter them for another service.
           </Note>
         )}
-        <p className="text-muted max-w-3xl font-sans">{adviceFor(app)}</p>
+        <p className="type-sentence text-bone-2 max-w-3xl">{adviceFor(app)}</p>
         {!where && (
           <Fields>
             {services.map((service) => (
@@ -133,7 +133,7 @@ function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where
           title,
           <span key={title} className="flex flex-wrap items-center justify-between gap-x-4">
             <span className="min-w-0">{value}</span>
-            {!where && <code className="text-muted">{name}</code>}
+            {!where && <code className="text-bone-3">{name}</code>}
           </span>,
         ])}
       />

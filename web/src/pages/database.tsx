@@ -42,15 +42,15 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
   return (
     <>
       {database?.lastFixTime ? (
-        <Note tone="high" title={`${database.title} gets no more security fixes`}>
+        <Note mark="look" title={`${database.title} gets no more security fixes`}>
           Its last version came on {dayInText(database.lastFixTime)}. {moves}
         </Note>
       ) : (
-        <p className="text-muted font-sans">{moves}</p>
+        <p className="type-sentence text-bone-2">{moves}</p>
       )}
       <div className="grid items-center gap-x-5 gap-y-3 md:grid-cols-[1fr_auto_1fr]">
         <Version title="Now" version={now} />
-        <Icon name="right" size={20} className="text-primary mx-auto max-md:rotate-90" />
+        <Icon name="arrow" className="text-bone-3 mx-auto max-md:rotate-90" />
         <Version title="Then" version={newer} isNew />
       </div>
       {problem ? (
@@ -62,21 +62,21 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
           <Section
             title={test ? 'Tried with a copy' : 'Not tried yet'}
             note={test?.createTime && `${when(test.createTime)}, ${appTitle} kept running`}
-            actions={<ChangeButton word="Test" subject={`the update of ${container}`} primary={!test} change={{ case: 'testDatabaseUpgrade', value: change }} />}
+            actions={<ChangeButton word="Test" subject={`the update of ${container}`} change={{ case: 'testDatabaseUpgrade', value: change }} />}
           >
             {test ? <Tried test={test} newer={newer} /> : <Empty>A test moves a copy of the data. It shows whether all of it fits, and how long that takes. {appTitle} goes on meanwhile.</Empty>}
           </Section>
           {!backup && (
-            <Note tone="high" title={`There is no backup of ${appTitle}`} action={<ButtonLink word="Add place" quiet label="Add a place for backups" to="/backups" />}>
+            <Note mark="look" title={`There is no backup of ${appTitle}`} action={<ButtonLink word="Add place" label="Add a place for backups" to="/backups" />}>
               The old data stays on this node, but Nodekeep has no place for a backup before the update.
             </Note>
           )}
           <WhatHappens upgrade={upgrade} />
         </>
       )}
-      <div className="flex gap-3">
+      <div className="flex gap-2">
+        {!problem && !test?.problem && <Button word="Update" label={`Update ${container} to ${newer.title}`} kind={test ? 'filled' : 'outlined'} disabled={propose.isPending} onClick={() => propose.mutate({ case: 'upgradeDatabase', value: change })} />}
         <Button word="Cancel" onClick={cancel} />
-        {!problem && !test?.problem && <Button word="Update" label={`Update ${container} to ${newer.title}`} quiet={!test} disabled={propose.isPending} onClick={() => propose.mutate({ case: 'upgradeDatabase', value: change })} />}
       </div>
     </>
   )
@@ -84,7 +84,7 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
 
 function NotLooked({ container }: { container: string }) {
   return (
-    <Note tone="calm" title="Nodekeep has not looked for a newer version yet" action={<CheckVersions containers={[container]} />}>
+    <Note mark="none" title="Nodekeep has not looked for a newer version yet" action={<CheckVersions containers={[container]} />}>
       It does so every hour.
     </Note>
   )
@@ -107,10 +107,10 @@ function ProblemAction({ app, upgrade: { appTitle, newer, problemPlace } }: { ap
 function Version({ title, version, isNew }: { title: string; version?: DatabaseVersion; isNew?: boolean }) {
   if (!version) return null
   return (
-    <div className="card min-w-0 px-4 py-4">
-      <p className="text-muted">{title}</p>
-      <p className="font-sans text-[22px] leading-tight font-medium">{version.title}</p>
-      <p className="text-muted font-sans">
+    <div className="min-w-0">
+      <p className="type-small text-bone-3">{title}</p>
+      <p className="type-figure-small my-1">{version.title}</p>
+      <p className="type-sentence text-bone-2">
         <LongName>{version.image}</LongName>
         {version.volume && <>, {isNew ? 'new volume' : version.volume.startsWith('/') ? 'folder' : 'volume'} <LongName>{version.volume}</LongName></>}
       </p>
@@ -121,9 +121,9 @@ function Version({ title, version, isNew }: { title: string; version?: DatabaseV
 const numberOf = (title: string) => title.split(' ').at(-1) ?? ''
 
 function StateOfCheck({ check }: { check: DatabaseCheck }) {
-  if (check.state === DatabaseCheckState.DIFFERENT) return <Status tone="critical">different</Status>
-  if (check.state === DatabaseCheckState.WRITTEN) return <Status tone="good">changed meanwhile</Status>
-  return <Status tone="good">{check.now === check.newer ? 'same' : 'good'}</Status>
+  if (check.state === DatabaseCheckState.DIFFERENT) return <Status mark="wrong">different</Status>
+  if (check.state === DatabaseCheckState.WRITTEN) return <Status mark="good">changed meanwhile</Status>
+  return <Status mark="good">{check.now === check.newer ? 'same' : 'good'}</Status>
 }
 
 function Tried({ test, newer }: { test: DatabaseTest; newer: DatabaseVersion }) {
@@ -142,7 +142,7 @@ function Tried({ test, newer }: { test: DatabaseTest; newer: DatabaseVersion }) 
               cell: (check) => (
                 <>
                   {check.title}
-                  <span className="text-muted block md:hidden">{check.now ? `Now ${check.now}, then ${check.newer}` : check.newer}</span>
+                  <span className="text-bone-3 block md:hidden">{check.now ? `Now ${check.now}, then ${check.newer}` : check.newer}</span>
                 </>
               ),
             },
@@ -188,7 +188,7 @@ function DatabaseNote({ app, database: { container, title, newer, looked, lastFi
     <>
       {lastFixTime && (
         <Note
-          tone="high"
+          mark="look"
           title={`${title} gets no more security fixes`}
           action={newer ? <ButtonLink word="Update" label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app.name }} search={{ container }} /> : !looked && <CheckVersions containers={[container]} />}
         >

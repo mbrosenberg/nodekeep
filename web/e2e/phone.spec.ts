@@ -94,17 +94,17 @@ test('shows all parts of a page on a phone', async ({ page }) => {
   for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
 })
 
-test('has space for the words above the bar of the risk', async ({ page }) => {
+test('has space for both numbers of the risk', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await scan(page)
   await page.goto('/security')
   const risk = page.getByRole('region', { name: 'Risk' })
-  const words = risk.getByText(/^\d+ with all patches$/)
-  await expect(words).toBeVisible()
-  const [text, card] = [await words.boundingBox(), await risk.boundingBox()]
-  if (!text || !card) throw new Error('The risk is not there')
-  expect(text.x).toBeGreaterThan(card.x)
-  expect(text.x + text.width).toBeLessThan(card.x + card.width)
+  const patched = risk.getByRole('paragraph').filter({ hasText: /^With all patches\d+/ })
+  await expect(patched).toBeVisible()
+  const [number, card] = [await patched.boundingBox(), await risk.boundingBox()]
+  if (!number || !card) throw new Error('The risk is not there')
+  expect(number.x).toBeGreaterThan(card.x)
+  expect(number.x + number.width).toBeLessThan(card.x + card.width)
 })
 
 test('shows the groups of the hardening on a phone', async ({ page }) => {

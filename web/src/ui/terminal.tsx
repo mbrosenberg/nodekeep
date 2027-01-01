@@ -76,7 +76,7 @@ export default function Terminal({ run }: { run: string }) {
   }, [run, notice])
   // The screen fits itself into its box, of which it does not see the padding.
   return (
-    <div role="group" aria-label="Terminal" className="border-line bg-log h-[50vh] overflow-hidden rounded-[10px] border p-3">
+    <div role="group" aria-label="Terminal" className="plate h-[50vh] overflow-hidden p-3">
       <div ref={box} className="h-full" />
     </div>
   )

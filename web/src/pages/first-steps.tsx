@@ -1,8 +1,7 @@
 import type { LinkProps } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Button, ButtonLink } from '../ui/action'
-import { Icon } from '../ui/icons'
-import { Lines, Section } from '../ui/parts'
+import { Rows, Section } from '../ui/parts'
 import { useBackups } from './use-backups'
 import { useFirewall } from './use-firewall'
 import { usePeople } from './use-people'
@@ -63,18 +62,17 @@ function Steps({ onHide }: { onHide: () => void }) {
   if (!steps || !open || done) return null
   return (
     <Section title="First steps" note={`${steps.length - open.length} of ${steps.length} done`} actions={<Button word="Hide" label="Hide the first steps" onClick={onHide} />}>
-      <Lines>
+      <Rows>
         {open.map(({ title, text, link }) => (
-          <div key={title} className="flex items-center gap-4 px-4 py-2.5">
-            <Icon name="arrow" />
+          <div key={title} className="flex items-center gap-4 py-2.5">
             <p className="min-w-0 flex-1">
               {title}
-              <span className="text-muted block font-sans">{text}</span>
+              <span className="second-line">{text}</span>
             </p>
             <ButtonLink word="Open" label={title} {...link} />
           </div>
         ))}
-      </Lines>
+      </Rows>
     </Section>
   )
 }

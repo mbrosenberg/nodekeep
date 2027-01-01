@@ -4,7 +4,7 @@ import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Item, Lines, Load, Note, Page, Section } from '../ui/parts'
+import { Item, Rows, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { goesAnywhere, useMessages } from './use-messages'
 
@@ -47,9 +47,9 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer
   return (
     <form onSubmit={save} className="flex max-w-3xl flex-col gap-6">
       <Section title="Phone">
-        <Lines>
+        <Rows>
           <Toggle title="Push messages" text="With the free app ntfy, or with a server of your own that speaks its protocol." checked={push} onChange={(push) => change({ push })} />
-        </Lines>
+        </Rows>
         {push && (
           <Fields>
             <TextField title="Address" value={address} onChange={(address) => change({ address })} required hint="Subscribe to this address in the app. Whoever knows it can read the messages." />
@@ -59,9 +59,9 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer
       </Section>
       <Section title="Email">
         {hasMailServer ? (
-          <Lines>
+          <Rows>
             <Toggle title="Emails" text="Through the mail server that you have entered under Settings, Email." checked={byEmail} onChange={(byEmail) => change({ byEmail })} />
-          </Lines>
+          </Rows>
         ) : (
           <Item title="There is no mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
             Nodekeep needs one to send emails.
@@ -74,18 +74,18 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer
         )}
       </Section>
       <Section title="About">
-        <Lines>
+        <Rows>
           {kinds.map(({ name, title, text }) => (
             <Toggle key={name} title={title} text={text} checked={!muted.includes(name)} onChange={(wanted) => change({ muted: wanted ? muted.filter((other) => other !== name) : [...muted, name] })} />
           ))}
-        </Lines>
+        </Rows>
       </Section>
       <Section title="Sign of life">
-        <p className="text-muted font-sans">
+        <p className="type-sentence text-bone-2">
           If the whole node is down, it cannot send a message. A service somewhere else can, such as Healthchecks.io or Uptime Kuma. Nodekeep calls its address every 5 minutes, and the service tells you when the calls stop.
         </p>
         {signOfLifeProblem && signOfLifeProblemTime && (
-          <Note tone="high" title={`This has not worked since ${when(signOfLifeProblemTime)}`}>
+          <Note mark="look" title={`This has not worked since ${when(signOfLifeProblemTime)}`}>
             {signOfLifeProblem} Nodekeep goes on trying.
           </Note>
         )}

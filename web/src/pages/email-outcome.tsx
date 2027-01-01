@@ -1,5 +1,6 @@
 import { type Email, EmailResult } from '../gen/nodekeep/v1/email_pb'
 import { when } from '../ui/format'
+import { Status } from '../ui/parts'
 
 const words: Record<EmailResult, string> = {
   [EmailResult.UNSPECIFIED]: '',
@@ -16,8 +17,8 @@ export function EmailOutcome({ email: { time, result, problem }, withTime }: { e
   return (
     <>
       {withTime && time && `${when(time)}, `}
-      <span className={bad ? 'text-critical' : ''}>{words[result]}</span>
-      {problem && <span className="text-muted block max-w-md font-sans break-words">{problem}</span>}
+      {bad ? <Status mark="wrong">{words[result]}</Status> : words[result]}
+      {problem && <span className="second-line max-w-md break-words">{problem}</span>}
     </>
   )
 }

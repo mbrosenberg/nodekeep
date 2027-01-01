@@ -4,6 +4,7 @@ import type { Address } from '../gen/nodekeep/v1/network_pb'
 import { Access, type DeviceCertificate } from '../gen/nodekeep/v1/route_pb'
 import { Button } from '../ui/action'
 import { Icon, type IconName } from '../ui/icons'
+import { Mark } from '../ui/mark'
 import { Note, Section } from '../ui/parts'
 import { Fingerprint } from './fingerprint'
 import { OtherCertificate } from './other-certificate'
@@ -39,16 +40,16 @@ export function HowItWorks({ route, app, address }: HowItWorksProps) {
   const port = `${route.https ? 'HTTPS' : 'HTTP'} on port ${route.port || '…'}`
   return (
     <Section title="How it works" actions={<Button word="Test" onClick={() => test.mutate(place)} disabled={test.isPending || !route.port || !(isDevice ? wanted.device?.address : wanted.container)} />}>
-      <div className="card flex items-center gap-2.5 p-4 max-md:flex-col max-md:items-stretch">
-        <Step icon="users" title={route.access === Access.GROUPS ? titlesOf(route.groups, groups) || 'Nobody yet' : route.access === Access.EVERYONE ? 'Everyone who has an account' : 'Everyone'}>
+      <div className="plate flex items-center gap-3 p-4 max-md:flex-col max-md:items-stretch">
+        <Step icon="person" title={route.access === Access.GROUPS ? titlesOf(route.groups, groups) || 'Nobody yet' : route.access === Access.EVERYONE ? 'Everyone who has an account' : 'Everyone'}>
           {route.access === Access.PUBLIC ? 'does not have to sign in' : wanted.appSignsIn ? 'signs in to the app' : 'signs in with a passkey'}
         </Step>
         <Arrow />
-        <Step icon="lock" title="Nodekeep">
+        <Step icon="shield" title="Nodekeep">
           {route.access === Access.PUBLIC || wanted.appSignsIn ? 'has the certificate' : 'checks who it is, has the certificate'}
         </Step>
         <Arrow />
-        <Step icon={isDevice ? 'monitor' : 'apps'} title={(isDevice ? wanted.device?.address : wanted.container) || (isDevice ? 'The device' : 'The app')} bad={!!why || announced}>
+        <Step icon={isDevice ? 'screen' : 'apps'} title={(isDevice ? wanted.device?.address : wanted.container) || (isDevice ? 'The device' : 'The app')} bad={!!why || announced}>
           <span role="status">{test.isPending ? 'is being asked' : announced || other ? 'shows another certificate' : why ? 'does not work' : result ? `answered with ${port}` : port}</span>
         </Step>
       </div>
@@ -60,16 +61,19 @@ export function HowItWorks({ route, app, address }: HowItWorksProps) {
 }
 
 function Arrow() {
-  return <Icon name="right" size={18} className="text-muted flex-none self-center max-md:rotate-90" />
+  return <Icon name="arrow" className="text-bone-3 flex-none self-center max-md:rotate-90" />
 }
 
 function Step({ icon, title, bad = false, children }: { icon: IconName; title: string; bad?: boolean; children: React.ReactNode }) {
   return (
-    <div className={`${bad ? 'border-critical bg-critical-bg' : 'border-line bg-raised'} flex min-w-0 flex-1 items-center gap-3 rounded-lg border px-3.5 py-3`}>
-      <Icon name={icon} size={18} className={`flex-none ${bad ? 'text-critical' : 'text-primary'}`} />
+    <div className="bg-ground-1 border-rule-2 flex min-w-0 flex-1 items-start gap-2.5 rounded-md border px-3.5 py-3">
+      <Icon name={icon} className="text-bone-3 mt-0.5" />
       <span className="min-w-0">
-        <span className="block break-words">{title}</span>
-        <span className="text-muted block font-sans">{children}</span>
+        <span className="type-name block break-words">{title}</span>
+        <span className="second-line">
+          {bad && <Mark kind="wrong" className="mr-1.5 inline-block" />}
+          {children}
+        </span>
       </span>
     </div>
   )
@@ -78,7 +82,7 @@ function Step({ icon, title, bad = false, children }: { icon: IconName; title: s
 /** Says how much the certificate of a device protects. */
 function Certificate({ certificate, known }: { certificate: DeviceCertificate; known: boolean }) {
   return (
-    <Note tone="calm" title={known ? 'Nodekeep knows the certificate of the device' : 'Nodekeep remembers this certificate when you save'}>
+    <Note mark="none" title={known ? 'Nodekeep knows the certificate of the device' : 'Nodekeep remembers this certificate when you save'}>
       <p>
         <Fingerprint of={certificate} />
       </p>
@@ -93,8 +97,8 @@ function Certificate({ certificate, known }: { certificate: DeviceCertificate; k
 
 function Proxy({ proxy, isDevice }: { proxy: string; isDevice: boolean }) {
   return (
-    <p className="text-muted font-sans">
-      {isDevice ? 'The device' : 'The app'} sees all visits come from <span className="text-ink font-mono">{proxy}</span>. If it has a list of trusted proxies, as Home Assistant has, add that there.
+    <p className="type-sentence text-bone-2">
+      {isDevice ? 'The device' : 'The app'} sees all visits come from <span className="type-mono text-bone-1">{proxy}</span>. If it has a list of trusted proxies, as Home Assistant has, add that there.
     </p>
   )
 }

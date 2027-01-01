@@ -68,4 +68,4 @@ Bug reports, ideas, and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTIN
 
 ## License
 
-Nodekeep is available under the [Apache License 2.0](LICENSE).
+Nodekeep is available under the [Apache License 2.0](LICENSE). Its web interface contains the fonts Archivo and IBM Plex Mono, which are under the [SIL Open Font License 1.1](web/public/fonts-license.txt).

@@ -43,6 +43,27 @@ test.describe('at home', () => {
     await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 20_000 })
   })
 
+  test('waits for the font of the terminal, whose width the screen measures only once', async ({ page }) => {
+    let arrive = () => {}
+    const font = new Promise<void>((resolve) => (arrive = resolve))
+    await page.route(/ibm-plex-mono.*woff2/, async (route) => {
+      await font
+      await route.continue()
+    })
+    await signIn(page, '/nodes/terminal')
+    const asked = page.waitForRequest(/ibm-plex-mono-latin-400.*woff2/)
+    const code = page.waitForResponse(/\/terminal-.*\.js/)
+    await page.getByRole('button', { name: 'Turn on' }).click()
+    await Promise.all([asked, code])
+    const shell = page.getByRole('group', { name: 'Terminal' })
+    await expect(page.getByRole('main').getByText('Loading')).toBeVisible()
+    await expect(shell).toHaveCount(0)
+    arrive()
+    await expect(shell.getByText('root@node:~#')).toBeVisible()
+    await page.getByRole('button', { name: 'Turn off' }).click()
+    await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible()
+  })
+
   test('answers a program only once', async ({ page }) => {
     await signIn(page, '/nodes/terminal')
     await page.getByRole('button', { name: 'Turn on' }).click()

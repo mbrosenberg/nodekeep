@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactNode, useId, useState } from 'react'
 import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Button, Fold } from '../ui/action'
 import { count, when } from '../ui/format'
-import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
+import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
 import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
 import { VersionNote } from './release-notes'
@@ -44,16 +44,16 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
   const button = step.kind === 'take over' || Boolean(only?.harmless)
   const [worst] = items
   const problem = target.problem && (
-    <Note tone="high" title="It could not be scanned">
+    <Note mark="look" title="It could not be scanned">
       {target.problem}
     </Note>
   )
   const newer = update && (
     <Note
-      tone={update.doubt ? 'critical' : 'good'}
+      mark={update.doubt ? 'wrong' : 'better'}
       title={`${target.title} ${newVersionOf(update)}`}
       // The button above does the same if there is nothing else.
-      action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton explained quiet={button} patch={update} />}
+      action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton explained patch={update} />}
     >
       {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.doubt || <VersionNote patch={update} />}
     </Note>
@@ -126,12 +126,12 @@ function Packages({ packages }: { packages: Package[] }) {
   if (packages.length === 0) return <Empty>No vulnerability.</Empty>
   return (
     <>
-      <ul aria-label="Packages" className="card">
+      <Rows label="Packages">
         {packages.slice(0, length).map((entry, index) => (
           <PackageRow key={entry.name} entry={entry} first={index === 0} />
         ))}
-      </ul>
-      {packages.length > length && <Button word="Show more" className="self-center" onClick={() => setLength(length + packageStep)} />}
+      </Rows>
+      {packages.length > length && <Button word="Show more" className="self-start" onClick={() => setLength(length + packageStep)} />}
     </>
   )
 }
@@ -141,13 +141,15 @@ function PackageRow({ entry: { name, worst, items, numbers, patch, update }, fir
   const [length, setLength] = useState(5)
   const list = useId()
   return (
-    <li className="border-line not-first:border-t">
-      <div className="flex items-center gap-x-5 gap-y-2.5 px-4 py-2.5 max-md:flex-wrap">
+    <li>
+      <div className="flex items-center gap-x-5 gap-y-2.5 py-2.5 max-md:flex-wrap">
         <Fold open={open} controls={list} onToggle={() => setOpen(!open)}>
-          <RiskMark risk={worst.risk} />
+          <span className="w-24 flex-none">
+            <RiskMark risk={worst.risk} />
+          </span>
           <span className="min-w-0">
-            <span className="block font-semibold wrap-anywhere">{patch?.title ?? name}</span>
-            <span className="text-muted block wrap-anywhere">
+            <span className="block font-medium wrap-anywhere">{patch?.title ?? name}</span>
+            <span className="type-mono text-bone-3 block wrap-anywhere">
               {patch ? versionsOf(patch) : worst.installed}
               {worst.library && ', a library of the app'}
             </span>
@@ -156,17 +158,17 @@ function PackageRow({ entry: { name, worst, items, numbers, patch, update }, fir
         <span className="shrink-0 max-md:flex-1 md:w-40">
           <SeverityBar numbers={numbers} />
         </span>
-        <span className="text-muted flex w-28 shrink-0 justify-end text-right text-xs">
-          {patch ? <PatchButton quiet patch={patch} /> : update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}
+        <span className="text-bone-3 flex w-28 shrink-0 justify-end text-right type-small">
+          {patch ? <PatchButton patch={patch} /> : update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}
         </span>
       </div>
       {open && (
-        <ul id={list} aria-label={`CVEs of ${name}`} className="bg-side">
+        <ul id={list} aria-label={`CVEs of ${name}`} className="rows border-rule-1 border-t md:pl-5">
           {items.slice(0, length).map((item) => (
             <CveRow key={item.id} item={item} />
           ))}
           {items.length > length && (
-            <li className="border-line border-t py-2 pl-11">
+            <li className="py-2.5">
               <Button word="Show more" label={`Show more of ${name}`} onClick={() => setLength(length + 50)} />
             </li>
           )}
@@ -178,15 +180,17 @@ function PackageRow({ entry: { name, worst, items, numbers, patch, update }, fir
 
 function CveRow({ item }: { item: Vulnerability }) {
   return (
-    <li className="border-line flex items-center gap-x-3.5 gap-y-1.5 border-t py-2 pr-4 pl-11 max-md:flex-wrap max-md:pl-4">
-      <RiskMark risk={item.risk} />
+    <li className="flex items-center gap-x-4 gap-y-1.5 py-2.5 max-md:flex-wrap">
+      <span className="w-24 flex-none">
+        <RiskMark risk={item.risk} />
+      </span>
       <span className="min-w-0 flex-[1_1_220px]">
         <CveLink id={item.id} />
-        <span className="text-muted line-clamp-2 font-sans">{item.title}</span>
+        <span className="second-line line-clamp-2!">{item.title}</span>
       </span>
-      <span className="flex w-32 shrink-0 items-end gap-1 max-md:w-auto max-md:flex-1 max-md:items-center max-md:gap-2.5 md:flex-col">
+      <span className="flex w-36 shrink-0 items-start gap-1 max-md:w-auto max-md:flex-1 max-md:items-center max-md:gap-2.5 md:flex-col">
         <SeverityMark severity={item.severity} />
-        <span className={`text-xs ${item.exploited ? 'text-critical' : 'text-muted'}`}>{item.exploited ? 'Attacks are known' : likelihood(item) && `${likelihood(item)} in 30 days`}</span>
+        {item.exploited ? <Status mark="wrong">Attacks are known</Status> : <span className="type-small text-bone-3">{likelihood(item) && `${likelihood(item)} in 30 days`}</span>}
       </span>
       <span className="flex shrink-0 justify-end md:w-20">
         {!item.patchId && <AcceptLink id={item.id} />}

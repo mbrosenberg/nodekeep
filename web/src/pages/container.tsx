@@ -4,9 +4,8 @@ import { api, Topic, useCall } from '../api'
 import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
-import { Icon } from '../ui/icons'
 import { LiveLog } from '../ui/live-log'
-import { Facts, Lines, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Facts, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
 import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
 import { Power } from './power'
@@ -37,7 +36,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
           <Page
             title={name}
             path={pathOf(shown)}
-            status={<Status tone={state.tone}>{state.text}</Status>}
+            status={<Status mark={state.mark}>{state.text}</Status>}
             text={container.image}
             actions={
               <>
@@ -113,11 +112,11 @@ function Overview({ shown }: { shown: Shown }) {
     <>
       <Problem shown={shown} />
       <Usage containers={[container.name]} limit={container.memoryLimitBytes} />
-      <div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
+      <div className="mt-4 grid items-start gap-x-10 gap-y-10 md:grid-cols-2">
         <Section title="Runtime">
           <Facts
             facts={[
-              ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-muted block font-mono text-xs">{shown.imageDigest.slice(0, 19)}</span></span>],
+              ['Image', <span key="image"><LongName>{container.image}</LongName><span className="text-bone-3 block type-mono-small">{shown.imageDigest.slice(0, 19)}</span></span>],
               ...(workload ? [['Newest version', <span key="version" className="flex flex-wrap items-center justify-between gap-3"><NewestVersion workload={workload} container={container.name} /><ChangeVersion workload={workload} container={container.name} /></span>] as [string, ReactNode]] : []),
               ['Vulnerabilities', <PlaceRisk key="vulnerabilities" name={container.name} where={`container/${container.name}`} />],
               ['Started', shown.startTime ? when(shown.startTime) : 'Never'],
@@ -132,16 +131,13 @@ function Overview({ shown }: { shown: Shown }) {
           note={`${passed} of ${count(isolation.length, 'check')} pass`}
           actions={editable && passed < isolation.length && <ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: workload }} />}
         >
-          <Lines>
+          <Rows>
             {isolation.map((check) => (
-              <p key={check.title} className="flex items-center gap-3 px-4 py-2.5">
-                <span className={check.passed ? 'text-good' : 'text-high'}>
-                  <Icon name={check.passed ? 'check' : 'close'} size={15} />
-                </span>
+              <Line key={check.title} mark={check.passed ? 'good' : 'better'} className="py-2.5">
                 {check.title}
-              </p>
+              </Line>
             ))}
-          </Lines>
+          </Rows>
         </Section>
         <Section title="Volumes and folders">
           <Table
@@ -150,14 +146,14 @@ function Overview({ shown }: { shown: Shown }) {
             rowKey={(mount) => mount.target}
             empty="It keeps nothing outside of itself."
             columns={[
-              { title: 'In the container', cell: (mount) => <span className="break-all">{mount.target}</span> },
+              { title: 'In the container', cell: (mount) => <span className="type-mono break-all">{mount.target}</span> },
               { title: 'On the node', cell: (mount) =>
                   mount.volume ? (
-                    <Link to="/files" search={{ volume: mount.volume }} className="link break-all">
+                    <Link to="/files" search={{ volume: mount.volume }} className="link type-mono break-all">
                       {mount.volume}
                     </Link>
                   ) : (
-                    <span className="break-all">{mount.path || 'In memory'}</span>
+                    <span className={`${mount.path ? 'type-mono' : ''} break-all`}>{mount.path || 'In memory'}</span>
                   ) },
               { title: 'Access', cell: (mount) => (mount.readOnly ? 'read only' : 'read, write') },
             ]}
@@ -170,8 +166,8 @@ function Overview({ shown }: { shown: Shown }) {
             rowKey={(network) => network.name}
             empty="It is in no network."
             columns={[
-              { title: 'Network', cell: (network) => network.name },
-              { title: 'Address', cell: (network) => network.address || 'none' },
+              { title: 'Network', cell: (network) => <LongName>{network.name}</LongName> },
+              { title: 'Address', cell: (network) => (network.address ? <LongName>{network.address}</LongName> : 'none') },
             ]}
           />
         </Section>
@@ -183,7 +179,7 @@ function Overview({ shown }: { shown: Shown }) {
           rowKey={(variable) => variable.name}
           empty="It gets no variables."
           columns={[
-            { title: 'Name', cell: (variable) => <span className="break-all">{variable.name}</span> },
+            { title: 'Name', cell: (variable) => <span className="type-mono break-all">{variable.name}</span> },
             {
               title: 'Comes from',
               cell: (variable) =>
@@ -210,12 +206,12 @@ export function ContainerTerminalPage() {
   return (
     <ContainerPage>
       {({ container }) => (
-        <div className="card flex flex-col items-start gap-4 px-4 py-5 font-sans">
+        <div className="type-sentence text-bone-2 flex flex-col items-start gap-4">
           <p>A terminal ends after 15 minutes at the latest. Everything it shows is kept in the history.</p>
           {runs(container) ? (
             <ChangeButton word="Open terminal" subject={`in ${container.name}`} change={{ case: 'openTerminal', value: { container: container.name } }} />
           ) : (
-            <p className="text-muted">The container has to run first.</p>
+            <p className="text-bone-3">The container has to run first.</p>
           )}
         </div>
       )}

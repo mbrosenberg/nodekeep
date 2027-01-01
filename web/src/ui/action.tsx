@@ -1,13 +1,23 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, type Ref, use } from 'react'
 import type { Change } from '../api'
+import { number } from './format'
+import { IconButton } from './icon-button'
 import { Icon, type IconName } from './icons'
 import { usePropose } from './propose'
+import { RowContext } from './row-context'
 import type { Then } from './way-back'
 
+/**
+ * Filled is the one action that the page is for now. Outlined is every other one that changes the
+ * server. Plain is what is not urgent, and a link leads to more of the same.
+ */
+type Kind = 'filled' | 'outlined' | 'plain' | 'link'
+
 interface Style {
-  look?: 'primary'
-  icon?: IconName
+  kind?: Kind
+  /** Tells that it adds something, with a sign. */
+  plus?: boolean
 }
 
 /**
@@ -15,121 +25,125 @@ interface Style {
  * only have a name from this list.
  */
 const words = {
-  'Apply patch': { look: 'primary' },
-  Update: { look: 'primary' },
-  'Update all': { look: 'primary' },
-  'Apply all patches': { look: 'primary' },
-  'Apply selected': { look: 'primary' },
-  Accept: {},
-  'Accept selected': {},
-  Fix: { look: 'primary' },
-  'Fix all': { look: 'primary' },
-  'Fix selected': { look: 'primary' },
-  Keep: { look: 'primary' },
-  Save: { look: 'primary' },
-  'Add app': { look: 'primary', icon: 'plus' },
-  'Add secret': { look: 'primary', icon: 'plus' },
-  'Add file': { look: 'primary', icon: 'plus' },
-  'Add folder': { icon: 'folder' },
+  'Apply patch': { kind: 'filled' },
+  Update: { kind: 'filled' },
+  'Update all': { kind: 'filled' },
+  'Apply all patches': { kind: 'filled' },
+  'Apply selected': { kind: 'filled' },
+  Accept: { kind: 'plain' },
+  'Accept selected': { kind: 'plain' },
+  Fix: { kind: 'filled' },
+  'Fix all': { kind: 'filled' },
+  'Fix selected': { kind: 'filled' },
+  Keep: { kind: 'filled' },
+  Save: { kind: 'filled' },
+  'Add app': { kind: 'filled', plus: true },
+  'Add secret': { kind: 'filled', plus: true },
+  'Add file': { kind: 'filled', plus: true },
+  'Add folder': {},
   'Choose folder': {},
   'Write text': {},
   Rename: {},
   Move: {},
   Replace: {},
   'Keep both': {},
-  'Add address': { look: 'primary', icon: 'plus' },
-  'Add name': { look: 'primary', icon: 'plus' },
-  'Add person': { look: 'primary', icon: 'plus' },
-  'Add group': { look: 'primary', icon: 'plus' },
-  'Add key': { look: 'primary', icon: 'plus' },
-  'Add rule': { look: 'primary', icon: 'plus' },
-  'Add job': { look: 'primary', icon: 'plus' },
-  'Add playbook': { look: 'primary', icon: 'plus' },
-  'Add mail server': { look: 'primary', icon: 'plus' },
-  'Add place': { look: 'primary', icon: 'plus' },
+  'Add address': { kind: 'filled', plus: true },
+  'Add name': { kind: 'filled', plus: true },
+  'Add person': { kind: 'filled', plus: true },
+  'Add group': { kind: 'filled', plus: true },
+  'Add key': { kind: 'filled', plus: true },
+  'Add rule': { kind: 'filled', plus: true },
+  'Add job': { kind: 'filled', plus: true },
+  'Add playbook': { kind: 'filled', plus: true },
+  'Add mail server': { kind: 'filled', plus: true },
+  'Add place': { kind: 'filled', plus: true },
   'Swap places': {},
-  'Use disk': { look: 'primary' },
-  'Move data': { look: 'primary' },
+  'Use disk': { kind: 'filled' },
+  'Move data': { kind: 'filled' },
   Allow: {},
   Block: {},
   Unblock: {},
-  'Turn on': { look: 'primary' },
+  'Turn on': { kind: 'filled' },
   'Turn off': {},
-  Continue: { look: 'primary' },
-  Back: {},
-  'Sign in with passkey': { look: 'primary', icon: 'key' },
-  'Back up': { look: 'primary', icon: 'backups' },
-  Restore: { look: 'primary' },
-  Scan: { icon: 'security' },
-  Check: { icon: 'check' },
-  Test: { icon: 'play' },
-  Run: { icon: 'play' },
-  Play: { icon: 'play' },
-  Restart: { icon: 'restart' },
-  Renew: { icon: 'restart' },
-  Stop: { icon: 'stop' },
-  Start: { icon: 'play' },
-  'Shut down': { icon: 'power' },
+  Continue: { kind: 'filled' },
+  Back: { kind: 'plain' },
+  'Sign in with passkey': { kind: 'filled' },
+  'Back up': { kind: 'filled' },
+  Restore: { kind: 'filled' },
+  Scan: {},
+  Check: {},
+  Test: {},
+  Run: {},
+  Play: {},
+  Restart: {},
+  Renew: {},
+  Stop: {},
+  Start: {},
+  'Shut down': {},
   Undo: {},
   'Go back': {},
-  Remove: { icon: 'trash' },
-  'Clean up': { icon: 'trash' },
+  Remove: {},
+  'Clean up': {},
   'Take over': {},
   Change: {},
-  'Edit compose.yaml': { icon: 'file' },
-  'Open logs': { icon: 'history' },
-  'Open terminal': { icon: 'terminal' },
-  'Show value': {},
-  'Make passkey link': { icon: 'key' },
-  Show: {},
-  'Show files': { icon: 'folder' },
-  'Connect GitHub': { icon: 'github' },
-  Open: { icon: 'open' },
-  Discard: {},
+  'Edit compose.yaml': {},
+  'Open logs': {},
+  'Open terminal': {},
+  'Show value': { kind: 'link' },
+  'Make passkey link': {},
+  Show: { kind: 'link' },
+  'Show files': {},
+  'Connect GitHub': {},
+  Open: {},
+  Discard: { kind: 'plain' },
   End: {},
-  Cancel: {},
+  Cancel: { kind: 'plain' },
   Copy: {},
-  Copied: { icon: 'check' },
-  Download: { icon: 'down' },
+  Copied: {},
+  Download: {},
   'Only problems': {},
   Follow: {},
-  'Show older': {},
-  'Show more': {},
-  'Show all': {},
-  Hide: {},
+  'Show older': { kind: 'link' },
+  'Show more': { kind: 'link' },
+  'Show all': { kind: 'link' },
+  Hide: { kind: 'plain' },
   'Try again': {},
-  'That was me': {},
-  'Sign out': {},
+  'That was me': { kind: 'plain' },
+  'Sign out': { kind: 'plain' },
   'Sign out everywhere': {},
-  OK: { look: 'primary' },
+  OK: { kind: 'filled' },
 } satisfies Record<string, Style>
 
 export type Word = keyof typeof words
 
 const styleOf = (word: Word): Style => words[word]
 
-const base =
-  'inline-flex min-h-9 items-center justify-center gap-2 rounded-[7px] border px-3 text-[13px] leading-tight font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 max-md:min-h-11'
-const looks = {
-  primary: 'border-primary bg-primary text-on-primary hover:brightness-110',
-  secondary: 'border-line bg-raised text-ink hover:border-muted',
+/** For buttons without space for their word. */
+const signs: Partial<Record<Word, IconName>> = { 'Back up': 'archive', Remove: 'bin', Restart: 'restart', Start: 'play', Stop: 'stop' }
+
+const base = 'type-cell inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md disabled:cursor-not-allowed max-md:min-h-10'
+const kinds: Record<Kind, string> = {
+  filled: 'border border-bone-1 bg-bone-1 font-semibold text-ground-1 not-disabled:hover:border-filled-hover not-disabled:hover:bg-filled-hover not-disabled:active:border-filled-pressed not-disabled:active:bg-filled-pressed disabled:border-rule-2 disabled:bg-transparent disabled:text-bone-4',
+  outlined: 'border border-edge font-medium text-bone-1 not-disabled:hover:bg-ground-3 not-disabled:active:bg-ground-2 aria-pressed:bg-ground-3 disabled:border-rule-2 disabled:text-bone-4',
+  plain: 'font-medium text-bone-2 not-disabled:hover:bg-ground-3 not-disabled:active:bg-ground-2 aria-pressed:bg-ground-3 disabled:text-bone-4',
+  link: 'link disabled:text-bone-4',
 }
 
-function lookOf(word: Word, className: string, quiet = false, primary = false) {
-  return `${base} ${looks[(quiet ? undefined : primary ? 'primary' : styleOf(word).look) ?? 'secondary']} ${className}`
+/** The look of a button with a word, where it stands. */
+function useLook(word: Word, wanted?: Kind) {
+  const inRow = use(RowContext)
+  const usual = styleOf(word).kind ?? 'outlined'
+  const kind = wanted ?? (inRow && usual === 'filled' ? 'outlined' : usual)
+  const space = kind === 'link' ? '' : kind === 'plain' ? 'px-2' : inRow ? 'px-2.5 max-md:px-3.5' : 'px-3 max-md:px-3.5'
+  return `${base} ${kinds[kind]} ${space} ${inRow ? 'min-h-7' : 'min-h-8'}`
 }
 
-/** The sign on the button with a word, if it has one. */
-export function Sign({ word }: { word: Word }) {
-  const { icon } = styleOf(word)
-  return icon && <Icon name={icon} size={15} />
-}
-
-function Face({ word }: { word: Word }) {
+function Face({ word, away }: { word: Word; away?: boolean }) {
   return (
     <>
-      <Sign word={word} />
+      {styleOf(word).plus && <Icon name="plus" size={14} className="-ml-0.5" />}
       {word}
+      {away && <Icon name="out" size={12} />}
     </>
   )
 }
@@ -143,25 +157,24 @@ interface ButtonProps {
   onClick?: () => void
   disabled?: boolean
   pressed?: boolean
-  /** Leaves the look of the most important button to another one. */
-  quiet?: boolean
-  /** Has the look of the most important button here, although the word does not have it everywhere. */
-  primary?: boolean
+  /** Another look than the word has elsewhere. */
+  kind?: Kind
   className?: string
+  ref?: Ref<HTMLButtonElement>
 }
 
-export function Button({ word, submit, label, onClick, disabled, pressed, quiet, primary, className = '' }: ButtonProps) {
+export function Button({ ref, word, submit, label, onClick, disabled, pressed, kind, className = '' }: ButtonProps) {
   return (
-    <button type={submit ? 'submit' : 'button'} aria-label={label} className={lookOf(word, `${className} ${pressed ? 'border-primary!' : ''}`, quiet, primary)} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button ref={ref} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
 }
 
 /** A link inside Nodekeep that looks like a button. */
-export function ButtonLink({ word, label, quiet, ...link }: { word: Word; label?: string; quiet?: boolean } & LinkProps) {
+export function ButtonLink({ word, label, kind, ...link }: { word: Word; label?: string; kind?: Kind } & LinkProps) {
   return (
-    <Link aria-label={label} {...link} className={lookOf(word, '', quiet)}>
+    <Link aria-label={label} {...link} className={useLook(word, kind)}>
       <Face word={word} />
     </Link>
   )
@@ -179,8 +192,8 @@ interface ServerLinkProps {
 /** A link to a page of the server, such as the sign-in, or to an app. */
 export function ServerLink({ word, href, label, away, className = '' }: ServerLinkProps) {
   return (
-    <a href={href} aria-label={label} target={away ? '_blank' : undefined} rel={away ? 'noreferrer' : undefined} className={lookOf(word, className)}>
-      <Face word={word} />
+    <a href={href} aria-label={label} target={away ? '_blank' : undefined} rel={away ? 'noreferrer' : undefined} className={`${useLook(word)} ${className}`}>
+      <Face word={word} away={away} />
     </a>
   )
 }
@@ -190,51 +203,51 @@ interface ChangeButtonProps {
   change: Change
   /** What the button acts on, for people who cannot see its row. */
   subject: string
-  /** Shows the icon alone. */
+  /** Shows a sign in place of the word, where there is one. */
   compact?: boolean
-  /** For one of many in a table. */
-  quiet?: boolean
-  primary?: boolean
+  kind?: Kind
   /** Where to go once it is done, if this page makes no sense any more. */
   then?: Then
 }
 
-export function ChangeButton({ word, change, subject, compact, quiet, primary, then }: ChangeButtonProps) {
+export function ChangeButton({ word, change, subject, compact, kind, then }: ChangeButtonProps) {
   const propose = usePropose(then)
-  const { icon } = styleOf(word)
-  const props = { label: `${word} ${subject}`, disabled: propose.isPending, onClick: () => propose.mutate(change) }
-  if (!compact || !icon) return <Button word={word} quiet={quiet} primary={primary} {...props} />
-  return (
-    <button
-      type="button"
-      aria-label={props.label}
-      title={word}
-      disabled={props.disabled}
-      onClick={props.onClick}
-      className="text-muted hover:bg-soft hover:text-ink inline-flex size-8 items-center justify-center rounded-md disabled:opacity-40 max-md:size-11"
-    >
-      <Icon name={icon} size={17} />
-    </button>
-  )
+  const sign = compact && signs[word]
+  const label = `${word} ${subject}`
+  const props = { disabled: propose.isPending, onClick: () => propose.mutate(change) }
+  return sign ? <IconButton icon={sign} title={word} aria-label={label} {...props} /> : <Button word={word} label={label} kind={kind} {...props} />
 }
 
 export function Actions({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap items-center gap-1 md:justify-end lg:flex-nowrap">{children}</div>
 }
 
-/** Shows a part of a list. One filter is always chosen. */
-export function Filters({ filters, chosen, onChoose }: { filters: string[]; chosen: number; onChoose: (index: number) => void }) {
-  return filters.map((title, index) => (
-    <button
-      key={index}
-      type="button"
-      aria-pressed={index === chosen}
-      onClick={() => onChoose(index)}
-      className="border-line text-muted hover:text-ink aria-pressed:border-primary aria-pressed:text-ink min-h-8 rounded-full border px-3 whitespace-nowrap max-md:min-h-11"
-    >
-      {title}
-    </button>
-  ))
+interface FiltersProps {
+  /** What they choose, for people who cannot see what is around them. */
+  label: string
+  filters: readonly { title: string; count?: number }[]
+  chosen: number
+  onChoose: (index: number) => void
+}
+
+/** Shows a part of a list, or the same in another way. One of them is always chosen. */
+export function Filters({ label, filters, chosen, onChoose }: FiltersProps) {
+  return (
+    <div role="group" aria-label={label} className="border-rule-2 inline-flex flex-wrap gap-px rounded-md border p-px">
+      {filters.map(({ title, count }, index) => (
+        <button
+          key={title}
+          type="button"
+          aria-pressed={index === chosen}
+          onClick={() => onChoose(index)}
+          className="text-bone-2 hover:bg-ground-2 aria-pressed:bg-ground-3 aria-pressed:text-bone-1 min-h-6 rounded-[3px] px-2.5 font-medium whitespace-nowrap max-md:min-h-9"
+        >
+          {title}
+          {count !== undefined && <span className="type-small text-bone-3 ml-0.5 font-normal"> {number(count)}</span>}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 interface FoldProps {
@@ -248,8 +261,8 @@ interface FoldProps {
 /** The title of an entry that shows and hides what belongs to it. */
 export function Fold({ open, controls, onToggle, children }: FoldProps) {
   return (
-    <button type="button" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle} className="hover:text-primary flex min-h-11 min-w-0 flex-[1_1_210px] items-center gap-3.5 text-left">
-      <Icon name="arrow" size={14} className={`text-muted flex-none ${open ? 'rotate-90' : ''}`} />
+    <button type="button" aria-expanded={open} aria-controls={open ? controls : undefined} onClick={onToggle} className="group/fold flex min-h-10 min-w-0 flex-[1_1_210px] items-center gap-2 text-left">
+      <Icon name="chevron" size={12} className={`text-bone-3 group-hover/fold:text-bone-1 ${open ? 'rotate-90' : ''}`} />
       {children}
     </button>
   )

@@ -58,7 +58,7 @@ function Files({ name, item }: { name: string; item?: BackupItem }) {
                     { title: '', cell: (file) => <FileActions file={file} from={pathOf(file)} /> },
                   ]}
                 />
-                {more && <p className="text-muted font-sans">There are more files. Only 1000 are shown.</p>}
+                {more && <p className="type-sentence text-bone-2">There are more files. Only 1000 are shown.</p>}
               </>
             )
           }}
@@ -85,7 +85,7 @@ function FileActions({ file, from }: { file: BackupFile; from: Pick<BackupPath, 
   return (
     <Actions>
       <DownloadButton subject={file.name} name={file.folder ? `${name}.zip` : name} from={from} />
-      {file.restorable && <ChangeButton quiet word="Restore" subject={file.name} change={{ case: 'restoreFiles', value: { what: from } }} />}
+      {file.restorable && <ChangeButton word="Restore" subject={file.name} change={{ case: 'restoreFiles', value: { what: from } }} />}
     </Actions>
   )
 }

@@ -27,7 +27,7 @@ function Variables({ app, signOn }: { app: App; signOn: SignOn }) {
     <Facts
       facts={signOn.variables.map(({ name, value }) => [
         name,
-        <div key={name} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 font-mono">
+        <div key={name} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1 type-mono">
           {value || 'In OpenBao'}
           {value ? (
             <CopyButton text={value} label={name} />
@@ -64,14 +64,14 @@ export function SingleSignOn({ app }: { app: App }) {
       ) : (
         <form onSubmit={save} className="flex flex-col gap-3">
           {signOn && !signOn.used && (
-            <Note tone="calm" title={signOn.where ? 'Enter these values in the app' : 'The app gets these values when its compose.yaml uses them'}>
+            <Note mark="none" title={signOn.where ? 'Enter these values in the app' : 'The app gets these values when its compose.yaml uses them'}>
               {signOn.where || `Write ${signOn.variables.map(({ name }) => `\${${name}}`).join(', ')} where the app expects them, or enter the values in the settings of the app.`}
             </Note>
           )}
           {signOn && <Variables app={app} signOn={signOn} />}
           <CallbacksField value={text} onChange={(text) => change({ text })} />
           {(!signOn || text !== before) && (
-            <div className="flex gap-3">
+            <div className="flex gap-2">
               <Button word={signOn ? 'Save' : 'Turn on'} label={signOn ? 'Save the callbacks' : 'Turn on the single sign-on'} submit disabled={callbacks.length === 0 || propose.isPending} />
             </div>
           )}

@@ -1,8 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { count } from '../ui/format'
 import { Load, Section } from '../ui/parts'
-import type { Tone } from '../ui/tone'
-import { toneTexts } from '../ui/tone'
+import { Mark } from '../ui/mark'
 import { type ExposureMap, mapOf, type Place } from './exposure-map'
 import { useFirewall } from './use-firewall'
 import { useNetwork } from './use-network'
@@ -41,8 +40,6 @@ function Whole({ map }: { map: ExposureMap }) {
   )
 }
 
-const boxes: Partial<Record<Tone, string>> = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg' }
-
 const boxHeight = 48
 const row = 60
 /** Left edge and width of each column, in percent. */
@@ -67,7 +64,7 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
   })
   const byId = new Map(places.map((place) => [place.id, place]))
   return (
-    <div className="card px-5 py-5 max-md:hidden">
+    <div className="plate p-6 max-md:hidden">
       <div className="relative" style={{ height }}>
         <svg aria-hidden="true" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="absolute inset-0 size-full">
           {[...ways]
@@ -84,8 +81,8 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
                   key={`${from} ${to}`}
                   d={`M${x1} ${y1}C${bend} ${y1} ${bend} ${y2} ${x2} ${y2}`}
                   fill="none"
-                  className={!internet ? 'stroke-line' : end.tone === 'critical' ? 'stroke-critical' : 'stroke-high'}
-                  strokeWidth={internet ? 2 : 1.5}
+                  className={!internet ? 'stroke-edge' : end.mark === 'wrong' ? 'stroke-red' : 'stroke-orange'}
+                  strokeWidth="1.5"
                   vectorEffect="non-scaling-stroke"
                 />
               )
@@ -94,21 +91,21 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
         <ul>
           {places.map((place) => (
             <li key={place.id} className="absolute" style={{ top: top.get(place.id), left: `${columns[place.column][0]}%`, width: `${columns[place.column][1]}%`, height: boxHeight }}>
-              <Target place={place} className={`flex h-full flex-col justify-center rounded-lg border px-3 ${boxes[place.tone] ?? 'border-line bg-raised'}`}>
-                <span className="truncate font-semibold">{place.title}</span>
-                <span className={`truncate text-xs ${toneTexts[place.tone]}`}>{place.text}</span>
+              <Target place={place} className="bg-ground-1 border-rule-2 flex h-full flex-col justify-center rounded-md border px-3">
+                <span className="truncate font-medium">{place.title}</span>
+                <State place={place} />
               </Target>
             </li>
           ))}
         </ul>
       </div>
-      <p aria-hidden="true" className="text-muted mt-4 flex gap-5 text-xs">
+      <p aria-hidden="true" className="text-bone-3 mt-4 flex gap-5 type-small">
         <span>
-          <span className="border-high mr-2 inline-block w-5 border-t-2 align-middle" />
+          <span className="border-orange mr-2 inline-block w-5 border-t-2 align-middle" />
           From the internet
         </span>
         <span>
-          <span className="border-line mr-2 inline-block w-5 border-t-2 align-middle" />
+          <span className="border-edge mr-2 inline-block w-5 border-t-2 align-middle" />
           {places.some((place) => place.id === 'vpn') ? 'From home and over the VPN' : 'From home'}
         </span>
       </p>
@@ -116,8 +113,15 @@ function Drawing({ map: { places, ways } }: { map: ExposureMap }) {
   )
 }
 
+const State = ({ place }: { place: Place }) => (
+  <span className="type-small text-bone-2 flex min-w-0 items-baseline gap-1.5">
+    {place.mark !== 'none' && <Mark kind={place.mark} />}
+    <span className="truncate">{place.text}</span>
+  </span>
+)
+
 function Target({ place, className, children }: { place: Place; className: string; children: React.ReactNode }) {
-  const look = `${className} hover:border-muted`
+  const look = `${className} hover:border-edge`
   if (place.app) return <Link to="/apps/$name" params={{ name: place.app }} className={look}>{children}</Link>
   if (place.host) return <Link to="/routing/address" search={{ host: place.host }} className={look}>{children}</Link>
   if (place.id === 'vpn') return <Link to="/vpn" className={look}>{children}</Link>
@@ -137,14 +141,14 @@ function List({ map: { places, ways } }: { map: ExposureMap }) {
         { title: vpn ? 'Only from home and over the VPN' : 'Only from home', places: reached.filter((place) => !internet.has(place.id)) },
       ].map(({ title, places }) => (
         <div key={title}>
-          <h3 className="text-muted mb-1.5 font-mono text-xs font-normal">{title}</h3>
-          <ul className="card">
-            {places.length === 0 && <li className="text-muted px-4 py-2.5 font-sans">Nothing</li>}
+          <h3 className="type-small text-bone-3 border-rule-1 border-b pb-2">{title}</h3>
+          <ul className="rows">
+            {places.length === 0 && <li className="text-bone-3 py-2.5">Nothing</li>}
             {places.map((place) => (
-              <li key={place.id} className="border-line not-first:border-t">
-                <Target place={place} className="flex min-h-11 items-center justify-between gap-4 px-4">
+              <li key={place.id}>
+                <Target place={place} className="flex min-h-11 items-center justify-between gap-4">
                   {place.title}
-                  <span className={toneTexts[place.tone]}>{place.text}</span>
+                  <State place={place} />
                 </Target>
               </li>
             ))}
