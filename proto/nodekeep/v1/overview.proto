@@ -78,6 +78,9 @@ message NetworkOverview {
   google.protobuf.Timestamp vpn_end_time = 9;
   // Whether the VPN leads to an address that the node had before.
   bool vpn_misled = 10;
+  // Addresses for home that have refused somebody within a day who came through a tunnel or from a
+  // container.
+  repeated string refusing_addresses = 11;
 }
 
 message PeopleOverview {

@@ -18,7 +18,7 @@ export const network: Area = {
   ],
   look: ({ network }) => {
     if (!network) return
-    const { addresses, internetAddresses, firewall, openPorts, overdueCertificates, otherCertificates, silentDevices, vpn: state, vpnEndTime, vpnMisled } = network
+    const { addresses, internetAddresses, firewall, openPorts, overdueCertificates, otherCertificates, silentDevices, vpn: state, vpnEndTime, vpnMisled, refusingAddresses } = network
     const states: State[] = []
     if (overdueCertificates[0]) {
       states.push({
@@ -52,6 +52,16 @@ export const network: Area = {
     if (state === VpnState.SIGNED_OUT) states.push({ level: 'look', tab: 'VPN', sentence: ['The sign-in of the VPN has ended, so your devices reach the node only at home.'], action: renew })
     if (vpnEndTime) states.push({ level: 'look', tab: 'VPN', sentence: ['The sign-in of the VPN ends ', strong(when(vpnEndTime)), '.'], action: renew })
     if (vpnMisled) states.push({ level: 'look', tab: 'VPN', sentence: ['The VPN leads to an address that the node does not have any more.'], action: vpn })
+    if (state === VpnState.UNAPPROVED) states.push({ level: 'look', tab: 'VPN', sentence: ['An administrator of the VPN has to let the node in.'], action: vpn })
+    const [refusing] = refusingAddresses
+    if (refusing) {
+      states.push({
+        level: 'look',
+        tab: 'Addresses',
+        sentence: [mono(refusing), ' is for home only, and has refused somebody who came through a tunnel or from a container.'],
+        action: { word: 'Show', subject: 'the addresses', link: { to: '/network/addresses' } },
+      })
+    }
     return {
       sentence: [`${count(addresses, 'address', 'addresses')}, ${internetAddresses === 0 ? 'none' : internetAddresses} of them open to the internet.`],
       more: [`The firewall is on, and ${openPorts === 1 ? '1 port is' : `${openPorts === 0 ? 'no' : openPorts} ports are`} open at home.`],

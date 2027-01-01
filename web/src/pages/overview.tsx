@@ -11,6 +11,7 @@ import { ButtonLink, Slot, UndoButton } from '../ui/action'
 import { DayPicture } from '../ui/day-picture'
 import { count, when } from '../ui/format'
 import { Ledger } from '../ui/ledger'
+import { Literals } from '../ui/literals'
 import { Mark } from '../ui/mark'
 import { Load, Page, Section } from '../ui/parts'
 import { useWide } from '../ui/use-wide'
@@ -81,9 +82,9 @@ function LastDay({ node, happenings }: { node?: NodeOverview; happenings: Happen
 }
 
 /** An address or the name of a value, which somebody may copy. */
-const literal = /(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b)/
+const literal = /(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b)/g
 
-const Literals = ({ text }: { text: string }) => text.split(literal).map((part, index) => (index % 2 === 1 ? <span key={index} className="font-mono">{part}</span> : part))
+const WithLiterals = ({ text }: { text: string }) => <Literals small>{text.replace(literal, '`$1`')}</Literals>
 
 function Changes({ known, happenings }: { known: ListHistoryResponse; happenings: Happening[] }) {
   if (known.entries.length === 0) return <p className="type-sentence text-bone-2">Nothing has happened yet.</p>
@@ -98,12 +99,12 @@ function Changes({ known, happenings }: { known: ListHistoryResponse; happenings
             <p className="flex items-baseline gap-2">
               {mark && <Mark kind={mark} />}
               <Link {...link} className="min-w-0 truncate hover:underline hover:underline-offset-[3px]" title={title}>
-                <Literals text={title} />
+                <WithLiterals text={title} />
               </Link>
             </p>
             <Slot className="type-small text-bone-3 mt-px flex min-h-4 items-center [&_[data-receipt]]:min-h-4 [&_button]:relative [&_button]:min-h-4 [&_button]:text-[12px] [&_button]:leading-4 [&_button]:font-normal [&_button]:before:absolute [&_button]:before:-inset-x-2 [&_button]:before:-inset-y-3">
               <span className="min-w-0 truncate" title={by}>
-                <Literals text={by} />
+                <WithLiterals text={by} />
               </span>
               {undo && (
                 <>

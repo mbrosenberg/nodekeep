@@ -92,6 +92,11 @@ test('a line names the worst state, with what ends it', () => {
   expect(says('people', { people: { people: 3, groups: 3, newDevices: [{ person: { id: '2', name: 'Sam Example' }, device: { ...device, address: '192.168.1.37', origin: Origin.HOME } }] } })).toBe(
     'look | 3 people in 3 groups. Sam Example has signed in from a new device: Safari on iPhone, from 192.168.1.37 at home, today 00:05. | Accept',
   )
+  const safe = { addresses: 2, firewall: true }
+  expect(says('network', { network: { ...safe, refusingAddresses: ['photos.home.example.dev'] } })).toBe(
+    'look | 2 addresses, none of them open to the internet. photos.home.example.dev is for home only, and has refused somebody who came through a tunnel or from a container. | Show',
+  )
+  expect(says('network', { network: { ...safe, vpn: VpnState.UNAPPROVED } })).toBe('look | 2 addresses, none of them open to the internet. An administrator of the VPN has to let the node in. | Show')
   expect(says('secrets', { secrets: { secrets: 14, unused: 2, outdatedApps: [{ name: 'photos', title: 'Photos' }] } })).toBe('look | 14 secrets, 2 of them not in use. Photos still runs with an old value. | Restart')
   expect(says('security', { security: { scanTime: time, totals: { risk: 78, patchedRisk: 21 }, attackedId: 'CVE-2099-0101', attackedTitle: 'Photos', harmlessPatches: ['a', 'b'] } })).toBe(
     'wrong | Risk 78, and 21 with all patches. Attacks on CVE-2099-0101 in Photos are known. | Apply all patches',
@@ -167,7 +172,7 @@ test('only what is wrong or hurts has a mark, at the tab that shows it', () => {
 
 test('each state has an action and belongs to a tab that there is', () => {
   const all = overview({
-    network: { overdueCertificates: ['a'], otherCertificates: ['b'], silentDevices: ['c'], vpn: VpnState.BROKEN, vpnEndTime: time, vpnMisled: true },
+    network: { overdueCertificates: ['a'], otherCertificates: ['b'], silentDevices: ['c'], vpn: VpnState.BROKEN, vpnEndTime: time, vpnMisled: true, refusingAddresses: ['d'] },
     people: { newDevices: [{ person: { id: '1' }, device }], withoutPasskey: [{ id: '1' }] },
     security: { scanTime: time, totals: { risk: 30 }, failedTargets: [{ id: 'x' }], hardeningChecked: true, openRules: 2, harmlessPatches: ['a'] },
     backups: { places: 1, problem: 'No.', failed: ['a'], secondProblem: 'No.', broken: ['a'], missing: ['a'], overdue: ['a'], onOneDisk: true },

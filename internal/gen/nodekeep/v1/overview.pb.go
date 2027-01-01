@@ -383,9 +383,12 @@ type NetworkOverview struct {
 	// When the sign-in of the VPN ends, if that is soon.
 	VpnEndTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=vpn_end_time,json=vpnEndTime,proto3" json:"vpn_end_time,omitempty"`
 	// Whether the VPN leads to an address that the node had before.
-	VpnMisled     bool `protobuf:"varint,10,opt,name=vpn_misled,json=vpnMisled,proto3" json:"vpn_misled,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	VpnMisled bool `protobuf:"varint,10,opt,name=vpn_misled,json=vpnMisled,proto3" json:"vpn_misled,omitempty"`
+	// Addresses for home that have refused somebody within a day who came through a tunnel or from a
+	// container.
+	RefusingAddresses []string `protobuf:"bytes,11,rep,name=refusing_addresses,json=refusingAddresses,proto3" json:"refusing_addresses,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *NetworkOverview) Reset() {
@@ -486,6 +489,13 @@ func (x *NetworkOverview) GetVpnMisled() bool {
 		return x.VpnMisled
 	}
 	return false
+}
+
+func (x *NetworkOverview) GetRefusingAddresses() []string {
+	if x != nil {
+		return x.RefusingAddresses
+	}
+	return nil
 }
 
 type PeopleOverview struct {
@@ -1512,7 +1522,7 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"stopped_by\x18\t \x01(\tR\tstoppedBy\x12&\n" +
 	"\x0fstopped_by_user\x18\n" +
 	" \x01(\bR\rstoppedByUser\x12%\n" +
-	"\x0esource_changed\x18\v \x01(\bR\rsourceChanged\"\xa8\x03\n" +
+	"\x0esource_changed\x18\v \x01(\bR\rsourceChanged\"\xd7\x03\n" +
 	"\x0fNetworkOverview\x12\x1c\n" +
 	"\taddresses\x18\x01 \x01(\x05R\taddresses\x12-\n" +
 	"\x12internet_addresses\x18\x02 \x01(\x05R\x11internetAddresses\x12\x1a\n" +
@@ -1527,7 +1537,8 @@ const file_nodekeep_v1_overview_proto_rawDesc = "" +
 	"vpnEndTime\x12\x1d\n" +
 	"\n" +
 	"vpn_misled\x18\n" +
-	" \x01(\bR\tvpnMisled\"\x86\x02\n" +
+	" \x01(\bR\tvpnMisled\x12-\n" +
+	"\x12refusing_addresses\x18\v \x03(\tR\x11refusingAddresses\"\x86\x02\n" +
 	"\x0ePeopleOverview\x12\x16\n" +
 	"\x06people\x18\x01 \x01(\x05R\x06people\x12\x16\n" +
 	"\x06groups\x18\x02 \x01(\x05R\x06groups\x12D\n" +

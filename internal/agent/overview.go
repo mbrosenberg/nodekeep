@@ -239,6 +239,9 @@ func (s *pass) lookAtNetwork(ctx context.Context, found *nodekeepv1.GetOverviewR
 		if address.GetCertificate().GetOverdue() {
 			network.OverdueCertificates = append(network.OverdueCertificates, route.GetHost())
 		}
+		if address.GetTunnelTime() != nil || address.GetContainerTime() != nil {
+			network.RefusingAddresses = append(network.RefusingAddresses, route.GetHost())
+		}
 		if address.GetOtherCertificate() != nil {
 			network.OtherCertificates = append(network.OtherCertificates, route.GetHost())
 		} else if route.GetDevice() != nil && address.GetProblem() != "" {
