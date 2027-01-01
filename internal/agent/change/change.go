@@ -164,6 +164,9 @@ func (p *Plan) takesBack() bool {
 // Step is one part of a plan.
 type Step struct {
 	Title string
+	// Parts stand in the run instead of the step, if it has some. Run.Part says which of them goes
+	// on. Only one step of a plan can have parts.
+	Parts []Part
 	// Check returns an error if something is not as it was when the plan was made. The step
 	// then does nothing, and has nothing to take back. It may be nil.
 	Check func(ctx context.Context) error
@@ -205,6 +208,25 @@ type Step struct {
 	Settles bool
 	// Extra tells that the change is complete without this step.
 	Extra bool
+}
+
+// Part is something that a step does. One that the step leaves out stays as not done.
+type Part struct {
+	Title string
+	// Lasts tells that the undo of the step leaves the part as it is.
+	Lasts bool
+}
+
+// titles returns what stands in a run for a step.
+func (s Step) titles() []string {
+	if len(s.Parts) == 0 {
+		return []string{s.Title}
+	}
+	var titles []string
+	for _, part := range s.Parts {
+		titles = append(titles, part.Title)
+	}
+	return titles
 }
 
 // Trial is a time in which the user tries what a step has changed.
@@ -411,7 +433,7 @@ func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.C
 	now := e.now()
 	view := &nodekeepv1.Plan{Id: NewID(), Title: plan.Title, Differences: plan.Differences, Warnings: plan.Warnings, Final: plan.Final}
 	for _, step := range plan.Steps {
-		view.Steps = append(view.Steps, step.Title)
+		view.Steps = append(view.Steps, step.titles()...)
 	}
 	item := &waiting{change: change, plan: plan, subject: user.Subject, made: now, retries: retries}
 
@@ -607,7 +629,9 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 		run.state.Differences = append(run.state.Differences, store.Difference{Label: text.Clean(item.GetLabel()), Before: text.Clean(item.GetBefore()), After: text.Clean(item.GetAfter())})
 	}
 	for _, step := range plan.Steps {
-		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
+		for _, title := range step.titles() {
+			run.state.Steps = append(run.state.Steps, store.Step{Title: title, Status: store.StepPending})
+		}
 		if step.Guard != nil && undoes == "" {
 			run.state.Unchanged = "Nodekeep was restarted before this run has changed anything."
 		}

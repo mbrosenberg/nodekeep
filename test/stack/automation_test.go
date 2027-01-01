@@ -306,6 +306,14 @@ func TestPlaybookForApps(t *testing.T) {
 	if compose := b.app("photos").GetCompose(); !strings.Contains(compose, "photos:2.4.0") || !s.Engine.Find("recipes-web").Running {
 		t.Errorf("the playbook has left something behind: %s, log:\n%s", compose, log)
 	}
+	// The run has a step for each task, and says what works again.
+	steps := run.GetSteps()
+	if got := statusesOf(run); got != "done done undone undone failed back" {
+		t.Errorf("steps = %s", got)
+	}
+	if result := steps[len(steps)-1].GetResult(); !strings.Contains(result, "2.4.0") {
+		t.Errorf("result = %q", result)
+	}
 
 	run = b.must(runPlaybook("release", map[string]string{"release": "2.4.1"}))
 	if compose := b.app("photos").GetCompose(); !strings.Contains(compose, "photos:2.4.1") || s.Engine.Find("recipes-web").Running {

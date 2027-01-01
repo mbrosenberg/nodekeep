@@ -108,6 +108,7 @@ type Schedule struct {
 	//	*Schedule_EveryHours
 	//	*Schedule_Daily
 	//	*Schedule_NewVersionOf
+	//	*Schedule_ByHand
 	When          isSchedule_When `protobuf_oneof:"when"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -177,6 +178,15 @@ func (x *Schedule) GetNewVersionOf() string {
 	return ""
 }
 
+func (x *Schedule) GetByHand() bool {
+	if x != nil {
+		if x, ok := x.When.(*Schedule_ByHand); ok {
+			return x.ByHand
+		}
+	}
+	return false
+}
+
 type isSchedule_When interface {
 	isSchedule_When()
 }
@@ -195,11 +205,18 @@ type Schedule_NewVersionOf struct {
 	NewVersionOf string `protobuf:"bytes,3,opt,name=new_version_of,json=newVersionOf,proto3,oneof"`
 }
 
+type Schedule_ByHand struct {
+	// It has no time of its own, and starts only when somebody runs it.
+	ByHand bool `protobuf:"varint,4,opt,name=by_hand,json=byHand,proto3,oneof"`
+}
+
 func (*Schedule_EveryHours) isSchedule_When() {}
 
 func (*Schedule_Daily) isSchedule_When() {}
 
 func (*Schedule_NewVersionOf) isSchedule_When() {}
+
+func (*Schedule_ByHand) isSchedule_When() {}
 
 type TimeOfDay struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -259,10 +276,21 @@ func (x *TimeOfDay) GetDays() []int32 {
 type SaveJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty for a new one.
-	Name          string       `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Settings      *JobSettings `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Name     string       `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Settings *JobSettings `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
+	// A playbook that a new job brings along. Both are there afterwards, or none of them. The settings
+	// then name no playbook.
+	//
+	// Types that are valid to be assigned to Brings:
+	//
+	//	*SaveJob_Template
+	//	*SaveJob_Playbook
+	Brings isSaveJob_Brings `protobuf_oneof:"brings"`
+	// Version of the playbook whose tasks somebody has just seen. If it still is the newest one, the first
+	// run of the job checks it by itself. Zero if nobody has looked. What a form brings along was seen.
+	PlaybookVersion int32 `protobuf:"varint,5,opt,name=playbook_version,json=playbookVersion,proto3" json:"playbook_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SaveJob) Reset() {
@@ -309,9 +337,63 @@ func (x *SaveJob) GetSettings() *JobSettings {
 	return nil
 }
 
+func (x *SaveJob) GetBrings() isSaveJob_Brings {
+	if x != nil {
+		return x.Brings
+	}
+	return nil
+}
+
+func (x *SaveJob) GetTemplate() string {
+	if x != nil {
+		if x, ok := x.Brings.(*SaveJob_Template); ok {
+			return x.Template
+		}
+	}
+	return ""
+}
+
+func (x *SaveJob) GetPlaybook() *SavePlaybook {
+	if x != nil {
+		if x, ok := x.Brings.(*SaveJob_Playbook); ok {
+			return x.Playbook
+		}
+	}
+	return nil
+}
+
+func (x *SaveJob) GetPlaybookVersion() int32 {
+	if x != nil {
+		return x.PlaybookVersion
+	}
+	return 0
+}
+
+type isSaveJob_Brings interface {
+	isSaveJob_Brings()
+}
+
+type SaveJob_Template struct {
+	// Name of a template. If there is a playbook that still is the same as the template, the job takes
+	// that one.
+	Template string `protobuf:"bytes,3,opt,name=template,proto3,oneof"`
+}
+
+type SaveJob_Playbook struct {
+	// Without a name, it gets a free one.
+	Playbook *SavePlaybook `protobuf:"bytes,4,opt,name=playbook,proto3,oneof"`
+}
+
+func (*SaveJob_Template) isSaveJob_Brings() {}
+
+func (*SaveJob_Playbook) isSaveJob_Brings() {}
+
 type RemoveJob struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// Name of the playbook that the job has brought along, for the undo of that. It goes too if the job still
+	// runs it, and no other one does.
+	Playbook      string `protobuf:"bytes,2,opt,name=playbook,proto3" json:"playbook,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -349,6 +431,13 @@ func (*RemoveJob) Descriptor() ([]byte, []int) {
 func (x *RemoveJob) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *RemoveJob) GetPlaybook() string {
+	if x != nil {
+		return x.Playbook
 	}
 	return ""
 }
@@ -402,7 +491,7 @@ var File_nodekeep_v1_job_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_job_proto_rawDesc = "" +
 	"\n" +
-	"\x15nodekeep/v1/job.proto\x12\vnodekeep.v1\"\x87\x02\n" +
+	"\x15nodekeep/v1/job.proto\x12\vnodekeep.v1\x1a\x1anodekeep/v1/playbook.proto\"\x87\x02\n" +
 	"\vJobSettings\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x0e\n" +
 	"\x02on\x18\x02 \x01(\bR\x02on\x121\n" +
@@ -411,21 +500,27 @@ const file_nodekeep_v1_job_proto_rawDesc = "" +
 	"\tvariables\x18\x05 \x03(\v2'.nodekeep.v1.JobSettings.VariablesEntryR\tvariables\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8d\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa8\x01\n" +
 	"\bSchedule\x12!\n" +
 	"\vevery_hours\x18\x01 \x01(\x05H\x00R\n" +
 	"everyHours\x12.\n" +
 	"\x05daily\x18\x02 \x01(\v2\x16.nodekeep.v1.TimeOfDayH\x00R\x05daily\x12&\n" +
-	"\x0enew_version_of\x18\x03 \x01(\tH\x00R\fnewVersionOfB\x06\n" +
+	"\x0enew_version_of\x18\x03 \x01(\tH\x00R\fnewVersionOf\x12\x19\n" +
+	"\aby_hand\x18\x04 \x01(\bH\x00R\x06byHandB\x06\n" +
 	"\x04when\"3\n" +
 	"\tTimeOfDay\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x12\n" +
-	"\x04days\x18\x02 \x03(\x05R\x04days\"S\n" +
+	"\x04days\x18\x02 \x03(\x05R\x04days\"\xdf\x01\n" +
 	"\aSaveJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
-	"\bsettings\x18\x02 \x01(\v2\x18.nodekeep.v1.JobSettingsR\bsettings\"\x1f\n" +
+	"\bsettings\x18\x02 \x01(\v2\x18.nodekeep.v1.JobSettingsR\bsettings\x12\x1c\n" +
+	"\btemplate\x18\x03 \x01(\tH\x00R\btemplate\x127\n" +
+	"\bplaybook\x18\x04 \x01(\v2\x19.nodekeep.v1.SavePlaybookH\x00R\bplaybook\x12)\n" +
+	"\x10playbook_version\x18\x05 \x01(\x05R\x0fplaybookVersionB\b\n" +
+	"\x06brings\";\n" +
 	"\tRemoveJob\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\x1c\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
+	"\bplaybook\x18\x02 \x01(\tR\bplaybook\"\x1c\n" +
 	"\x06RunJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04nameBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
@@ -443,24 +538,26 @@ func file_nodekeep_v1_job_proto_rawDescGZIP() []byte {
 
 var file_nodekeep_v1_job_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_nodekeep_v1_job_proto_goTypes = []any{
-	(*JobSettings)(nil), // 0: nodekeep.v1.JobSettings
-	(*Schedule)(nil),    // 1: nodekeep.v1.Schedule
-	(*TimeOfDay)(nil),   // 2: nodekeep.v1.TimeOfDay
-	(*SaveJob)(nil),     // 3: nodekeep.v1.SaveJob
-	(*RemoveJob)(nil),   // 4: nodekeep.v1.RemoveJob
-	(*RunJob)(nil),      // 5: nodekeep.v1.RunJob
-	nil,                 // 6: nodekeep.v1.JobSettings.VariablesEntry
+	(*JobSettings)(nil),  // 0: nodekeep.v1.JobSettings
+	(*Schedule)(nil),     // 1: nodekeep.v1.Schedule
+	(*TimeOfDay)(nil),    // 2: nodekeep.v1.TimeOfDay
+	(*SaveJob)(nil),      // 3: nodekeep.v1.SaveJob
+	(*RemoveJob)(nil),    // 4: nodekeep.v1.RemoveJob
+	(*RunJob)(nil),       // 5: nodekeep.v1.RunJob
+	nil,                  // 6: nodekeep.v1.JobSettings.VariablesEntry
+	(*SavePlaybook)(nil), // 7: nodekeep.v1.SavePlaybook
 }
 var file_nodekeep_v1_job_proto_depIdxs = []int32{
 	1, // 0: nodekeep.v1.JobSettings.schedule:type_name -> nodekeep.v1.Schedule
 	6, // 1: nodekeep.v1.JobSettings.variables:type_name -> nodekeep.v1.JobSettings.VariablesEntry
 	2, // 2: nodekeep.v1.Schedule.daily:type_name -> nodekeep.v1.TimeOfDay
 	0, // 3: nodekeep.v1.SaveJob.settings:type_name -> nodekeep.v1.JobSettings
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	7, // 4: nodekeep.v1.SaveJob.playbook:type_name -> nodekeep.v1.SavePlaybook
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_job_proto_init() }
@@ -468,10 +565,16 @@ func file_nodekeep_v1_job_proto_init() {
 	if File_nodekeep_v1_job_proto != nil {
 		return
 	}
+	file_nodekeep_v1_playbook_proto_init()
 	file_nodekeep_v1_job_proto_msgTypes[1].OneofWrappers = []any{
 		(*Schedule_EveryHours)(nil),
 		(*Schedule_Daily)(nil),
 		(*Schedule_NewVersionOf)(nil),
+		(*Schedule_ByHand)(nil),
+	}
+	file_nodekeep_v1_job_proto_msgTypes[3].OneofWrappers = []any{
+		(*SaveJob_Template)(nil),
+		(*SaveJob_Playbook)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

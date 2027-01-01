@@ -877,3 +877,37 @@ func TestTakeBackWhileBusy(t *testing.T) {
 func start(name string) *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Container: name}}}
 }
+
+// TestParts checks that a run shows what goes on within a step, and what of it goes back.
+func TestParts(t *testing.T) {
+	engine, _ := newEngine(t)
+	fails := true
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Run", Steps: []Step{
+			{Title: "Prepare", Do: func(context.Context, *Run) error { return nil }, Undo: func(context.Context, *Run) error { return nil }},
+			{Title: "All", Parts: []Part{{Title: "One"}, {Title: "Two", Lasts: true}, {Title: "Left out"}, {Title: "Three"}, {Title: "Four"}}, Do: func(_ context.Context, run *Run) error {
+				for _, part := range []int{0, 1, 3} {
+					run.Part(part)
+				}
+				if fails {
+					return errors.New("it does not work")
+				}
+				return nil
+			}, Undo: func(context.Context, *Run) error { return nil }},
+		}}
+	})
+	statuses := func(run store.Run) string {
+		var list []string
+		for _, step := range run.Steps {
+			list = append(list, step.Title+" "+step.Status)
+		}
+		return strings.Join(list, ", ")
+	}
+	if got := statuses(finish(t, engine, apply(t, engine, restart("photos")).ID)); got != "Prepare undone, One undone, Two done, Left out pending, Three failed, Four pending, Go back done" {
+		t.Errorf("steps = %s", got)
+	}
+	fails = false
+	if got := statuses(finish(t, engine, apply(t, engine, restart("photos")).ID)); got != "Prepare done, One done, Two done, Left out pending, Three done, Four pending" {
+		t.Errorf("steps = %s", got)
+	}
+}

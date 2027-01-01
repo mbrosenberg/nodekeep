@@ -1,12 +1,12 @@
 import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
 import { type ReactNode, useEffect } from 'react'
 import { messageOf } from '../api'
-import { type Difference, type Run, RunStatus, StepStatus, SubjectKind } from '../gen/nodekeep/v1/change_pb'
+import { type Difference, type Run, RunStatus, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { canRestart, sawFailure, stepOf, stepText, useIsNewFailure, useRunning } from '../runs'
 import { holdPage, useNewer } from '../newer'
 import { Button, ButtonLink, LinkButton, ServerLink, UndoButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
-import { clock, dayOf, nameOf, nearDay, tookOf, when } from '../ui/format'
+import { clock, dayOf, nameOf, when } from '../ui/format'
 import { PanelFrame } from '../ui/panel-frame'
 import { usePanel } from '../ui/panel-state'
 import { Line, Waiting, Note, Rows } from '../ui/parts'
@@ -19,6 +19,7 @@ import { type Crash, useWatchedRun } from '../watch-run'
 import { toAt } from './file-path'
 import { useLogParts } from './log-parts'
 import { Differences, RunOutput, RunSteps } from './run-parts'
+import { endOf } from './run-end'
 import { nextMissing, reasonOf, secretsOf } from './run-reason'
 import { Took } from './took'
 import { useRunResult } from './use-run-result'
@@ -110,18 +111,6 @@ function Progress({ run, lost }: { run: Run; lost: boolean }) {
       )}
     </div>
   )
-}
-
-/** How a run has ended, in a sentence or two. */
-function endOf(run: Run) {
-  const took = tookOf(run.startTime, run.endTime)
-  const own = run.steps.filter(({ goesBack }) => !goesBack)
-  const back = run.steps.find(({ goesBack, status }) => goesBack && status === StepStatus.DONE)
-  const kept = run.keptUntil ? ` Kept until ${nearDay(run.keptUntil)}.` : ''
-  if (run.status === RunStatus.SUCCEEDED) return { mark: 'done' as const, text: `Done${took && ` in ${took}`}.${kept}`, more: run.summary === 'Done.' ? '' : run.summary }
-  if (run.status === RunStatus.CANCELED) return { mark: 'off' as const, text: back ? 'Canceled, and went back.' : 'Canceled.', more: back?.result || (run.summary === 'The run was canceled.' ? '' : run.summary) }
-  const at = own.findIndex(({ status }) => status === StepStatus.FAILED) + 1
-  return { mark: 'wrong' as const, text: `Failed${at > 0 && own.length > 1 ? ` at step ${at} of ${own.length}` : ''}${back ? ', and went back' : ''}.`, more: back?.result ?? '' }
 }
 
 function End({ run }: { run: Run }) {

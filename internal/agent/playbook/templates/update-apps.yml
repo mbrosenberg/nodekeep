@@ -1,0 +1,21 @@
+- name: Update several apps in order
+  hosts: localhost
+  gather_facts: false
+  vars:
+    apps: ""
+  tasks:
+    - name: Update one app after the other
+      nodekeep.core.app:
+        name: "{{ item }}"
+        version: newest
+      loop: "{{ apps | split }}"
+      loop_control:
+        break_when: update is failed
+      register: update
+
+    - name: Send a message if one has a newer version
+      nodekeep.core.message:
+        title: "Newer: {{ update.results | selectattr('changed') | map(attribute='item') | join(', ') }}"
+      when: update is changed
+      # It is still up to date if messages go nowhere.
+      ignore_errors: true

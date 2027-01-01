@@ -1,0 +1,15 @@
+- name: Write a file on the node
+  hosts: localhost
+  gather_facts: false
+  vars:
+    path: ""
+    content: ""
+    mode: "0644"
+  tasks:
+    - name: Write the file
+      # The content can have a password in it, and the log of a run stays.
+      diff: false
+      ansible.builtin.copy:
+        dest: "{{ path }}"
+        content: "{{ content }}\n"
+        mode: "{{ mode }}"

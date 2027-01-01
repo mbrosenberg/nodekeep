@@ -19,6 +19,8 @@ export const automation: Area = {
     const [last, ...others] = failed
     if (last) {
       const { name, title, runId, endTime, canRetry, wentBack } = last
+      // Without a check, a job whose playbook is another one now would be refused. Its page has the button for that.
+      const waits = stuck.some((job) => job.name === name)
       const at = endTime ? ` ${when(endTime)}` : ''
       states.push(
         others.length > 0
@@ -27,7 +29,7 @@ export const automation: Area = {
               level: 'wrong',
               sentence: [strong(title), ` failed${at}${wentBack ? ', and went back' : ''}.`],
               about: { kind: SubjectKind.JOB, name },
-              action: canRetry ? { word: 'Try again', subject: title, retry: runId } : { word: 'Run', subject: title, change: { case: 'runJob', value: { name } } },
+              action: waits ? { word: 'Show', subject: title, link: { to: '/automation/job', search: { name } } } : canRetry ? { word: 'Try again', subject: title, retry: runId } : { word: 'Run', subject: title, change: { case: 'runJob', value: { name } } },
             },
       )
     }

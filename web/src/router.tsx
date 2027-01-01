@@ -5,7 +5,9 @@ import { AcceptHardening } from './pages/accept-rules'
 import { AddAppPage } from './pages/add-app'
 import { AppEmailPage } from './pages/app-email'
 import { AppConfigurationPage, AppConnectionsPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
-import { JobsPage, PlaybooksPage } from './pages/automation'
+import { AddJobPage } from './pages/add-job'
+import { AddPlaybookPage } from './pages/add-playbook'
+import { JobsPage } from './pages/automation'
 import { BackupFilesPage } from './pages/backup-files'
 import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
@@ -23,7 +25,7 @@ import { DatabasePage } from './pages/database'
 import { DnsPage, NamePanel, ResolverPanel } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { EmailPage } from './pages/email'
-import { JobPage } from './pages/job'
+import { ChangeJob, JobPage } from './pages/job'
 import { readLogFilter } from './pages/log-filter'
 import { MailServerPage } from './pages/mail-server'
 import { MessagesPage } from './pages/messages'
@@ -41,7 +43,8 @@ import { OverviewPage } from './pages/overview'
 import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
 import { AddPerson, PeoplePage, PersonPage } from './pages/people'
 import { PatchesPage } from './pages/patch-list'
-import { PlaybookPage } from './pages/playbook'
+import { PlaybookPage, PlaybookValues } from './pages/playbook'
+import { PlaybooksPage } from './pages/playbooks'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
 import { AddSecret, ChangeSecret } from './pages/secret-forms'
@@ -89,6 +92,13 @@ const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', comp
 const vulnerabilities = createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter })
 const hardening = createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter })
 const system = createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage })
+const job = createRoute({ getParentRoute: () => root, path: '/automation/job', component: JobPage, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) })
+const playbook = createRoute({
+  getParentRoute: () => root,
+  path: '/automation/playbook',
+  component: PlaybookPage,
+  validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
+})
 
 const routes = root.addChildren([
   names.addChildren([
@@ -140,6 +150,12 @@ const routes = root.addChildren([
   system.addChildren([
     createRoute({ getParentRoute: () => system, path: 'add-key', component: AddKey }),
   ]),
+  job.addChildren([
+    createRoute({ getParentRoute: () => job, path: 'change', component: ChangeJob, validateSearch: (search: Record<string, unknown>) => ({ part: search.part === 'when' || search.part === 'with' ? (search.part as 'when' | 'with') : undefined }) }),
+  ]),
+  playbook.addChildren([
+    createRoute({ getParentRoute: () => playbook, path: 'values', component: PlaybookValues }),
+  ]),
   createRoute({ getParentRoute: () => root, path: '/', component: OverviewPage }),
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
@@ -190,13 +206,8 @@ const routes = root.addChildren([
   }),
   createRoute({ getParentRoute: () => root, path: '/automation', component: JobsPage }),
   createRoute({ getParentRoute: () => root, path: '/automation/playbooks', component: PlaybooksPage }),
-  createRoute({ getParentRoute: () => root, path: '/automation/job', component: JobPage, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) }),
-  createRoute({
-    getParentRoute: () => root,
-    path: '/automation/playbook',
-    component: PlaybookPage,
-    validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
-  }),
+  createRoute({ getParentRoute: () => root, path: '/automation/add-job', component: AddJobPage, validateSearch: (search: Record<string, unknown>) => ({ template: text(search.template), playbook: text(search.playbook) }) }),
+  createRoute({ getParentRoute: () => root, path: '/automation/add-playbook', component: AddPlaybookPage, validateSearch: (search: Record<string, unknown>) => ({ from: search.from === 'here' ? ('here' as const) : undefined }) }),
   createRoute({ getParentRoute: () => root, path: '/network/vpn', component: VpnPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/nodes/security', component: NodeSecurityPage }),

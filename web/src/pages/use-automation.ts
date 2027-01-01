@@ -1,10 +1,15 @@
-import type { MessageInitShape } from '@bufbuild/protobuf'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, Topic, useCall } from '../api'
-import type { JobSettings, ScheduleSchema } from '../gen/nodekeep/v1/job_pb'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
+import { HistoryKind } from '../gen/nodekeep/v1/history_pb'
+import { scheduleOf, type TimeDraft } from './job-draft'
 
-export const useJobs = (enabled = true) => useCall(['jobs'], (signal) => api.listJobs({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS], every: 300, enabled })
-export const usePlaybooks = (enabled = true) => useCall(['playbooks'], (signal) => api.listPlaybooks({}, { signal }), { topics: [Topic.AUTOMATION, Topic.RUNS], enabled })
+const topics = [Topic.AUTOMATION, Topic.RUNS]
+
+export const useJobs = (enabled = true) => useCall(['jobs'], (signal) => api.listJobs({}, { signal }), { topics, every: 60, enabled })
+export const usePlaybooks = (enabled = true) => useCall(['playbooks'], (signal) => api.listPlaybooks({}, { signal }), { topics, enabled })
+/** The playbooks that come with Nodekeep. They are the same for as long as it runs. */
+export const useTemplates = () => useCall(['playbook-templates'], (signal) => api.listPlaybookTemplates({}, { signal }))
 
 /** What Nodekeep says about the text of a playbook, while the user writes it. */
 export const useReading = (content: string) =>
@@ -16,41 +21,33 @@ export const useReading = (content: string) =>
     gcTime: 0,
   })
 
-/** What the page about a job edits. */
-export interface JobDraft {
-  title: string
-  on: boolean
-  kind: 'daily' | 'hours' | 'version'
-  time: string
-  days: number[]
-  hours: string
-  app: string
-  playbook: string
-  variables: Record<string, string>
+/** When a job would start. It is undefined while the form has no answer that makes sense. */
+export const usePreview = (time: TimeDraft) => {
+  const schedule = scheduleOf(time)
+  return useQuery({
+    queryKey: ['preview', schedule],
+    queryFn: ({ signal }) => api.previewSchedule({ schedule }, { signal }),
+    placeholderData: keepPreviousData,
+    enabled: time.kind === 'daily' ? time.time !== '' : time.kind !== 'version' || time.app !== '',
+    gcTime: 0,
+  })
 }
 
-export function draftOf(settings: JobSettings | undefined): JobDraft {
-  const when = settings?.schedule?.when
-  return {
-    title: settings?.title ?? '',
-    on: settings?.on ?? true,
-    kind: when?.case === 'everyHours' ? 'hours' : when?.case === 'newVersionOf' ? 'version' : 'daily',
-    time: when?.case === 'daily' ? when.value.time : '02:00',
-    days: when?.case === 'daily' ? when.value.days : [],
-    hours: when?.case === 'everyHours' ? String(when.value) : '6',
-    app: when?.case === 'newVersionOf' ? when.value : '',
-    playbook: settings?.playbook ?? '',
-    variables: settings?.variables ?? {},
-  }
-}
+/** How many runs a page shows. */
+export const shownRuns = 20
 
-export function scheduleOf(draft: JobDraft): MessageInitShape<typeof ScheduleSchema> {
-  switch (draft.kind) {
-    case 'hours':
-      return { when: { case: 'everyHours', value: Number(draft.hours) } }
-    case 'version':
-      return { when: { case: 'newVersionOf', value: draft.app } }
-    case 'daily':
-      return { when: { case: 'daily', value: { time: draft.time, days: draft.days } } }
-  }
+/** The last runs of a job. */
+export const useRunsOfJob = (name: string) =>
+  useCall(['runs-of-job', name], (signal) => api.listHistory({ subject: { kind: SubjectKind.JOB, name }, kind: HistoryKind.JOB, pageSize: shownRuns }, { signal }), { topics: [Topic.RUNS], enabled: name !== '' })
+
+/** What has happened to a playbook lately: its runs, and everything that has changed it. */
+export const useHistoryOfPlaybook = (name: string) =>
+  useCall(['history-of-playbook', name], (signal) => api.listHistory({ subject: { kind: SubjectKind.PLAYBOOK, name }, pageSize: 100 }, { signal }), { topics: [Topic.RUNS], enabled: name !== '' })
+
+/** How much there is on each tab. */
+export const useAutomationCounts = () => {
+  const jobs = useJobs().data?.jobs.length
+  const own = usePlaybooks().data?.playbooks.length
+  const templates = useTemplates().data?.templates.length
+  return { Jobs: jobs, Playbooks: own === undefined || templates === undefined ? undefined : own + templates }
 }

@@ -141,9 +141,9 @@ export function UndoButton({ run, kind }: UndoButtonProps) {
 }
 
 /** Tries once more what a run, given by its ID, could not do. */
-export function RetryButton({ run, subject }: { run: string; subject: string }) {
+export function RetryButton({ run, subject, kind }: { run: string; subject: string; kind?: Kind }) {
   const retry = useRetry()
-  return <Button word="Try again" label={`Try again: ${subject}`} disabled={retry.isPending} onClick={() => retry.mutate(run)} />
+  return <Button word="Try again" label={`Try again: ${subject}`} kind={kind} disabled={retry.isPending} onClick={() => retry.mutate(run)} />
 }
 
 /** A quick action that goes on, in the place of its button. */

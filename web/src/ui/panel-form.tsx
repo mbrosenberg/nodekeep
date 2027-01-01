@@ -1,10 +1,9 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { LinkButton } from './action'
 import { SaveOrCancel } from './form'
+import { FormFailure } from './form-failure'
 import { PanelFrame } from './panel-frame'
-import { useFormHost, usePanel } from './panel-state'
-import { Note } from './parts'
+import { useFormHost } from './panel-state'
 import type { useForm } from './propose'
 import { isWide } from './use-wide'
 import type { Word } from './words'
@@ -45,7 +44,6 @@ interface PanelFormProps {
 export function PanelForm({ title, form: { propose, cancel, failed }, word, disabled, onSubmit, children }: PanelFormProps) {
   const host = useFormHost(cancel)
   const form = useRef<HTMLFormElement>(null)
-  const { show } = usePanel()
   useEffect(() => {
     // On a phone, the keyboard would cover most of it at once.
     if (host && isWide()) form.current?.querySelector<HTMLElement>('input:not([type=radio]:not(:checked)), select, textarea')?.focus()
@@ -63,11 +61,7 @@ export function PanelForm({ title, form: { propose, cancel, failed }, word, disa
         }}
       >
         <PanelFrame title={title} onClose={cancel} foot={<SaveOrCancel word={word} cancel={cancel} disabled={disabled} pending={propose.isPending} />}>
-          {failed && !propose.isPending && (
-            <Note title="This did not work" action={<LinkButton onClick={() => show(failed.id)}>Show what happened</LinkButton>}>
-              {failed.summary}
-            </Note>
-          )}
+          <FormFailure failed={failed} pending={propose.isPending} />
           {children}
         </PanelFrame>
       </form>,

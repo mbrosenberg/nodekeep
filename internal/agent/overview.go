@@ -462,12 +462,17 @@ func (s *pass) lookAtAutomation(ctx context.Context, found *nodekeepv1.GetOvervi
 		if err != nil {
 			return err
 		}
-		if state.Problem != "" {
-			automation.Stuck = append(automation.Stuck, &nodekeepv1.StuckJob{Name: job.name, Title: job.Title, Problem: state.Problem})
+		run, ran := runs[job.name]
+		problem, unchecked, err := s.problemOf(ctx, job, state, run)
+		if err != nil {
+			return err
 		}
-		if run, ok := runs[job.name]; ok && run.Status == store.RunFailed {
+		if problem != "" {
+			automation.Stuck = append(automation.Stuck, &nodekeepv1.StuckJob{Name: job.name, Title: job.Title, Problem: problem})
+		}
+		if ran && run.Status == store.RunFailed {
 			automation.Failed = append(automation.Failed, &nodekeepv1.FailedJob{
-				Name: job.name, Title: job.Title, RunId: run.ID, EndTime: optionalTimestamp(*cmp.Or(run.FinishedAt, &run.StartedAt)), CanRetry: s.Changes.CanRetry(run.ID),
+				Name: job.name, Title: job.Title, RunId: run.ID, EndTime: optionalTimestamp(*cmp.Or(run.FinishedAt, &run.StartedAt)), CanRetry: !unchecked && s.Changes.CanRetry(run.ID),
 				WentBack: slices.ContainsFunc(run.Steps, func(step store.Step) bool { return step.GoesBack && step.Status == store.StepDone }),
 			})
 		}

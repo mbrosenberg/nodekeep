@@ -118,8 +118,6 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		add(aboutGroup, item.SaveGroup.GetName())
 	case *nodekeepv1.Change_RemoveGroup:
 		add(aboutGroup, item.RemoveGroup.GetName())
-	case *nodekeepv1.Change_SaveJob:
-		add(aboutJob, item.SaveJob.GetName())
 	case *nodekeepv1.Change_RemoveJob:
 		add(aboutJob, item.RemoveJob.GetName())
 	case *nodekeepv1.Change_RunJob:

@@ -189,6 +189,12 @@ test('each state has an action and belongs to a tab that there is', () => {
   }
 })
 
+test('a job that has failed, and needs a check now, leads to its page', () => {
+  const failed = [{ name: 'release', title: 'Release Recipes', runId: 'a', endTime: time }]
+  expect(says('automation', { automation: { jobs: 7, failed: [{ ...failed[0], canRetry: true }] } })).toMatch(/\| Try again$/)
+  expect(says('automation', { automation: { jobs: 7, failed, stuck: [{ name: 'release', title: 'Release Recipes', problem: 'Check it first.' }] } })).toMatch(/\| Show$/)
+})
+
 test('each change that takes a while belongs to at most one area', () => {
   // These show themselves somewhere else, such as in the form that they come from.
   const elsewhere = ['undoRun', 'several', 'openTerminal']

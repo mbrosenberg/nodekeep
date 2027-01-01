@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package nodekeep.v1;
 
+import "nodekeep/v1/playbook.proto";
+
 option go_package = "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1";
 
 // JobSettings are what the user decides about a job.
@@ -23,6 +25,8 @@ message Schedule {
     TimeOfDay daily = 2;
     // Name of an app. The job starts when Nodekeep has found a new version of it.
     string new_version_of = 3;
+    // It has no time of its own, and starts only when somebody runs it.
+    bool by_hand = 4;
   }
 }
 
@@ -38,10 +42,25 @@ message SaveJob {
   // Empty for a new one.
   string name = 1;
   JobSettings settings = 2;
+  // A playbook that a new job brings along. Both are there afterwards, or none of them. The settings
+  // then name no playbook.
+  oneof brings {
+    // Name of a template. If there is a playbook that still is the same as the template, the job takes
+    // that one.
+    string template = 3;
+    // Without a name, it gets a free one.
+    SavePlaybook playbook = 4;
+  }
+  // Version of the playbook whose tasks somebody has just seen. If it still is the newest one, the first
+  // run of the job checks it by itself. Zero if nobody has looked. What a form brings along was seen.
+  int32 playbook_version = 5;
 }
 
 message RemoveJob {
   string name = 1;
+  // Name of the playbook that the job has brought along, for the undo of that. It goes too if the job still
+  // runs it, and no other one does.
+  string playbook = 2;
 }
 
 // RunJob starts a job now.

@@ -1,121 +1,169 @@
-import { useSearch } from '@tanstack/react-router'
-import type { Job, Playbook } from '../gen/nodekeep/v1/automation_pb'
-import type { Workload } from '../gen/nodekeep/v1/workload_pb'
-import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Outlet, useSearch } from '@tanstack/react-router'
+import type { Job } from '../gen/nodekeep/v1/automation_pb'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
+import { ButtonLink, ChangeButton, RetryButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { DaysField, Fields, SelectField, TextField, TimeField, Toggle } from '../ui/form'
-import { when } from '../ui/format'
-import { Columns, Empty, Facts, Load, Note, Page, Section } from '../ui/parts'
+import { SelectField, TextField } from '../ui/form'
+import { Halves } from '../ui/halves'
+import { Menu } from '../ui/menu'
+import { type NodeTime, nodeTime } from '../ui/node-time'
+import { PanelForm } from '../ui/panel-form'
+import { Empty, Line, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
-import { LastRun } from './automation'
-import { VariableFields } from './variable-fields'
-import { draftOf, type JobDraft, scheduleOf, useJobs, usePlaybooks } from './use-automation'
+import { RunLink } from '../ui/live'
+import { lookedOf, nameOfPlaybook, originOf } from './automation-texts'
+import { PowerOfJob, RemoveJob } from './job-buttons'
+import { draftOf, scheduleOf } from './job-draft'
+import { Origin, PlaybookLink } from './last-result'
+import { outcomeOf, outcomeOfLook } from './run-end'
+import { RunResults } from './run-results'
+import { TaskList } from './task-list'
+import { shownRuns, useJobs, usePlaybooks, useRunsOfJob } from './use-automation'
+import { useChosenPlaybook } from './use-chosen-playbook'
+import { usePlaybook } from './use-playbook'
 import { useWorkloads } from './use-workloads'
+import { Values } from './values'
+import { VariableFields } from './variable-fields'
+import { valuesFor } from './variable-values'
+import { WhatItDoes } from './what-it-does'
+import { WhenFields } from './when-fields'
 
 const path = [{ title: 'Automation', link: { to: '/automation' } as const }]
 
 export function JobPage() {
-  const { name } = useSearch({ from: '/automation/job' })
-  const jobs = useJobs()
-  const playbooks = usePlaybooks()
-  const workloads = useWorkloads()
+  const { name = '' } = useSearch({ from: '/automation/job' })
   return (
-    <Load from={jobs}>
-      {({ jobs, timeZone }) => (
-        <Load from={playbooks}>
-          {({ playbooks }) => (
-            <Load from={workloads}>
-              {({ apps }) => {
-                const job = jobs.find((job) => job.name === name)
-                if (name && !job) return <Page title="Job" path={path}><Empty>There is no such job.</Empty></Page>
-                if (!job && playbooks.length === 0) return <Page title="New job" path={path}><NoPlaybook /></Page>
-                return <Editor key={JSON.stringify([name, job?.settings])} job={job} playbooks={playbooks} apps={apps} timeZone={timeZone} />
-              }}
-            </Load>
-          )}
-        </Load>
-      )}
-    </Load>
+    <>
+      <Load from={useJobs()}>
+        {({ jobs, timeZone }) => {
+          const job = jobs.find((job) => job.name === name)
+          return job ? <JobView job={job} time={nodeTime(timeZone)} /> : <Page title="Job" path={path}><Empty>There is no such job.</Empty></Page>
+        }}
+      </Load>
+      <Outlet />
+    </>
   )
 }
 
-function NoPlaybook() {
+/** How the last run has ended, in a line. */
+function State({ job, time }: { job: Job; time: NodeTime }) {
+  const { lastRun: run } = job
+  const looked = lookedOf(job)
+  if (looked?.time) {
+    const { mark, title, reason } = outcomeOfLook(looked)
+    return <Line mark={mark}>{`${title}${title.endsWith('.') ? ' Looked' : ''} ${time.when(looked.time)}. ${reason ?? ''}`}</Line>
+  }
+  if (!run?.startTime) return <span className="text-bone-3">It never ran.</span>
+  const { mark, title, reason, back } = outcomeOf(run)
   return (
-    <Note mark="none" title="Add a playbook first" action={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
-      A job runs one of your playbooks by itself.
-    </Note>
+    <Line mark={mark}>
+      <RunLink id={run.id} className="text-bone-1 font-medium hover:underline">
+        {reason ? `${title.replace('Failed', `Failed ${time.when(run.startTime)}`)}.` : `${title}.`}
+      </RunLink>{' '}
+      <span className="text-bone-2">{reason ? back : `${time.when(run.startTime).replace(/^./, (letter) => letter.toUpperCase())}.`}</span>
+    </Line>
   )
 }
 
-function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; playbooks: Playbook[]; apps: Workload[]; timeZone: string }) {
-  const { draft: chosen, change, savedBy } = useDraft('job', draftOf(job?.settings))
-  // The lists can still change, and the form shows the first of each.
-  const oneOf = (list: { name: string }[], wanted: string) => (list.find(({ name }) => name === wanted) ?? list[0])?.name ?? ''
-  const draft = { ...chosen, playbook: oneOf(playbooks, chosen.playbook), app: oneOf(apps, chosen.app) }
-  const { propose, cancel } = useForm({ to: '/automation' }, { savedBy })
-  const own = !job?.builtIn
-  const title = job?.settings?.title ?? 'New job'
-  const kinds: [JobDraft['kind'], string][] = [
-    ['daily', 'At a time'],
-    ['hours', 'Every few hours'],
-  ]
-  if (own && apps.length > 0) kinds.push(['version', 'After a new version'])
+function JobView({ job, time }: { job: Job; time: NodeTime }) {
+  const { name, settings, builtIn, lastRun, problem, unchecked } = job
+  const title = settings?.title || name
+  const runs = useRunsOfJob(name)
+  const playbook = usePlaybook(settings?.playbook ?? '', 0)
+  const apps = useWorkloads().data?.apps ?? []
+  const variables = playbook.data?.playbook?.variables ?? []
+  const change = { to: '/automation/job/change', search: { name }, resetScroll: false } as const
   return (
-    <form
-      className="contents"
-      onSubmit={(event) => {
-        event.preventDefault()
-        const { title, on, playbook, variables } = draft
-        propose.mutate({ case: 'saveJob', value: { name: job?.name ?? '', settings: { title, on, schedule: scheduleOf(draft), playbook, variables } } })
-      }}
+    <Page
+      title={title}
+      path={path}
+      about={{ kind: SubjectKind.JOB, name }}
+      state={<State job={job} time={time} />}
+      actions={
+        <>
+          <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name } }} />
+          {lastRun?.canRetry && <RetryButton run={lastRun.id} subject={title} kind="filled" />}
+          <Menu label={title}>
+            <PowerOfJob job={job} />
+            {!builtIn && <RemoveJob job={job} leave />}
+          </Menu>
+        </>
+      }
     >
-      <Page
-        title={title}
-        path={path}
-        text={job?.does ?? 'Runs one of your playbooks by itself.'}
-        actions={
+      {problem && (
+        <Note mark="look" title="It does not start" action={unchecked && <ChangeButton word="Check" kind="filled" subject={title} change={{ case: 'checkPlaybook', value: { name: settings?.playbook ?? '', variables: settings?.variables } }} />}>
+          {problem}
+        </Note>
+      )}
+      <Halves
+        kind="form"
+        side={
           <>
-            {job && own && <ChangeButton word="Remove" subject={title} change={{ case: 'removeJob', value: { name: job.name } }} then={{ leave: { to: '/automation' } }} />}
-            {job && <ChangeButton word="Run" subject={title} change={{ case: 'runJob', value: { name: job.name } }} />}
-            <Button word="Save" submit disabled={propose.isPending} />
-            <Button word="Cancel" onClick={cancel} />
+            <Section title="When" actions={<ButtonLink word="Change" kind="link" label={`Change when ${title} starts`} {...change} search={{ name, part: 'when' }} />}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+                <When job={job} time={time} />
+                {settings && !settings.on && <PowerOfJob job={job} />}
+              </div>
+            </Section>
+            {!builtIn && playbook.data && (
+              <Section title="With" actions={<ButtonLink word="Change" kind="link" label={`Change the values of ${title}`} {...change} search={{ name, part: 'with' }} />}>
+                {variables.length > 0 ? <Values variables={variables} values={settings?.variables ?? {}} apps={apps} /> : <p className="text-bone-3">This playbook asks for nothing.</p>}
+              </Section>
+            )}
           </>
         }
       >
-        {job?.problem && <Note mark="look" title="The last start did not work">{job.problem}</Note>}
-        <Columns
-          side={
-            job && (
-              <Facts
-                facts={[
-                  ['Next start', job.nextTime ? when(job.nextTime) : draft.on ? 'When there is a new version' : 'It is off'],
-                  ['Last run', <LastRun key="run" run={job.lastRun} />],
-                ]}
-              />
-            )
-          }
-        >
-          <Toggle title="On" text="Otherwise it only starts when you press Run." checked={draft.on} onChange={(on) => change({ on })} />
-          <Section title="When it starts" note={`Times of ${timeZone}`}>
-            <Fields>
-              <SelectField title="Starts" value={draft.kind} onChange={(kind) => change({ kind: kind as JobDraft['kind'] })} options={kinds} />
-              {draft.kind === 'daily' && <TimeField title="Time" value={draft.time} onChange={(time) => change({ time })} />}
-              {draft.kind === 'hours' && <TextField title="Hours in between" numeric required value={draft.hours} onChange={(hours) => change({ hours: hours.replace(/\D/g, '') })} hint="Counted from midnight" />}
-              {draft.kind === 'version' && <SelectField title="App" value={draft.app} onChange={(app) => change({ app })} options={apps.map((app) => [app.name, app.title])} />}
-            </Fields>
-            {draft.kind === 'daily' && <DaysField title="Days" value={draft.days} onChange={(days) => change({ days })} />}
-          </Section>
-          {own && (
-            <Section title="What it does">
-              <Fields>
-                <TextField title="Name" required value={draft.title} onChange={(title) => change({ title })} placeholder="Update the shop" />
-                <SelectField title="Playbook" value={draft.playbook} onChange={(playbook) => change({ playbook, variables: {} })} options={playbooks.map((playbook) => [playbook.name, playbook.name])} />
-              </Fields>
-              <VariableFields variables={playbooks.find((playbook) => playbook.name === draft.playbook)?.variables ?? []} values={draft.variables} onChange={(variables) => change({ variables })} />
-            </Section>
-          )}
-        </Columns>
-      </Page>
-    </form>
+        <Section title="What" actions={playbook.data && <PlaybookLink name={settings?.playbook ?? ''}>Show playbook</PlaybookLink>}>
+          {builtIn ? <p>{job.does}.</p> : <Load from={playbook}>{({ playbook, tasks }) => playbook && <div data-rows>{<TaskList tasks={tasks} />}<div className="pt-2"><Origin origin={originOf(playbook)} /></div></div>}</Load>}
+        </Section>
+      </Halves>
+      <Section title="Results" note={`The last ${shownRuns} runs`}>
+        <Load from={runs} waiting={<RunResults runs={undefined} time={time} />}>
+          {({ entries }) => <RunResults runs={entries} time={time} retry={!unchecked} />}
+        </Load>
+      </Section>
+    </Page>
+  )
+}
+
+/** When a job starts, in a sentence or two. */
+function When({ job: { settings, scheduleText, nextTime }, time }: { job: Job; time: NodeTime }) {
+  if (!settings?.on) return <p>It is off. Otherwise it starts {scheduleText.replace(/^./, (letter) => letter.toLowerCase())}.</p>
+  return (
+    <p>
+      {scheduleText}.{nextTime && ` Next ${time.next(nextTime)}.`}
+    </p>
+  )
+}
+
+/** Changes a job next to its page. part is what somebody wants to change, or everything. */
+export function ChangeJob() {
+  const { name = '', part } = useSearch({ from: '/automation/job/change' })
+  const jobs = useJobs().data
+  const job = jobs?.jobs.find((job) => job.name === name)
+  return jobs && job && <JobForm key={JSON.stringify([name, job.settings])} job={job} part={part} timeZone={jobs.timeZone} />
+}
+
+function JobForm({ job: { name, settings, builtIn }, part, timeZone }: { job: Job; part?: 'when' | 'with'; timeZone: string }) {
+  const { draft, change, savedBy, failed } = useDraft(`job ${name} ${part ?? ''}`, draftOf(settings))
+  const form = useForm({ to: '/automation/job', search: { name } }, { savedBy, failed })
+  const apps = useWorkloads().data?.apps ?? []
+  const playbooks = usePlaybooks().data?.playbooks ?? []
+  const { title, playbook, variables } = draft
+  const isOther = playbook !== settings?.playbook
+  const chosen = useChosenPlaybook({ what: 'playbook', playbook: isOther ? playbook : '', template: '', file: { repository: '', ref: '', path: '' }, content: '' })
+  const known = playbooks.find(({ name }) => name === playbook)?.variables
+  return (
+    <PanelForm title={`Change ${settings?.title}`} form={form} disabled={isOther && !chosen} onSubmit={() => form.propose.mutate({ case: 'saveJob', value: { name, settings: { title, on: settings?.on ?? true, schedule: scheduleOf(draft), playbook, variables: known ? valuesFor(known, variables) : variables }, playbookVersion: chosen?.version } })}>
+      {part !== 'with' && <WhenFields value={draft} onChange={change} apps={apps} timeZone={timeZone} builtIn={builtIn} />}
+      {part !== 'when' && !builtIn && (
+        <>
+          <TextField title="Name of the job" required value={title} onChange={(title) => change({ title })} />
+          <SelectField title="Playbook" value={playbook} onChange={(playbook) => change({ playbook, variables: {} })} options={playbooks.map((playbook) => [playbook.name, nameOfPlaybook(playbook)])} />
+          <VariableFields variables={known ?? []} values={variables} onChange={(variables) => change({ variables })} apps={apps} />
+          {chosen && <WhatItDoes reading={chosen.reading} />}
+        </>
+      )}
+    </PanelForm>
   )
 }

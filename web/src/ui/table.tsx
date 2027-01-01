@@ -24,6 +24,10 @@ import { useShow } from './way-back'
 export interface Column<T> {
   /** What is in its head. The column with the buttons has an empty one. */
   title: string
+  /** What its head shows in place of the title, such as the hours of a day. */
+  head?: ReactNode
+  /** Where a line runs down through all rows, such as the one of now, from 0 to 1. Only the head shows more of it. */
+  line?: number
   cell: (row: T) => ReactNode
   /** A column of the second rank is not there if the table has less than 960 px, and one of the third if it has less than 800. */
   rank?: 2 | 3
@@ -205,6 +209,9 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const before = columns.slice(0, Math.max(nameAt, 0))
   const isBelowName = space >= ranked[2] && before.length > 0 && shares > 0
   const indent = (choice ? chooserWidth : 0) + (isBelowName ? before.reduce((sum, { width = 0, keep }) => sum + shareOf(width, keep), 0) * (space - (choice ? chooserWidth : 0)) : opener)
+  const lined = columns.findIndex(({ line }) => line !== undefined)
+  const shareUntil = (at: number) => columns.slice(0, at).reduce((sum, { width = 0, keep }) => sum + shareOf(width, keep), 0) * 100
+  const hasHead = columns.some((column) => column.head)
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
   const chooser = (label: string, rows: readonly T[]) => {
     if (!choice) return null
@@ -279,12 +286,16 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
 
   return (
     <RowContext value>
-      <div ref={box} data-rows className="@container min-w-0 [main>&]:mt-2">
+      <div ref={box} data-rows className="@container relative min-w-0 [main>&]:mt-2">
+        {lined >= 0 && space >= wide && (
+          // The space between two columns belongs to the one before.
+          <span aria-hidden="true" data-line className="bg-ice pointer-events-none absolute inset-y-0 z-[5] w-px" style={{ left: `calc(${shareUntil(lined)}% + (${shareUntil(lined + 1) - shareUntil(lined)}% - 20px) * ${columns[lined]?.line})` }} />
+        )}
         <table ref={table} aria-label={label} aria-busy={isLoading || undefined} {...keys} className={`border-rule-1 w-full border-separate border-spacing-0 border-b @max-[640px]:block ${shares > 0 ? 'table-fixed' : ''}`}>
           <thead className={choice ? '@max-[640px]:block' : '@max-[640px]:hidden'}>
             <tr className="type-small text-bone-3 @max-[640px]:block">
               {choice && (
-                <th scope="col" className={`${head} w-7 text-left @max-[640px]:static @max-[640px]:block @max-[640px]:h-auto @max-[640px]:w-full`}>
+                <th scope="col" className={`${head} w-7 text-left align-middle @max-[640px]:static @max-[640px]:block @max-[640px]:h-auto @max-[640px]:w-full`}>
                   {chooseAll && (
                     <label className="flex items-center gap-3 @max-[640px]:h-11">
                       {chooseAll}
@@ -295,8 +306,8 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
                   )}
                 </th>
               )}
-              {columns.map(({ title, width, keep, align, order, hint }) => (
-                <th key={title} scope="col" style={width ? { width: `${shareOf(width, keep) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
+              {columns.map(({ title, head: shown, width, keep, align, order, hint }) => (
+                <th key={title} scope="col" style={width ? { width: `${shareOf(width, keep) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${hasHead ? 'pb-[7px] align-bottom' : 'align-middle'} ${choice ? '@max-[640px]:hidden' : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
                   {title === '' ? (
                     <span className="sr-only">Actions</span>
                   ) : order ? (
@@ -306,6 +317,11 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
                     </button>
                   ) : hint ? (
                     <Hint text={hint}>{title}</Hint>
+                  ) : shown ? (
+                    <>
+                      <span className="sr-only">{title}</span>
+                      {shown}
+                    </>
                   ) : (
                     title
                   )}
@@ -389,7 +405,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
 }
 
 // It stays below the bar at the top, which only a wide window has.
-const head = 'bg-ground-1 sticky top-0 md:top-12 z-10 h-8 font-normal align-middle shadow-[inset_0_-1px_0_var(--color-rule-1)]'
+const head = 'bg-ground-1 sticky top-0 md:top-12 z-10 h-8 font-normal shadow-[inset_0_-1px_0_var(--color-rule-1)]'
 
 /** The line below the last row of a group. */
 const ending = '[&>tr:last-child>*]:border-rule-1 @min-[640px]:[&>tr:last-child>*]:border-b @max-[640px]:[&>tr:last-child]:border-rule-1 @max-[640px]:[&>tr:last-child]:border-b'

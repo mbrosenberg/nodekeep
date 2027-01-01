@@ -62,8 +62,8 @@ function EntryActions({ entry }: { entry: HistoryEntry }) {
   )
 }
 
-/** What a run has done, step by step. */
-function Detail({ run: id }: { run: string }) {
+/** What a run has done, step by step. more stands below it, next to the button for the log. */
+export function RunDetail({ run: id, more }: { run: string; more?: ReactNode }) {
   const { run, lines, crashes, error } = useWatchedRun(id)
   const { warnings, rest } = useLogParts(lines, run)
   if (!run) return error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Waiting />
@@ -76,7 +76,7 @@ function Detail({ run: id }: { run: string }) {
           <Warnings warnings={warnings} />
         </div>
       )}
-      <RunOutput name={run.title} lines={rest} crashes={crashes} live={false} />
+      <RunOutput name={run.title} lines={rest} crashes={crashes} live={false} more={more} />
     </>
   )
 }
@@ -148,7 +148,7 @@ export function HistoryTable({ label, dated = false, empty, onUnfold, more, ...r
           !isFold(row) &&
           row.run && (
             <div className="flex max-w-[560px] flex-col gap-4 pt-1 [&>ol:first-child]:border-t-0">
-              <Detail run={row.run.id} />
+              <RunDetail run={row.run.id} />
             </div>
           ),
       }}

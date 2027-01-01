@@ -31,7 +31,7 @@ const known: Known = {
   secrets: create(ListSecretsResponseSchema, { secrets: [{ path: 'apps/photos', name: 'DB_PASSWORD', owner: 'Photos' }, { path: 'apps/recipes', name: 'DB_PASSWORD', owner: 'Recipes' }] }),
   people: create(ListPeopleResponseSchema, { people: [{ id: 'user-sam', name: 'Sam Example', username: 'sam', email: 'sam@example.com' }] }),
   jobs: create(ListJobsResponseSchema, { jobs: [{ name: 'scan', settings: { title: 'Nightly look' } }] }),
-  playbooks: create(ListPlaybooksResponseSchema, { playbooks: [{ name: 'tidy-up', check: {} }, { name: 'new-disk' }] }),
+  playbooks: create(ListPlaybooksResponseSchema, { playbooks: [{ name: 'tidy-up', check: {} }, { name: 'new-disk', description: 'Prepare a disk' }] }),
   services: create(ListServicesResponseSchema, {
     services: [
       { name: 'ssh', description: 'Secure shell', state: ServiceState.RUNNING, canRestart: true },
@@ -69,6 +69,7 @@ test('finds everything by its name', () => {
   expect(found('sam@example')).toEqual(['Sam Example, Person, sam@example.com'])
   expect(found('nightly')).toEqual(['Nightly look, Job'])
   expect(found('tidy')).toEqual(['tidy-up, Playbook'])
+  expect(found('new-disk')).toEqual(['Prepare a disk, Playbook, new-disk'])
   expect(found('shell')).toEqual(['ssh, System service, Secure shell'])
   expect(found('network fire')).toEqual(['Firewall, Network'])
   expect(found('log traefik')).toEqual(['Log of Traefik, Platform service'])
@@ -98,7 +99,7 @@ test('offers only what is possible now', () => {
   expect(titles('backup photos')).toEqual(['Back up Photos'])
   expect(titles('back up shop')).toEqual([])
   expect(titles('scan')).toEqual(['Scan Photos', 'Scan Traefik', 'Scan everything', 'Scan the node'])
-  expect(titles('check')).toEqual(['Check Photos', 'Check Traefik', 'Check tidy-up', 'Check new-disk', 'Check for new versions', 'Check the hardening'])
+  expect(titles('check')).toEqual(['Check Photos', 'Check Traefik', 'Check tidy-up', 'Check Prepare a disk', 'Check for new versions', 'Check the hardening'])
   const actions = findsIn(pages, { workloads: known.workloads }).filter((find) => 'word' in find)
   expect(matching(actions, 'back up')).toEqual([])
 })

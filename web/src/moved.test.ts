@@ -39,8 +39,10 @@ test.each([
   ['/nodes/storage?disk=sda', '/storage?disk=sda'],
   ['/nodes/storage/move', '/storage/move'],
   ['/?days=30', '/nodes?days=30'],
+  ['/automation/job', '/automation/add-job'],
+  ['/automation/playbook', '/automation/add-playbook'],
   ['/runs/a1b2c3', '/history?run=a1b2c3'],
   ['/platform/', '/nodes/platform'],
 ])('%s leads to %s', (from, to) => expect(where(from)).toBe(to))
 
-test.each(['/', '/apps', '/security/place?id=photos', '/security/cves', '/security/cves/accept', '/constructor', '/secrets'])('%s stays', (address) => expect(where(address)).toBeUndefined())
+test.each(['/', '/apps', '/security/place?id=photos', '/security/cves', '/security/cves/accept', '/constructor', '/secrets', '/automation/job?name=scan', '/automation/playbook?name=release'])('%s stays', (address) => expect(where(address)).toBeUndefined())

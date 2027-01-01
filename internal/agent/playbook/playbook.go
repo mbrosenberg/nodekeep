@@ -54,11 +54,34 @@ type Task struct {
 	Effect Effect
 	// Wait is how long it waits at most for something. It is zero if the text does not say it.
 	Wait time.Duration
+	// Line is where the task begins.
+	Line int
 }
+
+// Kind says with which field somebody gives a variable its value.
+type Kind int
+
+const (
+	// Line is a line of text.
+	Line Kind = iota
+	// App is the name of an app.
+	App
+	// Apps are names of apps with a space in between.
+	Apps
+	// Lines is a text with several lines.
+	Lines
+	// Switch is true or false.
+	Switch
+)
 
 // Variable is one that a play defines.
 type Variable struct {
 	Name, Value string
+	Kind        Kind
+	// Hint says what to enter, Required that it does not work without a value, and OnlyApps that it takes
+	// nothing but names of apps. Only a template knows that.
+	Hint               string
+	Required, OnlyApps bool
 	// typed tells that the value is a number, or true or false, and no text.
 	typed bool
 }
@@ -282,7 +305,7 @@ func (p *Playbook) readPlay(play map[string]yaml.Node) error {
 			p.Warnings = append(p.Warnings, "Everyone who may read the playbook sees "+key+". Keep it in Secrets, and read it from there.")
 		}
 		if !slices.ContainsFunc(p.Variables, func(v Variable) bool { return v.Name == key }) {
-			p.Variables = append(p.Variables, Variable{key, value.Value, isTyped(value)})
+			p.Variables = append(p.Variables, Variable{Name: key, Value: value.Value, Kind: kindOf(key, value), typed: isTyped(value)})
 		}
 	}
 	_, defaults := play["module_defaults"]
@@ -365,7 +388,7 @@ func (p *Playbook) readTask(line int, task map[string]yaml.Node, defaults bool) 
 	if otherFile.MatchString(module) {
 		return fault.Newf("%s in line %d is not possible, because a playbook here is one file.", module, line)
 	}
-	result := Task{Title: titleOf(task["name"]), Module: module}
+	result := Task{Title: titleOf(task["name"]), Module: module, Line: line}
 	arguments, known := argumentsOf(task[module], task["args"])
 	known = known && !defaults
 	result.Effect, result.Wait = effectOf(module, arguments, known), p.waitOf(task, module, arguments, known)
@@ -387,6 +410,30 @@ func (p *Playbook) readTask(line int, task map[string]yaml.Node, defaults bool) 
 
 // truth has the words that Ansible reads as true or false.
 var truth = map[string]bool{"true": true, "yes": true, "on": true, "false": false, "no": false, "off": false}
+
+// kindOf guesses from the name and the value of a variable what it takes.
+func kindOf(name string, value *yaml.Node) Kind {
+	switch _, isTruth := truth[strings.ToLower(value.Value)]; {
+	case name == "app" || strings.HasSuffix(name, "_app"):
+		return App
+	case name == "apps" || strings.HasSuffix(name, "_apps"):
+		return Apps
+	case isTruth && isTyped(value):
+		return Switch
+	case strings.Contains(strings.TrimRight(value.Value, "\n"), "\n"):
+		return Lines
+	}
+	return Line
+}
+
+// Title returns the name of the field for a variable, such as "Older than days".
+func (v Variable) Title() string {
+	words := strings.TrimSpace(strings.ReplaceAll(v.Name, "_", " "))
+	if words == "" {
+		return v.Name
+	}
+	return text.Capitalize(words)
+}
 
 func isTyped(value *yaml.Node) bool {
 	_, isTruth := truth[strings.ToLower(value.Value)]

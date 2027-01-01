@@ -62,6 +62,7 @@ const words = {
   Restore: { kind: 'filled' },
   Scan: {},
   Check: {},
+  'Look now': { kind: 'link' },
   Test: {},
   Run: {},
   Play: {},
