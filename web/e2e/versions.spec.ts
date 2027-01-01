@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, ok, scan, signIn } from './node'
+import { ended, ok, scan, signIn } from './node'
 
 test('leads from a tag without a version to one with a version', async ({ page }) => {
   await signIn(page, '/add-app')
@@ -39,9 +39,8 @@ test('leads from a tag without a version to one with a version', async ({ page }
   await expect(row).toContainText('journal:nightly')
 
   await page.goto('/apps/journal/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Journal' }).click()
-  await agree(page, 'Remove Journal?')
   await ended(page, 'Remove Journal')
 })
 
@@ -65,9 +64,8 @@ test('says since when nobody knows the versions of an image, and leads to the to
   await expect(page).toHaveURL(/\/settings/)
 
   await page.goto('/apps/poster/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Poster' }).click()
-  await agree(page, 'Remove Poster?')
   await ended(page, 'Remove Poster')
 })
 

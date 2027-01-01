@@ -137,6 +137,9 @@ const (
 	// NodekeepServiceGetStorageProcedure is the fully-qualified name of the NodekeepService's
 	// GetStorage RPC.
 	NodekeepServiceGetStorageProcedure = "/nodekeep.v1.NodekeepService/GetStorage"
+	// NodekeepServiceListKeptProcedure is the fully-qualified name of the NodekeepService's ListKept
+	// RPC.
+	NodekeepServiceListKeptProcedure = "/nodekeep.v1.NodekeepService/ListKept"
 	// NodekeepServiceGetAppSizesProcedure is the fully-qualified name of the NodekeepService's
 	// GetAppSizes RPC.
 	NodekeepServiceGetAppSizesProcedure = "/nodekeep.v1.NodekeepService/GetAppSizes"
@@ -349,6 +352,8 @@ type NodekeepServiceClient interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// ListKept returns what somebody has removed, and what can still come back.
+	ListKept(context.Context, *connect.Request[v1.ListKeptRequest]) (*connect.Response[v1.ListKeptResponse], error)
 	// GetAppSizes returns how much space the data of each app takes. It takes a while.
 	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
 	// GetMoveOptions returns which data can go to another disk, and where to.
@@ -683,6 +688,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			httpClient,
 			baseURL+NodekeepServiceGetStorageProcedure,
 			connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		listKept: connect.NewClient[v1.ListKeptRequest, v1.ListKeptResponse](
+			httpClient,
+			baseURL+NodekeepServiceListKeptProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("ListKept")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -1030,6 +1042,7 @@ type nodekeepServiceClient struct {
 	getNode                 *connect.Client[v1.GetNodeRequest, v1.GetNodeResponse]
 	listServices            *connect.Client[v1.ListServicesRequest, v1.ListServicesResponse]
 	getStorage              *connect.Client[v1.GetStorageRequest, v1.GetStorageResponse]
+	listKept                *connect.Client[v1.ListKeptRequest, v1.ListKeptResponse]
 	getAppSizes             *connect.Client[v1.GetAppSizesRequest, v1.GetAppSizesResponse]
 	getMoveOptions          *connect.Client[v1.GetMoveOptionsRequest, v1.GetMoveOptionsResponse]
 	getMoveSizes            *connect.Client[v1.GetMoveSizesRequest, v1.GetMoveSizesResponse]
@@ -1245,6 +1258,11 @@ func (c *nodekeepServiceClient) ListServices(ctx context.Context, req *connect.R
 // GetStorage calls nodekeep.v1.NodekeepService.GetStorage.
 func (c *nodekeepServiceClient) GetStorage(ctx context.Context, req *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return c.getStorage.CallUnary(ctx, req)
+}
+
+// ListKept calls nodekeep.v1.NodekeepService.ListKept.
+func (c *nodekeepServiceClient) ListKept(ctx context.Context, req *connect.Request[v1.ListKeptRequest]) (*connect.Response[v1.ListKeptResponse], error) {
+	return c.listKept.CallUnary(ctx, req)
 }
 
 // GetAppSizes calls nodekeep.v1.NodekeepService.GetAppSizes.
@@ -1543,6 +1561,8 @@ type NodekeepServiceHandler interface {
 	ListServices(context.Context, *connect.Request[v1.ListServicesRequest]) (*connect.Response[v1.ListServicesResponse], error)
 	// GetStorage describes the disks, and what is on them.
 	GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error)
+	// ListKept returns what somebody has removed, and what can still come back.
+	ListKept(context.Context, *connect.Request[v1.ListKeptRequest]) (*connect.Response[v1.ListKeptResponse], error)
 	// GetAppSizes returns how much space the data of each app takes. It takes a while.
 	GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error)
 	// GetMoveOptions returns which data can go to another disk, and where to.
@@ -1873,6 +1893,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		NodekeepServiceGetStorageProcedure,
 		svc.GetStorage,
 		connect.WithSchema(nodekeepServiceMethods.ByName("GetStorage")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	nodekeepServiceListKeptHandler := connect.NewUnaryHandler(
+		NodekeepServiceListKeptProcedure,
+		svc.ListKept,
+		connect.WithSchema(nodekeepServiceMethods.ByName("ListKept")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2251,6 +2278,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListServicesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetStorageProcedure:
 			nodekeepServiceGetStorageHandler.ServeHTTP(w, r)
+		case NodekeepServiceListKeptProcedure:
+			nodekeepServiceListKeptHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetAppSizesProcedure:
 			nodekeepServiceGetAppSizesHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetMoveOptionsProcedure:
@@ -2484,6 +2513,10 @@ func (UnimplementedNodekeepServiceHandler) ListServices(context.Context, *connec
 
 func (UnimplementedNodekeepServiceHandler) GetStorage(context.Context, *connect.Request[v1.GetStorageRequest]) (*connect.Response[v1.GetStorageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetStorage is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) ListKept(context.Context, *connect.Request[v1.ListKeptRequest]) (*connect.Response[v1.ListKeptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListKept is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetAppSizes(context.Context, *connect.Request[v1.GetAppSizesRequest]) (*connect.Response[v1.GetAppSizesResponse], error) {

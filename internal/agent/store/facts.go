@@ -59,6 +59,14 @@ func (s *Store) RemoveFact(ctx context.Context, kind, name string) error {
 	})
 }
 
+// RemoveFactsBelow forgets all whose names begin with a name and a slash.
+func (s *Store) RemoveFactsBelow(ctx context.Context, kind, name string) error {
+	return write(ctx, s.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM facts WHERE kind = ? AND name > ? AND name < ?", kind, name+"/", name+"0")
+		return err
+	})
+}
+
 // Fact returns what the node has found out about something, or ErrNotFound.
 func Fact[T any](ctx context.Context, s *Store, kind, name string) (T, error) {
 	var none T
@@ -85,6 +93,17 @@ func OptionalFact[T any](ctx context.Context, s *Store, kind, name string) (T, e
 // Facts returns everything of a kind, by its name.
 func Facts[T any](ctx context.Context, s *Store, kind string) (map[string]T, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT name, content FROM facts WHERE kind = ?", kind)
+	return readFacts[T](kind, rows, err)
+}
+
+// FactsBelow returns those whose names begin with a name and a slash. In the order of names, the
+// character after the slash is the zero.
+func FactsBelow[T any](ctx context.Context, s *Store, kind, name string) (map[string]T, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT name, content FROM facts WHERE kind = ? AND name > ? AND name < ?", kind, name+"/", name+"0")
+	return readFacts[T](kind, rows, err)
+}
+
+func readFacts[T any](kind string, rows *sql.Rows, err error) (map[string]T, error) {
 	if err != nil {
 		return nil, err
 	}

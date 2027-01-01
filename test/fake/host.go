@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -87,7 +90,20 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	switch c.Args[0] {
 	case "nice":
 		if slices.Contains(c.Args, "du") {
-			return []byte("340000000000\t" + c.Args[len(c.Args)-1] + "\n"), nil
+			folder := c.Args[len(c.Args)-1]
+			size := int64(340000000000)
+			if strings.Contains(folder, "/.removed/") { // What tests have removed is much smaller.
+				size = 4096
+				_ = filepath.WalkDir(folder, func(_ string, entry fs.DirEntry, err error) error {
+					if err == nil && entry.Type().IsRegular() {
+						if info, err := entry.Info(); err == nil {
+							size += info.Size()
+						}
+					}
+					return nil
+				})
+			}
+			return fmt.Appendf(nil, "%d\t%s\n", size, folder), nil
 		}
 		return h.scan(c.Args)
 	case "umount":

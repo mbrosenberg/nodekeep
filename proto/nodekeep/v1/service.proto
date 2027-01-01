@@ -17,6 +17,7 @@ import "nodekeep/v1/file.proto";
 import "nodekeep/v1/firewall.proto";
 import "nodekeep/v1/hardening.proto";
 import "nodekeep/v1/history.proto";
+import "nodekeep/v1/kept.proto";
 import "nodekeep/v1/message.proto";
 import "nodekeep/v1/network.proto";
 import "nodekeep/v1/node.proto";
@@ -162,6 +163,10 @@ service NodekeepService {
   }
   // GetStorage describes the disks, and what is on them.
   rpc GetStorage(GetStorageRequest) returns (GetStorageResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListKept returns what somebody has removed, and what can still come back.
+  rpc ListKept(ListKeptRequest) returns (ListKeptResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   // GetAppSizes returns how much space the data of each app takes. It takes a while.

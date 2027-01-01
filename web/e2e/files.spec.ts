@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 const films = '/files?folder=/srv&path=library/films'
 const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
@@ -121,13 +121,46 @@ test('adds, renames, moves, and removes files', async ({ page }) => {
   await path(page).getByRole('link', { name: 'films' }).click()
   await file(page, 'Series').check()
   await page.getByRole('button', { name: 'Remove' }).click()
-  await agree(page, 'Remove Series from System/library/films?')
   await ended(page, 'Remove Series from System/library/films')
   await ok(page)
   await expect(file(page, 'the-long-river.mkv')).toBeVisible()
   await expect(file(page, 'Series')).toHaveCount(0)
   await page.goto('/history')
   await expect(page.getByText('Add 2 files to System/library/films')).toBeVisible()
+})
+
+test('lists under Storage what an upload has replaced, and frees the space at once', async ({ page }) => {
+  await signIn(page, films)
+  const replace = async (content: string) => {
+    await addFile(page, text('letter.txt', content))
+    await page.getByRole('button', { name: 'Replace' }).click()
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
+  }
+  await addFile(page, text('letter.txt', 'the first'))
+  await expect(file(page, 'letter.txt')).toBeVisible()
+  await replace('the second one')
+  await page.goto('/nodes/storage')
+  const removed = page.getByRole('table', { name: 'Removed, and kept for 7 days' })
+  const letter = removed.getByRole('row', { name: /^letter\.txt/ })
+  await expect(letter).toContainText('on System')
+  // Its name is taken, so it cannot come back now.
+  await expect(letter.getByRole('button', { name: 'Undo letter.txt' })).toHaveCount(0)
+  await letter.getByRole('button', { name: 'Remove now letter.txt' }).click()
+  await ended(page, 'Remove letter.txt for good')
+  await ok(page)
+  await expect(page).toHaveURL(/\/nodes\/storage/)
+  await expect(page.getByRole('table', { name: 'Disks' })).toBeVisible()
+  await expect(letter).toHaveCount(0)
+
+  await page.goto(films)
+  await file(page, 'letter.txt').check()
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await ended(page, /^Remove letter\.txt/)
+  await page.goto('/nodes/storage')
+  await letter.getByRole('button', { name: 'Undo letter.txt' }).click()
+  await ended(page, 'Bring back letter.txt')
+  await ok(page)
+  await expect(letter).toHaveCount(0)
 })
 
 test('goes on with a file after a break', async ({ page, context }) => {
@@ -188,7 +221,6 @@ test('goes on with a file after a break', async ({ page, context }) => {
   await file(other, trains).check()
   await file(other, film.name).check()
   await other.getByRole('button', { name: 'Remove' }).click()
-  await agree(other, /^Remove 2 files and folders/)
   await ended(other, /^Remove 2 files and folders/)
 })
 
@@ -209,7 +241,6 @@ test('takes files that somebody drops on the page', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Choose all' }).check()
   await file(page, 'recipes.db').uncheck()
   await page.getByRole('button', { name: 'Remove' }).click()
-  await agree(page, /^Remove/)
   await ended(page, /^Remove/)
 })
 

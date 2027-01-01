@@ -159,11 +159,15 @@ func (s *service) throwAway(ctx context.Context, disk, path string, whole bool, 
 	if err != nil {
 		return err
 	}
-	at := topOf(table, disk, path)
+	return s.throwAwayAt(topOf(table, disk, path), path, whole, gone)
+}
+
+// throwAwayAt is throwAway for a folder on the file system with the given top.
+func (s *service) throwAwayAt(at, path string, whole bool, gone func() error) error {
 	if err := s.System.MakeVolumesFolder(at, garbage); err != nil {
 		return err
 	}
-	return s.atTop(at, func(top diskTop) error {
+	return s.atTop(at, func(top diskTop) (err error) {
 		to := hidden(at, garbage, change.NewID())
 		if whole {
 			err = top.moveEntries(path, to)
@@ -297,8 +301,8 @@ func (s *service) forgetGone(ctx context.Context) error {
 	return errors.Join(problems...)
 }
 
-// TidyMoves deletes the old copies of moved data whose time is over, and what interrupted moves have
-// left behind.
+// TidyMoves deletes the old copies of moved data and the removed things whose time is over, and what
+// interrupted moves have left behind.
 func (s *service) TidyMoves(ctx context.Context) error {
 	moves, err := store.Facts[dataMove](ctx, s.Store, factMove)
 	if err != nil {
@@ -328,14 +332,9 @@ func (s *service) TidyMoves(ctx context.Context) error {
 			problems = append(problems, s.dropOld(ctx, key))
 		}
 	}
-	tops := []string{systemFolder}
-	for name := range m.disks {
-		if s.works(ctx, m.disks, name) == nil {
-			tops = append(tops, system.DiskFolder(name))
-		}
-	}
-	if i := slices.IndexFunc(m.volumes, func(v docker.Volume) bool { return v.Kept != "" }); i >= 0 {
-		tops = append(tops, dockerFolder(m.volumes[i].Kept))
+	tops, err := s.tops(ctx)
+	if err != nil {
+		return err
 	}
 	for _, top := range tops {
 		err := s.atTop(top, func(at diskTop) error { return at.remove(filepath.Join(top, host.VolumesFolder, garbage)) })
@@ -343,7 +342,7 @@ func (s *service) TidyMoves(ctx context.Context) error {
 			problems = append(problems, err)
 		}
 	}
-	return errors.Join(problems...)
+	return errors.Join(append(problems, s.tidyKept(ctx))...)
 }
 
 // oldRest are the old copies that nobody needs, and that can go right now.
@@ -397,8 +396,8 @@ func (s *service) oldAlone(ctx context.Context) ([]*nodekeepv1.OldData, error) {
 	return list, nil
 }
 
-// planRemoveOld plans to delete one old copy that does not go by itself.
-func (s *service) planRemoveOld(ctx context.Context, key string) (*change.Plan, error) {
+// planRemoveOld plans to set one old copy aside that does not go by itself.
+func (s *service) planRemoveOld(ctx context.Context, user store.User, key string) (*change.Plan, error) {
 	find := func(ctx context.Context) (*nodekeepv1.OldData, error) {
 		list, err := s.oldAlone(ctx)
 		if err != nil {
@@ -415,11 +414,22 @@ func (s *service) planRemoveOld(ctx context.Context, key string) (*change.Plan, 
 		return nil, err
 	}
 	plan := nodePlan("Remove the old data of " + old.GetTitle())
-	plan.Final = true
-	plan.Warnings = []string{old.GetTitle() + " has used it until " + text.When(old.GetTime().AsTime()) + ". " + old.GetReason(), "Nobody can bring it back."}
+	plan.Warnings = []string{old.GetTitle() + " has used it until " + text.When(old.GetTime().AsTime()) + ". " + old.GetReason()}
 	plan.Differences = differences([3]string{old.GetPath(), text.Size(old.GetSizeBytes()), "Removed"})
 	plan.Summary = "The old data of " + old.GetTitle() + " is gone."
-	plan.Steps = []change.Step{{Title: "Remove it", Do: func(ctx context.Context, _ *change.Run) error { return s.dropOld(ctx, key) }}}
+	id := change.NewID()
+	thing := &keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_OLD_DATA, Title: "The old data of " + old.GetTitle(), Place: old.GetPath()}
+	plan.Undo, plan.Locks = restoreKept(id), append(plan.Locks, keptLock(id))
+	plan.Steps = []change.Step{s.keptStep(user, "Remove it", id, thing, func(ctx context.Context, _ *change.Run) (*keptSecrets, error) {
+		var err error
+		thing.Old, err = s.lookAtOld(ctx, id, key)
+		return nil, err
+	}, func(ctx context.Context, _ *change.Run) error {
+		if err := s.oldAside(ctx, id, *thing.Old); err != nil {
+			return err
+		}
+		return s.isKept(ctx, id, thing)
+	})}
 	plan.Expect(func(ctx context.Context) error { _, err := find(ctx); return err })
 	return plan, nil
 }

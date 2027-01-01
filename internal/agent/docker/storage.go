@@ -44,6 +44,9 @@ type Volume struct {
 	Device string
 	// Kept is where the engine keeps the files itself if the volume has no options.
 	Kept string
+	// Driver and Options say how the engine reaches the files. The options can have a password in them.
+	Driver          string
+	Options, Labels map[string]string
 }
 
 // Moved reports whether Nodekeep has brought the files of the volume to another folder, which
@@ -138,7 +141,7 @@ type volume struct {
 
 // read makes something useful of the answer. root is where the files of the node are.
 func (v volume) read(root string) Volume {
-	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"]}
+	result := Volume{Name: v.Name, Project: v.Labels["com.docker.compose.project"], Driver: v.Driver, Options: v.Options, Labels: v.Labels}
 	if v.Driver != "local" {
 		return result
 	}
@@ -271,10 +274,15 @@ func (c *Client) RemoveImage(ctx context.Context, id string) error {
 // EnsureVolume creates a volume unless it exists. Its files are in a folder of the node, or where
 // the engine keeps them if that is empty.
 func (c *Client) EnsureVolume(ctx context.Context, name, folder string, labels map[string]string) error {
+	return c.EnsureVolumeWith(ctx, name, FolderOptions(folder), labels)
+}
+
+// EnsureVolumeWith is EnsureVolume with any options of the driver that is a part of the engine.
+func (c *Client) EnsureVolumeWith(ctx context.Context, name string, options, labels map[string]string) error {
 	if !validName.MatchString(name) {
 		return ErrInvalidID
 	}
-	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels, "DriverOpts": FolderOptions(folder)})
+	return c.do(ctx, http.MethodPost, "/volumes/create", nil, map[string]any{"Name": name, "Labels": labels, "DriverOpts": options})
 }
 
 // FolderOptions are the options of the driver with which a volume shows a folder of the node. There

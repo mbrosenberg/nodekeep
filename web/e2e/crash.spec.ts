@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 const reason = 'did not start: PHOTOS_SECRET_KEY is missing'
 
@@ -72,8 +72,7 @@ test('says why a new app did not start, on a phone', async ({ page }) => {
 
   await addAndTryAgain(page, 'Gallery', 'Add Gallery')
   await page.goto('/apps/gallery/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Gallery' }).click()
-  await agree(page, 'Remove Gallery?')
   await ended(page, 'Remove Gallery')
 })

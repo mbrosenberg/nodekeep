@@ -262,7 +262,12 @@ type Person struct {
 	Blocked  bool       `protobuf:"varint,6,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	Passkeys []*Passkey `protobuf:"bytes,7,rep,name=passkeys,proto3" json:"passkeys,omitempty"`
 	// Those that are signed in, and those that nobody knows yet. The last sign-in comes first.
-	Devices       []*Device `protobuf:"bytes,8,rep,name=devices,proto3" json:"devices,omitempty"`
+	Devices []*Device `protobuf:"bytes,8,rep,name=devices,proto3" json:"devices,omitempty"`
+	// Until when Nodekeep keeps somebody who was removed, and what RestoreKept and RemoveKept need. Both
+	// are empty for everyone else. Whoever was removed cannot sign in, and all other changes refuse
+	// them.
+	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
+	KeptId        string                 `protobuf:"bytes,10,opt,name=kept_id,json=keptId,proto3" json:"kept_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -351,6 +356,20 @@ func (x *Person) GetDevices() []*Device {
 		return x.Devices
 	}
 	return nil
+}
+
+func (x *Person) GetKeptUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.KeptUntil
+	}
+	return nil
+}
+
+func (x *Person) GetKeptId() string {
+	if x != nil {
+		return x.KeptId
+	}
+	return ""
 }
 
 type Passkey struct {
@@ -663,7 +682,8 @@ func (x *SavePerson) GetPerson() *Person {
 	return nil
 }
 
-// RemovePerson removes somebody with their passkeys.
+// RemovePerson removes somebody with their passkeys. For 7 days, their account stays without a name
+// and without any right, so that apps know them again after an undo.
 type RemovePerson struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -754,6 +774,7 @@ func (x *MakePasskeyLink) GetPerson() string {
 	return ""
 }
 
+// RemovePasskey removes a passkey for good: only the device itself can make it again.
 type RemovePasskey struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PersonId      string                 `protobuf:"bytes,1,opt,name=person_id,json=personId,proto3" json:"person_id,omitempty"`
@@ -1012,6 +1033,7 @@ func (x *AddGroup) GetTitle() string {
 	return ""
 }
 
+// RemoveGroup removes a group, and keeps for 7 days who was in it.
 type RemoveGroup struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1200,7 +1222,7 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x06groups\x18\x02 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\x13\n" +
 	"\x11ListGroupsRequest\"@\n" +
 	"\x12ListGroupsResponse\x12*\n" +
-	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\xf1\x01\n" +
+	"\x06groups\x18\x01 \x03(\v2\x12.nodekeep.v1.GroupR\x06groups\"\xc5\x02\n" +
 	"\x06Person\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
@@ -1209,7 +1231,11 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x06groups\x18\x05 \x03(\tR\x06groups\x12\x18\n" +
 	"\ablocked\x18\x06 \x01(\bR\ablocked\x120\n" +
 	"\bpasskeys\x18\a \x03(\v2\x14.nodekeep.v1.PasskeyR\bpasskeys\x12-\n" +
-	"\adevices\x18\b \x03(\v2\x13.nodekeep.v1.DeviceR\adevices\"j\n" +
+	"\adevices\x18\b \x03(\v2\x13.nodekeep.v1.DeviceR\adevices\x129\n" +
+	"\n" +
+	"kept_until\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\x12\x17\n" +
+	"\akept_id\x18\n" +
+	" \x01(\tR\x06keptId\"j\n" +
 	"\aPasskey\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12;\n" +
@@ -1318,19 +1344,20 @@ var file_nodekeep_v1_people_proto_depIdxs = []int32{
 	8,  // 2: nodekeep.v1.ListGroupsResponse.groups:type_name -> nodekeep.v1.Group
 	6,  // 3: nodekeep.v1.Person.passkeys:type_name -> nodekeep.v1.Passkey
 	7,  // 4: nodekeep.v1.Person.devices:type_name -> nodekeep.v1.Device
-	21, // 5: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
-	0,  // 6: nodekeep.v1.Device.origin:type_name -> nodekeep.v1.Origin
-	21, // 7: nodekeep.v1.Device.sign_in_time:type_name -> google.protobuf.Timestamp
-	21, // 8: nodekeep.v1.Device.first_time:type_name -> google.protobuf.Timestamp
-	21, // 9: nodekeep.v1.Device.since_time:type_name -> google.protobuf.Timestamp
-	21, // 10: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
-	5,  // 11: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
-	20, // 12: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	21, // 5: nodekeep.v1.Person.kept_until:type_name -> google.protobuf.Timestamp
+	21, // 6: nodekeep.v1.Passkey.create_time:type_name -> google.protobuf.Timestamp
+	0,  // 7: nodekeep.v1.Device.origin:type_name -> nodekeep.v1.Origin
+	21, // 8: nodekeep.v1.Device.sign_in_time:type_name -> google.protobuf.Timestamp
+	21, // 9: nodekeep.v1.Device.first_time:type_name -> google.protobuf.Timestamp
+	21, // 10: nodekeep.v1.Device.since_time:type_name -> google.protobuf.Timestamp
+	21, // 11: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
+	5,  // 12: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
+	20, // 13: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_people_proto_init() }

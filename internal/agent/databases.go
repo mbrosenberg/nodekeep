@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -141,40 +140,6 @@ func (s *service) oldDatabase(ctx context.Context, name, service string, definit
 		return nil, ctx.Err()
 	}
 	return &nodekeepv1.OldDatabase{Volume: old.Volume, Title: old.Title}, nil
-}
-
-// forgetDatabases removes what the upgrades of the databases of an app have left, with all of its
-// data. A volume that the app has not made stays, like when the app itself uses it.
-func (s *service) forgetDatabases(ctx context.Context, name string) error {
-	olds, err := store.Facts[oldDatabase](ctx, s.Store, factOldDatabase)
-	if err != nil {
-		return err
-	}
-	tests, err := store.Facts[databaseTest](ctx, s.Store, factDatabaseTest)
-	if err != nil {
-		return err
-	}
-	for fact, old := range olds {
-		if !strings.HasPrefix(fact, databaseFact(name, "")) {
-			continue
-		}
-		volume, err := s.Docker.Volume(ctx, old.Volume)
-		if err == nil && volume.Project == name {
-			err = s.Docker.RemoveVolume(ctx, old.Volume)
-		}
-		if err != nil && !errors.Is(err, docker.ErrNotFound) {
-			return err
-		}
-		if err := s.Store.RemoveFact(ctx, factOldDatabase, fact); err != nil {
-			return err
-		}
-	}
-	for fact := range tests {
-		if strings.HasPrefix(fact, databaseFact(name, "")) {
-			err = errors.Join(err, s.Store.RemoveFact(ctx, factDatabaseTest, fact))
-		}
-	}
-	return err
 }
 
 // upgrade is what Nodekeep knows about the way of a database to a newer version.
@@ -706,8 +671,8 @@ func (s *service) removeHalfDatabase(ctx context.Context, actor, app, volume str
 
 // planOldDatabase adds to the plan for an older version of an app what that means for the data of a
 // PostgreSQL with another first number. The app goes back to the volume of that version, and the one of
-// now goes away.
-func (s *service) planOldDatabase(ctx context.Context, user store.User, name string, now, then apps.App, plan *change.Plan) error {
+// now is set aside.
+func (s *service) planOldDatabase(ctx context.Context, name string, now, then apps.App, plan *change.Plan) error {
 	before, err := s.Apps.Definition(ctx, name, now)
 	if err != nil {
 		return err
@@ -733,19 +698,22 @@ func (s *service) planOldDatabase(ctx context.Context, user store.User, name str
 				return err
 			}
 		}
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("The database goes back to %s, and to its data from before the update. All that %s has saved since then is lost.", title, now.Title))
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("The database goes back to %s, and to its data from before the update. What %s has saved since then is not in it.", title, now.Title))
 		made, err := store.OptionalFact[oldDatabase](ctx, s.Store, factOldDatabase, databaseFact(name, service.Name))
 		if err != nil {
 			return err
 		}
-		plan.Final = true
 		if !slices.Contains(left, made.Newer) { // Somebody else has made it, so it stays.
 			continue
 		}
 		plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 		plan.Locks = append(plan.Locks, databaseLock, volumeLock(made.Newer))
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remove the newer data", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
-			if err := s.removeHalfDatabase(ctx, user.Actor(), name, made.Newer, run); err != nil {
+		plan.Steps = append(plan.Steps, change.Step{Title: "Set the newer data aside for 7 days", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
+			err := s.Databases.CleanUp(ctx)
+			if err == nil {
+				err = s.dataAside(ctx, made.Newer, now.Title, []string{made.Newer}, "", run)
+			}
+			if err != nil {
 				run.Warn("The volume " + made.Newer + " is still there: " + err.Error())
 			}
 			return nil

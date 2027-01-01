@@ -440,6 +440,11 @@ func (s *service) FinishUpload(ctx context.Context, req *connect.Request[nodekee
 			if _, u.Replaces, err = p.Find(path.Join(folder, u.Name)); err != nil {
 				return err
 			}
+			if u.Replaces {
+				if err := s.keepReplaced(ctx, p, folder, u); err != nil {
+					return err
+				}
+			}
 		}
 		if err := p.Settle(folder, draftOf(id), u.Name, u.Replace, u.Changed, func(final string) error {
 			u.Final = final

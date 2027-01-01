@@ -61,7 +61,7 @@ type playbookCheck struct {
 	InPlace bool `json:"in_place,omitempty"`
 }
 
-func checkName(name string, version int) string { return name + "@" + strconv.Itoa(version) }
+func checkName(name string, version int) string { return name + "/" + strconv.Itoa(version) }
 
 // checkOf returns the last check of a version, which is empty if there was none.
 func (s *service) checkOf(ctx context.Context, name string, version int) (playbookCheck, error) {

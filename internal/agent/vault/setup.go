@@ -26,6 +26,7 @@ const (
 path "secret/data/*"               { capabilities = ["create", "read", "update"] }
 path "secret/metadata/*"           { capabilities = ["list", "read", "delete"] }
 path "secret/subkeys/*"            { capabilities = ["read"] }
+path "secret/destroy/*"            { capabilities = ["update"] }
 path "sys/policies/acl/` + rolePrefix + `*"      { capabilities = ["create", "read", "update", "delete"] }
 path "auth/approle/role"           { capabilities = ["list"] }
 path "auth/approle/role/` + rolePrefix + `*"     { capabilities = ["create", "read", "update", "delete"] }
@@ -115,6 +116,21 @@ func (c *Client) newAccess(ctx context.Context, call caller) error {
 		}
 	}
 	return err
+}
+
+// updatePolicy gives the agent the rights of today. An earlier version of Nodekeep can have made its
+// role with fewer.
+func (c *Client) updatePolicy(ctx context.Context) error {
+	var own struct{ Policies []string }
+	if err := c.fetch(ctx, http.MethodGet, "auth/token/lookup-self", nil, &own); err != nil {
+		return err
+	}
+	for _, policy := range own.Policies {
+		if strings.HasPrefix(policy, agentPrefix) {
+			return c.fetch(ctx, http.MethodPut, "sys/policies/acl/"+policy, map[string]string{"policy": agentPolicy}, nil)
+		}
+	}
+	return ErrDenied
 }
 
 // roles returns the names of all roles.

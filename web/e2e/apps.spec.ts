@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, ok, scan, signIn } from './node'
+import { ended, ok, scan, signIn } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -15,9 +15,8 @@ test('adds an app from an image, and removes it', async ({ page }) => {
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Links', level: 1 })).toBeVisible()
   await page.getByRole('link', { name: 'Configuration' }).click()
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Links' }).click()
-  await agree(page, 'Remove Links?')
   await ended(page, 'Remove Links')
   await ok(page)
   await expect(page).toHaveURL(/\/apps$/)
@@ -44,9 +43,8 @@ test('adds a known app, and asks for nothing', async ({ page }) => {
 
   await page.goto('/apps/homebox/configuration')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-homebox')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Homebox' }).click()
-  await agree(page, 'Remove Homebox?')
   await ended(page, 'Remove Homebox')
 })
 
@@ -80,9 +78,8 @@ test('says what is left to do in a known app', async ({ page }) => {
 
   await page.goto('/apps/audiobookshelf/configuration')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('turn on OpenID Connect')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Audiobookshelf' }).click()
-  await agree(page, 'Remove Audiobookshelf?')
   await ended(page, 'Remove Audiobookshelf')
 })
 
@@ -121,9 +118,8 @@ test('keeps all that somebody has entered if a new app does not work', async ({ 
   await expect(file).toHaveValue('')
 
   await page.goto('/apps/board/configuration')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Our board' }).click()
-  await agree(page, 'Remove Our board?')
   await ended(page, 'Remove Our board')
 })
 
@@ -191,9 +187,8 @@ test('adds an app with a single sign-on', async ({ page }) => {
   await ended(page, 'Add Shop')
   await page.goto('/apps/shop/configuration')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-shop')
-  await page.getByRole('checkbox', { name: /^Delete its data/ }).check()
+  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Shop' }).click()
-  await agree(page, 'Remove Shop?')
   await ended(page, 'Remove Shop')
 })
 

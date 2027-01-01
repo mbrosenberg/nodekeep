@@ -42,7 +42,7 @@ function useSteps(): Step[] | undefined {
   const firewall = useFirewall().data
   const workloads = useWorkloads().data
   if (!session || !people || !backups || !hardening || !firewall || !workloads) return undefined
-  const me = people.people.find((person) => person.email === session.user?.email)
+  const me = people.people.find((person) => !person.keptUntil && person.email === session.user?.email)
   return [
     { title: 'Add a second passkey', text: 'If you lose the only one, somebody has to go to the node.', done: (me?.passkeys.length ?? 0) > 1, link: { to: '/people' } },
     { title: 'Choose where backups go', text: 'Nodekeep then makes them every night, and tests them.', done: backups.target !== undefined, link: { to: '/backups' } },

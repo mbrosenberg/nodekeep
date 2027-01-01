@@ -278,7 +278,7 @@ func TestRestorationOfRemovedAppIsInterrupted(t *testing.T) {
 		b.must(setSecret("apps/photos", "DB_PASSWORD", "of today"))
 		b.must(removeApp("photos", false))
 		id := b.saved("photos")[0].GetId()
-		run := b.interrupted(restoreApp(id, false), with(before(resticBack), func() { write(t, photo, "half") }))
+		run := b.interrupted(restoreApp(id, false), with(before(resticBack), func() { put(t, photo, "half") }))
 		if run.UndoneBy == "" || b.workload("photos") != nil {
 			t.Errorf("run = %+v", run)
 		}

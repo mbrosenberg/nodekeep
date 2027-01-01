@@ -18,9 +18,10 @@ import (
 
 // In the folder for moved volumes of each file system:
 const (
-	newData  = ".new"  // copies that are not complete
-	oldFiles = ".old"  // what has gone somewhere else
-	garbage  = ".gone" // what is being deleted
+	newData  = ".new"     // copies that are not complete
+	oldFiles = ".old"     // what has gone somewhere else
+	keptData = ".removed" // what somebody has removed, and can still get back
+	garbage  = ".gone"    // what is being deleted
 )
 
 // diskRoots are the entries at the top of a disk that belong to nobody's data.
@@ -88,6 +89,16 @@ func (t diskTop) move(from, to string) error {
 		return nil
 	}
 	return t.root.Rename(from, to)
+}
+
+// flush makes sure that a power failure takes back nothing of what has happened on the disk.
+func (t diskTop) flush() error {
+	folder, err := t.root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	return unix.Syncfs(int(folder.Fd()))
 }
 
 func (t diskTop) remove(path string) error { return t.root.RemoveAll(t.relative(path)) }

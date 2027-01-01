@@ -1391,7 +1391,8 @@ func (x *DownloadBackupResponse) GetContent() []byte {
 // SetBackupTarget says where backups go, or that there are none.
 type SetBackupTarget struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Absent to stop backups, or only the copies. Those that exist stay where they are.
+	// Absent to stop backups, or only the copies. Those that exist stay where they are, and Nodekeep
+	// keeps for 7 days how to get to them.
 	Target *BackupTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
 	// Name of the user, or ID of the access key.
 	User string `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`

@@ -943,7 +943,7 @@ func (x *SetSecrets) GetValues() []*SecretValue {
 	return nil
 }
 
-// RemoveSecret deletes a value.
+// RemoveSecret removes a value, which OpenBao keeps for 7 days.
 type RemoveSecret struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`

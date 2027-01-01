@@ -217,7 +217,8 @@ export const RenewVpnSchema: GenMessage<RenewVpn> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_vpn, 4);
 
 /**
- * RemoveVpn signs the node out, and removes Tailscale.
+ * RemoveVpn signs the node out, and removes Tailscale. Nobody can take that back, because somebody has
+ * to sign the node in again.
  *
  * @generated from message nodekeep.v1.RemoveVpn
  */

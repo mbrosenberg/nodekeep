@@ -812,12 +812,18 @@ func TestFolderWithVolumesOfOthers(t *testing.T) {
 		{disk + "/films", false, []string{"photos"}, false, false}, {disk + "-2", false, []string{"photos"}, false, false},
 	} {
 		data := fmt.Sprintf(`{"services": {"web": {"image": "a:1", "volumes": [{"type": "bind", "source": %q, "target": "/data", "read_only": %t}]}}}`, test.folder, test.readOnly)
-		d, err := define("links", []byte(data), t.TempDir(), places{own: own, volumes: []VolumesFolder{{kept, test.apps}}}, nil, nil, nil)
+		d, err := define("links", []byte(data), t.TempDir(), places{own: own, volumes: []VolumesFolder{{Path: kept, Apps: test.apps}}}, nil, nil, nil)
 		if refused := d.refused != nil && strings.Contains(d.refused.Error(), kept); err != nil || refused != test.refuses {
 			t.Errorf("%+v: refused with %v, %v", test, d.refused, err)
 		}
 		if warned := slices.ContainsFunc(d.Warnings, func(warning string) bool { return strings.Contains(warning, "the data of photos") }); warned != test.warns {
 			t.Errorf("%+v: warnings = %q", test, d.Warnings)
+		}
+	}
+	for _, name := range []string{"links", "photos"} { // No name tells whose volume it was.
+		d, err := define(name, []byte(fmt.Sprintf(`{"services": {"web": {"image": "a:1", "volumes": [{"type": "bind", "source": %q, "target": "/data"}]}}}`, disk)), t.TempDir(), places{volumes: []VolumesFolder{{Path: kept, Removed: true}}}, nil, nil, nil)
+		if err != nil || d.refused == nil || !strings.Contains(d.refused.Error(), "the data of an app that was removed") {
+			t.Errorf("%s: refused with %v, %v", name, d.refused, err)
 		}
 	}
 }

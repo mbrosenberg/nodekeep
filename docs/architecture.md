@@ -26,7 +26,7 @@ The server is the part that faces the network, so nothing depends on trusting it
 
 ## Every change is a plan
 
-`PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as the removal of a volume, it asks once more, with a click.
+`PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as a disk that gets erased, it asks once more, with a click. What somebody removes stays for a while, see [Removed things](#removed-things).
 
 The page of a run leads back with `OK` to where the user has started it, with the same filter and at the same height. After a form, that is the page that has led to it. After a removal, it is the list. That is why filters are part of the address, see [`way-back.ts`](../web/src/ui/way-back.ts).
 
@@ -42,7 +42,7 @@ A run that has failed can be tried again: the agent plans the same change once m
 
 - **What a run is about** is a list, such as the app Photos and its containers, so that their pages find it. Most of it comes from the locks of the run, which keep two runs from changing the same thing. A run about everything, such as the scan of every night, names nothing.
 - **What a run changes** is stored with it, such as Photos from 2.4.0 to 2.4.1. So also a page that has not seen the plan can say it, and the history later.
-- **What somebody can do** is a part of it: cancel, undo, or try again. A run that goes back already cannot be canceled.
+- **What somebody can do** is a part of it: cancel, undo, or try again. After a removal, it also says until when the undo works. A run that goes back already cannot be canceled.
 - **It costs little.** The agent has the runs in memory, and does not ask the disk again and again. Without a page that watches, nothing happens. The lines of a log are not in it: a page that shows one run gets them from `StreamRun`.
 - **Only administrators see it.** The agent looks at the session again before each answer, so the stream ends with the session.
 - **The steps of a playbook** are runs of their own. They are there while they go on, and in the history later.
@@ -62,6 +62,23 @@ The power can fail in the middle of a run, and the agent can end. Before each st
 A run that fails takes back its steps itself. If that is not possible for an app, for example because the disk with the backups is gone, the same repair does it later.
 
 Changes need the session of an administrator, who has signed in with a passkey. Root on the node needs none, because root could change everything anyway.
+
+### Removed things
+
+An app, a volume, files, a secret, a person, a group, a place for backups, and an old copy of moved data stay for 7 days after somebody has removed them, see [`kept.go`](../internal/agent/kept.go). Until then, `Undo` brings them back.
+
+- **Files move on their own file system**, into `nodekeep-volumes/.removed`, where only root gets. So this takes no time and no space, also on a full disk. A volume keeps its labels and options, and Docker makes it again with them.
+- **The name is free at once.** If something else has it when the old thing should come back, the agent refuses that and says what is in the way. It never replaces or mixes anything, and the old thing stays aside.
+- **Secrets stay in OpenBao**, under a path of their own that no app can read and that no page shows. The database has only where everything belongs. At the end, the older versions that OpenBao has of the value go away too. Until then, an app that asks OpenBao itself can read them.
+- **A person** loses the sign-in, all sessions, and all groups at once. Pocket ID keeps the account under another user name, because apps know the person by its ID, and a new account would be somebody else to them.
+- **An interruption** of a removal brings everything back. An interruption of the return goes on until all of it is back.
+- **The space** counts until the 7 days are over. `RemoveKept` frees it at once. The agent looks once an hour for what is due. If a disk is missing, its files wait for it. The page Storage lists all that is aside, and its `Remove now` is for a disk that is full.
+- **A disk that does not work** does not hold up the removal of an app. The files of its volumes stay on the disk then, and the run says where.
+- **No other app gets the files.** An app cannot have a folder that it can write to and that has volumes of a removed app in it, such as a whole disk.
+- **Backups** do not have the files that are aside. OpenBao and Pocket ID are in a backup as a whole.
+- **Uploads** also keep the file that they replace. For the text of a file, there is a copy for 30 days.
+
+A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their plans are `final`. An image comes from its registry again.
 
 ## Platform
 
@@ -443,7 +460,7 @@ The search of the web interface runs in the browser, on the same lists that the 
 | `/var/lib/nodekeep/stacks` | The files of each service and app, as Docker Compose uses them |
 | `/var/lib/nodekeep/data` | The data of the services |
 | `/var/lib/nodekeep/copies` | What a changed file of a disk or an app was before, and the packages and settings from before a patch or a fix, for 30 days |
-| `nodekeep-volumes` on each disk with moved data | Volumes that have moved there. `.old` has the copies from before a move, for 7 days. |
+| `nodekeep-volumes` at the top of a file system | Volumes that have moved there. `.old` has the copies from before a move, and `.removed` what somebody has removed, for 7 days. |
 | `/var/lib/nodekeep/update` | The programs and the database from before, during an update of Nodekeep |
 | `/var/lib/nodekeep/terminal` | The recordings of the terminal of the node |
 | `/var/lib/nodekeep/load.jsonl` | How busy the node and its containers were in the last 30 days. The agent writes averages over ten minutes, once an hour. |

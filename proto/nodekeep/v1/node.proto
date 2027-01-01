@@ -405,7 +405,7 @@ enum ServiceAction {
 message CleanUp {
   // Leaves everything but the images as it is.
   bool only_images = 1;
-  // The key of an OldData. Leaves everything else as it is.
+  // The key of an OldData, which is then kept for 7 days. Leaves everything else as it is.
   string old_data = 2;
 }
 
@@ -423,6 +423,7 @@ message UseDisk {
   }
 }
 
+// EraseDisk deletes everything on a disk. Nobody can take that back.
 message EraseDisk {
   // From Disk.id.
   string id = 1;

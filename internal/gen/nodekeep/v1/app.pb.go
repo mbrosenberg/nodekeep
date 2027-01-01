@@ -2166,11 +2166,13 @@ func (x *RestoreAppVersion) GetVersion() int32 {
 	return 0
 }
 
-// RemoveApp removes the containers of an app, its address, and its access.
+// RemoveApp removes the containers of an app, its address, and its access. Nodekeep keeps what it needs
+// to bring all of it back for 7 days.
 type RemoveApp struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Whether its volumes and secrets are deleted too.
+	// Whether its volumes and secrets go too, and are only kept for these 7 days. Otherwise, they stay
+	// where they are for an app with the same name.
 	DeleteData    bool `protobuf:"varint,2,opt,name=delete_data,json=deleteData,proto3" json:"delete_data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
