@@ -11,14 +11,11 @@ import type { MarkKind, Warning } from '../ui/mark'
 import type { Word } from '../ui/words'
 
 /** A piece of a sentence. Names and numbers that matter stand out, and a color is that of a state. */
-export type Piece = string | { text: string; look: 'strong' | 'mono' | Ink }
+type Piece = string | { text: string; look: 'strong' | 'mono' | Ink }
 export type Sentence = readonly Piece[]
 
 export const strong = (text: string): Piece => ({ text, look: 'strong' })
 export const mono = (text: string): Piece => ({ text, look: 'mono' })
-
-/** What somebody hears of a sentence. */
-export const plain = (sentence: Sentence) => sentence.map((piece) => (typeof piece === 'string' ? piece : piece.text)).join('')
 
 /** What ends a state: a change, another try of a run, or a page that helps. */
 export type Action = { word: Word; subject: string } & ({ change: Change } | { retry: string } | { link: LinkProps })
@@ -86,7 +83,7 @@ export interface Area extends Entry {
 const order: State['level'][] = ['wrong', 'look', 'better']
 
 /** The states of an area, with the worst one first. */
-export const statesOf = (area: Area, all: GetOverviewResponse) => (area.look(all)?.states ?? []).toSorted((a, b) => order.indexOf(a.level) - order.indexOf(b.level))
+const statesOf = (area: Area, all: GetOverviewResponse) => (area.look(all)?.states ?? []).toSorted((a, b) => order.indexOf(a.level) - order.indexOf(b.level))
 
 /** The mark of an area in the menu, or of one of its tabs. What could only be better has none. */
 export function markOf(area: Area, all: GetOverviewResponse, tab?: string): Warning | undefined {

@@ -1,5 +1,5 @@
 import { useSearch } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, type RefCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, type RefCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { LinkButton } from './action'
 import { CheckBox } from './form'
 import { number } from './format'
@@ -102,6 +102,8 @@ const places: Record<Place, string> = {
   fact: '@max-[640px]:order-5 @max-[640px]:mt-1.5',
   none: '',
 }
+/** The only line of a row leaves space for a button next to it. */
+const besideButtons = '@max-[640px]:order-4 @max-[640px]:mt-1 @max-[640px]:min-w-0 @max-[640px]:flex-1 @max-[640px]:basis-3/5'
 /** From which width on a row is one line. The classes say the same. */
 const wide = 640
 /** How much space a table needs for its columns of a lower rank. */
@@ -120,6 +122,7 @@ interface Cell {
 function columnsIn<T>(columns: Column<T>[], space: number, compact: boolean): (Column<T> & Cell)[] {
   const named = columns.some(({ stack }) => stack === 'name')
   const places_ = columns.map(({ title, rank, stack }, index): Place => stack ?? (title !== '' && index === 0 && !named ? 'name' : rank ? 'none' : 'fact'))
+  const isOnly = places_.filter((place) => place === 'line').length === 1
   const hasFacts = columns.some(({ title }, index) => title !== '' && places_[index] === 'fact')
   return columns.flatMap((column, index) => {
     const { title, rank, align } = column
@@ -128,7 +131,7 @@ function columnsIn<T>(columns: Column<T>[], space: number, compact: boolean): (C
     const isButtons = title === ''
     const padding = isButtons ? (compact ? '@min-[640px]:py-1' : '@min-[640px]:py-2') : compact ? '@min-[640px]:pt-2 @min-[640px]:pb-[7px]' : '@min-[640px]:pt-[13px] @min-[640px]:pb-3'
     // The buttons have a line of their own if one of them has a word. Otherwise, they are at the end of the last line.
-    const stacked = isButtons ? `${hasFacts ? '@max-[640px]:order-6' : '@max-[640px]:order-3'} @max-[640px]:ml-auto @max-[640px]:has-[[data-main]>*]:order-6 @max-[640px]:has-[[data-main]>*]:mt-3 @max-[640px]:has-[[data-main]>*]:basis-full` : places[place]
+    const stacked = isButtons ? `${hasFacts || isOnly ? '@max-[640px]:order-6' : '@max-[640px]:order-3'} @max-[640px]:ml-auto @max-[640px]:has-[[data-main]>*]:order-6 @max-[640px]:has-[[data-main]>*]:mt-3 @max-[640px]:has-[[data-main]>*]:basis-full` : place === 'line' && isOnly && !hasFacts ? besideButtons : places[place]
     return { ...column, place, className: `${stacked} ${padding} ${align === 'right' ? '@min-[640px]:text-right' : 'text-left'} ${isButtons ? 'align-top' : 'align-baseline'} @max-[640px]:empty:hidden @min-[640px]:pr-5 @min-[640px]:last:pr-0 font-normal` }
   })
 }
@@ -143,6 +146,13 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const show = useShow<{ open?: string; sort?: string }>()
   const open = detail && typeof shown.open === 'string' ? shown.open : undefined
   const sort = typeof shown.sort === 'string' ? shown.sort : undefined
+
+  // The details of another row close above the one that somebody opens, which stays under their finger.
+  const held = useRef<{ row: Element; top: number }>(undefined)
+  useLayoutEffect(() => {
+    if (held.current) window.scrollBy({ top: held.current.row.getBoundingClientRect().top - held.current.top, behavior: 'instant' })
+    held.current = undefined
+  }, [open])
 
   useEffect(() => {
     if (open === undefined) return
@@ -213,14 +223,14 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   const shareUntil = (at: number) => columns.slice(0, at).reduce((sum, { width = 0, keep }) => sum + shareOf(width, keep), 0) * 100
   const hasHead = columns.some((column) => column.head)
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
-  const chooser = (label: string, rows: readonly T[]) => {
+  const chooser = (label: string, rows: readonly T[], beside?: ReactNode) => {
     if (!choice) return null
     const free = rows.filter((row) => choice.can?.(row) ?? true).map(rowKey)
     const count = free.filter(isChosen).length
     if (free.length === 0) return null
-    return <CheckBox label={label} checked={count === free.length} some={count > 0 && count < free.length} onChange={(on) => choice.onChoose([...choice.chosen.filter((key) => !free.includes(key)), ...(on ? free : [])])} />
+    return <CheckBox label={label} className={beside ? '@max-[640px]:h-11' : ''} checked={count === free.length} some={count > 0 && count < free.length} onChange={(on) => choice.onChoose([...choice.chosen.filter((key) => !free.includes(key)), ...(on ? free : [])])}>{beside}</CheckBox>
   }
-  const chooseAll = chooser('Choose all', parts.flatMap((part) => part.rows))
+  const chooseAll = chooser('Choose all', parts.flatMap((part) => part.rows), <span aria-hidden="true" className="@min-[640px]:hidden">All</span>)
   let left = length
   // Groups without open rows are lines next to each other.
   const hasSpace = (at: number) => (parts[at]?.rows.length ?? 0) > 0 && !isFoldedAt(at)
@@ -231,7 +241,10 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
     reach(length + pageLength)
     if (length + pageLength > total) more?.()
   }
-  const toggle = (key: string) => show({ open: key === open ? undefined : key })
+  const toggle = (key: string, row: Element | null) => {
+    if (row && key !== open) held.current = { row, top: row.getBoundingClientRect().top }
+    show({ open: key === open ? undefined : key })
+  }
 
   const rowsOf = (part: Group<T>) => {
     const some = sorted(part.rows).slice(0, left)
@@ -243,9 +256,9 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
       const before = some[index - 1]
       const hasLine = index > 0 && !(before !== undefined && open !== undefined && rowKey(before) === open)
       const ground = isOpen || isChosen(key) ? 'bg-ground-2 shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)]' : 'hover:bg-ground-2 hover:shadow-[-12px_0_0_var(--color-ground-2),12px_0_0_var(--color-ground-2)]'
-      const press = (event: MouseEvent) => {
+      const press = (event: MouseEvent<HTMLElement>) => {
         if ((event.target as Element).closest('a, button, input, label, select, [role=menu]') || window.getSelection()?.type === 'Range') return
-        toggle(key)
+        toggle(key, event.currentTarget)
       }
       return [
         <tr
@@ -266,7 +279,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
             return (
               <Cell key={column.title} scope={at === nameAt ? 'row' : undefined} className={`${column.className} ${detail && at === 0 ? '@min-[640px]:pl-5' : ''}`}>
                 {canOpen && at === 0 && (
-                  <button type="button" data-opens aria-expanded={isOpen} aria-label={detail.label(row)} onClick={() => toggle(key)} className={`text-bone-3 group-hover/row:text-bone-1 absolute -left-1 flex h-5 w-5 items-center justify-center rounded-sm @max-[640px]:top-4 ${choice ? '@min-[640px]:left-6' : ''} ${compact ? '@min-[640px]:top-2' : '@min-[640px]:top-[13px]'}`}>
+                  <button type="button" data-opens aria-expanded={isOpen} aria-label={detail.label(row)} onClick={({ currentTarget }) => toggle(key, currentTarget.closest('tr'))} className={`text-bone-3 group-hover/row:text-bone-1 absolute -left-1 flex h-5 w-5 items-center justify-center target rounded-sm @max-[640px]:top-4 ${choice ? '@min-[640px]:left-6' : ''} ${compact ? '@min-[640px]:top-2' : '@min-[640px]:top-[13px]'}`}>
                     <Icon name="chevron" size={12} className={`transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`} />
                   </button>
                 )}
@@ -276,7 +289,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
           })}
         </tr>,
         canOpen && (
-          <Detail key={`${key} detail`} open={isOpen} span={span} indent={indent}>
+          <Detail key={`${key} detail`} open={isOpen} replaced={open !== undefined} span={span} indent={indent}>
             {() => detail.of(row)}
           </Detail>
         ),
@@ -296,14 +309,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
             <tr className="type-small text-bone-3 @max-[640px]:block">
               {choice && (
                 <th scope="col" className={`${head} w-7 text-left align-middle @max-[640px]:static @max-[640px]:block @max-[640px]:h-auto @max-[640px]:w-full`}>
-                  {chooseAll && (
-                    <label className="flex items-center gap-3 @max-[640px]:h-11">
-                      {chooseAll}
-                      <span aria-hidden="true" className="@min-[640px]:hidden">
-                        All
-                      </span>
-                    </label>
-                  )}
+                  {chooseAll}
                 </th>
               )}
               {columns.map(({ title, head: shown, width, keep, align, order, hint }) => (
@@ -375,12 +381,12 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
                 <tbody key={part.key} className={`@max-[640px]:block ${hides || index === parts.length - 1 ? '' : ending}`}>
                   <tr className="@max-[640px]:block">
                     <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${isApart(index) ? 'pt-6' : ''}`}>
-                      <div className="border-rule-2 flex min-h-9 items-center border-b">
+                      <div className="border-rule-2 flex min-h-9 items-center border-b max-md:min-h-11">
                         {choice && <span className="flex w-7 flex-none">{chooser(`Choose all of ${part.title}`, part.rows)}</span>}
                         {part.rows.length === 0 ? (
                           <span className="flex flex-wrap items-center gap-x-2 py-1.5 pl-5">{title}</span>
                         ) : (
-                          <button type="button" aria-expanded={!hides} onClick={toggleGroup} className="group/fold flex min-h-9 flex-1 flex-wrap items-center gap-x-2 py-1.5 text-left -outline-offset-2!">
+                          <button type="button" aria-expanded={!hides} onClick={toggleGroup} className="group/fold flex min-h-9 flex-1 flex-wrap max-md:min-h-11 items-center gap-x-2 py-1.5 text-left -outline-offset-2!">
                             <Icon name="chevron" size={12} className={`text-bone-3 group-hover/fold:text-bone-1 ${hides ? '' : 'rotate-90'}`} />
                             {title}
                           </button>
@@ -404,8 +410,8 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   )
 }
 
-// It stays below the bar at the top, which only a wide window has.
-const head = 'bg-ground-1 sticky top-0 md:top-12 z-10 h-8 font-normal shadow-[inset_0_-1px_0_var(--color-rule-1)]'
+// It stays below the bar at the top, which only a wide window has. In an open row, it scrolls away with it.
+const head = 'bg-ground-1 in-[[data-detail]]:static in-[[data-detail]]:bg-transparent sticky top-0 md:top-12 z-10 h-8 font-normal shadow-[inset_0_-1px_0_var(--color-rule-1)]'
 
 /** The line below the last row of a group. */
 const ending = '[&>tr:last-child>*]:border-rule-1 @min-[640px]:[&>tr:last-child>*]:border-b @max-[640px]:[&>tr:last-child]:border-rule-1 @max-[640px]:[&>tr:last-child]:border-b'
@@ -416,10 +422,11 @@ const arrive: RefCallback<HTMLElement> = (row) => {
   if (place && (place.top < 0 || place.bottom > window.innerHeight)) row?.scrollIntoView({ block: 'start' })
 }
 
-/** What belongs to an open row. It is there until it has closed. */
-function Detail({ open, span, indent, children }: { open: boolean; span: number; indent: number; children: () => ReactNode }) {
+/** What belongs to an open row. It is there until it has closed, but makes room at once for that of another row. */
+function Detail({ open, replaced, span, indent, children }: { open: boolean; replaced: boolean; span: number; indent: number; children: () => ReactNode }) {
   const [isThere, setThere] = useState(open)
   if (open && !isThere) setThere(true)
+  if (!open && isThere && replaced) setThere(false)
   if (!isThere) return null
   return (
     <tr className="@max-[640px]:block">
@@ -427,7 +434,7 @@ function Detail({ open, span, indent, children }: { open: boolean; span: number;
         <div onTransitionEnd={({ target, currentTarget }) => target === currentTarget && !open && setThere(false)} className={`grid transition-[grid-template-rows] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? 'grid-rows-[1fr] starting:grid-rows-[0fr]' : 'grid-rows-[0fr]'}`}>
           {/* Nothing can scroll it while it opens, so that what is in it stays where somebody clicks. */}
           <div className="border-rule-1 min-h-0 overflow-clip border-t" inert={!open}>
-            <div className="flex flex-col gap-5 pr-6 pb-6 [--label:120px] @max-[640px]:pr-0" style={{ paddingLeft: indent }}>{children()}</div>
+            <div data-detail className="flex flex-col gap-5 pr-6 pb-6 [--label:120px] @max-[640px]:pr-0" style={{ paddingLeft: indent }}>{children()}</div>
           </div>
         </div>
       </td>

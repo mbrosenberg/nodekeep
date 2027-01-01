@@ -180,6 +180,25 @@
   @apply bg-ground-2 border-rule-2 rounded-lg border;
 }
 
+/* What is smaller than a finger still answers to one around it. */
+@utility target {
+  /* One that is placed otherwise stays there. */
+  :where(&) {
+    position: relative;
+  }
+  @variant max-md {
+    &::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 40px);
+      height: max(100%, 40px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
 @utility link {
   @apply decoration-bone-4 hover:decoration-bone-1 text-bone-1 underline decoration-1 underline-offset-3;
 }
@@ -190,8 +209,12 @@
   }
   /* Nothing moves for whoever wants that, but what waits for the end of a movement still hears of it. */
   @media (prefers-reduced-motion: reduce) {
-    * {
+    *,
+    ::before,
+    ::after {
       animation-duration: 1ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 1ms !important;
     }
   }
@@ -203,6 +226,11 @@
     background: --alpha(var(--color-ice) / 30%);
   }
   :focus-visible {
+    outline: 2px solid var(--color-ice);
+    outline-offset: 2px;
+  }
+  /* The parts of a date have the focus, and not the field around them. */
+  input:is([type='date'], [type='time']):focus-within {
     outline: 2px solid var(--color-ice);
     outline-offset: 2px;
   }
@@ -233,6 +261,10 @@
     &:checked {
       background-image: radial-gradient(circle, var(--color-bone-1) 3px, transparent 3.5px);
     }
+  }
+  /* By itself, one is never narrower than what is in it. */
+  fieldset {
+    min-width: 0;
   }
   select {
     appearance: none;

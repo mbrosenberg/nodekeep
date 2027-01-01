@@ -13,7 +13,7 @@ export const backups: Area = {
     if (!backups) return
     const { places, apps, lastTime, tested, problem, failed, secondProblem, broken, missing, overdue, onOneDisk } = backups
     if (places === 0) {
-      return { sentence: [], states: [{ level: 'look', sentence: ['Nodekeep makes ', strong('no backups'), ' yet. Choose where they go.'], action: { word: 'Add place', subject: 'for backups', link: { to: '/backups' } } }] }
+      return { sentence: [], states: [{ level: 'look', sentence: ['Nodekeep makes ', strong('no backups'), ' yet. Choose where they go.'], action: { word: 'Add place', subject: 'for backups', link: { to: '/backups/target' } } }] }
     }
     const states: State[] = []
     if (problem) states.push({ level: 'wrong', alone: true, sentence: [strong('The backups cannot be read.'), ` ${problem}`], action: places > 1 ? { word: 'Swap places', subject: 'for backups', change: { case: 'swapBackupTargets', value: {} } } : all })

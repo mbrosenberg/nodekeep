@@ -7,7 +7,7 @@ import { Mark } from './mark'
 import { useWidth } from './use-width'
 
 /** Something that has happened, with a line from its label down to the curve. */
-export interface DayEvent {
+interface DayEvent {
   key: string
   /** In milliseconds. */
   time: number

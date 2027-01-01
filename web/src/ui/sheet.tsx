@@ -35,7 +35,7 @@ export function Sheet({ id, label, opener, bare, onClose, children }: SheetProps
   return (
     <>
       <div onClick={onClose} className="bg-ground-0/60 fixed inset-0 z-30" />
-      <div ref={sheet} id={id} role="dialog" aria-label={label} tabIndex={-1} className={`bg-ground-2 fixed inset-x-0 bottom-0 z-30 flex h-[88dvh] animate-sheet flex-col rounded-t-[12px] pt-2 pb-[calc(112px+env(safe-area-inset-bottom))] outline-none ${bare ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain px-4'}`}>
+      <div ref={sheet} id={id} role="dialog" aria-label={label} tabIndex={-1} className={`bg-ground-2 fixed inset-x-0 bottom-0 z-30 flex h-[88dvh] animate-sheet flex-col rounded-t-[12px] pt-2 pb-[calc(57px+env(safe-area-inset-bottom))] [:root:has([data-run-line])_&]:pb-[calc(101px+env(safe-area-inset-bottom))] outline-none ${bare ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain px-4'}`}>
         <span aria-hidden="true" className="bg-rule-2 mb-3 h-1 w-9 flex-none self-center rounded-full" />
         {children}
       </div>

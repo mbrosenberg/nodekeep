@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { clock, number } from './format'
 import { evenTop } from './even-top'
 
-export interface Hour {
+interface Hour {
   start: Timestamp
   value: number
 }

@@ -17,5 +17,5 @@ export function DownloadButton({ subject, name, from }: { subject: string; name:
     },
     onError: (error) => notice(messageOf(error)),
   })
-  return <Button word="Download" label={`Download ${subject}`} disabled={download.isPending} onClick={() => download.mutate()} />
+  return <Button word="Download" label={`Download ${subject}`} busy={download.isPending} onClick={() => download.mutate()} />
 }

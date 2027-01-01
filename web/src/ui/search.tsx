@@ -22,6 +22,8 @@ const pages: Place[] = [
   { title: 'Secret reads', icon: 'list', kind: 'History', link: { to: '/history', search: { show: 'secrets' } } },
   { title: 'Messages', icon: 'sliders', kind: 'Settings', link: { to: '/settings/messages' } },
   { title: 'Email', icon: 'sliders', kind: 'Settings', link: { to: '/settings/email' } },
+  { title: 'GitHub', icon: 'sliders', kind: 'Settings', link: { to: '/settings/github' } },
+  { title: 'Sign of life', icon: 'sliders', kind: 'Settings', link: { to: '/settings/sign-of-life' } },
   { title: 'Your apps', icon: 'out', kind: 'Menu', link: { to: '/start' } },
 ]
 
@@ -54,7 +56,9 @@ export function Search({ open, onClose }: { open: boolean; onClose: () => void }
     <dialog
       ref={dialog}
       aria-label="Search"
-      onClose={onClose}
+      // The browser closes it at once, but says so a moment later. Somebody can have opened it again by then.
+      onCancel={onClose}
+      onClose={(event) => event.currentTarget.open || onClose()}
       // The dialog itself is only hit beside what is in it.
       onClick={(event) => event.target === event.currentTarget && onClose()}
       className="raised text-bone-1 backdrop:bg-ground-0/60 mx-auto mt-24 mb-0 max-h-[calc(100dvh-7rem)] w-[min(35rem,calc(100vw-2rem))] overflow-hidden p-0 max-md:mt-4 open:flex"
@@ -100,7 +104,11 @@ function Palette({ onClose }: { onClose: () => void }) {
       document.getElementById(idOf(next.key))?.scrollIntoView({ block: 'nearest' })
     }
     // Enter can also end a character that the keyboard is about to write.
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) act(items[chosen])
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      // The button that has opened the search gets the keyboard back at once, and the key would press it too.
+      event.preventDefault()
+      act(items[chosen])
+    }
   }
   return (
     <div className="flex min-h-0 w-full flex-col">
