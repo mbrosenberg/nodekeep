@@ -628,7 +628,7 @@ func (s *service) planUpgradeDatabase(ctx context.Context, user store.User, c *n
 				return err
 			}
 			left := oldDatabase{Volume: u.source, Title: old, Newer: u.volume}
-			if filepath.IsAbs(u.source) { // Nobody can remove a folder under Docker.
+			if filepath.IsAbs(u.source) { // Nobody can remove a folder under Storage, Volumes.
 				left.Volume = ""
 			}
 			return s.Store.SaveFact(ctx, factOldDatabase, databaseFact(name, u.service), left)

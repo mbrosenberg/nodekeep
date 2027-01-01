@@ -20,7 +20,7 @@ export function UseDisk({ disk, missing }: { disk: Disk; missing: string[] }) {
   }))
   if (disk.id) options.unshift({ value: erase, title: 'Erase it', text: `Everything on the disk is gone${others.length > 0 ? `, also ${others.map(contentOf).join(', and ')}` : ''}.` })
   const { draft, change, savedBy } = useDraft(`disk ${keyOf(disk)}`, { name: '', fileSystem: 'ext4', content: options.length === 1 ? options[0]?.value : undefined })
-  const { propose, cancel } = useForm({ to: '/nodes/storage' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/storage' }, savedBy)
   const { name, fileSystem, content } = draft
   const hint = missing.includes(name)
     ? `It takes the place of the missing disk ${name}.`

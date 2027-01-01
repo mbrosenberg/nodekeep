@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('gives a device at home an address, tests it, and removes it', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   await page.getByRole('link', { name: 'Add address' }).click()
   await page.getByRole('radio', { name: /^A device at home/ }).check()
   const way = page.getByRole('region', { name: 'How it works' })
@@ -41,18 +41,18 @@ test('gives a device at home an address, tests it, and removes it', async ({ pag
   await page.goto('/start')
   await expect(page.getByRole('link', { name: /NAS/ })).toHaveAttribute('href', 'https://nas.home.example.dev')
 
-  await page.goto('/routing')
+  await page.goto('/network/addresses')
   await row.getByRole('link', { name: 'Change nas.home.example.dev' }).click()
   await expect(page.getByRole('radio', { name: /^An app/ })).toHaveCount(0)
   await testButton.click()
   await expect(way).toContainText('Nodekeep knows the certificate of the device')
-  await page.getByRole('link', { name: 'Routing' }).last().click()
+  await page.getByRole('link', { name: 'Addresses' }).last().click()
   await page.getByRole('button', { name: 'Remove nas.home.example.dev' }).click()
   await ended(page, 'Remove nas.home.example.dev')
 })
 
 test('shows a device with another certificate, and accepts it', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   const row = page.getByRole('row', { name: /^doorbell/ })
   await expect(row).toContainText('another certificate')
   // What to do about it can be seen on a small screen too.
@@ -67,12 +67,12 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   await ended(page, 'Change doorbell.home.example.dev')
   await page.getByRole('button', { name: /^Undo/ }).click()
   await ended(page, 'Undo: Change doorbell.home.example.dev')
-  await page.goto('/routing')
+  await page.goto('/network/addresses')
   await expect(row).toContainText('another certificate')
 })
 
 test('keeps apart what is about apps, about devices, and about Nodekeep itself', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   await page.route('**/GetApp', async (route) => {
     const response = await route.fetch()
     const answer = await response.json()
@@ -84,7 +84,7 @@ test('keeps apart what is about apps, about devices, and about Nodekeep itself',
     answer.addresses.find((address: { route: { host: string } }) => address.route.host.startsWith('doorbell')).tunnelTime = new Date().toISOString()
     await route.fulfill({ response, json: answer })
   })
-  await page.goto('/routing/address')
+  await page.goto('/network/address')
   // An app can ask for the sign-in itself, but for a device, Nodekeep always does.
   const onlyApp = page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })
   await expect(onlyApp).toBeVisible()
@@ -92,9 +92,9 @@ test('keeps apart what is about apps, about devices, and about Nodekeep itself',
   await expect(onlyApp).toHaveCount(0)
 
   const refusal = page.getByText(/^Somebody came through a tunnel/)
-  await page.goto('/routing/address?host=doorbell.home.example.dev')
+  await page.goto('/network/address?host=doorbell.home.example.dev')
   await expect(refusal).toBeVisible()
-  await page.goto('/routing/domain')
+  await page.goto('/network/domain')
   await expect(page.getByRole('textbox', { name: 'Domain' })).toBeVisible()
   await expect(refusal).toHaveCount(0)
 })

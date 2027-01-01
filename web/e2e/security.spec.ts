@@ -19,11 +19,11 @@ test('shows what needs somebody first, and where it is', async ({ page }) => {
 
 test('patches a package on the page of the node', async ({ page }) => {
   await scan(page)
-  await page.goto('/security/place?id=%40node')
+  await page.goto('/nodes/security')
   const packages = page.getByRole('list', { name: 'Packages' })
   await packages.getByRole('button', { name: 'Apply patch sudo' }).click()
   await ended(page, 'Apply patch to sudo')
-  await page.goto('/security/place?id=%40node')
+  await page.goto('/nodes/security')
   await expect(packages.getByRole('button', { name: /openssl/ }).first()).toBeVisible()
   await expect(packages.getByText('sudo', { exact: true })).toHaveCount(0)
   await page.goBack()
@@ -152,7 +152,7 @@ test('accepts a vulnerability without a patch for a while', async ({ page }) => 
   await page.getByRole('textbox', { name: 'Reason' }).fill('Nobody sorts files of others here.')
   await page.getByRole('button', { name: 'Accept' }).click()
   await ended(page, 'Accept CVE-2099-0801')
-  await page.goto('/security/accepted')
+  await page.goto('/security/cves?only=accepted')
   await expect(page.getByRole('row', { name: /CVE-2099-0801/ })).toContainText('Nobody sorts files of others here.')
   await page.getByRole('button', { name: 'End the acceptance of CVE-2099-0801' }).click()
   await ended(page, 'End the acceptance of CVE-2099-0801')

@@ -29,7 +29,7 @@ export function ServicesPage() {
   const show = useShow<{ text: string }>()
   const wanted = text.toLowerCase()
   return (
-    <NodeFrame>
+    <NodeFrame tab="Services">
       <Load from={useServices()}>
         {({ services }) => (
           <Section
@@ -81,7 +81,10 @@ export function ServicePage() {
     <Page
       title={name}
       text={service?.description}
-      path={[{ title: 'Services', link: { to: '/nodes/services' } }]}
+      path={[
+        { title: 'Nodes', link: { to: '/nodes' } },
+        { title: 'Services', link: { to: '/nodes/services' } },
+      ]}
       status={service && <ServiceStateOf service={service} />}
       actions={service && <ServicePower service={service} />}
     >

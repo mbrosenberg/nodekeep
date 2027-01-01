@@ -43,7 +43,7 @@ export default function RecordingPlayer({ run }: { run: string }) {
   return (
     <Page
       title="Recording"
-      path={[{ title: 'Terminal', link: { to: '/nodes/terminal' } }]}
+      path={[{ title: 'Nodes', link: { to: '/nodes' } }, { title: 'Terminal', link: { to: '/nodes/terminal' } }]}
       actions={recorded.data && <Button word={playing ? 'Stop' : 'Play'} onClick={() => setPlaying(!playing)} />}
     >
       <Load from={recorded}>

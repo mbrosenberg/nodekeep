@@ -48,14 +48,7 @@ const paths = {
   ),
   layers: <path d="M8 2.5l5.5 2.75L8 8 2.5 5.25zM2.5 8L8 10.75 13.5 8M2.5 10.75L8 13.5l5.5-2.75" />,
   list: <path d="M6 4h8M6 8h8M6 12h8M2 4h1.5M2 8h1.5M2 12h1.5" />,
-  mesh: (
-    <>
-      <circle cx="8" cy="4" r="1.75" />
-      <circle cx="3.75" cy="12" r="1.75" />
-      <circle cx="12.25" cy="12" r="1.75" />
-      <path d="M7.25 5.75L4.5 10.25M8.75 5.75l2.75 4.5" />
-    </>
-  ),
+  menu: <path d="M2 4h12M2 8h12M2 12h12" />,
   more: (
     <>
       <rect x="2" y="7" width="2" height="2" fill="currentColor" stroke="none" />
@@ -78,14 +71,8 @@ const paths = {
   ),
   play: <path d="M5 3.5v9L12.5 8z" />,
   plus: <path d="M8 3v10M3 8h10" />,
+  pulse: <path d="M1.5 8.5H5L7 3.5l2.5 9L11 8.5h3.5" />,
   restart: <path d="M12.5 5.25A5.25 5.25 0 1 0 13.25 8M13.25 2v3.5h-3.5" />,
-  route: (
-    <>
-      <rect x="2.75" y="9.75" width="3.5" height="3.5" />
-      <rect x="9.75" y="2.75" width="3.5" height="3.5" />
-      <path d="M6.25 11.5h5.25V6.25" />
-    </>
-  ),
   screen: (
     <>
       <rect x="2.75" y="3.25" width="10.5" height="7.5" />
@@ -119,12 +106,6 @@ const paths = {
       <rect x="2.75" y="3.25" width="10.5" height="3.5" />
       <rect x="2.75" y="9.25" width="10.5" height="3.5" />
       <path d="M4.5 5H6M4.5 11H6" />
-    </>
-  ),
-  wall: (
-    <>
-      <rect x="2.75" y="3.25" width="10.5" height="9.5" />
-      <path d="M2.75 6.5h10.5M2.75 9.5h10.5M8 3.25V6.5M5.25 6.5v3M10.75 6.5v3M8 9.5v3.25" />
     </>
   ),
 }

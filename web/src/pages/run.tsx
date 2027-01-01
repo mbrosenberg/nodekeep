@@ -139,7 +139,7 @@ function Result({ run, running }: { run: string; running: boolean }) {
         <>
           {/* The run waits for whoever opens it. Other links may be for somebody else, and work only once. */}
           {link && running && <ServerLink word="Open" href={value} label="Open the link" away />}
-          {file && <ButtonLink word="Change" to="/files/text" search={{ ...toAt(file), run }} replace />}
+          {file && <ButtonLink word="Change" to="/storage/files/text" search={{ ...toAt(file), run }} replace />}
         </>
       }
     >

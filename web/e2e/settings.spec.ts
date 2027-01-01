@@ -127,11 +127,10 @@ test('downloads all settings without a secret', async ({ page }) => {
 })
 
 test('offers a new version of Nodekeep', async ({ page }) => {
-  await signIn(page, '/settings')
+  await signIn(page, '/nodes/platform')
   await page.getByRole('button', { name: 'Check for a new version' }).click()
   await expect(page.getByText('Version 1.1.0 is there.')).toBeVisible()
-  // Every page offers it.
-  await page.goto('/apps')
+  await page.goto('/')
   await expect(page.getByText('Nodekeep 1.1.0 is there')).toBeVisible()
   await expect(page.getByRole('link', { name: 'What is new' })).toHaveAttribute('href', /\/releases\/tag\/v1\.1\.0$/)
   await page.getByRole('button', { name: 'Update Nodekeep' }).click()

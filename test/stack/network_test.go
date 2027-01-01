@@ -72,10 +72,10 @@ func TestAddresses(t *testing.T) {
 	for name, change := range map[string]*nodekeepv1.Change{
 		"leads to photos-web already": setRoute("", route),
 		"belongs to":                  setRoute("", &nodekeepv1.Route{Host: "home.example.dev", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
-		"under DNS, which leads to 192.168.1.31, and an address under Routing": setRoute("", &nodekeepv1.Route{Host: "printer", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
+		"under Network, Names, which leads to 192.168.1.31, and an address under Network, Addresses": setRoute("", &nodekeepv1.Route{Host: "printer", App: "photos", Container: "photos-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
 		"no container": setRoute("albums.home.example.dev", &nodekeepv1.Route{Host: "albums", Container: "recipes-web", Port: 80, Access: nodekeepv1.Access_ACCESS_PUBLIC}),
 		"no address":   setRoute("nobody.home.example.dev", route),
-		"under DNS, which leads to 192.168.1.40, and an address under Routing": setName("", "albums", "192.168.1.40"),
+		"under Network, Names, which leads to 192.168.1.40, and an address under Network, Addresses": setName("", "albums", "192.168.1.40"),
 		"Nothing would":                      setRoute("albums.home.example.dev", route),
 		"both 192.168.1.31 and 192.168.1.40": setName("", "printer", "192.168.1.40"),
 		"not an address":                     setName("", "camera", "camera.example.com"),

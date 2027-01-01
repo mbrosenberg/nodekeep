@@ -41,8 +41,6 @@ const (
 	// NodekeepServiceGetSessionProcedure is the fully-qualified name of the NodekeepService's
 	// GetSession RPC.
 	NodekeepServiceGetSessionProcedure = "/nodekeep.v1.NodekeepService/GetSession"
-	// NodekeepServiceGetLoadProcedure is the fully-qualified name of the NodekeepService's GetLoad RPC.
-	NodekeepServiceGetLoadProcedure = "/nodekeep.v1.NodekeepService/GetLoad"
 	// NodekeepServiceGetHealthProcedure is the fully-qualified name of the NodekeepService's GetHealth
 	// RPC.
 	NodekeepServiceGetHealthProcedure = "/nodekeep.v1.NodekeepService/GetHealth"
@@ -87,9 +85,9 @@ const (
 	// NodekeepServiceGetSecretProcedure is the fully-qualified name of the NodekeepService's GetSecret
 	// RPC.
 	NodekeepServiceGetSecretProcedure = "/nodekeep.v1.NodekeepService/GetSecret"
-	// NodekeepServiceListSecretAccessProcedure is the fully-qualified name of the NodekeepService's
-	// ListSecretAccess RPC.
-	NodekeepServiceListSecretAccessProcedure = "/nodekeep.v1.NodekeepService/ListSecretAccess"
+	// NodekeepServiceGetSecretAccessProcedure is the fully-qualified name of the NodekeepService's
+	// GetSecretAccess RPC.
+	NodekeepServiceGetSecretAccessProcedure = "/nodekeep.v1.NodekeepService/GetSecretAccess"
 	// NodekeepServiceListSecretReadsProcedure is the fully-qualified name of the NodekeepService's
 	// ListSecretReads RPC.
 	NodekeepServiceListSecretReadsProcedure = "/nodekeep.v1.NodekeepService/ListSecretReads"
@@ -285,8 +283,6 @@ const (
 type NodekeepServiceClient interface {
 	// GetSession returns who is signed in, and where.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
-	// GetLoad returns how busy the node is.
-	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
 	// GetHealth returns what is wrong with the node itself.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
@@ -317,8 +313,8 @@ type NodekeepServiceClient interface {
 	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
 	// GetSecret describes one secret, without its value.
 	GetSecret(context.Context, *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error)
-	// ListSecretAccess tells how each app gets its secrets.
-	ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error)
+	// GetSecretAccess tells how an app gets its secrets.
+	GetSecretAccess(context.Context, *connect.Request[v1.GetSecretAccessRequest]) (*connect.Response[v1.GetSecretAccessResponse], error)
 	// ListSecretReads tells who has read what.
 	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
 	// GetVault returns the state of OpenBao.
@@ -467,13 +463,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
-		getLoad: connect.NewClient[v1.GetLoadRequest, v1.GetLoadResponse](
-			httpClient,
-			baseURL+NodekeepServiceGetLoadProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("GetLoad")),
-			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-			connect.WithClientOptions(opts...),
-		),
 		getHealth: connect.NewClient[v1.GetHealthRequest, v1.GetHealthResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetHealthProcedure,
@@ -577,10 +566,10 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
-		listSecretAccess: connect.NewClient[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse](
+		getSecretAccess: connect.NewClient[v1.GetSecretAccessRequest, v1.GetSecretAccessResponse](
 			httpClient,
-			baseURL+NodekeepServiceListSecretAccessProcedure,
-			connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretAccess")),
+			baseURL+NodekeepServiceGetSecretAccessProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetSecretAccess")),
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
@@ -1009,7 +998,6 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 // nodekeepServiceClient implements NodekeepServiceClient.
 type nodekeepServiceClient struct {
 	getSession              *connect.Client[v1.GetSessionRequest, v1.GetSessionResponse]
-	getLoad                 *connect.Client[v1.GetLoadRequest, v1.GetLoadResponse]
 	getHealth               *connect.Client[v1.GetHealthRequest, v1.GetHealthResponse]
 	listWorkloads           *connect.Client[v1.ListWorkloadsRequest, v1.ListWorkloadsResponse]
 	getContainer            *connect.Client[v1.GetContainerRequest, v1.GetContainerResponse]
@@ -1025,7 +1013,7 @@ type nodekeepServiceClient struct {
 	checkCompose            *connect.Client[v1.CheckComposeRequest, v1.CheckComposeResponse]
 	listSecrets             *connect.Client[v1.ListSecretsRequest, v1.ListSecretsResponse]
 	getSecret               *connect.Client[v1.GetSecretRequest, v1.GetSecretResponse]
-	listSecretAccess        *connect.Client[v1.ListSecretAccessRequest, v1.ListSecretAccessResponse]
+	getSecretAccess         *connect.Client[v1.GetSecretAccessRequest, v1.GetSecretAccessResponse]
 	listSecretReads         *connect.Client[v1.ListSecretReadsRequest, v1.ListSecretReadsResponse]
 	getVault                *connect.Client[v1.GetVaultRequest, v1.GetVaultResponse]
 	listImages              *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
@@ -1093,11 +1081,6 @@ type nodekeepServiceClient struct {
 // GetSession calls nodekeep.v1.NodekeepService.GetSession.
 func (c *nodekeepServiceClient) GetSession(ctx context.Context, req *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error) {
 	return c.getSession.CallUnary(ctx, req)
-}
-
-// GetLoad calls nodekeep.v1.NodekeepService.GetLoad.
-func (c *nodekeepServiceClient) GetLoad(ctx context.Context, req *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error) {
-	return c.getLoad.CallUnary(ctx, req)
 }
 
 // GetHealth calls nodekeep.v1.NodekeepService.GetHealth.
@@ -1175,9 +1158,9 @@ func (c *nodekeepServiceClient) GetSecret(ctx context.Context, req *connect.Requ
 	return c.getSecret.CallUnary(ctx, req)
 }
 
-// ListSecretAccess calls nodekeep.v1.NodekeepService.ListSecretAccess.
-func (c *nodekeepServiceClient) ListSecretAccess(ctx context.Context, req *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error) {
-	return c.listSecretAccess.CallUnary(ctx, req)
+// GetSecretAccess calls nodekeep.v1.NodekeepService.GetSecretAccess.
+func (c *nodekeepServiceClient) GetSecretAccess(ctx context.Context, req *connect.Request[v1.GetSecretAccessRequest]) (*connect.Response[v1.GetSecretAccessResponse], error) {
+	return c.getSecretAccess.CallUnary(ctx, req)
 }
 
 // ListSecretReads calls nodekeep.v1.NodekeepService.ListSecretReads.
@@ -1494,8 +1477,6 @@ func (c *nodekeepServiceClient) WatchEvents(ctx context.Context, req *connect.Re
 type NodekeepServiceHandler interface {
 	// GetSession returns who is signed in, and where.
 	GetSession(context.Context, *connect.Request[v1.GetSessionRequest]) (*connect.Response[v1.GetSessionResponse], error)
-	// GetLoad returns how busy the node is.
-	GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error)
 	// GetHealth returns what is wrong with the node itself.
 	GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error)
 	// ListWorkloads returns the apps, the platform, and all other containers.
@@ -1526,8 +1507,8 @@ type NodekeepServiceHandler interface {
 	ListSecrets(context.Context, *connect.Request[v1.ListSecretsRequest]) (*connect.Response[v1.ListSecretsResponse], error)
 	// GetSecret describes one secret, without its value.
 	GetSecret(context.Context, *connect.Request[v1.GetSecretRequest]) (*connect.Response[v1.GetSecretResponse], error)
-	// ListSecretAccess tells how each app gets its secrets.
-	ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error)
+	// GetSecretAccess tells how an app gets its secrets.
+	GetSecretAccess(context.Context, *connect.Request[v1.GetSecretAccessRequest]) (*connect.Response[v1.GetSecretAccessResponse], error)
 	// ListSecretReads tells who has read what.
 	ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error)
 	// GetVault returns the state of OpenBao.
@@ -1672,13 +1653,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceGetLoadHandler := connect.NewUnaryHandler(
-		NodekeepServiceGetLoadProcedure,
-		svc.GetLoad,
-		connect.WithSchema(nodekeepServiceMethods.ByName("GetLoad")),
-		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
-		connect.WithHandlerOptions(opts...),
-	)
 	nodekeepServiceGetHealthHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetHealthProcedure,
 		svc.GetHealth,
@@ -1782,10 +1756,10 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
-	nodekeepServiceListSecretAccessHandler := connect.NewUnaryHandler(
-		NodekeepServiceListSecretAccessProcedure,
-		svc.ListSecretAccess,
-		connect.WithSchema(nodekeepServiceMethods.ByName("ListSecretAccess")),
+	nodekeepServiceGetSecretAccessHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetSecretAccessProcedure,
+		svc.GetSecretAccess,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetSecretAccess")),
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
@@ -2212,8 +2186,6 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		switch r.URL.Path {
 		case NodekeepServiceGetSessionProcedure:
 			nodekeepServiceGetSessionHandler.ServeHTTP(w, r)
-		case NodekeepServiceGetLoadProcedure:
-			nodekeepServiceGetLoadHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetHealthProcedure:
 			nodekeepServiceGetHealthHandler.ServeHTTP(w, r)
 		case NodekeepServiceListWorkloadsProcedure:
@@ -2244,8 +2216,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceListSecretsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetSecretProcedure:
 			nodekeepServiceGetSecretHandler.ServeHTTP(w, r)
-		case NodekeepServiceListSecretAccessProcedure:
-			nodekeepServiceListSecretAccessHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetSecretAccessProcedure:
+			nodekeepServiceGetSecretAccessHandler.ServeHTTP(w, r)
 		case NodekeepServiceListSecretReadsProcedure:
 			nodekeepServiceListSecretReadsHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetVaultProcedure:
@@ -2383,10 +2355,6 @@ func (UnimplementedNodekeepServiceHandler) GetSession(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetSession is not implemented"))
 }
 
-func (UnimplementedNodekeepServiceHandler) GetLoad(context.Context, *connect.Request[v1.GetLoadRequest]) (*connect.Response[v1.GetLoadResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetLoad is not implemented"))
-}
-
 func (UnimplementedNodekeepServiceHandler) GetHealth(context.Context, *connect.Request[v1.GetHealthRequest]) (*connect.Response[v1.GetHealthResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetHealth is not implemented"))
 }
@@ -2447,8 +2415,8 @@ func (UnimplementedNodekeepServiceHandler) GetSecret(context.Context, *connect.R
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetSecret is not implemented"))
 }
 
-func (UnimplementedNodekeepServiceHandler) ListSecretAccess(context.Context, *connect.Request[v1.ListSecretAccessRequest]) (*connect.Response[v1.ListSecretAccessResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListSecretAccess is not implemented"))
+func (UnimplementedNodekeepServiceHandler) GetSecretAccess(context.Context, *connect.Request[v1.GetSecretAccessRequest]) (*connect.Response[v1.GetSecretAccessResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetSecretAccess is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) ListSecretReads(context.Context, *connect.Request[v1.ListSecretReadsRequest]) (*connect.Response[v1.ListSecretReadsResponse], error) {

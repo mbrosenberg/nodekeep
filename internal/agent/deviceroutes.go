@@ -115,7 +115,7 @@ func (s *service) deviceProblems(ctx context.Context) (map[string]messages.Messa
 	for _, route := range routes {
 		if _, ok := others[route.Host]; ok {
 			found[route.Host] = messages.Message{
-				Title: "The device at " + route.Host + " shows another certificate", Link: "/routing/address?host=" + route.Host,
+				Title: "The device at " + route.Host + " shows another certificate", Link: "/network/address?host=" + route.Host,
 				Text: "Nodekeep leads nobody there any more. If you have renewed the certificate, or installed the device anew, accept the new one. Otherwise, something else may answer in its place.",
 			}
 		}

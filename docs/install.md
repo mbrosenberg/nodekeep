@@ -15,7 +15,7 @@ Nodekeep cannot take over a node with a version before 1.1. Install it on a new 
    | `https` | Port 443 of your router leads to the node | Domains at any other provider |
    | `own` | You install the authority of the node on each device | Tests |
 
-3. **A fixed address.** Let your router always give the node the same address. You can also set a fixed one later, under Nodes.
+3. **A fixed address.** Let your router always give the node the same address. You can also set a fixed one later, under Nodes, System.
 
 ## Install
 
@@ -55,7 +55,7 @@ Everyone finds their apps at `https://home.example.dev`. Only administrators see
 
 ## Reach it from anywhere
 
-Under VPN, `Turn on` lets your own devices reach Nodekeep and your apps when you are not at home. Your router needs no open port. Nodekeep uses [Tailscale](https://tailscale.com) for it. You need an account there, and a free one is enough.
+Under **Network → VPN**, `Turn on` lets your own devices reach Nodekeep and your apps when you are not at home. Your router needs no open port. Nodekeep uses [Tailscale](https://tailscale.com) for it. You need an account there, and a free one is enough.
 
 1. **Sign the node in.** Nodekeep installs Tailscale, and shows a link and a QR code. Open it, and sign in at Tailscale.
 2. **Do two steps at Tailscale.** The page VPN names them, with links and the values to enter: allow the route to the node, and let your devices ask the node for the names of your apps. Each one goes away once it is done. Nobody needs the second one if your DNS provider has the records with the address at home.
@@ -74,19 +74,19 @@ Others can open an app without a VPN if you want that.
 
 An app is reachable from the internet once three things are true:
 
-1. **Its address allows it.** Turn on "Reachable from the internet" for the address under Routing.
+1. **Its address allows it.** Turn on "Reachable from the internet" for the address under **Network → Addresses**.
 2. **Your router forwards port 443** (TCP) to the node. Nodekeep cannot do this for you.
-3. **The name leads to your router.** Under Routing, "Domain and certificate", Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router. If you also open Nodekeep itself from the internet, or if the certificate comes over `https`, `home.example.dev` needs one too.
+3. **The name leads to your router.** Under **Network**, at **Domain and certificate**, Nodekeep can keep this record current at Cloudflare. At any other provider, add an A record for `*.home.example.dev` with the public address of your router. If you also open Nodekeep itself from the internet, or if the certificate comes over `https`, `home.example.dev` needs one too.
 
 Everything else stays at home, also when somebody knows its name, and also when a tunnel leads to it. If you use a tunnel instead of the port in your router, only the first step is for you. [Apps](apps.md#at-home-or-from-the-internet) says more.
 
-Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. Firewall, "Blocked" shows them, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
+Turn the firewall on as well. Whoever guesses passwords or looks for gaps from the internet is then blocked for a day. **Network → Firewall** shows them under **Attackers**, with `Unblock` in case it was one of you. Behind the proxy of Cloudflare, nobody is blocked, because all visitors have its address. If another proxy stands between the internet and your router, add a rule that allows its address, so that it is never blocked. All its visitors then share one limit of requests.
 
 ## Set up backups
 
 Under Backups, choose where they go. A folder of the node is the simplest place, and brings back what somebody deletes or breaks. If the disk of the node breaks, only backups on another disk help, and only a place outside of your home survives a fire or a thief.
 
-Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you.
+Nodekeep encrypts the backups with a key that it has made itself, and then shows this **recovery key**. Keep it somewhere else than on this node, for example in a password manager or on paper. Nobody can open the backups without it, not even you. The page Backups shows it again.
 
 Add a second place to have both: for example, a folder of the node to go back quickly, and a bucket or a server somewhere else for the day on which the node is gone. Nodekeep copies every backup there, and catches up if the place was not there for a while.
 
@@ -115,7 +115,7 @@ A node that is down cannot say so. For that, let a service somewhere else wait f
 
 ## Update Nodekeep
 
-Nodekeep looks for a new version every hour. Every page says when there is one, and `Update` installs it. To look at once, press `Check` under Settings. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
+Nodekeep looks for a new version every hour. The overview says when there is one, and `Update` installs it. To look at once, press `Check` under **Nodes → Platform**. If the new version does not work on your node, the old one comes back by itself. Your apps go on meanwhile.
 
 Nodekeep installs a version only if this repository has built it, which its signature proves. If it cannot check that, it installs nothing, and says why. Look then whether the node reaches the internet, and whether its clock is right. If it still does not work, or if the release has no right signature, check it by hand.
 
@@ -169,13 +169,17 @@ Only the VPN does not come back, because the old node has its sign-in. Turn it o
 
 ## Find something
 
-Press Ctrl K, or open More on a phone, and type a part of a name. The search finds pages, apps, containers, addresses, secrets, people, vulnerabilities, and more. It also does what the buttons do: `restart photos` offers `Restart Photos`.
+Press Ctrl K, or `Search` on a phone, and type a part of a name. The search finds pages, apps, containers, addresses, secrets, people, vulnerabilities, and more. It also leads to logs, and does what the buttons do: `restart photos` offers `Restart Photos`.
 
 A log begins with its last lines. `Find in the log` looks through everything that the node still has of it, also through what the page does not show. `Download` saves the lines that you see.
 
 ## Look after the node
 
-Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, read its log, see the health of its disks, and make space. The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. The page Storage shows its serial number, which is printed on it too. Restart and shut it down there too. Only the power button brings it back after `Shut down`.
+Under Nodes, you change its name, time zone, and address, add keys for SSH, restart its services, and read its log. `Restart` and `Shut down` are there too. Only the power button brings the node back after `Shut down`.
+
+The Overview says what is wrong with the node: a disk that is about to fail or nearly full, heat, too little memory, a weak power supply, or a service that has failed.
+
+Storage, Disks shows the health of the disks, and makes space. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
 
 ### Remove a service that you do not need
 
@@ -200,7 +204,7 @@ A program that runs for longer than that belongs into a [playbook](playbooks.md)
 
 ## Add a disk
 
-Connect the disk, and open **Nodes → Storage**. The new disk is in the list. Choose `Use disk`, give it a name such as `media`, and decide what happens to its files:
+Connect the disk, and open **Storage → Disks**. The new disk is in the list. Choose `Use disk`, give it a name such as `media`, and decide what happens to its files:
 
 - **Erase it** makes one new partition with an empty file system. Nobody can bring back what was on the disk. Nodekeep therefore asks once more, and names the model, the size, the serial number, and what is on it. Compare the serial number with the one on the disk.
 - **Keep what is on it** uses a partition as it is. This works with ext4, btrfs, xfs, and exFAT. exFAT does not know who owns a file, so an app that needs its own user cannot write there. For NTFS, copy the files to another disk first.
@@ -221,13 +225,13 @@ If a USB disk does not appear at all, look under **Security → Hardening** for 
 
 ## Move data to another disk
 
-Under **Nodes → Storage**, `Move data` brings the data of apps from one disk to another. Choose the apps and a disk in use, or the disk of the system. The page says how much it is, how long it takes, and when the apps do not answer.
+Under **Storage → Disks**, `Move data` brings the data of apps from one disk to another. Choose the apps and a disk in use, or the disk of the system. The page says how much it is, how long it takes, and when the apps do not answer.
 
 All volumes of an app move, and the folders below `/srv` that only this app uses. The page names what stays, and why. You do not have to change `compose.yaml`: Nodekeep remembers where the data is. The page Storage shows it.
 
 1. Nodekeep checks the space. It leaves some of it free for everything else on the disk.
 2. It backs up the apps, if there is a place for backups. If the last backup of an app has failed, it makes none, and the page says so.
-3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit. Other apps can be updated and backed up meanwhile. Nobody can change the files of these apps under Files until it is done.
+3. It copies the data while the apps run. This can take hours for a large disk, and there is no limit. Other apps can be updated and backed up meanwhile. Nobody can change the files of these apps under Storage, Files until it is done.
 4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
 5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place, with what they have written meanwhile.
 

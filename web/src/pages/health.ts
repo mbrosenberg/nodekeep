@@ -10,7 +10,7 @@ interface Look {
   link: LinkProps
 }
 
-const storage: LinkProps = { to: '/nodes/storage' }
+const storage: LinkProps = { to: '/storage' }
 
 export const looks: Record<Kind, Look> = {
   [Kind.UNSPECIFIED]: { short: (number) => count(number, 'problem'), mark: 'look', link: { to: '/nodes' } },

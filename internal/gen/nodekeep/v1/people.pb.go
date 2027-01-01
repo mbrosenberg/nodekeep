@@ -1160,9 +1160,13 @@ func (x *ListMyAppsResponse) GetApps() []*MyApp {
 
 // MyApp is an app that the user can open.
 type MyApp struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Host          string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Title string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Host  string                 `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
+	// Whether its container does not run, so that nothing answers. Never set for a device.
+	Stopped bool `protobuf:"varint,3,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// When the container has stopped. Absent while it runs, and if nobody knows.
+	StopTime      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=stop_time,json=stopTime,proto3" json:"stop_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1209,6 +1213,20 @@ func (x *MyApp) GetHost() string {
 		return x.Host
 	}
 	return ""
+}
+
+func (x *MyApp) GetStopped() bool {
+	if x != nil {
+		return x.Stopped
+	}
+	return false
+}
+
+func (x *MyApp) GetStopTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StopTime
+	}
+	return nil
 }
 
 var File_nodekeep_v1_people_proto protoreflect.FileDescriptor
@@ -1288,10 +1306,12 @@ const file_nodekeep_v1_people_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x13\n" +
 	"\x11ListMyAppsRequest\"<\n" +
 	"\x12ListMyAppsResponse\x12&\n" +
-	"\x04apps\x18\x01 \x03(\v2\x12.nodekeep.v1.MyAppR\x04apps\"1\n" +
+	"\x04apps\x18\x01 \x03(\v2\x12.nodekeep.v1.MyAppR\x04apps\"\x84\x01\n" +
 	"\x05MyApp\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
-	"\x04host\x18\x02 \x01(\tR\x04host*i\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\x12\x18\n" +
+	"\astopped\x18\x03 \x01(\bR\astopped\x127\n" +
+	"\tstop_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bstopTime*i\n" +
 	"\x06Origin\x12\x16\n" +
 	"\x12ORIGIN_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vORIGIN_HOME\x10\x01\x12\x0e\n" +
@@ -1353,11 +1373,12 @@ var file_nodekeep_v1_people_proto_depIdxs = []int32{
 	21, // 11: nodekeep.v1.Device.use_time:type_name -> google.protobuf.Timestamp
 	5,  // 12: nodekeep.v1.SavePerson.person:type_name -> nodekeep.v1.Person
 	20, // 13: nodekeep.v1.ListMyAppsResponse.apps:type_name -> nodekeep.v1.MyApp
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	21, // 14: nodekeep.v1.MyApp.stop_time:type_name -> google.protobuf.Timestamp
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_people_proto_init() }

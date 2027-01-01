@@ -420,7 +420,7 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		}
 		if file, err := apps.Parse(app.Compose); err == nil {
 			if external := file.ExternalVolumes(); len(external) > 0 {
-				plan.Warnings = append(plan.Warnings, "These volumes are older than the app, and stay: "+strings.Join(external, ", ")+". Remove them under Docker.")
+				plan.Warnings = append(plan.Warnings, "These volumes are older than the app, and stay: "+strings.Join(external, ", ")+". Remove them under Storage, Volumes.")
 			}
 		}
 	} else {

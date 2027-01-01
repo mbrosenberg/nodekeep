@@ -306,7 +306,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		unsure[tunnel] = true
 	} else {
 		for key, message := range problems {
-			message.Link = "/vpn"
+			message.Link = "/network/vpn"
 			found[tunnel+key] = problem{lasting{Kind: aboutProblems}, message}
 		}
 	}
@@ -356,7 +356,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 		if reason := w.problem(crashes); reason != "" {
 			link := "/apps/" + w.name
 			if w.service != nil {
-				link = "/platform"
+				link = "/nodes/platform"
 			}
 			found[container+w.name] = broken(w.title, reason, link)
 		}
@@ -374,7 +374,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			continue
 		}
 		if reason := problemWith(item); reason != "" {
-			found[container+"/"+item.Name] = broken(item.Name, reason, "/docker/unmanaged")
+			found[container+"/"+item.Name] = broken(item.Name, reason, "/apps#not-managed")
 		}
 		working[container+"/"+item.Name] = running([]docker.Container{item})
 	}
@@ -396,7 +396,7 @@ func (s *service) problems(ctx context.Context, known *told) (found map[string]p
 			if i := slices.IndexFunc(apps, func(w workload) bool { return w.name == name }); i >= 0 {
 				title, link = apps[i].title, "/apps/"+name
 			} else if service, ok := platform.Find(name); ok {
-				title, link = service.Title, "/platform"
+				title, link = service.Title, "/nodes/platform"
 			}
 			found[container+name] = notRepaired(title, link, owed)
 		}

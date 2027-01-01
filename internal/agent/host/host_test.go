@@ -25,9 +25,7 @@ func fixture() fstest.MapFS {
 }
 
 func newFixtureCollector(files fstest.MapFS) *Collector {
-	return &Collector{files: files, statfs: func(string) (Filesystem, error) {
-		return Filesystem{Total: 1000, Available: 900}, nil
-	}}
+	return &Collector{files: files}
 }
 
 func TestCollect(t *testing.T) {
@@ -37,7 +35,6 @@ func TestCollect(t *testing.T) {
 	}
 	want := Status{
 		Memory: Memory{Total: 1840 << 20, Available: 828 << 20, SwapTotal: 1840 << 20, SwapFree: 1628 << 20},
-		Root:   Filesystem{Total: 1000, Available: 900},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Collect() = %+v\nwant %+v", got, want)
@@ -90,7 +87,7 @@ func TestCollectLocalHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Memory.Total == 0 || got.Root.Total == 0 {
+	if got.Memory.Total == 0 {
 		t.Errorf("incomplete snapshot: %+v", got)
 	}
 	if got.CPUPercent < 0 || got.CPUPercent > 100 {

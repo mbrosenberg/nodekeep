@@ -46,7 +46,7 @@ function useSteps(): Step[] | undefined {
   return [
     { title: 'Add a second passkey', text: 'If you lose the only one, somebody has to go to the node.', done: (me?.passkeys.length ?? 0) > 1, link: { to: '/people' } },
     { title: 'Choose where backups go', text: 'Nodekeep then makes them every night, and tests them.', done: backups.target !== undefined, link: { to: '/backups' } },
-    { title: 'Turn on the firewall', text: 'Only what you need stays reachable.', done: firewall.on, link: { to: '/firewall' } },
+    { title: 'Turn on the firewall', text: 'Only what you need stays reachable.', done: firewall.on, link: { to: '/network/firewall' } },
     { title: 'Check the hardening', text: 'See how well Debian is protected, and fix what is open.', done: hardening.checkTime !== undefined, link: { to: '/security/hardening' } },
     { title: 'Add your first app', text: 'From GitHub, an image, or a Compose file.', done: workloads.apps.length > 0, link: { to: '/add-app' } },
   ]

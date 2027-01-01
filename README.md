@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img alt="The overview: containers, the risk, patches, the firewall, the last backup, and a map of who can reach what" src="assets/overview.png">
+  <img alt="The overview: containers, the risk, patches, the firewall, the last backup, and how busy the node is" src="assets/overview.png">
 </p>
 
 Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into a server for your own apps, and lets you manage all of it on one page.

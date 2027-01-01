@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('moves the data of an app to another disk, and back', async ({ page }) => {
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   await page.getByRole('link', { name: 'Use disk Example Films' }).click()
   await page.getByRole('radio', { name: /^Keep what is on it/ }).check()
   await page.getByRole('textbox', { name: 'Name' }).fill('media')
@@ -39,7 +39,7 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await page.getByRole('link', { name: /Move the data of Photos to Media/ }).first().click()
   await page.getByRole('button', { name: 'Undo' }).click()
   await ended(page, 'Undo: Move the data of Photos to Media')
-  await page.goto('/nodes/storage')
+  await page.goto('/storage')
   await page.getByRole('button', { name: 'Remove Media' }).click()
   await ended(page, 'Remove the disk media')
 })
@@ -119,7 +119,7 @@ test('goes on with the old copy of a disk that is gone', async ({ page }) => {
       },
     }),
   )
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   const media = page.getByRole('row', { name: /^Media/ })
   await expect(media).toContainText('Nodekeep has an old copy of Photos from 4 January')
   await expect(media.getByRole('button', { name: 'Remove Media' })).toHaveCount(0)
@@ -128,7 +128,7 @@ test('goes on with the old copy of a disk that is gone', async ({ page }) => {
     return (request.postDataJSON() as { change: unknown }).change
   }
   expect(await wanted('Go back to the old copy of Photos')).toEqual({ moveData: { back } })
-  await page.goto('/nodes/storage')
+  await page.goto('/storage')
   await expect(page.getByRole('row', { name: /^Wiki .srv.archive/ })).toContainText('Nothing else has what Wiki has stored last there.')
   expect(await wanted('Remove the old data of Wiki')).toEqual({ cleanUp: { oldData: 'one' } })
 })

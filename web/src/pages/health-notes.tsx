@@ -25,7 +25,7 @@ function Help({ problem: { kind, title, subjects } }: { problem: HealthProblem }
   if (kind === HealthProblemKind.POWER) return null // Only somebody at the node can help.
   if (service && others.length === 0) return <ServiceHelp name={service} />
   const [disk] = kind === HealthProblemKind.DISK_FAILS || kind === HealthProblemKind.DISK_WEAK ? subjects : []
-  if (disk) return <ButtonLink word="Move data" label={`Move data: ${title}`} to="/nodes/storage/move" search={{ disk }} />
+  if (disk) return <ButtonLink word="Move data" label={`Move data: ${title}`} to="/storage/move" search={{ disk }} />
   return (
     <>
       {kind === HealthProblemKind.DISK_FAILS && <BackUp />}

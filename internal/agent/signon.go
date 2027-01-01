@@ -197,7 +197,7 @@ func (s *service) planSetSignOn(ctx context.Context, user store.User, c *nodekee
 		return plan, nil
 	}
 	if len(a.routes) == 0 {
-		return nil, fault.Newf("%s needs an address first. Add one under Routing.", title)
+		return nil, fault.Newf("%s needs an address first. Add one under Network, Addresses.", title)
 	}
 	values := maps.Clone(a.values)
 	maps.Copy(values, platform.SignOnValues(a.settings, a.name, platform.RandomSecret()))

@@ -95,7 +95,7 @@ func (s *service) removeOldStep(names []string) change.Step {
 				err = s.Docker.Remove(ctx, old.ID)
 			}
 			if err != nil && !errors.Is(err, docker.ErrNotFound) {
-				run.Warn("Nodekeep cannot remove " + aside(name) + ". Remove it under Docker.")
+				run.Warn("Nodekeep cannot remove " + aside(name) + ". Remove it under Apps, Not managed.")
 			}
 		}
 		return nil

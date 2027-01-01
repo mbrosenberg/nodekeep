@@ -1,12 +1,14 @@
 import { Link, Navigate, useSearch } from '@tanstack/react-router'
 import { type ComponentProps, type ReactNode, useId, useState } from 'react'
 import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
-import { Button, Fold } from '../ui/action'
+import { Button, ChangeButton, Fold } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { NodeFrame } from './node'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
 import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
 import { VersionNote } from './release-notes'
+import { nodeTarget } from './place-link'
 import { RiskBand, RiskMark } from './risk'
 import { type Package, packagesOf } from './security-groups'
 import { AcceptLink, CveLink } from './security-links'
@@ -24,13 +26,24 @@ export function PlacePage() {
   return (
     <Page
       title={target?.title ?? 'Security'}
-      text={target && (target.image || 'The packages of the node itself')}
+      text={target?.image}
       path={path}
       actions={target && <ScanButton target={target} />}
     >
       {/* After an update, nothing runs with this image any more. */}
       <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Navigate to="/security" replace />)}</Load>
     </Page>
+  )
+}
+
+/** What a scan has found in the packages of the node. */
+export function NodeSecurityPage() {
+  const security = useSecurity()
+  const target = security.data?.targets.find(({ id }) => id === nodeTarget)
+  return (
+    <NodeFrame tab="Security" actions={<ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />}>
+      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Start a scan to see what it has.</Empty>)}</Load>
+    </NodeFrame>
   )
 }
 

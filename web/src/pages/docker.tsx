@@ -1,42 +1,25 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import type { Image } from '../gen/nodekeep/v1/docker_pb'
-import type { Container } from '../gen/nodekeep/v1/workload_pb'
-import { Actions, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, sum, when } from '../ui/format'
-import { Load, LongName, Page, Section, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { EntryPage, Load, LongName, Section, Table } from '../ui/parts'
 import { useShow } from '../ui/way-back'
-import { ContainerName, ContainerStatus } from './container-name'
 import { nameOfImage, shortName } from './docker-names'
-import { Power } from './power'
 import { finds, wordsOf } from './security-filter'
 import { useImages, useVolumes } from './use-docker'
 import { useVolumeSizes } from './use-volume-sizes'
-import { useWorkloads } from './use-workloads'
-
-function DockerPage({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
-  const { data } = useWorkloads()
-  const strangers = data?.unmanaged.length ?? 0
-  return (
-    <Page title="Docker" text="What lies below your apps and the platform." actions={actions}>
-      <Tabs label="Docker" tabs={sections.docker.tabs} counts={{ 'Not managed': strangers }} />
-      {children}
-    </Page>
-  )
-}
 
 const needed = (image: Image) => image.containers.length > 0 || image.keptFor.length > 0
 
 export function ImagesPage() {
-  const { text = '' } = useSearch({ from: '/docker' })
+  const { text = '' } = useSearch({ from: '/storage/images' })
   const show = useShow<{ text: string }>()
   const fits = finds(text)
   const images = useImages()
   const unused = images.data?.images.filter((image) => !needed(image)) ?? []
   return (
-    <DockerPage actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the images" change={{ case: 'cleanUp', value: { onlyImages: true } }} />}>
+    <EntryPage entry="storage" tab="Images" text="What Nodekeep has downloaded or built to run your apps." actions={unused.length > 0 && <ChangeButton word="Clean up" subject="the images" change={{ case: 'cleanUp', value: { onlyImages: true } }} />}>
       <Load from={images}>
         {({ images }) => (
           <Section title={count(images.length, 'image')} note={unused.length > 0 && `Nobody needs ${unused.length}, which frees ${bytes(sum(unused.map((image) => Number(image.ownBytes))))}`} actions={<SearchField title="Find an image" value={text} onChange={(text) => show({ text: text || undefined })} />}>
@@ -80,7 +63,7 @@ export function ImagesPage() {
           </Section>
         )}
       </Load>
-    </DockerPage>
+    </EntryPage>
   )
 }
 
@@ -88,8 +71,7 @@ export function VolumesPage() {
   const { data: { sizes } = {} } = useVolumeSizes()
   const volumes = useVolumes()
   return (
-    <DockerPage>
-      <p className="type-sentence text-bone-2 max-w-[70ch]">Apps keep their data in volumes. The services of the platform use folders of the node instead, which the page of each of their containers shows.</p>
+    <EntryPage entry="storage" tab="Volumes" text="Where apps keep their data. The services of the platform use folders of the node instead, which the page of each of their containers shows.">
       <Load from={volumes}>
         {({ volumes }) => (
           <Table
@@ -102,7 +84,7 @@ export function VolumesPage() {
                 title: 'Volume',
                 cell: (volume) =>
                   volume.hasFiles ? (
-                    <Link to="/files" search={{ volume: volume.name }} className="link break-all">
+                    <Link to="/storage/files" search={{ volume: volume.name }} className="link break-all">
                       {shortName(volume.name)}
                     </Link>
                   ) : (
@@ -125,39 +107,6 @@ export function VolumesPage() {
           />
         )}
       </Load>
-    </DockerPage>
-  )
-}
-
-export function UnmanagedPage() {
-  const workloads = useWorkloads()
-  return (
-    <DockerPage>
-      <p className="type-sentence text-bone-2 max-w-[70ch]">Somebody has started these without Nodekeep, so nobody updates them or backs them up. Take a container over to make it an app, or remove it.</p>
-      <Load from={workloads}>
-        {({ unmanaged }) => (
-          <Table
-            label="Containers that nobody manages"
-            rows={unmanaged}
-            rowKey={(container: Container) => container.id}
-            empty="Nodekeep manages all containers."
-            columns={[
-              { title: 'Container', cell: (container) => <ContainerName container={container} /> },
-              { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
-              {
-                title: '',
-                cell: (container) => (
-                  <Actions>
-                    <ButtonLink word="Take over" to="/add-app" search={{ container: container.name }} />
-                    <Power compact single canStop subject={container.name} workload="" containers={[container]} />
-                    <ChangeButton compact word="Remove" subject={container.name} change={{ case: 'removeContainer', value: { name: container.name } }} />
-                  </Actions>
-                ),
-              },
-            ]}
-          />
-        )}
-      </Load>
-    </DockerPage>
+    </EntryPage>
   )
 }

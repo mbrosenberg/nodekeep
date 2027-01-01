@@ -30,7 +30,7 @@ test('limits what an app connects to', async ({ page }) => {
   await page.getByRole('radio', { name: /Everything/ }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Let Photos connect to everything')
-  await page.goto('/firewall')
+  await page.goto('/network/firewall')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
   await ended(page, 'Turn the firewall off')
 })

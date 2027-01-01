@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink } from '../ui/action'
+import { linkToPlace } from './place-link'
 
 export function CveLink({ id }: { id: string }) {
   return (
@@ -12,7 +13,7 @@ export function CveLink({ id }: { id: string }) {
 
 export function PlaceLink({ target }: { target: ScanTarget }) {
   return (
-    <Link to="/security/place" search={{ id: target.id }} className="link font-medium wrap-anywhere">
+    <Link {...linkToPlace(target.id)} className="link font-medium wrap-anywhere">
       {target.title}
     </Link>
   )

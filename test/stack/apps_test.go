@@ -766,6 +766,26 @@ func TestWhoReadWhat(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("reads = %q, want %q", got, want)
 	}
+
+	accessOf := func(app string) *nodekeepv1.SecretAccess {
+		t.Helper()
+		response, err := b.api.GetSecretAccess(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretAccessRequest{App: app}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg.GetAccess()
+	}
+	if got := accessOf("photos"); got.GetTitle() != "Photos" || got.GetSecrets() == 0 || len(got.GetServices()) != 0 || !slices.Equal(got.GetAvailableServices(), []string{"web", "db"}) || got.GetLastReadTime() != nil {
+		t.Errorf("access = %v", got)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Services: []string{"web"}}}})
+	// A read that was refused is none.
+	if got := accessOf("photos"); !slices.Equal(got.GetServices(), []string{"web"}) || got.GetLastReadTime().AsTime().Second() != 1 {
+		t.Errorf("access = %v", got)
+	}
+	if _, err := b.api.GetSecretAccess(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretAccessRequest{App: "nothing"})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Errorf("the access of an app that does not exist = %v", err)
+	}
 }
 
 // finish applies a plan that was made before, and waits for the end of the run.

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { Patch } from '../gen/nodekeep/v1/security_pb'
+import { linkToPlace } from './place-link'
 
 function Notes({ patch, children }: { patch: Patch; children: ReactNode }) {
   return (
@@ -14,7 +15,7 @@ function Notes({ patch, children }: { patch: Patch; children: ReactNode }) {
 export function VersionNote({ patch }: { patch: Patch }) {
   if (patch.doubt) {
     return (
-      <Link to="/security/place" search={{ id: patch.target }} className="link">
+      <Link {...linkToPlace(patch.target)} className="link">
         It may be from somebody else
       </Link>
     )
