@@ -1,7 +1,9 @@
 import { type Device, Origin, type Person } from '../gen/nodekeep/v1/people_pb'
 import { Actions, ChangeButton } from '../ui/action'
 import { count, dayInText, dayOf, when } from '../ui/format'
-import { Note, Section, Table } from '../ui/parts'
+import { Note, Section } from '../ui/parts'
+import { Table } from '../ui/table'
+import { nameOfDevice } from './devices'
 
 const origins: Record<Origin, { title: string; text: string }> = {
   [Origin.UNSPECIFIED]: { title: '', text: '' },
@@ -11,11 +13,9 @@ const origins: Record<Origin, { title: string; text: string }> = {
   [Origin.TUNNEL]: { title: 'Tunnel', text: 'through a tunnel' },
 }
 
-const nameOf = ({ browser }: Device) => browser || 'A browser'
-
 /** Returns for example "Firefox on Windows, from 203.0.113.24 on the internet, today 07:58". */
 const describe = (device: Device) =>
-  [nameOf(device), device.address && `from ${device.address} ${origins[device.origin].text}`, device.signInTime && when(device.signInTime)].filter(Boolean).join(', ')
+  [nameOfDevice(device), device.address && `from ${device.address} ${origins[device.origin].text}`, device.signInTime && when(device.signInTime)].filter(Boolean).join(', ')
 
 /** Tells whether somebody knows a device, and since when. */
 function lastSeen({ own, unknown, firstTime }: Device) {
@@ -30,7 +30,17 @@ export function PasskeyLink({ person }: { person: Person }) {
 }
 
 function SignOut({ person, device }: { person: Person; device: Device }) {
-  return <ChangeButton word="Sign out" subject={nameOf(device)} change={{ case: 'signOutSession', value: { personId: person.id, deviceId: device.id } }} />
+  return <ChangeButton word="Sign out" subject={nameOfDevice(device)} change={{ case: 'signOutSession', value: { personId: person.id, deviceId: device.id } }} />
+}
+
+export function SignOutEverywhere({ person }: { person: Person }) {
+  return <ChangeButton word="Sign out everywhere" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />
+}
+
+/** Says that a device is no stranger. */
+export function AcceptDevice({ person, device }: { person: Person; device: Device }) {
+  const mine = person.devices.some(({ own }) => own)
+  return <ChangeButton word={mine ? 'That was me' : 'Accept'} subject={nameOfDevice(device)} change={{ case: 'acceptDevice', value: { personId: person.id, deviceId: device.id } }} />
 }
 
 function UnknownDevice({ person, device }: { person: Person; device: Device }) {
@@ -41,7 +51,7 @@ function UnknownDevice({ person, device }: { person: Person; device: Device }) {
       title="A device that nobody has seen before signed in"
       action={
         <>
-          <ChangeButton word={mine ? 'That was me' : 'Accept'} subject={nameOf(device)} change={{ case: 'acceptDevice', value: { personId: person.id, deviceId: device.id } }} />
+          <AcceptDevice person={person} device={device} />
           <SignOut person={person} device={device} />
         </>
       }
@@ -60,7 +70,7 @@ export function PersonAccess({ person }: { person: Person }) {
       <Section
         title="Signed in now"
         note={signedIn.length > 0 && count(signedIn.length, 'device')}
-        actions={<ChangeButton word="Sign out everywhere" subject={person.name} change={{ case: 'signOutPerson', value: { id: person.id } }} />}
+        actions={<SignOutEverywhere person={person} />}
       >
         <Table
           label="Signed in now"
@@ -72,7 +82,7 @@ export function PersonAccess({ person }: { person: Person }) {
               title: 'Device',
               cell: (device) => (
                 <>
-                  {nameOf(device)}
+                  {nameOfDevice(device)}
                   <span className="second-line">{lastSeen(device)}</span>
                 </>
               ),
