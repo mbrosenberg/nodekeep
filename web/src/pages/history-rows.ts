@@ -13,7 +13,11 @@ export type HistoryRow = HistoryEntry | FoldedRuns
 
 export const isFold = (row: HistoryRow): row is FoldedRuns => 'fold' in row
 
-export const keyOfRow = (row: HistoryRow) => (isFold(row) ? `fold ${row.fold}` : row.run?.id || keyOf(row))
+/** Another entry can be about the same run, such as that of its recording. */
+export function keyOfRow(row: HistoryRow) {
+  if (isFold(row)) return `fold ${row.fold}`
+  return row.run && row.title === row.run.title ? row.run.id : keyOf(row)
+}
 
 /** Says for example "18 more runs found nothing new: Look for new versions 15 times and Check the doorbell 3 times". */
 function foldText(entries: HistoryEntry[]) {

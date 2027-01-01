@@ -68,7 +68,7 @@ test('renews the access of Nodekeep to OpenBao', async ({ page }) => {
   await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
   await ended(page, 'Renew the access of Nodekeep to OpenBao')
   await page.goto('/secrets')
-  await expect(page.getByRole('button', { name: 'DB_PASSWORD of Photos' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'DB_PASSWORD of Photos', exact: true })).toBeVisible()
 })
 
 test('leads back to the file that a new secret is for', async ({ page }) => {

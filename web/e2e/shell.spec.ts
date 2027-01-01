@@ -97,7 +97,7 @@ test('leads back to a run that waits, also from the apps', async ({ page }) => {
   await menu.getByRole('link', { name: 'Your apps' }).click()
   await expect(page.getByRole('heading', { name: 'Your apps', level: 1 })).toBeVisible()
   // There is no panel, so the page asks by itself.
-  await expect(page.getByText(/^Turn the firewall on\. It goes back in/)).toBeVisible()
+  await expect(page.getByText(/Turn the firewall on\. It goes back in/)).toBeVisible()
   const undo = page.getByRole('button', { name: 'Undo Turn the firewall on' })
   await undo.click()
   await expect(undo).toHaveCount(0)

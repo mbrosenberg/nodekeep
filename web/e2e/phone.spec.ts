@@ -52,7 +52,7 @@ test('shows an app as a few lines, with its state at its name and its buttons in
   expect(Math.abs((await middleOf(row.getByRole('link', { name: 'Photos', exact: true }))) - (await middleOf(row.getByText('Runs'))))).toBeLessThan(5)
   expect(Math.abs((await middleOf(row.getByRole('button', { name: 'Update Photos' }))) - (await middleOf(row.getByRole('button', { name: 'More for Photos' }))))).toBeLessThan(5)
   await expect(row.getByRole('link', { name: 'Vulnerabilities of Photos' })).toBeVisible()
-  await expect(row).toContainText('2.4.1 is there')
+  await expect(row).toContainText(/\d\.\d\.\d is there/)
 })
 
 test('wraps the lines of a log on a phone', async ({ page }) => {

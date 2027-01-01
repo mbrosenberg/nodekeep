@@ -117,7 +117,7 @@ test.describe('at home', () => {
     await expect(page.getByText(/The checksum of the recording is [0-9a-f]{64}\.$/).first()).toBeVisible()
     await expect(page.getByText(/Somebody has turned the terminal off\. 0 commands in .*, on .*, from 192\.168\.1\.9 at home\.$/).first()).toBeVisible()
     await page.getByRole('button', { name: 'Details: Open the terminal of the node' }).first().click()
-    await expect(page.getByRole('list', { name: 'Steps' })).toBeVisible()
+    await expect(page.getByRole('table', { name: 'History' }).getByRole('list', { name: 'Steps' })).toBeVisible()
     await page.getByRole('link', { name: 'Show the recording of Open the terminal of the node' }).first().click()
     await expect(page.getByRole('group', { name: 'Recording' }).getByText('root@node:~#')).toBeVisible()
   })
