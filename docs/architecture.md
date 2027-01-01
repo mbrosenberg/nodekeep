@@ -24,6 +24,12 @@ The server is the part that faces the network, so nothing depends on trusting it
 - Pocket ID publishes its OpenID Connect addresses at the public issuer, so that an app can reach them. The server of Nodekeep sends its own requests for that issuer to the container of Pocket ID, and needs neither a name nor a certificate for them.
 - The agent keeps the sessions. The server knows the cookie of a browser only while it passes a call on.
 
+## The web interface
+
+The menu has eleven entries, and each page belongs to one of them, see [`sections.ts`](../web/src/ui/sections.ts). The menu, the tabs, the search, and the way back on a phone all read this list. An address from before leads to where its page is now, so bookmarks and the links in old messages still work, see [`moved.ts`](../web/src/moved.ts).
+
+The bar shows which runs are in progress, whoever has started them. Somebody who is no administrator only gets the page with the apps that they can open, whatever the address is. The server decides that on its own for every call, so the menu hides nothing that somebody could still reach.
+
 ## Every change is a plan
 
 `PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as a disk that gets erased, it asks once more, with a click. What somebody removes stays for a while, see [Removed things](#removed-things).
@@ -106,7 +112,7 @@ The variables in a Compose file, such as `${DB_PASSWORD}`, come from OpenBao, wh
 
 Only the services with access get the last two. The agent gives them to Docker Compose as variables of its process, not in `.env`, and checks that they end up nowhere but in the environment of these services. The agent never gives its own proxy to Docker Compose, because a file could pass it on.
 
-The credentials of such an app, and those of Nodekeep itself, can be renewed under Secrets. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep had all rights in OpenBao, though, and can have made another way in. If you suspect that, install the node again with new secrets.
+The credentials of such an app, and those of Nodekeep itself, can be renewed: under Configuration of the app, and on the page of OpenBao. The old ones end at once, and tokens that somebody has made with them lose their rights at the same moment. Whoever has used the credentials of Nodekeep had all rights in OpenBao, though, and can have made another way in. If you suspect that, install the node again with new secrets.
 
 A shell in a container is a run as well. It ends after 15 minutes at the latest, and everything it shows stays in the history.
 
@@ -447,7 +453,7 @@ How much space an app takes is what is in its volumes and folders. A folder that
 
 The agent searches a log itself, because Docker and the journal have much more of it than a page can show. A text is only compared, and never a pattern or a part of a command. A search ends after 20 seconds or a million lines of each source, and an answer has at most 5000 lines. The page says if there are older ones, or how far back the agent has read. The same call then goes on with new lines that fit.
 
-The search of the web interface runs in the browser, on the same lists that the pages show. It loads them only once somebody opens it, and only administrators have it. It knows the names of secrets, and never their values. An action in it makes the same change as the button, and appears only where the button would, see [`offers.ts`](../web/src/pages/offers.ts).
+The search of the web interface runs in the browser, on the same lists that the pages show, and sorts what it finds into places, actions, and logs. It loads them only once somebody opens it, and only administrators have it. It knows the names of secrets, and never their values. An action in it makes the same change as the button, and appears only where the button would, see [`offers.ts`](../web/src/pages/offers.ts).
 
 ## Data
 

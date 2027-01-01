@@ -50,8 +50,8 @@ test.describe('at home', () => {
       await font
       await route.continue()
     })
-    await signIn(page, '/nodes/terminal')
     const asked = page.waitForRequest(/ibm-plex-mono-latin-400.*woff2/)
+    await signIn(page, '/nodes/terminal')
     const code = page.waitForResponse(/\/terminal-.*\.js/)
     await page.getByRole('button', { name: 'Turn on' }).click()
     await Promise.all([asked, code])

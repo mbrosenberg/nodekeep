@@ -46,7 +46,7 @@ test('gives a device at home an address, tests it, and removes it', async ({ pag
   await expect(page.getByRole('radio', { name: /^An app/ })).toHaveCount(0)
   await testButton.click()
   await expect(way).toContainText('Nodekeep knows the certificate of the device')
-  await page.getByRole('link', { name: 'Routing' }).last().click()
+  await page.getByRole('link', { name: 'Addresses' }).last().click()
   await page.getByRole('button', { name: 'Remove nas.home.example.dev' }).click()
   await ended(page, 'Remove nas.home.example.dev')
 })

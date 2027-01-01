@@ -25,7 +25,7 @@ test('signs the node in to the VPN, shows what is missing, and removes it', asyn
   await expect(page.getByRole('link', { name: /Let your devices find the names/ })).toHaveAttribute('href', 'https://login.tailscale.com/admin/dns')
   await expect(page.getByRole('button', { name: 'Copy Nameserver' })).toBeVisible()
 
-  await page.goto('/')
+  await page.goto('/network')
   const exposure = page.getByRole('region', { name: 'Exposure' })
   await exposure.getByRole('link', { name: 'VPN 3 devices' }).click()
 
@@ -33,7 +33,7 @@ test('signs the node in to the VPN, shows what is missing, and removes it', asyn
   await keep(page, 'Turn the VPN off')
   await page.goto('/network/vpn')
   await expect(page.getByRole('button', { name: 'Turn on the VPN' })).toBeVisible()
-  await page.goto('/')
+  await page.goto('/network')
   await expect(exposure.getByRole('link', { name: /Traefik/ })).toBeVisible()
   await expect(exposure.getByRole('link', { name: /^VPN/ })).toHaveCount(0)
 
