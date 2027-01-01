@@ -43,16 +43,25 @@ var serviceVerdicts = map[daemons.Verdict]nodekeepv1.ServiceVerdict{
 	daemons.InUse: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_IN_USE, daemons.Needed: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_NEEDED,
 }
 
-// listDaemons returns the services of the node, and who needs them. If Docker does not answer, nobody
-// can say that something is not needed.
+// listDaemons returns the services of the node, and who needs them.
 func (s *service) listDaemons(ctx context.Context) ([]daemons.Daemon, error) {
+	around, err := s.aroundServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.daemons.List(ctx, around)
+}
+
+// aroundServices returns what can need the services of the node. If Docker does not answer, nobody
+// can say that something is not needed.
+func (s *service) aroundServices(ctx context.Context) (daemons.Around, error) {
 	around := daemons.Around{Tools: platform.NodePackages()}
 	containers, err := s.Docker.List(ctx)
 	volumes, volumesErr := s.Docker.Volumes(ctx)
 	around.Problem = errors.Join(err, volumesErr)
 	known, err := s.Apps.All(ctx)
 	if err != nil {
-		return nil, err
+		return around, err
 	}
 	for _, container := range containers {
 		title := "The container " + container.Name
@@ -66,10 +75,39 @@ func (s *service) listDaemons(ctx context.Context) ([]daemons.Daemon, error) {
 			around.RemoteVolumes = append(around.RemoteVolumes, volume.Name)
 		}
 	}
+	playbooks, err := s.Store.Documents(ctx, kindPlaybook)
+	if err != nil {
+		return around, err
+	}
+	for _, document := range playbooks {
+		file, err := store.Decode[playbookFile](document)
+		if err != nil {
+			return around, err
+		}
+		around.Scripts = append(around.Scripts, daemons.Script{Title: "The playbook " + document.Name, Text: file.Content})
+	}
 	status, err := s.VPN.Status(ctx)
 	// If Tailscale does not answer, the node may still be in the VPN after the next start.
 	around.VPN = err == nil && (status.Known || status.State != vpn.SignedOut) || err != nil && !errors.Is(err, vpn.ErrMissing)
-	return s.daemons.List(ctx, around)
+	return around, nil
+}
+
+// LearnServices finds out what ListServices will want to know from apt, once the packages have changed
+// and nobody changes them any more.
+func (s *service) LearnServices(ctx context.Context) error {
+	stamp := s.daemons.Stamp()
+	before := s.packagesSeen
+	s.packagesSeen = stamp
+	if stamp == "" || stamp == s.packagesLearned || stamp != before && before != "" {
+		return nil
+	}
+	around, err := s.aroundServices(ctx)
+	if err != nil || around.Problem != nil { // Docker may answer the next time.
+		return err
+	}
+	s.packagesLearned = stamp
+	_, err = s.daemons.List(ctx, around)
+	return err
 }
 
 func (s *service) ListServices(ctx context.Context, _ *connect.Request[nodekeepv1.ListServicesRequest]) (*connect.Response[nodekeepv1.ListServicesResponse], error) {
@@ -209,7 +247,7 @@ func (s *service) planRemoveService(ctx context.Context, _ store.User, c *nodeke
 		{
 			Title: "Keep its packages and settings", Check: same,
 			Do:   func(ctx context.Context, run *change.Run) error { return s.daemons.Keep(ctx, dir, daemon, run.Log) },
-			Undo: func(ctx context.Context, _ *change.Run) error { return s.daemons.Discard(ctx, dir) },
+			Undo: func(context.Context, *change.Run) error { return daemons.Discard(dir) },
 		},
 		{
 			Title: "Remove " + text.Count(len(removal.Packages), "package", "packages"), Check: same,
@@ -270,7 +308,7 @@ func (s *service) planRestoreService(_ context.Context, _ store.User, c *nodekee
 	if err != nil {
 		return nil, err
 	}
-	if kept.Back {
+	if kept.Back || !kept.Begun && owed == nil {
 		return nil, change.Nothing(kept.Name + " is there again already.")
 	}
 	plan := s.servicePlan("Bring back "+kept.Name, kept.Name, kept.Services)

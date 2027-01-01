@@ -415,7 +415,8 @@ export type NodeService = Message<"nodekeep.v1.NodeService"> & {
   reason: string;
 
   /**
-   * Who needs it, such as "The app Films" or "The folder /mnt/films of another computer".
+   * Who needs it, or may need it if the verdict is UNKNOWN. Such as "The app Films" or "The folder
+   * /mnt/films of another computer".
    *
    * @generated from field: repeated string needed_by = 18;
    */
@@ -1619,8 +1620,9 @@ export const RemoveServiceSchema: GenMessage<RemoveService> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_node, 43);
 
 /**
- * RestoreService installs a removed service again, in the state that it had. It does not need the
- * internet. The agent also makes this change by itself if a removal was interrupted.
+ * RestoreService installs a removed service again, in the state that it had. It needs the
+ * internet only if the files of its packages are damaged. The agent also makes this change by
+ * itself if a removal was interrupted.
  *
  * @generated from message nodekeep.v1.RestoreService
  */

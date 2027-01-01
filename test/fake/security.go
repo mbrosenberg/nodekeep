@@ -81,6 +81,9 @@ func (h *Host) describePackages(args []string) ([]byte, error) {
 		if strings.Contains(args[3], "Status-Want") {
 			return []byte(h.describeAll()), nil
 		}
+		if strings.Contains(args[3], "Provides") {
+			return []byte(h.describeNeeds()), nil
+		}
 		names := args[4:] // After --show and --showformat. Without any, it lists all.
 		for name := range h.installed() {
 			if len(names) > 0 && !slices.Contains(names, name) {
@@ -138,14 +141,24 @@ func (h *Host) install(args []string, yield func(string)) error {
 		h.setUnit(tailscaleService, unit{"Tailscale node agent", "loaded", "enabled", "active", 0})
 		h.Tailscale.reset(true)
 	}
+	added := map[string]string{}
 	for _, arg := range args {
 		if strings.HasSuffix(arg, ".deb") {
 			parts := strings.Split(filepath.Base(arg), "_")
-			h.put(parts[0], parts[1])
-			yield("Setting up " + parts[0] + " (" + parts[1] + ") ...")
+			added[parts[0]] = parts[1]
 		} else if item, ok := servicePackages[arg]; ok && h.installed()[arg] == "" {
-			h.put(arg, item.version)
+			if h.offline {
+				return errors.New("E: Failed to fetch " + arg)
+			}
+			added[arg] = item.version
 		}
+	}
+	if err := h.fits(added); err != nil {
+		return err
+	}
+	for name, version := range added {
+		h.put(name, version)
+		yield("Setting up " + name + " (" + version + ") ...")
 	}
 	for _, name := range h.wanted(args) {
 		h.installed()[name] = newestPackages[name][2]

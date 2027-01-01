@@ -533,15 +533,22 @@ func (s *service) restartServicesStep() change.Step {
 	}}
 }
 
-func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+func (s *service) planRestorePackages(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	id := c.GetRestorePackages().GetKeptId()
 	if !validCopyID.MatchString(id) {
 		return nil, debian.ErrNothingKept
 	}
 	dir := filepath.Join(s.copies(), id)
-	upgrades, err := debian.Kept(dir)
+	kept, err := debian.Kept(dir)
 	if err != nil {
 		return nil, err
+	}
+	upgrades, gone, err := s.Packages.StillThere(ctx, kept)
+	if err != nil {
+		return nil, err
+	}
+	if len(upgrades) == 0 {
+		return nil, change.Nothing("Somebody has removed these packages since, so there is nothing to bring back.")
 	}
 	plan := &change.Plan{
 		Title: "Bring back older packages", Locks: []string{packagesLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY},
@@ -550,6 +557,9 @@ func (s *service) planRestorePackages(_ context.Context, _ store.User, c *nodeke
 	}
 	for _, upgrade := range upgrades {
 		plan.Differences = append(plan.Differences, packageDifference(upgrade.Package, upgrade.To, upgrade.From))
+	}
+	if len(gone) > 0 {
+		plan.Warnings = append(plan.Warnings, "Removed since, and not brought back: "+strings.Join(gone, ", ")+".")
 	}
 	plan.Steps = []change.Step{
 		{Title: "Install the older packages", Do: func(ctx context.Context, run *change.Run) error { return s.Packages.Restore(ctx, dir, run.Log) }},

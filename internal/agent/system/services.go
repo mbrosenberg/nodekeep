@@ -58,21 +58,21 @@ type Service struct {
 // Docker is the service without which no container runs.
 const Docker = "docker"
 
-// needed are services without which the node or Nodekeep does not work, next to those that
-// only restart together with the node. Tailscale has a switch of its own, which keeps the user
-// from being cut off.
-var needed = regexp.MustCompile(`^(` + Docker + `|connman|dhcpcd.*|iwd|netplan-.*|nodekeep-.*|polkit|systemd-.*|tailscaled)$`)
-
 // CanRestart reports whether the service can restart without the node.
 func (s Service) CanRestart() bool {
 	return s.Name == Docker || s.Name != "nodekeep-firewall" && !debian.RestartsWithNode(s.Name)
 }
 
 // CanStop reports whether the service keeps running, whether it then stays stopped until
-// somebody starts it again, and whether the node works without it.
+// somebody starts it again, and whether the node works without it. Tailscale has a switch of its
+// own, which keeps the user from being cut off.
 func (s Service) CanStop() bool {
-	return s.CanRestart() && !s.once && !s.fixed && !needed.MatchString(s.Name)
+	return s.CanRestart() && !s.once && !s.fixed && s.Name != "tailscaled" && (ssh.MatchString(s.Name) || NeededBySystem(s.Name) == "")
 }
+
+// ssh matches the way into the node for emergencies. The node works without it, so whoever wants to
+// can stop it.
+var ssh = regexp.MustCompile(`^(ssh|sshd|ssh@.*)$`)
 
 // NeededBySystem says why the node, Nodekeep, or all apps do not work without a service, in a few
 // words. It is empty if they do.
@@ -90,7 +90,7 @@ var essential = []struct {
 	names *regexp.Regexp
 	why   string
 }{
-	{regexp.MustCompile(`^(ssh|sshd|ssh@.*)$`), "For emergencies"},
+	{ssh, "For emergencies"},
 	{regexp.MustCompile(`^` + Docker + `$`), "Every app"},
 	{regexp.MustCompile(`^containerd$`), "Docker"},
 	{regexp.MustCompile(`^nodekeep-.*$`), "Nodekeep"},
@@ -227,7 +227,7 @@ func readService(values map[string]string) (Service, bool) {
 	service.File = values["FragmentPath"]
 	// Something else starts what systemd cannot turn on or off.
 	service.StartsWithNode = strings.HasPrefix(file, "enabled") || service.fixed && service.State == Running
-	for unit := range strings.FieldsSeq(values["RequiredBy"] + " " + values["BoundBy"] + " " + values["RequisiteOf"]) {
+	for _, unit := range needing(values) {
 		if name, ok := strings.CutSuffix(unit, serviceSuffix); ok && !slices.Contains(service.Needing, name) {
 			service.Needing = append(service.Needing, name)
 		}

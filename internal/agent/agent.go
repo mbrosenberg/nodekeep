@@ -152,6 +152,8 @@ type service struct {
 	relay       relayState
 	uploads     uploads
 	daemons     *daemons.Daemons
+	// packagesSeen and packagesLearned are stamps of the packages. Only LearnServices uses them.
+	packagesSeen, packagesLearned string
 }
 
 // Server answers calls.
@@ -198,6 +200,9 @@ type Server struct {
 	HoldEmail func(context.Context) error
 	// CleanFiles removes what somebody has begun to add or to move, and not finished.
 	CleanFiles func(context.Context) error
+	// LearnServices finds out ahead what goes away with the services that nobody needs, because that
+	// takes a small computer some time.
+	LearnServices func(context.Context) error
 }
 
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
@@ -245,7 +250,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles}
+	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

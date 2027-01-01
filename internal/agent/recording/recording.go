@@ -297,17 +297,3 @@ func Count(path, mark string) (int, error) {
 	})
 	return counter.commands, err
 }
-
-// Checksum returns the SHA-256 of a recording.
-func Checksum(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
-}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/atomicfile"
@@ -41,6 +42,14 @@ type Kept struct {
 	// Settings is the SHA-256 of the archive with the settings.
 	Settings string    `json:"settings"`
 	At       time.Time `json:"at"`
+	// Needs are the packages that the others do not work without, and that stayed. Another removal can
+	// take them later.
+	Needs []string `json:"needs,omitempty"`
+	// Siblings have stayed, and are built together with those that go. They are kept as well.
+	Siblings []debian.KeptPackage `json:"siblings,omitempty"`
+	// Begun tells that the service may not be as it was: the removal has begun, and nobody has taken
+	// it back completely.
+	Begun bool `json:"begun,omitempty"`
 	// Back tells that the service is there again. Only this file is left then.
 	Back bool `json:"back,omitempty"`
 }
@@ -81,6 +90,25 @@ func (d *Daemons) hasSpace(folder string, need uint64) error {
 	return nil
 }
 
+// siblingsOf returns the packages that stay and are built from the same source as one that goes. If
+// one of them gets a patch, those that go do not fit any more.
+func (d *Daemons) siblingsOf(ctx context.Context, going []debian.Package) ([]debian.Package, error) {
+	known, err := d.Packages.Known(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var siblings []debian.Package
+	for name, item := range known {
+		same := func(other debian.Package) bool { return other.Source == item.Source }
+		goes := func(other debian.Package) bool { return other.Name == name }
+		if item.Whole && slices.ContainsFunc(going, same) && !slices.ContainsFunc(going, goes) && !twice(known, name) {
+			siblings = append(siblings, item)
+		}
+	}
+	slices.SortFunc(siblings, func(a, b debian.Package) int { return strings.Compare(a.Name, b.Name) })
+	return siblings, nil
+}
+
 // Keep stores the packages and the settings of a service in a directory, which has to be new. All of
 // it is on the disk when it returns.
 func (d *Daemons) Keep(ctx context.Context, dir string, daemon Daemon, log func(string)) error {
@@ -89,8 +117,12 @@ func (d *Daemons) Keep(ctx context.Context, dir string, daemon Daemon, log func(
 	if known := find(daemon.Name); known != nil {
 		folders = known.settings
 	}
+	siblings, err := d.siblingsOf(ctx, daemon.Removal.Packages)
+	if err != nil {
+		return err
+	}
 	// The files of the packages can hardly be larger than what is in them.
-	need := daemon.Removal.Size()
+	need := daemon.Removal.Size() + Removal{Packages: siblings}.Size()
 	for _, folder := range folders {
 		need += system.SizeOf(filepath.Join(d.System.Root, folder))
 	}
@@ -112,6 +144,12 @@ func (d *Daemons) Keep(ctx context.Context, dir string, daemon Daemon, log func(
 		return err
 	}
 	if kept.Packages, err = d.Packages.Pack(ctx, dir, daemon.Removal.Packages, log); err != nil {
+		return err
+	}
+	if kept.Siblings, err = d.Packages.Pack(ctx, dir, siblings, log); err != nil {
+		return err
+	}
+	if kept.Needs, err = d.Packages.NeededBy(ctx, names); err != nil {
 		return err
 	}
 	log("Keep the settings")
@@ -138,6 +176,10 @@ func (d *Daemons) Running(ctx context.Context, without []string) ([]string, erro
 func (d *Daemons) Remove(ctx context.Context, dir string, log func(string)) error {
 	kept, err := Load(dir)
 	if err != nil {
+		return err
+	}
+	kept.Begun = true
+	if err := kept.save(dir); err != nil {
 		return err
 	}
 	if err := d.System.StopUnits(ctx, kept.Units); err != nil {
@@ -218,7 +260,11 @@ func (d *Daemons) Restore(ctx context.Context, dir string, log, warn func(string
 	if err != nil { // The packages bring settings of their own.
 		warn("The settings from before are not complete: " + err.Error())
 	}
-	if err := d.Packages.Unpack(ctx, dir, kept.Packages, log); err != nil {
+	missing, err := d.missing(ctx, dir, kept)
+	if err != nil {
+		return err
+	}
+	if err := d.Packages.Unpack(ctx, debian.Comeback{Packages: stored(dir, kept.Packages), Missing: missing, Siblings: stored(dir, kept.Siblings)}, log, warn); err != nil {
 		return err
 	}
 	if err := added.give(d.System.Root); err != nil {
@@ -234,7 +280,42 @@ func (d *Daemons) Restore(ctx context.Context, dir string, log, warn func(string
 		}
 		warn(kept.Name + " is installed again, but not everything is as before: " + text.Sentence(err.Error()))
 	}
-	return nil
+	kept.Begun = false
+	return kept.save(dir)
+}
+
+func stored(dir string, packages []debian.KeptPackage) []debian.Stored {
+	list := make([]debian.Stored, 0, len(packages))
+	for _, item := range packages {
+		list = append(list, debian.Stored{KeptPackage: item, Dir: dir})
+	}
+	return list
+}
+
+// missing finds the packages that a removed service needs, and that have gone since, such as with
+// another service that used them too. What was removed last comes first.
+func (d *Daemons) missing(ctx context.Context, dir string, kept Kept) ([]debian.Stored, error) {
+	known, err := d.Packages.Known(ctx)
+	if err != nil {
+		return nil, err
+	}
+	places := stored(dir, kept.Siblings)
+	all, err := d.all(filepath.Dir(dir))
+	if err != nil {
+		return nil, err
+	}
+	for _, other := range all {
+		if folder := filepath.Join(filepath.Dir(dir), other.ID); folder != dir && !other.Back {
+			places = slices.Concat(places, stored(folder, other.Packages), stored(folder, other.Siblings))
+		}
+	}
+	var missing []debian.Stored
+	for _, name := range kept.Needs {
+		if i := slices.IndexFunc(places, func(item debian.Stored) bool { return item.Name == name }); i >= 0 && !known[name].Whole {
+			missing = append(missing, places[i])
+		}
+	}
+	return missing, nil
 }
 
 // asBefore returns an error about the units that do not start as they did.
@@ -274,15 +355,11 @@ func Forget(dir string) error {
 	return err
 }
 
-// Discard deletes a directory whose service was not removed after all. It stays if something of the
-// service is missing.
-func (d *Daemons) Discard(ctx context.Context, dir string) error {
-	kept, err := Load(dir)
-	if err == nil {
-		installed, err := d.installed(ctx, kept)
-		if err != nil || len(installed) < len(kept.Packages) {
-			return err
-		}
+// Discard deletes a directory whose service was not removed after all. It stays if a removal has begun
+// and is not taken back completely, because whoever repairs that needs it.
+func Discard(dir string) error {
+	if kept, err := Load(dir); err == nil && kept.Begun {
+		return nil
 	}
 	return os.RemoveAll(dir)
 }
@@ -296,6 +373,21 @@ type Removed struct {
 // Removed returns the services that can still come back, the latest first. parent has a directory for
 // each of them, and others for other things.
 func (d *Daemons) Removed(ctx context.Context, parent string) ([]Removed, error) {
+	removed, err := d.all(parent)
+	removed = slices.DeleteFunc(removed, func(item Removed) bool { return item.Back || !item.Begun || len(item.Packages) == 0 })
+	if err != nil || len(removed) == 0 {
+		return nil, err
+	}
+	known, err := d.known(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Somebody can have installed it again.
+	return slices.DeleteFunc(removed, func(item Removed) bool { return known[item.Packages[0].Name].Whole }), nil
+}
+
+// all returns everything that is kept of services, the latest first.
+func (d *Daemons) all(parent string) ([]Removed, error) {
 	entries, err := os.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -303,12 +395,11 @@ func (d *Daemons) Removed(ctx context.Context, parent string) ([]Removed, error)
 	if err != nil {
 		return nil, err
 	}
-	known, err := d.Packages.Known(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var removed []Removed
+	var all []Removed
 	for _, entry := range entries {
+		if !entry.IsDir() { // The copy of a changed file.
+			continue
+		}
 		kept, err := Load(filepath.Join(parent, entry.Name()))
 		if errors.Is(err, ErrNothingKept) {
 			continue
@@ -317,11 +408,8 @@ func (d *Daemons) Removed(ctx context.Context, parent string) ([]Removed, error)
 			slog.Warn("cannot read what was kept of a service", "directory", entry.Name(), "error", err)
 			continue
 		}
-		// Somebody can have installed it again, and a removal may not have begun.
-		if !kept.Back && len(kept.Packages) > 0 && !known[kept.Packages[0].Name].Whole {
-			removed = append(removed, Removed{entry.Name(), kept})
-		}
+		all = append(all, Removed{entry.Name(), kept})
 	}
-	slices.SortFunc(removed, func(a, b Removed) int { return b.At.Compare(a.At) })
-	return removed, nil
+	slices.SortFunc(all, func(a, b Removed) int { return b.At.Compare(a.At) })
+	return all, nil
 }

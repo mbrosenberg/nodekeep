@@ -5,14 +5,12 @@ package daemons
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
@@ -51,6 +49,9 @@ type Container struct {
 	Folders []string
 }
 
+// Script is a text that tells the node what to do.
+type Script struct{ Title, Text string }
+
 // Around is what Nodekeep knows about the node besides its services.
 type Around struct {
 	Containers []Container
@@ -60,6 +61,8 @@ type Around struct {
 	VPN bool
 	// Tools are the packages that Nodekeep uses itself.
 	Tools []string
+	// Scripts are what Nodekeep does on the node when somebody wants it, such as playbooks.
+	Scripts []Script
 	// Problem is why the rest may be incomplete, or nil.
 	Problem error
 }
@@ -114,11 +117,7 @@ type Daemons struct {
 	System   *system.System
 	Packages debian.Packages
 
-	mu sync.Mutex
-	// asked has what apt would do, for as long as the packages are the same. It takes apt a while to
-	// find out.
-	asked   map[string][]string
-	askedAt string
+	memory memory
 }
 
 // look is the node at one moment.
@@ -148,7 +147,7 @@ func (d *Daemons) List(ctx context.Context, around Around) ([]Daemon, error) {
 			files = append(files, service.File)
 		}
 	}
-	if l.packages, l.problem = d.Packages.Known(ctx); l.problem == nil {
+	if l.packages, l.problem = d.known(ctx); l.problem == nil {
 		l.owners, l.problem = d.Packages.Owners(ctx, files)
 	}
 	if l.problem == nil {
@@ -170,13 +169,18 @@ func (d *Daemons) List(ctx context.Context, around Around) ([]Daemon, error) {
 		list = append(list, daemon)
 	}
 	l.addAllDependents(list)
-	l.askAhead(list)
 	for i := range list {
 		if list[i].Verdict == NotNeeded {
 			l.plan(list, &list[i])
 		}
+		if list[i].Removal != nil {
+			l.addOutsiders(list, &list[i])
+		}
 	}
 	l.addAllDependents(list) // The packages have told more about who needs what.
+	for i := range list {
+		l.keepShared(list, &list[i])
+	}
 	return list, ctx.Err()
 }
 
@@ -235,7 +239,7 @@ func (l *look) judge(daemon Daemon) Answer {
 		return Answer{Verdict: InUse, Reason: "Somebody is connected", Users: []string{"Somebody who is connected right now"}}
 	}
 	known := find(daemon.Name)
-	if known == nil {
+	if known == nil || known.judge == nil {
 		if daemon.Package.Name == "" {
 			return unknown("Somebody has added it by hand")
 		}
@@ -269,24 +273,84 @@ func (l *look) addDependents(list []Daemon, daemon *Daemon) bool {
 	}
 	var needing []string
 	for _, other := range list {
-		if slices.Contains(daemon.Needing, other.Name) && other.State != system.Stopped && other.Verdict != NotNeeded {
+		if slices.Contains(daemon.Needing, other.Name) && other.Verdict != NotNeeded {
 			needing = append(needing, other.Name)
 		}
 	}
 	if len(needing) == 0 {
 		return false
 	}
-	daemon.Verdict, daemon.Reason, daemon.Removal = InUse, needing[0]+" needs it", nil
+	users := make([]string, 0, len(needing))
 	for _, name := range needing {
-		daemon.Users = append(daemon.Users, "The service "+name)
+		users = append(users, "The service "+name)
 	}
+	daemon.neededBy(needing[0], users)
 	return true
+}
+
+// neededBy makes a service needed by some others.
+func (d *Daemon) neededBy(first string, users []string) {
+	d.Answer, d.Removal = Answer{InUse, first + " needs it", append(d.Users, users...)}, nil
+}
+
+// addOutsiders makes a service needed if something that stays does not run without what goes away
+// with the service, such as a task or a folder that somebody has added to systemd.
+func (l *look) addOutsiders(list []Daemon, daemon *Daemon) {
+	names := daemon.Removal.Names()
+	units, err := l.Packages.Units(l.ctx, names)
+	var needing []system.Unit
+	if err == nil {
+		needing, err = l.System.Needing(l.ctx, units)
+	}
+	files := make([]string, 0, len(needing))
+	for _, unit := range needing {
+		if unit.File != "" {
+			files = append(files, unit.File)
+		}
+	}
+	var owners map[string]string
+	if err == nil {
+		owners, err = l.Packages.Owners(l.ctx, files)
+	}
+	if err != nil {
+		slog.Warn("cannot find out what runs only with a service of the node", "service", daemon.Name, "error", err)
+		daemon.Answer, daemon.Removal = unknown(notChecked), nil
+		return
+	}
+	var users []string
+	for _, unit := range needing {
+		owner := owners[unit.File]
+		name, service := strings.CutSuffix(unit.Name, ".service")
+		switch {
+		case slices.Contains(names, owner), owner != "" && strings.HasSuffix(unit.Name, ".target"): // A target of Debian only starts what there is.
+		case service && slices.ContainsFunc(list, func(other Daemon) bool { return other.Name == name }):
+			daemon.Needing = append(daemon.Needing, name) // It counts if somebody needs that one.
+		default:
+			users = append(users, "The unit "+unit.Name)
+		}
+	}
+	if len(users) > 0 {
+		daemon.neededBy(users[0], users)
+	}
+}
+
+// keepShared blocks the removal of a service if another one that somebody may need goes along.
+func (l *look) keepShared(list []Daemon, daemon *Daemon) {
+	if daemon.Removal == nil || daemon.Removal.Blocked != "" {
+		return
+	}
+	for _, other := range list {
+		if other.Verdict != NotNeeded && slices.ContainsFunc(daemon.Removal.Packages, func(item debian.Package) bool { return item.Name == other.Package.Name }) {
+			daemon.Removal.Blocked = other.Name + " goes away with it, and somebody may need that."
+			return
+		}
+	}
 }
 
 // guarded are packages that stay in any case, because the node, its network, its disks, or the way
 // into it do not work without them.
 var guarded = regexp.MustCompile(`^(linux-.*|grub.*|raspi-.*|raspberrypi-.*|rpi-.*|firmware-.*|u-boot.*|shim.*|efibootmgr|initramfs-tools.*|dracut.*|systemd.*|udev|dbus.*|polkit.*|libpam0g|libpam-(modules.*|runtime|systemd|cap)|libnss-(systemd|resolve|myhostname)|login.*|passwd|sudo.*` +
-	`|openssh.*|network-manager.*|ifupdown.*|isc-dhcp.*|dhcpcd.*|wpasupplicant|iwd|connman|netplan.*|resolvconf|openresolv|iproute2|nftables|iptables.*|ufw|firewalld|bridge-utils|vlan|ethtool` +
+	`|openssh.*|network-manager.*|ifupdown.*|isc-dhcp.*|dhcpcd.*|wpasupplicant|iwd|connman|netplan.*|resolvconf|openresolv|iproute2|nftables|iptables.*|ufw|firewalld|bridge-utils|vlan|ethtool|usb-modeswitch.*|mobile-broadband-provider-info|ppp.*|dnsmasq.*|hostapd|wireless-.*|crda|iw|rfkill` +
 	`|docker.*|containerd.*|runc|nodekeep.*|tailscale.*|apt|apt-.*|dpkg.*|debian-.*|needrestart|gnupg.*|gpg.*|ca-certificates|curl|openssl|tar|gzip|xz-utils|python3|python3\.\d+(-minimal)?|python3-minimal|perl-base|libc6` +
 	`|lvm2|mdadm|cryptsetup.*|multipath-tools|open-iscsi|udisks2.*|e2fsprogs|cifs-utils|sshfs|btrfs-progs|xfsprogs|dosfstools|exfatprogs|ntfs-3g|zfs.*|parted|fdisk|util-linux.*|smartmontools|restic|git|ansible.*` +
 	`|cron.*|rsync|rsyslog|logrotate|unattended-upgrades|chrony|ntpsec|auditd|apparmor.*)$`)
@@ -302,7 +366,7 @@ func (l *look) plan(list []Daemon, daemon *Daemon) {
 	known, name := find(daemon.Name), daemon.Package.Name
 	daemon.Removal = &Removal{Packages: []debian.Package{daemon.Package}, Services: []string{daemon.Name}}
 	block := func(format string, args ...any) { daemon.Removal.Blocked = fault.Newf(format, args...).Error() }
-	needing, err := l.ask(name, false)
+	needing, err := l.needing(name)
 	if err != nil {
 		block("Debian cannot say what goes away with it: %s", text.Sentence(err.Error()))
 		return
@@ -310,12 +374,12 @@ func (l *look) plan(list []Daemon, daemon *Daemon) {
 	var users []string
 	for _, other := range needing {
 		item := l.packages[other]
-		if other != name && item.Manual && item.Source != daemon.Package.Source && !known.kin.MatchString(other) {
+		if other != name && item.Manual && !known.kin.MatchString(other) {
 			users = append(users, "The package "+other)
 		}
 	}
 	if len(users) > 0 {
-		daemon.Answer, daemon.Removal = Answer{Verdict: InUse, Reason: users[0] + " needs it", Users: users}, nil
+		daemon.neededBy(users[0], users)
 		return
 	}
 	names, err := l.companions(list, name, needing)
@@ -329,17 +393,32 @@ func (l *look) plan(list []Daemon, daemon *Daemon) {
 	}
 	daemon.Removal.Services = l.servicesOf(list, names)
 	for _, item := range daemon.Removal.Packages {
-		switch i := slices.IndexFunc(list, func(other Daemon) bool { return other.Package.Name == item.Name && other.Verdict != NotNeeded }); {
+		switch {
 		case !item.Whole:
 			block("The package %s is not installed completely.", item.Name)
 		case item.Held:
 			block("Somebody has told Debian to hold the package %s, so Nodekeep leaves it alone.", item.Name)
 		case l.stays(item):
 			block("The package %s goes away with it, and the node needs that.", item.Name)
-		case i >= 0:
-			block("%s goes away with it, and somebody may need that.", list[i].Name)
+		case l.twice(item.Name):
+			block("The package %s is installed for two kinds of processors, and Nodekeep cannot keep that.", item.Name)
 		}
 	}
+}
+
+// twice reports whether a package is installed for several architectures. Their files have the same
+// name when they are kept.
+func (l *look) twice(name string) bool { return twice(l.packages, name) }
+
+func twice(packages map[string]debian.Package, name string) bool {
+	short, _, _ := strings.Cut(name, ":")
+	count := 0
+	for other, item := range packages {
+		if other, _, _ = strings.Cut(other, ":"); other == short && item.Whole {
+			count++
+		}
+	}
+	return count > 1
 }
 
 func (l *look) servicesOf(list []Daemon, packages []string) []string {
@@ -361,13 +440,13 @@ func (l *look) companions(list []Daemon, name string, needing []string) ([]strin
 		slices.Sort(names)
 		return append([]string{name}, slices.Compact(names)...)
 	}
-	idle, err := l.ask("", false)
+	idle, err := l.unneeded()
 	if err != nil {
 		return nil, err
 	}
 	var stay []string
 	for range 5 { // What stays can need others, which then stay too.
-		with, err := l.ask(name, true, stay...)
+		with, err := l.leftWithout(name, stay)
 		if err != nil {
 			return nil, err
 		}
@@ -385,102 +464,11 @@ func (l *look) companions(list []Daemon, name string, needing []string) ([]strin
 func (l *look) useful(list []Daemon, names []string) []string {
 	var keep []string
 	for _, name := range names {
-		if item := l.packages[name]; !item.Whole || item.Held || l.stays(item) || slices.ContainsFunc(list, func(d Daemon) bool { return d.Package.Name == name && d.Verdict != NotNeeded }) {
+		if item := l.packages[name]; !item.Whole || item.Held || l.stays(item) || l.twice(name) || slices.ContainsFunc(list, func(d Daemon) bool { return d.Package.Name == name && d.Verdict != NotNeeded }) {
 			keep = append(keep, name)
 		}
 	}
 	return keep
-}
-
-// ask returns the packages that apt would remove with one, or without a name those of no use.
-func (l *look) ask(name string, unused bool, stay ...string) ([]string, error) {
-	at := l.stamp()
-	key := strings.Join(append([]string{name, map[bool]string{true: "unused"}[unused]}, stay...), " ")
-	if names, ok := l.remembered(at, key); ok {
-		return names, nil
-	}
-	var names []string
-	var err error
-	switch {
-	case name == "":
-		names, err = l.Packages.Unneeded(l.ctx)
-	case unused:
-		names, err = l.Packages.LeftWithout(l.ctx, name, stay)
-	default:
-		var gone []debian.Upgrade
-		gone, err = l.Packages.RemovedWith(l.ctx, []string{name})
-		for _, item := range gone {
-			names = append(names, item.Package)
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, other := range names {
-		if _, ok := l.packages[other]; !ok {
-			return nil, errors.New("the packages have changed in the meantime")
-		}
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if at != "" && at == l.askedAt && at == l.stamp() {
-		l.asked[key] = names
-	}
-	return names, nil
-}
-
-// remembered returns an answer of apt, if the packages are the same since.
-func (l *look) remembered(at, key string) ([]string, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if at == "" || at != l.askedAt {
-		l.asked, l.askedAt = map[string][]string{}, at
-	}
-	names, ok := l.asked[key]
-	return names, ok
-}
-
-// askAhead asks apt about several services at the same time, because each answer takes a small
-// computer seconds. What it finds out is remembered.
-func (l *look) askAhead(list []Daemon) {
-	if l.stamp() == "" {
-		return
-	}
-	var names []string
-	for _, daemon := range list {
-		if daemon.Verdict == NotNeeded && !slices.Contains(names, daemon.Package.Name) {
-			names = append(names, daemon.Package.Name)
-		}
-	}
-	if len(names) == 0 {
-		return
-	}
-	_, _ = l.ask("", false) // Each of them asks for this. Whoever needs an answer gets the error again.
-	var wait sync.WaitGroup
-	free := make(chan struct{}, 3)
-	for _, name := range names {
-		free <- struct{}{}
-		wait.Go(func() {
-			defer func() { <-free }()
-			if needing, err := l.ask(name, false); err == nil {
-				_, _ = l.companions(list, name, needing)
-			}
-		})
-	}
-	wait.Wait()
-}
-
-// stamp is another one as soon as a package has come, or gone. It is empty if nobody knows.
-func (d *Daemons) stamp() string {
-	var stamp string
-	for _, name := range []string{"/var/lib/dpkg/status", "/var/lib/apt/extended_states"} {
-		info, err := os.Stat(filepath.Join(d.System.Root, name))
-		if err != nil {
-			return ""
-		}
-		stamp += info.ModTime().String()
-	}
-	return stamp
 }
 
 // sees returns the titles of the containers that see one of some paths of the node, all of which are in /run.

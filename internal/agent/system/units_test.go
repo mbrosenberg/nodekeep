@@ -79,3 +79,34 @@ func TestUnitStates(t *testing.T) {
 		t.Errorf("ran = %q", u.ran)
 	}
 }
+
+func TestFiles(t *testing.T) {
+	s, _ := newSystem(t, map[string]string{"etc/cron.d/copy": "", "etc/cron.d/clean": ""}, nil)
+	folder, want := s.Root, []string{"/etc/cron.d/clean", "/etc/cron.d/copy"}
+	if got := s.Files("/etc/cron.d/*"); !slices.Equal(got, want) {
+		t.Errorf("Files() = %q", got)
+	}
+	// On a real node, the root is only a slash.
+	s.Root = "/"
+	want = []string{filepath.Join(folder, want[0]), filepath.Join(folder, want[1])}
+	if got := s.Files(filepath.Join(folder, "etc/cron.d/*")); !slices.Equal(got, want) {
+		t.Errorf("Files() = %q", got)
+	}
+}
+
+// TestScript reads only what somebody has written.
+func TestScript(t *testing.T) {
+	s, _ := newSystem(t, map[string]string{"srv/copy": "text", "srv/program": "a\x00b", "usr/bin/tool": "text", "srv/large": strings.Repeat("x", maxScript+1)}, nil)
+	for name, place := range map[string]string{"srv/link": "/srv/copy", "srv/tool": "/usr/bin/tool"} {
+		if err := os.Symlink(place, filepath.Join(s.Root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{
+		"/srv/copy": "text", "/srv/link": "text", "/srv/program": "", "/usr/bin/tool": "", "/srv/tool": "", "/srv/large": "", "/srv": "", "/srv/none": "", "/srv/copy/none": "",
+	} {
+		if got, err := s.Script(name); got != want || err != nil {
+			t.Errorf("Script(%q) has %d bytes, %v", name, len(got), err)
+		}
+	}
+}

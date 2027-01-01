@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/checksum"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/owner"
 )
@@ -86,22 +87,19 @@ type put []*tar.Header
 
 // unpack writes the files of an archive that the node does not have any more. All others stay as
 // they are.
-func unpack(name, checksum, root string) (put, error) {
+func unpack(name, sum, root string) (put, error) {
+	now, err := checksum.Of(name)
+	if err != nil {
+		return nil, err
+	}
+	if now != sum {
+		return nil, fault.New("the archive is damaged")
+	}
 	file, err := os.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	sum := sha256.New()
-	if _, err := io.Copy(sum, file); err != nil {
-		return nil, err
-	}
-	if hex.EncodeToString(sum.Sum(nil)) != checksum {
-		return nil, fault.New("the archive is damaged")
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
 	node, err := os.OpenRoot(filepath.Join(root, "/"))
 	if err != nil {
 		return nil, err

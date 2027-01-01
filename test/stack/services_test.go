@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -266,20 +267,121 @@ func TestRemoveServiceFails(t *testing.T) {
 	})
 	t.Run("apt is busy", func(t *testing.T) {
 		s, b := ready(t)
-		times := 0
+		s.Host.SetBusy(1)
+		b.must(removeService("smbd"))
+	})
+	// The first run cannot even take back what it has done. Another one does, with what is kept.
+	t.Run("the service does not come back at first", func(t *testing.T) {
+		s, b := ready(t)
+		removed, installed := false, 0
 		s.life.onEvent(func(event string) error {
-			if strings.HasPrefix(event, "run dpkg --remove") {
-				if times++; times == 1 {
-					return errors.New("dpkg: error: dpkg frontend lock was locked by another process with pid 12")
-				}
+			switch {
+			case strings.HasPrefix(event, "run dpkg --remove") && !removed:
+				removed = true
+				return errors.New("no space left on device")
+			case strings.HasPrefix(event, "run apt-get") && strings.Contains(event, " install ") && installed < 2: // From the files, and from Debian.
+				installed++
+				return errors.New("no space left on device")
 			}
 			return nil
 		})
+		run, _ := b.follow(b.begin(b.plan(removeService("smbd"))))
+		if run.GetStatus() == nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || installed != 2 {
+			t.Errorf("run = %v, after %d tries", run, installed)
+		}
+		b.repaired(run.GetId())
+		s.life.onEvent(nil)
+		b.isWhole()
 		b.must(removeService("smbd"))
-		if times != 2 {
-			t.Errorf("dpkg ran %d times", times)
+	})
+}
+
+// TestRestoreServiceOffline brings a service back without the internet, after the node has changed.
+func TestRestoreServiceOffline(t *testing.T) {
+	t.Run("another removal has taken what both need", func(t *testing.T) {
+		s, b := ready(t)
+		first := b.must(removeService("smbd"))
+		if s.Host.Package("libtirpc3t64") == "" {
+			t.Fatal("rpcbind needs libtirpc3t64")
+		}
+		second := b.must(removeService("rpcbind"))
+		if s.Host.Package("libtirpc3t64") != "" {
+			t.Fatal("libtirpc3t64 is still there")
+		}
+		s.Host.SetOffline(true)
+		b.undo(first)
+		b.undo(second)
+		b.isWhole()
+		if s.Host.Package("nfs-common") == "" || s.Host.Manual("libtirpc3t64") {
+			t.Error("the packages are not as before")
 		}
 	})
+	t.Run("a library that stayed has got a patch", func(t *testing.T) {
+		s, b := ready(t)
+		s.Host.AddPackage("scanner", "samba-libs")
+		before := s.Host.Package("samba-libs")
+		run := b.must(removeService("smbd"))
+		if s.Host.Package("samba-libs") == "" || s.Host.Package("samba") != "" {
+			t.Fatal("samba-libs does not stay")
+		}
+		s.Host.SetPackage("samba-libs", before+"+deb13u1")
+		s.Host.SetOffline(true)
+		back, lines := b.apply(undo(run))
+		if back.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(strings.Join(lines, "\n"), "Older versions of some packages are back") {
+			t.Errorf("run = %v, %v", back, lines)
+		}
+		b.isWhole()
+		if s.Host.Package("samba-libs") != before {
+			t.Errorf("samba-libs = %s", s.Host.Package("samba-libs"))
+		}
+	})
+}
+
+// TestLearnServices asks apt ahead, so that nobody waits for it.
+func TestLearnServices(t *testing.T) {
+	s, b := admin(t)
+	status := filepath.Join(s.Host.Root, "var/lib/dpkg/status")
+	put(t, status, "1")
+	var mu sync.Mutex
+	asked := 0
+	s.life.onEvent(func(event string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.Contains(event, "apt-get --simulate") {
+			asked++
+			if !strings.HasPrefix(event, "run nice ionice --class idle ") {
+				t.Errorf("apt gets in the way of others: %s", event)
+			}
+		}
+		return nil
+	})
+	learn := func() int {
+		t.Helper()
+		if err := s.Agent.LearnServices(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		before := asked
+		asked = 0
+		return before
+	}
+	if learn() == 0 || learn() != 0 {
+		t.Error("the agent does not learn once after its start")
+	}
+	if b.service("smbd").GetRemoval() == nil || learn() != 0 {
+		t.Error("somebody waits for apt")
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(status, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if learn() != 0 {
+		t.Error("the agent does not wait until nobody changes the packages any more")
+	}
+	if learn() == 0 || learn() != 0 {
+		t.Error("the agent does not learn after a change of the packages")
+	}
 }
 
 // TestRemoveServiceIsInterrupted ends the power at each step.

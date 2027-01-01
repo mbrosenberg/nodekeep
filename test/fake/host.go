@@ -69,6 +69,9 @@ type Host struct {
 	// needs are what packages need that somebody has added, and asked those that somebody wants.
 	needs map[string][]string
 	asked map[string]bool
+	// offline keeps apt from getting packages, and busy is how often dpkg still finds its lock taken.
+	offline bool
+	busy    int
 	// answers are what some programs say about the services of the node, by their name.
 	answers map[string]string
 	// shells are the terminals of those of root, by their service.
@@ -97,6 +100,9 @@ func (h *Host) Output(ctx context.Context, c command.Command) ([]byte, error) {
 	case "nice":
 		if slices.Contains(c.Args, "du") {
 			return []byte("340000000000\t" + c.Args[len(c.Args)-1] + "\n"), nil
+		}
+		if i := slices.Index(c.Args, "apt-get"); i > 0 {
+			return h.describePackages(c.Args[i:])
 		}
 		return h.scan(c.Args)
 	case "umount":

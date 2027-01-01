@@ -22,11 +22,12 @@ type servicePackage struct {
 var servicePackages = map[string]servicePackage{
 	"samba":             {version: "2:4.22.4+dfsg-1", kilobytes: 5613, units: []string{"smbd.service"}, needs: []string{"samba-common-bin", "samba-libs"}},
 	"samba-common-bin":  {version: "2:4.22.4+dfsg-1", source: "samba", kilobytes: 4210, needs: []string{"samba-libs", "libpopt0"}, auto: true},
-	"samba-libs":        {version: "2:4.22.4+dfsg-1", source: "samba", kilobytes: 26900, needs: []string{"libldb2"}, auto: true},
+	"samba-libs":        {version: "2:4.22.4+dfsg-1", source: "samba", kilobytes: 26900, needs: []string{"libldb2", "libtirpc3t64"}, auto: true},
 	"libldb2":           {version: "2:2.11.0+samba4.22.4", source: "samba", kilobytes: 480, auto: true},
 	"libpopt0":          {version: "1.19+dfsg-2", source: "popt", kilobytes: 310, auto: true},
 	"logrotate":         {version: "3.22.0-1", priority: "important", kilobytes: 160, needs: []string{"libpopt0"}},
-	"rpcbind":           {version: "1.2.7-1", kilobytes: 154, units: []string{"rpcbind.service", "rpcbind.socket"}, auto: true},
+	"libtirpc3t64":      {version: "1.3.6+ds-1", source: "libtirpc", kilobytes: 210, auto: true},
+	"rpcbind":           {version: "1.2.7-1", kilobytes: 154, units: []string{"rpcbind.service", "rpcbind.socket"}, needs: []string{"libtirpc3t64"}, auto: true},
 	"nfs-common":        {version: "1:2.8.3-1", source: "nfs-utils", kilobytes: 1640, needs: []string{"rpcbind", "keyutils"}},
 	"keyutils":          {version: "1.6.3-6", kilobytes: 180, auto: true},
 	"bluez":             {version: "5.82-1.1", kilobytes: 4823, units: []string{"bluetooth.service"}},
@@ -85,6 +86,29 @@ func (h *Host) AddPackage(name string, needs ...string) {
 	}
 	h.needs[name] = needs
 	h.manual()[name] = true
+}
+
+// SetOffline takes the node off the internet, or brings it back.
+func (h *Host) SetOffline(offline bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.offline = offline
+}
+
+// SetBusy lets another program change the packages until dpkg has tried to some times.
+func (h *Host) SetBusy(times int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.busy = times
+}
+
+// SetPackage installs another version of a package, or removes it if there is no version.
+func (h *Host) SetPackage(name, version string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.installed()[name] = version; version == "" {
+		delete(h.installed(), name)
+	}
 }
 
 // BreakPackage leaves a package as dpkg does when the power fails while it removes the package.
@@ -185,6 +209,15 @@ func (h *Host) describeAll() string {
 	return text.String()
 }
 
+// describeNeeds answers like dpkg-query about what the packages need. The caller holds h.mu.
+func (h *Host) describeNeeds() string {
+	var text strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(h.installed())) {
+		fmt.Fprintf(&text, "installed\t%s\t, %s\t\n", name, strings.Join(h.needsOf(name), ", "))
+	}
+	return text.String()
+}
+
 // findUnits answers like "dpkg-query --search" and "--listfiles" about the units of packages. The
 // caller holds h.mu.
 func (h *Host) findUnits(verb string, names []string) string {
@@ -226,6 +259,14 @@ func (h *Host) mark(args []string) string {
 func (h *Host) drop(names []string, yield func(string)) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.busy > 0 {
+		h.busy--
+		last := "and the entire system. See <https://wiki.debian.org/Teams/Dpkg/FAQ#db-lock>."
+		for _, line := range []string{"dpkg: error: dpkg frontend lock was locked by another process with pid 12", "Note: removing the lock file is always wrong, can damage the locked area", last} {
+			yield(line)
+		}
+		return errors.New(last)
+	}
 	for other := range h.installed() {
 		for _, name := range names {
 			if !slices.Contains(names, other) && slices.Contains(h.needsOf(other), name) {
@@ -255,6 +296,28 @@ func (h *Host) stopUnits(name string) {
 		changed.active = "inactive"
 		h.setUnit(unit, changed)
 	}
+}
+
+// fits returns an error if something would miss a package after some others are installed, whose
+// versions are given. Programs of the same source work only with the same version of each other. apt
+// gets the rest from Debian if it can. The caller holds h.mu.
+func (h *Host) fits(added map[string]string) error {
+	version := func(name string) string { return cmp.Or(added[name], h.installed()[name]) }
+	for name := range added {
+		for _, other := range h.needsOf(name) {
+			item, needed := servicePackages[name], servicePackages[other]
+			together := item.version == needed.version && cmp.Or(item.source, name) == cmp.Or(needed.source, other)
+			switch {
+			case version(other) != "" && (!together || version(other) == version(name)):
+			case h.offline || version(other) != "":
+				return errors.New("E: Unable to correct problems: " + name + " depends on another version of " + other)
+			default:
+				added[other] = needed.version
+				return h.fits(added)
+			}
+		}
+	}
+	return nil
 }
 
 // put installs a package from its file, and starts its services. The caller holds h.mu.

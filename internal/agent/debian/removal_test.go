@@ -3,6 +3,7 @@ package debian
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,7 +32,7 @@ func (f *files) Stream(ctx context.Context, c command.Command, _ func(string)) e
 		}
 	}
 	for part, err := range f.fails {
-		if strings.Contains(strings.Join(c.Args, " "), part) {
+		if strings.Contains(strings.Join(c.Args, " ")+"$", part) { // The dollar sign stands for the end.
 			return err
 		}
 	}
@@ -65,42 +66,74 @@ func TestKnown(t *testing.T) {
 }
 
 func TestOwnersAndUnits(t *testing.T) {
-	r := &runner{answers: map[string]string{"dpkg-query": "samba: /usr/lib/systemd/system/smbd.service\nlibx:amd64: /usr/lib/systemd/system/x.service\na, b: /usr/lib/systemd/system\n"}}
-	owners, err := Packages{Runner: r}.Owners(t.Context(), []string{"/usr/lib/systemd/system/smbd.service"})
-	if err != nil || len(owners) != 2 || owners["/usr/lib/systemd/system/x.service"] != "libx" {
+	r := &runner{answers: map[string]string{"dpkg-query": "samba: /usr/lib/systemd/system/smbd.service\ntailscale: /lib/systemd/system/tailscaled.service\nlibx:" + runtime.GOARCH + ": /usr/lib/systemd/system/x.service\na, b: /usr/lib/systemd/system\n"}}
+	paths := []string{"/usr/lib/systemd/system/smbd.service", "/usr/lib/systemd/system/tailscaled.service", "/usr/lib/systemd/system/x.service", "/etc/systemd/system/own.service"}
+	owners, err := Packages{Runner: r}.Owners(t.Context(), paths)
+	if want := map[string]string{paths[0]: "samba", paths[1]: "tailscale", paths[2]: "libx"}; err != nil || !maps.Equal(owners, want) {
 		t.Errorf("Owners() = %v, %v", owners, err)
 	}
-	r.answers["dpkg-query"] = "/usr/lib/systemd/system\n/usr/lib/systemd/system/rpcbind.socket\n/usr/lib/systemd/system/rpcbind.service\n/usr/lib/systemd/system/getty@.service\n/usr/lib/systemd/system/x.service.d/y.service\n/usr/lib/systemd/system/x.target\n"
+	if !strings.Contains(r.ran[0], " /usr/lib/systemd/system/tailscaled.service /lib/systemd/system/tailscaled.service ") {
+		t.Errorf("dpkg does not hear both names of the folder: %q", r.ran)
+	}
+	r.answers["dpkg-query"] = "/usr/lib/systemd/system\n/usr/lib/systemd/system/rpcbind.socket\n/lib/systemd/system/rpcbind.service\n/usr/lib/systemd/system/getty@.service\n/usr/lib/systemd/system/x.service.d/y.service\n/usr/lib/systemd/system/x.target\n"
 	units, err := Packages{Runner: r}.Units(t.Context(), []string{"rpcbind"})
 	if want := []string{"rpcbind.service", "rpcbind.socket"}; err != nil || !slices.Equal(units, want) {
 		t.Errorf("Units() = %v, %v", units, err)
 	}
 }
 
+func TestNeededBy(t *testing.T) {
+	r := &runner{answers: map[string]string{"dpkg-query": "installed\tsamba:" + runtime.GOARCH + "\tinit-system-helpers (>= 1.54~), samba-libs (= 1.0-1), mail-transport-agent | default-mta, python3:any\t\n" +
+		"installed\tsamba-libs\t, libtirpc3t64 (>= 1.3)\t\ninstalled\texim\t, \tmail-transport-agent, other (= 2)\ninstalled\tlibtirpc3t64\t, samba-libs\t\n" +
+		"installed\tpython3\t, \t\ninstalled\telse\t, samba\t\nconfig-files\tinit-system-helpers\t, else\t\n"}}
+	got, err := Packages{Runner: r}.NeededBy(t.Context(), []string{"samba"})
+	slices.Sort(got)
+	if want := []string{"exim", "libtirpc3t64", "python3", "samba-libs"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("NeededBy() = %q, %v", got, err)
+	}
+}
+
 // TestUnpack brings back packages from their files, and only from files that are as they were.
 func TestUnpack(t *testing.T) {
-	packages := []Package{{Name: "samba", Version: "1.0-1", Manual: true}, {Name: "attr", Version: "1.0-1"}}
-	start := func(t *testing.T) (*files, string, []KeptPackage) {
+	stored := func(t *testing.T, packages ...Package) (*files, []Stored) {
+		t.Helper()
 		f, dir := &files{runner: runner{answers: map[string]string{}}}, t.TempDir()
 		kept, err := Packages{Runner: f}.Pack(t.Context(), dir, packages, func(string) {})
 		if err != nil {
 			t.Fatal(err)
 		}
+		var list []Stored
+		for _, item := range kept {
+			list = append(list, Stored{item, dir})
+		}
 		f.ran = nil
-		return f, dir, kept
+		return f, list
 	}
-	unpack := func(f *files, dir string, kept []KeptPackage) error {
-		return Packages{Runner: f}.Unpack(t.Context(), dir, kept, func(string) {})
+	start := func(t *testing.T) (*files, Comeback) {
+		f, list := stored(t, Package{Name: "samba", Version: "1.0-1", Manual: true}, Package{Name: "attr", Version: "1.0-1"})
+		return f, Comeback{Packages: list}
+	}
+	var warnings []string
+	unpack := func(f *files, back Comeback) error {
+		warnings = nil
+		return Packages{Runner: f}.Unpack(t.Context(), back, func(string) {}, func(text string) { warnings = append(warnings, text) })
 	}
 	installs := func(f *files) []string {
 		return slices.DeleteFunc(slices.Clone(f.ran), func(line string) bool { return !strings.Contains(line, " install ") })
 	}
-	t.Run("from the files", func(t *testing.T) {
-		f, dir, kept := start(t)
-		if err := unpack(f, dir, kept); err != nil {
+	file := func(item Stored) string { return filepath.Join(item.Dir, item.File) }
+	damage := func(t *testing.T, item Stored) {
+		t.Helper()
+		if err := os.WriteFile(file(item), []byte("else"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := installs(f); len(got) != 1 || !strings.Contains(got[0], filepath.Join(dir, "samba_1.0-1_all.deb")) || !strings.Contains(got[0], filepath.Join(dir, "attr_1.0-1_all.deb")) {
+	}
+	t.Run("from the files", func(t *testing.T) {
+		f, back := start(t)
+		if err := unpack(f, back); err != nil {
+			t.Fatal(err)
+		}
+		if got := installs(f); len(got) != 1 || !strings.HasSuffix(got[0], " "+file(back.Packages[0])+" "+file(back.Packages[1])) {
 			t.Errorf("installs = %q", got)
 		}
 		if last := f.ran[len(f.ran)-1]; last != "apt-mark auto attr" {
@@ -108,9 +141,9 @@ func TestUnpack(t *testing.T) {
 		}
 	})
 	t.Run("a newer one stays", func(t *testing.T) {
-		f, dir, kept := start(t)
+		f, back := start(t)
 		f.answers["dpkg-query"] = line("installed", "install", "attr", "1.0-2", "attr")
-		if err := unpack(f, dir, kept); err != nil {
+		if err := unpack(f, back); err != nil {
 			t.Fatal(err)
 		}
 		if got := installs(f); len(got) != 1 || strings.Contains(got[0], "attr_") {
@@ -118,28 +151,60 @@ func TestUnpack(t *testing.T) {
 		}
 	})
 	t.Run("a damaged file", func(t *testing.T) {
-		f, dir, kept := start(t)
-		if err := os.WriteFile(filepath.Join(dir, kept[1].File), []byte("else"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := unpack(f, dir, kept); err != nil {
+		f, back := start(t)
+		damage(t, back.Packages[1])
+		if err := unpack(f, back); err != nil {
 			t.Fatal(err)
 		}
 		if got := installs(f); len(got) != 1 || strings.Contains(got[0], ".deb") || !strings.HasSuffix(got[0], " samba attr") {
 			t.Errorf("installs = %q", got)
 		}
 		f.fails = map[string]error{" install ": errors.New("no internet")}
-		if err := unpack(f, dir, kept); !errors.Is(err, errDamaged) {
+		if err := unpack(f, back); !errors.Is(err, errDamaged) {
 			t.Errorf("Unpack() = %v", err)
 		}
 	})
 	t.Run("a file is missing", func(t *testing.T) {
-		f, dir, kept := start(t)
-		if err := os.Remove(filepath.Join(dir, kept[0].File)); err != nil {
+		f, back := start(t)
+		if err := os.Remove(file(back.Packages[0])); err != nil {
 			t.Fatal(err)
 		}
-		if err := unpack(f, dir, kept); err != nil || strings.Contains(installs(f)[0], ".deb") {
+		if err := unpack(f, back); err != nil || strings.Contains(installs(f)[0], ".deb") {
 			t.Errorf("Unpack() = %v, installs = %q", err, installs(f))
+		}
+	})
+	t.Run("another removal has taken what it needs", func(t *testing.T) {
+		f, back := start(t)
+		_, back.Missing = stored(t, Package{Name: "libtirpc3t64", Version: "1.0-1"}, Package{Name: "libbad", Version: "1.0-1"})
+		damage(t, back.Missing[1])
+		if err := unpack(f, back); err != nil {
+			t.Fatal(err)
+		}
+		if got := installs(f); len(got) != 1 || !strings.Contains(got[0], "samba_") || !strings.HasSuffix(got[0], file(back.Missing[0])) {
+			t.Errorf("installs = %q", got)
+		}
+		if last := f.ran[len(f.ran)-1]; last != "apt-mark auto attr libtirpc3t64" {
+			t.Errorf("the last program is %q", last)
+		}
+	})
+	t.Run("a library has got a patch", func(t *testing.T) {
+		f, back := start(t)
+		_, back.Siblings = stored(t, Package{Name: "samba-libs", Version: "1.0-1"}, Package{Name: "smbclient", Version: "1.0-1", Manual: true}, Package{Name: "libgone", Version: "1.0-1"}, Package{Name: "libsame", Version: "1.0-1"})
+		f.answers["dpkg-query"] = line("installed", "install", "samba-libs", "1.0-2", "samba") + line("installed", "install", "smbclient", "1.0-2", "samba") + line("installed", "install", "libsame", "1.0-1", "samba")
+		// The files alone do not fit, and Debian is not there.
+		f.fails = map[string]error{file(back.Packages[1]): errors.New("unmet dependencies"), " samba attr": errors.New("no internet")}
+		if err := unpack(f, back); err == nil || !strings.Contains(err.Error(), "Connect the node to the internet") || !strings.Contains(err.Error(), "unmet dependencies") {
+			t.Errorf("Unpack() = %v", err)
+		}
+		if got := installs(f); len(got) != 3 || strings.Contains(got[0], "samba-libs_") || !strings.HasSuffix(got[1], " samba attr") || !strings.HasSuffix(got[2], " "+file(back.Siblings[0])+" "+file(back.Siblings[1])) {
+			t.Errorf("installs = %q", got)
+		}
+		f.fails = map[string]error{file(back.Packages[1]) + "$": errors.New("unmet dependencies"), " samba attr": errors.New("no internet")}
+		if err := unpack(f, back); err != nil || len(warnings) != 1 || !strings.Contains(warnings[0], "samba-libs, smbclient") {
+			t.Errorf("Unpack() = %v, warnings = %q", err, warnings)
+		}
+		if last := f.ran[len(f.ran)-1]; last != "apt-mark auto attr samba-libs" {
+			t.Errorf("the last program is %q", last)
 		}
 	})
 }

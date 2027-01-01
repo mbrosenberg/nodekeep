@@ -110,7 +110,8 @@ message NodeService {
   ServiceVerdict verdict = 16;
   // Why, in a few words without a period, such as "No printer is set up".
   string reason = 17;
-  // Who needs it, such as "The app Films" or "The folder /mnt/films of another computer".
+  // Who needs it, or may need it if the verdict is UNKNOWN. Such as "The app Films" or "The folder
+  // /mnt/films of another computer".
   repeated string needed_by = 18;
   // What RemoveService would do. Only services that nobody needs have it.
   ServiceRemoval removal = 19;
@@ -480,8 +481,9 @@ message RemoveService {
   string name = 1;
 }
 
-// RestoreService installs a removed service again, in the state that it had. It does not need the
-// internet. The agent also makes this change by itself if a removal was interrupted.
+// RestoreService installs a removed service again, in the state that it had. It needs the
+// internet only if the files of its packages are damaged. The agent also makes this change by
+// itself if a removal was interrupted.
 message RestoreService {
   // From RemovedService.kept_id.
   string kept_id = 1;

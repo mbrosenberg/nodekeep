@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/checksum"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/recording"
 	"github.com/mbrosenberg/nodekeep/internal/agent/shell"
@@ -84,7 +85,7 @@ func (s *service) endRecording(ctx context.Context, id string, about recorded, r
 	sum, err := recorder.Close()
 	if err != nil {
 		remark = "The end of the recording is missing: " + text.Sentence(err.Error())
-	} else if now, err := recording.Checksum(s.recordingFile(id)); err != nil || now != sum {
+	} else if now, err := checksum.Of(s.recordingFile(id)); err != nil || now != sum {
 		remark = "Somebody has changed or removed the recording."
 	}
 	return remark, s.completeRecording(ctx, id, about, store.OutcomeSuccess, strings.TrimSpace(checksumText(sum)+" "+remark))
@@ -143,7 +144,7 @@ func (s *service) completeLost(ctx context.Context, id string, about recorded) e
 	if err != nil {
 		slog.Warn("cannot read a recording", "run", id, "error", err)
 	}
-	sum, err := recording.Checksum(file)
+	sum, err := checksum.Of(file)
 	if err != nil {
 		return err
 	}
@@ -249,7 +250,7 @@ func (s *service) examineRecording(ctx context.Context, id string, about recorde
 	if about.Ended.IsZero() {
 		return "", nil // It has no checksum yet.
 	}
-	sum, err := recording.Checksum(s.recordingFile(id))
+	sum, err := checksum.Of(s.recordingFile(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return recordingGone, nil
 	}

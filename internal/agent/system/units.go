@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"syscall"
+
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
+	"github.com/mbrosenberg/nodekeep/internal/agent/sockets"
 )
 
 // Socket is where programs of the node wait for others, or talk to them.
@@ -26,8 +28,6 @@ type Socket struct {
 	Connected bool
 }
 
-var socketProgram = regexp.MustCompile(`pid=(\d+)`)
-
 // Sockets returns the sockets of all services, also those where systemd waits for somebody before it
 // starts one.
 func (s *System) Sockets(ctx context.Context, services []Service) ([]Socket, error) {
@@ -35,35 +35,20 @@ func (s *System) Sockets(ctx context.Context, services []Service) ([]Socket, err
 	if err != nil {
 		return nil, err
 	}
-	var sockets []Socket
-	for line := range strings.Lines(output) {
-		fields := strings.Fields(line)
-		if len(fields) < 6 || !slices.Contains([]string{"LISTEN", "UNCONN", "ESTAB"}, fields[1]) {
+	var found []Socket
+	for _, item := range sockets.Read(output) {
+		if !slices.Contains([]string{"LISTEN", "UNCONN", "ESTAB"}, item.State) {
 			continue
 		}
-		socket, ok := readSocket(fields[4])
-		if !ok {
-			continue
-		}
-		socket.Protocol, socket.Connected = fields[0], fields[1] == "ESTAB"
-		for _, program := range socketProgram.FindAllStringSubmatch(line, -1) {
-			if socket.Service = s.serviceOf(program[1]); socket.Service != "" {
+		for _, program := range item.Programs {
+			if service := s.serviceOf(program.PID); service != "" {
+				found = append(found, Socket{Service: service, Port: item.Port, Protocol: item.Protocol, Local: item.Local, Connected: item.State == "ESTAB"})
 				break
 			}
 		}
-		if socket.Service != "" {
-			sockets = append(sockets, socket)
-		}
 	}
 	waiting, err := s.waiting(ctx, services)
-	return append(sockets, waiting...), err
-}
-
-func readSocket(address string) (Socket, bool) {
-	host, number, err := net.SplitHostPort(address)
-	port, err2 := strconv.ParseUint(number, 10, 16)
-	host, _, _ = strings.Cut(host, "%")
-	return Socket{Port: uint16(port), Local: net.ParseIP(host).IsLoopback()}, err == nil && err2 == nil
+	return append(found, waiting...), err
 }
 
 // serviceOf returns the service that a process belongs to, or nothing.
@@ -96,7 +81,7 @@ func (s *System) waiting(ctx context.Context, services []Service) ([]Socket, err
 	if err != nil {
 		return nil, err
 	}
-	var sockets []Socket
+	var found []Socket
 	for block := range strings.SplitSeq(output, "\n\n") {
 		owner, active, addresses := "", false, []string{}
 		for line := range strings.Lines(block) {
@@ -112,13 +97,12 @@ func (s *System) waiting(ctx context.Context, services []Service) ([]Socket, err
 		for _, address := range addresses {
 			where, kind, _ := strings.Cut(address, " ")
 			protocol := map[string]string{"(Stream)": "tcp", "(Datagram)": "udp"}[kind]
-			if socket, ok := readSocket(where); ok && active && owner != "" && protocol != "" {
-				socket.Service, socket.Protocol = owner, protocol
-				sockets = append(sockets, socket)
+			if port, local, ok := sockets.Address(where); ok && active && owner != "" && protocol != "" {
+				found = append(found, Socket{Service: owner, Port: port, Protocol: protocol, Local: local})
 			}
 		}
 	}
-	return sockets, nil
+	return found, nil
 }
 
 // NetworkFolders returns the folders of the node whose files are on another computer that offers them
@@ -135,25 +119,27 @@ func (s *System) NetworkFolders() ([]string, error) {
 		}
 	}
 	for _, line := range s.table("/etc/fstab") {
-		if len(line) > 2 && isNFS(line[2]) {
+		if len(line) > 2 && mountsNFS(line[0], line[2]) {
 			folders = append(folders, line[1])
 		}
 	}
-	units, err := filepath.Glob(s.path("/etc/systemd/system/*.mount"))
-	if err != nil {
-		return nil, err
-	}
-	for _, unit := range units {
-		where, kind := "", ""
-		for line := range strings.Lines(content(unit)) {
+	for _, unit := range slices.Concat(s.Files("/etc/systemd/system/*.mount"), s.Files("/usr/local/lib/systemd/system/*.mount"), s.Files("/run/systemd/system/*.mount")) {
+		text, err := s.Text(unit)
+		if err != nil {
+			return nil, err
+		}
+		what, where, kind := "", "", ""
+		for line := range strings.Lines(text) {
 			switch key, value, _ := strings.Cut(strings.TrimSpace(line), "="); strings.TrimSpace(key) {
+			case "What":
+				what = strings.TrimSpace(value)
 			case "Where":
 				where = strings.TrimSpace(value)
 			case "Type":
 				kind = strings.TrimSpace(value)
 			}
 		}
-		if isNFS(kind) {
+		if mountsNFS(what, kind) {
 			folders = append(folders, where)
 		}
 	}
@@ -162,6 +148,54 @@ func (s *System) NetworkFolders() ([]string, error) {
 }
 
 func isNFS(kind string) bool { return kind == "nfs" || kind == "nfs4" }
+
+// onComputer matches a folder of another computer, such as "nas:/films" or "[2001:db8::1]:/films".
+var onComputer = regexp.MustCompile(`^(\[[^]]+]|[^/:\s]+):/`)
+
+// mountsNFS also knows what has no type of its own. mount then takes NFS for such a source.
+func mountsNFS(source, kind string) bool {
+	return isNFS(kind) || (kind == "" || kind == "auto") && onComputer.MatchString(source)
+}
+
+// Unit is a unit of systemd, and the file that it comes from. The file is empty if there is none.
+type Unit struct{ Name, File string }
+
+// Needing returns the units that do not run without one of some others, which are not in the result.
+func (s *System) Needing(ctx context.Context, units []string) ([]Unit, error) {
+	if len(units) == 0 {
+		return nil, nil
+	}
+	all, err := s.properties(ctx, units...)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, values := range all {
+		for _, name := range needing(values) {
+			if !slices.Contains(units, name) && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if all, err = s.properties(ctx, names...); err != nil {
+		return nil, err
+	}
+	var found []Unit
+	for _, values := range all {
+		if values["Id"] != "" {
+			found = append(found, Unit{values["Id"], values["FragmentPath"]})
+		}
+	}
+	return found, nil
+}
+
+// needing returns the units that systemd stops without the one with some properties.
+func needing(values map[string]string) []string {
+	return strings.Fields(values["RequiredBy"] + " " + values["BoundBy"] + " " + values["RequisiteOf"])
+}
 
 // UnitState is how systemd starts a unit, and whether it runs.
 type UnitState struct {
@@ -239,7 +273,7 @@ func unitNames(states []UnitState, is func(UnitState) bool) []string {
 func (s *System) Files(pattern string) []string {
 	found, _ := filepath.Glob(s.path(pattern))
 	for i, name := range found {
-		found[i] = strings.TrimPrefix(name, s.Root)
+		found[i] = "/" + strings.TrimPrefix(strings.TrimPrefix(name, s.Root), "/") // The folder can be / itself.
 	}
 	return found
 }
@@ -251,4 +285,34 @@ func (s *System) Text(name string) (string, error) {
 		err = nil
 	}
 	return string(data), err
+}
+
+// maxScript bounds what counts as a script.
+const maxScript = 1 << 20
+
+// notFiles are folders in which reading something can have an effect, or wait for ever.
+var notFiles = []string{"/dev", "/proc", "/run", "/sys"}
+
+// ofPackages are folders whose files come from packages.
+var ofPackages = []string{"/bin", "/lib", "/sbin", "/usr/bin", "/usr/lib", "/usr/sbin", "/usr/share"}
+
+// Script returns the content of a file that somebody has written on the node. It is empty if there
+// is none, and for anything else, such as a program.
+func (s *System) Script(name string) (string, error) {
+	name = host.Follow(s.path("/"), name, func(string) {})
+	if slices.ContainsFunc(slices.Concat(notFiles, ofPackages), func(folder string) bool { return host.Within(name, folder) }) {
+		return "", nil
+	}
+	info, err := os.Lstat(s.path(name))
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return "", nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxScript {
+		return "", err
+	}
+	text, err := s.Text(name)
+	if strings.Contains(text, "\x00") {
+		return "", err
+	}
+	return text, err
 }

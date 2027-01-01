@@ -106,9 +106,21 @@ var lockMessage = regexp.MustCompile(`Unable to lock|lock was locked by`)
 // locked runs a program that changes the packages, as soon as no other one does.
 func (p Packages) locked(ctx context.Context, log func(string), run command.Command) error {
 	for end := time.Now().Add(lockTimeout); ; {
-		err := p.Runner.Stream(ctx, run, log)
-		if err == nil || !lockMessage.MatchString(err.Error()) || time.Now().After(end) {
+		busy := "" // dpkg goes on with advice after this line, so the error is another one.
+		err := p.Runner.Stream(ctx, run, func(line string) {
+			if lockMessage.MatchString(line) {
+				busy = strings.TrimSpace(line)
+			}
+			log(line)
+		})
+		if err == nil || ctx.Err() != nil {
 			return err
+		}
+		if busy == "" {
+			return err
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("another program changes the packages: %s", busy)
 		}
 		if err := wait.For(ctx, lockInterval); err != nil {
 			return err
@@ -404,12 +416,48 @@ func Kept(dir string) ([]Upgrade, error) {
 	return upgrades, json.Unmarshal(data, &upgrades)
 }
 
+// StillThere returns the upgrades that somebody can take back, and the names of the packages that
+// somebody has removed since. Those stay away, because they may have gone for their vulnerabilities.
+// An upgrade without a version has removed its package itself.
+func (p Packages) StillThere(ctx context.Context, upgrades []Upgrade) (there []Upgrade, gone []string, err error) {
+	states, err := p.states(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	known := map[string]bool{}
+	for _, state := range states { // Of the others, only the settings are left.
+		known[state.name] = known[state.name] || state.status != "config-files"
+		known[state.name+":"+state.architecture] = state.status != "config-files"
+	}
+	for _, upgrade := range upgrades {
+		if upgrade.From != "" && upgrade.To != "" && !known[upgrade.Package] {
+			gone = append(gone, upgrade.Package)
+		} else {
+			there = append(there, upgrade)
+		}
+	}
+	return there, gone, nil
+}
+
 // Restore installs the versions that Keep has stored, and removes what came along since,
 // unless something else needs it by now.
 func (p Packages) Restore(ctx context.Context, dir string, log func(string)) error {
 	upgrades, err := Kept(dir)
 	if err != nil {
 		return err
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.deb"))
+	if err != nil {
+		return err
+	}
+	_, gone, err := p.StillThere(ctx, upgrades)
+	if err != nil {
+		return err
+	}
+	for _, name := range gone {
+		log(name + " stays away, because somebody has removed it since.")
+		short, _, _ := strings.Cut(name, ":")
+		files = slices.DeleteFunc(files, func(file string) bool { return strings.HasPrefix(filepath.Base(file), short+"_") })
 	}
 	var added []string
 	for _, upgrade := range upgrades {
@@ -418,7 +466,7 @@ func (p Packages) Restore(ctx context.Context, dir string, log func(string)) err
 		}
 	}
 	p.configure(ctx, log) // If this fails, the older packages may still repair it.
-	if files, _ := filepath.Glob(filepath.Join(dir, "*.deb")); len(files) > 0 {
+	if len(files) > 0 {
 		if err := p.installFiles(ctx, files, log); err != nil {
 			return err
 		}

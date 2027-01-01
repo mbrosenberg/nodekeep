@@ -21,7 +21,8 @@ type program struct {
 	// settings are the folders with what the program and its users have stored. What dpkg knows of is
 	// in the package.
 	settings []string
-	judge    func(*look) (Answer, error)
+	// judge finds out who needs it. It is nil if system.NeededBySystem knows that.
+	judge func(*look) (Answer, error)
 }
 
 // find returns the program that a service belongs to, or nil.
@@ -49,10 +50,8 @@ func init() {
 	simple := func(names, purpose, about string, judge func(*look) (Answer, error)) program {
 		return program{services: is(names), purpose: purpose, about: about, kin: nothing, judge: judge}
 	}
-	// The package system knows why the node needs these.
-	basic := func(names, purpose, about string) program {
-		return simple(names, purpose, about, always(Needed, "Debian"))
-	}
+	basic := func(names, purpose, about string) program { return simple(names, purpose, about, nil) }
+	sambaSettings := []string{"/etc/samba", "/var/lib/samba"}
 	nfsPackages, nfsSettings := is(`rpcbind|nfs-common|nfs-kernel-server`), []string{"/etc/exports.d", "/etc/nfs.conf.d"}
 	programs = []program{
 		basic(`ssh|sshd`, "Lets you sign in from another computer", "OpenSSH. If Nodekeep does not work, you still get into the node with it."),
@@ -63,10 +62,14 @@ func init() {
 		basic(`dbus|dbus-broker`, "Lets programs talk to each other", "D-Bus. Many parts of Debian ask each other for something with it."),
 		basic(`NetworkManager|networking|systemd-networkd|dhcpcd`, "Connects the node to the network", "Without it, nobody reaches the node."),
 		{
-			services: is(`smbd|nmbd|winbind|samba-ad-dc`), purpose: "Shares folders with other devices",
+			services: is(`smbd|nmbd|samba-ad-dc`), purpose: "Shares folders with other devices",
 			about: "Samba. It shares folders of this node with other devices at home.",
-			kin:   is(`samba.*|winbind|libnss-winbind|libpam-winbind|wsdd.*`), settings: []string{"/etc/samba", "/var/lib/samba"},
-			judge: (*look).samba,
+			kin:   is(`samba.*|winbind|wsdd.*`), settings: sambaSettings, judge: (*look).samba,
+		},
+		{
+			services: is(`winbind`), purpose: "Knows the names and users of Windows networks",
+			about: "winbind, a part of Samba. With it, this node finds computers by their Windows names, and lets the users of a domain sign in.",
+			kin:   is(`samba.*|wsdd.*`), settings: sambaSettings, judge: (*look).windows,
 		},
 		{
 			services: is(`rpcbind`), purpose: "Tells others where NFS waits",
@@ -87,7 +90,7 @@ func init() {
 		{
 			services: is(`bluetooth|hciuart|bthelper@.*`), purpose: "Talks to Bluetooth devices",
 			about: "BlueZ. It connects the node with devices over Bluetooth, such as sensors and speakers.",
-			kin:   is(`bluez.*|pi-bluetooth`), settings: []string{"/etc/bluetooth", "/var/lib/bluetooth"},
+			kin:   is(`bluez.*|bluetooth|pi-bluetooth`), settings: []string{"/etc/bluetooth", "/var/lib/bluetooth"},
 			judge: (*look).bluetooth,
 		},
 		{
@@ -117,18 +120,19 @@ func init() {
 	}
 }
 
-// samba finds shares and people. testparm knows what holds in the end, also from other files.
+// samba finds shares and people. testparm knows what holds in the end, also from other files. It
+// leaves out what is as usual.
 func (l *look) samba() (Answer, error) {
 	config, err := l.run("testparm", "--suppress-prompt")
 	if err != nil {
 		return Answer{}, err
 	}
 	var users []string
-	homes := false
+	homes, usual, shares := false, true, "/var/lib/samba/usershares"
 	for line := range strings.Lines(config) {
-		line = strings.ToLower(strings.TrimSpace(line))
+		line = strings.TrimSpace(line)
 		if name, ok := strings.CutPrefix(line, "["); ok {
-			switch name = strings.TrimSuffix(name, "]"); name {
+			switch name = strings.ToLower(strings.TrimSuffix(name, "]")); name {
 			case "global", "printers", "print$":
 			case "homes":
 				homes = true
@@ -137,21 +141,33 @@ func (l *look) samba() (Answer, error) {
 			}
 			continue
 		}
-		key, value, _ := strings.Cut(line, "=")
-		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		key, setting, _ := strings.Cut(line, "=")
+		key, setting = strings.ToLower(strings.TrimSpace(key)), strings.TrimSpace(setting)
+		value := strings.ToLower(setting)
 		switch {
 		case (key == "include" || key == "config backend") && strings.Contains(value, "registry"):
 			return unknown("Its settings are not in its file"), nil
+		case key == "include" && strings.Contains(value, "%"):
+			return unknown("It has other settings for each visitor"), nil
 		case key == "server role" && value != "standalone server" && value != "auto", key == "security" && (value == "ads" || value == "domain"):
 			users = append(users, "The domain that the node is in")
 		case key == "wins support" && value == "yes":
 			users = append(users, "The names of Windows computers")
+		case slices.Contains([]string{"passdb backend", "private dir", "smb passwd file", "state directory"}, key):
+			usual = false
+			if key == "state directory" {
+				shares = path.Join(setting, "usershares")
+			}
+		}
+		if key == "usershare path" {
+			shares = setting
 		}
 	}
-	for _, share := range l.System.Files("/var/lib/samba/usershares/*") {
+	for _, share := range l.System.Files(shares + "/*") {
 		users = append(users, "The shared folder "+text.Clean(path.Base(share)))
 	}
-	if homes && len(l.System.Files("/var/lib/samba/private/passdb.tdb")) > 0 {
+	// Without accounts in the usual place, pdbedit would create an empty file for them.
+	if homes && (!usual || len(l.System.Files("/var/lib/samba/private/passdb.tdb")) > 0) {
 		accounts, err := l.run("pdbedit", "--list")
 		if err != nil {
 			return Answer{}, err
@@ -172,6 +188,29 @@ func (l *look) samba() (Answer, error) {
 	return used(users, "It shares "+text.Count(len(users), "thing", "things"), "Nothing is shared"), nil
 }
 
+// windows also finds the programs of the node that look up names and users with winbind.
+func (l *look) windows() (Answer, error) {
+	names, err := l.lines("/etc/nsswitch.conf")
+	if err != nil {
+		return Answer{}, err
+	}
+	for _, line := range names {
+		if slices.ContainsFunc(strings.Fields(line), func(field string) bool { return field == "wins" || field == "winbind" }) {
+			return Answer{InUse, "The node looks up names with it", []string{"The names that this node looks up"}}, nil
+		}
+	}
+	for _, file := range l.System.Files("/etc/pam.d/*") {
+		lines, err := l.lines(file)
+		if err != nil {
+			return Answer{}, err
+		}
+		if slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "pam_winbind") }) {
+			return Answer{InUse, "Users sign in with it", []string{"The sign-in of the node"}}, nil
+		}
+	}
+	return l.samba()
+}
+
 // used is the answer for a program that is only there for some users.
 func used(users []string, some, none string) Answer {
 	if len(users) == 0 {
@@ -183,6 +222,9 @@ func used(users []string, some, none string) Answer {
 // rpcPrograms are the numbers of programs that rpcbind always knows: itself, and the one that comes
 // with the client of NFS.
 var rpcPrograms = []string{"100000", "100024"}
+
+// aboutNFS matches what somebody writes to mount or share a folder with NFS.
+var aboutNFS = regexp.MustCompile(`(?i)\bnfs|\brpc(bind|info)\b|\bshowmount\b|\bexportfs\b|\bmount\b.*\s(\[[^]]+]|[\w.-]+):/`)
 
 func (l *look) nfs() (Answer, error) {
 	folders, err := l.System.NetworkFolders()
@@ -227,6 +269,15 @@ func (l *look) nfs() (Answer, error) {
 		slices.Sort(users)
 		users = slices.Compact(users)
 	}
+	if len(users) == 0 {
+		place, err := l.mentioned(aboutNFS)
+		if err != nil {
+			return Answer{}, err
+		}
+		if place != "" {
+			return Answer{Unknown, place + " may use NFS", []string{place}}, nil
+		}
+	}
 	return used(users, "NFS needs it", "Without NFS, nothing asks it"), nil
 }
 
@@ -268,10 +319,8 @@ func (l *look) printing() (Answer, error) {
 // desktop matches the services that show the sign-in of a desktop.
 var desktop = regexp.MustCompile(`^(gdm3?|lightdm|sddm|lxdm|xdm|greetd)$`)
 
+// bluetooth looks at the adapter last, because one that somebody plugs in is not always there.
 func (l *look) bluetooth() (Answer, error) {
-	if len(l.System.Files("/sys/class/bluetooth/*")) == 0 {
-		return Answer{Verdict: NotNeeded, Reason: "This node has no Bluetooth"}, nil
-	}
 	if paired := len(l.System.Files("/var/lib/bluetooth/*:*/*:*")); paired > 0 {
 		devices := text.Count(paired, "paired device", "paired devices")
 		return Answer{InUse, "It has " + devices, []string{text.Capitalize(devices)}}, nil
@@ -279,10 +328,40 @@ func (l *look) bluetooth() (Answer, error) {
 	if apps := l.sees("/run/dbus"); len(apps) > 0 {
 		return unknown(apps[0] + " may use it"), nil
 	}
+	off := false
+	for _, service := range l.services {
+		switch {
+		case service.Name == "bluetooth":
+			off = service.State == system.Stopped && !service.StartsWithNode
+		case service.State == system.Failed && (service.Name == "hciuart" || strings.HasPrefix(service.Name, "bthelper@")):
+			return unknown("The adapter of the node did not start"), nil
+		}
+	}
+	switch {
+	case len(l.System.Files("/sys/class/bluetooth/*")) == 0:
+		return Answer{Verdict: NotNeeded, Reason: "This node has no Bluetooth"}, nil
+	case off:
+		return Answer{Verdict: NotNeeded, Reason: "Nothing uses it"}, nil
+	}
 	return unknown("Nothing is paired, but a program may use it"), nil
 }
 
+// mobile matches the type of a connection over a mobile network in the files of NetworkManager.
+var mobile = regexp.MustCompile(`^(type\s*=\s*(gsm|cdma)|\[(gsm|cdma)\])$`)
+
+// modem also looks for connections, because a modem for emergencies may be in a drawer.
 func (l *look) modem() (Answer, error) {
+	for _, folder := range []string{"/etc", "/run", "/usr/lib"} {
+		for _, file := range l.System.Files(folder + "/NetworkManager/system-connections/*") {
+			lines, err := l.lines(file)
+			if err != nil {
+				return Answer{}, err
+			}
+			if slices.ContainsFunc(lines, mobile.MatchString) {
+				return Answer{InUse, "A mobile connection is set up", []string{"The mobile connection of the node"}}, nil
+			}
+		}
+	}
 	for _, devices := range []string{"/sys/class/net/ww*", "/sys/class/wwan/*", "/sys/class/tty/ttyUSB*", "/sys/class/tty/ttyACM*", "/sys/class/usbmisc/cdc-wdm*"} {
 		if len(l.System.Files(devices)) > 0 {
 			return unknown("A device of the node may be a modem"), nil

@@ -885,7 +885,8 @@ type NodeService struct {
 	Verdict         ServiceVerdict `protobuf:"varint,16,opt,name=verdict,proto3,enum=nodekeep.v1.ServiceVerdict" json:"verdict,omitempty"`
 	// Why, in a few words without a period, such as "No printer is set up".
 	Reason string `protobuf:"bytes,17,opt,name=reason,proto3" json:"reason,omitempty"`
-	// Who needs it, such as "The app Films" or "The folder /mnt/films of another computer".
+	// Who needs it, or may need it if the verdict is UNKNOWN. Such as "The app Films" or "The folder
+	// /mnt/films of another computer".
 	NeededBy []string `protobuf:"bytes,18,rep,name=needed_by,json=neededBy,proto3" json:"needed_by,omitempty"`
 	// What RemoveService would do. Only services that nobody needs have it.
 	Removal       *ServiceRemoval `protobuf:"bytes,19,opt,name=removal,proto3" json:"removal,omitempty"`
@@ -3321,8 +3322,9 @@ func (x *RemoveService) GetName() string {
 	return ""
 }
 
-// RestoreService installs a removed service again, in the state that it had. It does not need the
-// internet. The agent also makes this change by itself if a removal was interrupted.
+// RestoreService installs a removed service again, in the state that it had. It needs the
+// internet only if the files of its packages are damaged. The agent also makes this change by
+// itself if a removal was interrupted.
 type RestoreService struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// From RemovedService.kept_id.
