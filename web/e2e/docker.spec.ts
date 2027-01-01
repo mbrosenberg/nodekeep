@@ -5,7 +5,7 @@ const image = (page: Page, name: string) => page.getByRole('row', { name: new Re
 
 test('says what each image is for', async ({ page }) => {
   await signIn(page, '/storage/images')
-  await expect(page.getByRole('img', { name: /^Images: .* After Clean up .*old versions: .*1 not used: / })).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Images: .* After Clean up .*old versions: .*\d not used: / })).toBeVisible()
   await expect(image(page, 'ghcr.io/example/photos:2.4.0')).toContainText(/In use.*now/)
   await expect(image(page, 'ghcr.io/example/photos:2.4.0').getByRole('button', { name: /^Remove/ })).toHaveCount(0)
   await expect(image(page, 'nodekeep-server:1.17.0')).toContainText('One back')

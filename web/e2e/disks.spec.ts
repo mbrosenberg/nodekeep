@@ -75,6 +75,7 @@ test('says that a disk is missing', async ({ page }) => {
 })
 
 test('a disk for backups that is full or weak leads to what helps', async ({ page }) => {
+  await signIn(page)
   let health = 'DISK_HEALTH_GOOD'
   await page.route('**/GetStorage', async (route) => {
     const response = await route.fetch()
@@ -82,7 +83,7 @@ test('a disk for backups that is full or weak leads to what helps', async ({ pag
     storage.disks.push({ title: 'USB disk', model: 'Example Safe', sizeBytes: '1000000000000', displayName: 'Safe', name: 'safe', uses: ['Backups'], health, mounts: [{ path: '/srv/safe', usedBytes: '920000000000', totalBytes: '1000000000000' }] })
     await route.fulfill({ response, json: storage })
   })
-  await signIn(page, '/storage')
+  await page.goto('/storage')
   // A clean-up does not help this disk.
   await expect(page.getByText(/Safe is 92 % full: .*Clean up frees .* on System\./)).toBeVisible()
   const safe = page.getByRole('row', { name: /^(Details of )?Safe/ })

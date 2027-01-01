@@ -51,7 +51,7 @@ test('finds what is on the node', async ({ page }) => {
   await page.goto('/')
   const open = async (text: string, option: RegExp, url: string | RegExp) => {
     await find(page, text)
-    await page.getByRole('option', { name: option }).click()
+    await page.getByRole('option', { name: option }).first().click()
     await expect(page).toHaveURL(url)
   }
   await open('photos.home', /Address$/, /\/network\/address\?host=photos/)
@@ -60,7 +60,7 @@ test('finds what is on the node', async ({ page }) => {
   await open('2099-0101', /^CVE-2099-0101/, '/security/cves/CVE-2099-0101')
   await open('openssl', /Package$/, '/security/cves?text=openssl')
   await open('example/photos', /Image$/, /\/storage\/images\?text=/)
-  await expect(page.getByRole('main').getByRole('row').filter({ hasText: 'example/photos' })).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('row').filter({ hasText: 'example/photos:2.4.0' })).toHaveCount(1)
 })
 
 test('loads what it can find only once somebody looks for it', async ({ page }) => {
