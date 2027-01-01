@@ -136,7 +136,7 @@ func (s *service) registerKept() {
 	s.Changes.HandleRepair("restore_kept", s.planRestoreKept, func(c *nodekeepv1.Change) change.Scope {
 		id := c.GetRestoreKept().GetId()
 		scope := change.Scope{Locks: []string{keptLock(id)}, Holds: true, Unsafe: true, Firm: true}
-		thing, err := store.Fact[keptThing](context.Background(), s.Store, factKept, id)
+		thing, err := s.findKept(context.Background(), id)
 		if err == nil {
 			scope.Locks = append(scope.Locks, thing.locks()...)
 		}
@@ -1027,6 +1027,8 @@ func (s *service) ListKept(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 	if err != nil {
 		return nil, err
 	}
+	quick, cancel := context.WithTimeout(ctx, quickSize)
+	defer cancel()
 	response := &nodekeepv1.ListKeptResponse{}
 	for id, thing := range things {
 		if thing.State == keptEnding || thing.State == keptLeaving && s.Changes.Running(thing.Run) != nil {
@@ -1039,7 +1041,10 @@ func (s *service) ListKept(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 			Id: id, Kind: thing.Kind, Title: thing.Title, Place: thing.Place, Key: thing.Key, Actor: thing.Actor, RunId: thing.Run,
 			RemoveTime: timestamppb.New(thing.At), EndTime: timestamppb.New(thing.Until), Disks: thing.disks(),
 		}
-		if thing.Counted && len(thing.moves()) > 0 {
+		if !thing.Counted { // The hourly look stores the size, also of what takes longer.
+			thing.Size, thing.Counted = s.sizeOfKept(quick, thing)
+		}
+		if thing.Counted && thing.Size > 0 {
 			item.SizeBytes = &thing.Size
 		}
 		if thing.Files != nil {

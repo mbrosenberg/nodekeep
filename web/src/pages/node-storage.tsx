@@ -284,7 +284,7 @@ function Removed() {
               </>
             ),
           },
-          { title: 'Size', cell: ({ sizeBytes, disks }) => sizeBytes !== undefined && `${bytes(sizeBytes)} on ${listOf(disks)}` },
+          { title: 'Size', cell: ({ sizeBytes, disks }) => (sizeBytes === undefined ? disks.length > 0 && `On ${listOf(disks)}` : `${bytes(sizeBytes)} on ${listOf(disks)}`) },
           { title: 'Kept until', cell: ({ endTime }) => endTime && nearDay(endTime) },
           {
             title: '',
