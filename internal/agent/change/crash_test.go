@@ -200,6 +200,27 @@ func TestForgetsFailures(t *testing.T) {
 	}
 }
 
+// A job that fails every hour is there once, and does not push out what a person has entered.
+func TestForgetsOlderFailuresOfAJob(t *testing.T) {
+	engine, _ := newEngine(t)
+	job := ""
+	handle(engine, func() *Plan {
+		return &Plan{Job: job, Steps: []Step{{Title: "Do", Do: func(context.Context, *Run) error { return errCrash }}}}
+	})
+	fails := func(of string) string {
+		job = of
+		return finish(t, engine, apply(t, engine, restart("photos")).ID).ID
+	}
+	own, other := fails(""), fails("backup")
+	var ids []string
+	for range maxFailed + 1 {
+		ids = append(ids, fails("doorbell"))
+	}
+	if !engine.CanRetry(own) || !engine.CanRetry(other) || !engine.CanRetry(ids[maxFailed]) || engine.CanRetry(ids[maxFailed-1]) {
+		t.Errorf("the engine keeps %d changes, and not the right ones", len(engine.failed))
+	}
+}
+
 func TestCanceledRunIsNotExplained(t *testing.T) {
 	engine, _ := newEngine(t)
 	started := make(chan struct{})

@@ -37,7 +37,9 @@ type failed struct {
 	// missed is what containers have asked for in all tries, because most programs only name the
 	// first value that they do not have.
 	missed []Missed
-	at     time.Time
+	// job is the name of the job whose run it was, or empty.
+	job string
+	at  time.Time
 }
 
 // explain finds out why containers did not start, and stores it. The run must not have gone back
@@ -90,7 +92,7 @@ func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
 	if run.change == nil || run.parent != nil || run.plan.Repairs != nil || run.subject == Recoverer || proto.Size(run.change) > maxFailedSize {
 		return
 	}
-	item := failed{change: run.change, first: run.state.ID, at: e.now()}
+	item := failed{change: run.change, first: run.state.ID, job: run.state.Job, at: e.now()}
 	if run.retries != nil {
 		item.first, item.missed = run.retries.first, slices.Clone(run.retries.missed)
 	}
@@ -103,6 +105,9 @@ func (e *Engine) keepFailed(run *Run, crashes []store.Crash) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.forgetFailures()
+	if item.job != "" { // One that fails every hour must not push out what a person has entered.
+		maps.DeleteFunc(e.failed, func(_ string, old failed) bool { return old.job == item.job })
+	}
 	e.failed[run.state.ID] = item
 	for len(e.failed) > maxFailed {
 		oldest := ""
