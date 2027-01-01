@@ -19,7 +19,7 @@ interface FilterRowProps {
 export function FilterRow({ text, children, chosen }: FilterRowProps) {
   const some = chosen !== undefined && chosen.count > 0
   return (
-    <div className={`flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>[data-search]]:w-60 min-[1360px]:[&>[data-search]]:w-70 [&>[data-search]:first-child:not(:has(~select))]:mr-auto md:[&_input[type=search]]:min-h-8 md:[&_input[type=search]]:py-1 md:[&>select]:min-h-8 md:[&>select]:py-1 [&>[data-search]]:max-sm:w-full [&>select]:w-auto [&>select]:max-sm:basis-2/5 [&>select]:max-sm:min-w-0 [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1 ${some ? 'bg-ground-1 sticky top-0 z-20 md:top-12' : ''}`}>
+    <div className={`flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>[data-search]]:w-60 min-[1360px]:[&>[data-search]]:w-70 [&>[data-search]:first-child:not(:has(~select))]:mr-auto md:[&_input[type=search]]:min-h-8 md:[&_input[type=search]]:py-1 md:[&>select]:min-h-8 md:[&>select]:py-1 [&>[data-search]]:max-sm:w-full [&>select]:w-auto md:[&>select]:max-w-36 [&>select]:max-sm:basis-2/5 [&>select]:max-sm:min-w-0 [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1 ${some ? 'bg-ground-1 sticky top-0 z-20 md:top-12' : ''}`}>
       {some ? (
         <RowContext value>
           <Slot className="mr-auto flex flex-wrap items-center gap-2">

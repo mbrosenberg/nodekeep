@@ -293,7 +293,7 @@ function Details({ rule }: { rule: HardeningRule }) {
   const listed = (texts: string[]) => texts.map((text) => <span key={text} className="block">{text}</span>)
   const code = (text: string) => <span className="type-mono wrap-anywhere">{text}</span>
   if (change) {
-    facts.push(['Now', change.before ? code(change.before) : 'Not set'], ['With the fix', change.after ? code(change.after) : 'Not set any more'])
+    facts.push(['Now', change.before ? code(change.before) : 'Not set there'], ['With the fix', change.after ? code(change.after) : 'Not set there any more'])
     if (change.place) facts.push(['Where', code(change.place)])
   }
   if (reason) facts.push(['Reason', `${reason}${untilTime ? ` Until ${when(untilTime)}.` : ''}`])

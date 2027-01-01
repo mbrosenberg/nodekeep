@@ -29,7 +29,14 @@ export function PlacePage() {
       title={target?.title ?? 'Security'}
       text={target?.image}
       path={path}
-      actions={target && <PlaceActions target={target} data={security.data} />}
+      actions={
+        target && (
+          <>
+            <ScanButton target={target} />
+            <MainAction target={target} data={security.data} />
+          </>
+        )
+      }
     >
       {/* After an update, nothing runs with this image any more. */}
       <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Navigate to="/security" replace />)}</Load>
@@ -42,29 +49,34 @@ export function NodeSecurityPage() {
   const security = useSecurity()
   const target = security.data?.targets.find(({ id }) => id === nodeTarget)
   return (
-    <NodeFrame tab="Security" actions={target ? <PlaceActions target={target} data={security.data} /> : <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />}>
+    <NodeFrame
+      tab="Security"
+      actions={
+        <>
+          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />
+          {target && <MainAction target={target} data={security.data} />}
+        </>
+      }
+    >
       <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Start a scan to see what it has.</Empty>)}</Load>
     </NodeFrame>
   )
 }
 
-/** The button that helps a place, if the page does not have to say what to think of before. */
-function mainAction(target: ScanTarget, patches: Patch[]) {
+/** Whether the button that helps a place is there, because the page does not have to say what to think of before. */
+function hasAction(target: ScanTarget, patches: Patch[]) {
   const { kind, patches: all } = stepFor(target, patches)
   return kind === 'take over' || Boolean(all[0]?.harmless)
 }
 
-function PlaceActions({ target, data }: { target: ScanTarget; data?: ListVulnerabilitiesResponse }) {
+function MainAction({ target, data }: { target: ScanTarget; data?: ListVulnerabilitiesResponse }) {
   const patches = data?.patches.filter((patch) => patch.target === target.id) ?? []
   return (
-    <>
-      <ScanButton target={target} />
-      {mainAction(target, patches) && (
-        <span data-takes className="contents">
-          <PlaceAction target={target} patches={patches} />
-        </span>
-      )}
-    </>
+    hasAction(target, patches) && (
+      <span data-takes className="contents">
+        <PlaceAction target={target} patches={patches} />
+      </span>
+    )
   )
 }
 
@@ -76,7 +88,7 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
   const step = stepFor(target, patches)
   const { update } = target
   const [only, ...others] = step.patches
-  const button = mainAction(target, patches)
+  const button = hasAction(target, patches)
   const [worst] = items
   const problem = target.problem && (
     <Note mark="look" title="It could not be scanned">

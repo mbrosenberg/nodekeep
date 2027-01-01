@@ -84,7 +84,9 @@ export function effectsOf(rules: HardeningRule[]) {
 }
 
 /** Returns what one line of a file is now and with the fix, or nothing if the fix changes more than that. */
-export function changeOf(lines: string[]) {
+export function changeOf(all: string[]) {
+  // A comment changes nothing.
+  const lines = all.filter((line) => !/^[-+]\s*#/.test(line))
   const [now, then, places] = ['-', '+', ''].map((sign) => lines.filter((line) => (sign === '' ? !/^[-+]/.test(line) : line.startsWith(sign))))
   if (!now || !then || !places || now.length > 1 || then.length > 1 || places.length > 1) return
   const [before, after] = [now[0]?.slice(1).trim(), then[0]?.slice(1).trim()]

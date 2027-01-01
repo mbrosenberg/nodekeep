@@ -325,7 +325,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
               }
               const title = (
                 <>
-                  <span className="font-semibold" style={part.facts && space >= wide ? { width: widthOf(columns[0]) - opener - 20 } : undefined}>{part.title}</span>
+                  <span className="font-semibold" style={part.facts && space >= wide ? { width: widthOf(columns[0]) - opener - 8 } : undefined}>{part.title}</span>
                   {part.facts &&
                     columns.slice(1).map((column) => (
                       <span key={column.title} className="type-small text-bone-3 empty:@max-[640px]:hidden" style={space >= wide ? { width: widthOf(column) - 8 } : undefined}>

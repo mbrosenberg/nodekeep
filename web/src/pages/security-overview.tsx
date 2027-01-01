@@ -151,7 +151,8 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
                       <span className="min-w-0">
                         <NameLink {...linkToPlace(target.id)}>{target.title}</NameLink>
                         <span className="second-line">
-                          {placeKinds[target.kind].title} <LongName className="ml-1.5">{target.image || count(target.packages, 'package')}</LongName>
+                          {placeKinds[target.kind].title}
+                          {target.image ? <LongName className="ml-1.5">{target.image}</LongName> : ` with ${count(target.packages, 'package')}`}
                         </span>
                       </span>
                     </span>

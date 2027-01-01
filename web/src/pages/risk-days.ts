@@ -1,4 +1,4 @@
-import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
+import { type Timestamp, timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import type { SecurityDay } from '../gen/nodekeep/v1/security_pb'
 import { count, isToday, shortDay } from '../ui/format'
 import type { Step } from '../ui/step-chart'
@@ -24,7 +24,8 @@ export function riskDays(all: SecurityDay[], length: number, scanned?: Timestamp
   const steps = shown.map((entry, index): Step => {
     const { at, time, risk, vulnerabilities } = entry
     const name = isToday(time) ? 'Today' : shortDay(time)
-    return { at, value: risk, day: name, detail: `${name}: risk ${risk}, ${count(vulnerabilities, 'CVE')}`, event: causeOf(entry, shown[index - 1]?.risk) }
+    // Of what was there before, only the part from the beginning is in sight.
+    return { at, value: risk, day: at < from ? shortDay(timestampFromMs(from)) : name, detail: `${name}: risk ${risk}, ${count(vulnerabilities, 'CVE')}`, event: causeOf(entry, shown[index - 1]?.risk) }
   })
   return { from, to: Math.max(now, steps.at(-1)?.at ?? now), steps }
 }

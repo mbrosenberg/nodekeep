@@ -73,6 +73,6 @@ test('says once what a fix of several rules does besides', () => {
 
 test('says what one line is now and with the fix', () => {
   expect(changeOf(['/etc/ssh/sshd_config', '-LoginGraceTime 120', '+LoginGraceTime 60'])).toEqual({ place: '/etc/ssh/sshd_config', before: 'LoginGraceTime 120', after: 'LoginGraceTime 60' })
-  expect(changeOf(['/etc/ssh/sshd_config', '+LoginGraceTime 60'])).toEqual({ place: '/etc/ssh/sshd_config', before: undefined, after: 'LoginGraceTime 60' })
+  expect(changeOf(['/etc/ssh/sshd_config', '+# Made by Nodekeep', '+LoginGraceTime 60'])).toEqual({ place: '/etc/ssh/sshd_config', before: undefined, after: 'LoginGraceTime 60' })
   for (const lines of [[], ['Take alex out of the group docker'], ['/etc/a', '+one', '+two'], ['/etc/a', '+one', '/etc/b', '-two']]) expect(changeOf(lines)).toBeUndefined()
 })

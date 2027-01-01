@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { timestampFromMs } from '@bufbuild/protobuf/wkt'
 import { expect, test } from 'vitest'
 import { SecurityDaySchema } from '../gen/nodekeep/v1/security_pb'
+import { shortDay } from '../ui/format'
 import { riskDays } from './risk-days'
 
 const now = Date.now()
@@ -24,7 +25,7 @@ test('says nothing where nothing has changed, or nobody knows why', () => {
 
 test('begins with the risk that was there before', () => {
   const all = [entry(80, 10), entry(50, 20), entry(10, 30)]
-  expect(riskDays(all, 30, undefined, now)).toMatchObject({ from: ago(30), to: now, steps: [{ value: 20 }, { value: 30 }] })
+  expect(riskDays(all, 30, undefined, now)).toMatchObject({ from: ago(30), to: now, steps: [{ value: 20, day: shortDay(timestampFromMs(ago(30))) }, { value: 30 }] })
   // There is no empty space before the first day that is known.
   expect(riskDays(all, 365, undefined, now)).toMatchObject({ from: ago(80), steps: [{ value: 10 }, { value: 20 }, { value: 30 }] })
   expect(riskDays([], 30, undefined, now).steps).toEqual([])
