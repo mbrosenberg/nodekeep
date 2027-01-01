@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, signIn, undo } from './node'
 
 test('removes an image that nobody needs', async ({ page }) => {
   await signIn(page, '/storage/images')
@@ -15,16 +15,13 @@ test('removes a volume that nobody uses', async ({ page }) => {
   await signIn(page, '/storage/volumes')
   await expect(page.getByRole('button', { name: 'Remove photos_data' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Remove nobody_data' }).click()
-  await ended(page, 'Remove the volume nobody_data')
-  await expect(page.getByText(/^Removed\. Kept until \d+ \w+\.$/)).toBeVisible()
-  await page.goto('/storage/volumes')
+  const panel = await ended(page, 'Remove the volume nobody_data')
+  await expect(panel.getByText(/Kept until \d+ \w+\./)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Remove photos_data' })).toHaveCount(0)
   await expect(page.getByRole('row', { name: /nobody_data/ })).toHaveCount(0)
-  await page.goBack()
-  await page.getByRole('button', { name: 'Undo Remove the volume nobody_data' }).click()
+  await undo(page)
   await ended(page, 'Undo: Remove the volume nobody_data')
   await expect(page.getByText(/Kept until/)).toHaveCount(0)
-  await page.goto('/storage/volumes')
   await expect(page.getByRole('row', { name: /nobody_data/ })).toBeVisible()
 })
 

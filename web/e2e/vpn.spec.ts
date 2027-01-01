@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, keep, signIn } from './node'
+import { ended, keep, signIn } from './node'
 
 test('signs the node in to the VPN, shows what is missing, and removes it', async ({ page }) => {
   await signIn(page, '/network/vpn')
@@ -7,11 +7,9 @@ test('signs the node in to the VPN, shows what is missing, and removes it', asyn
   await page.getByRole('button', { name: 'Turn on the VPN' }).click()
   await expect(page.getByRole('link', { name: 'Open the link' })).toHaveAttribute('href', /^https:\/\/login\.tailscale\.com\/a\//)
   await expect(page.getByRole('img', { name: 'The link for the camera of a phone' })).toBeVisible()
-  // The page of the VPN leads back to the run, and offers nothing else until then.
-  const run = page.url()
+  // The page leads back to the run, and offers nothing else until then.
   await page.goto('/network/vpn')
-  await page.getByRole('link', { name: 'Show the run' }).click()
-  await expect(page).toHaveURL(run)
+  await page.getByRole('link', { name: 'Show what happens' }).click()
   await ended(page, 'Turn the VPN on')
   // Nobody needs the link any more.
   await expect(page.getByRole('link', { name: 'Open the link' })).toHaveCount(0)
@@ -40,7 +38,6 @@ test('signs the node in to the VPN, shows what is missing, and removes it', asyn
   // The next test begins without Tailscale.
   await page.goto('/network/vpn')
   await page.getByRole('button', { name: 'Remove the VPN' }).click()
-  await agree(page, 'Remove the VPN?')
   await ended(page, 'Remove the VPN')
   await page.goto('/network/vpn')
   await expect(page.getByText('Your router needs no open port.')).toBeVisible()

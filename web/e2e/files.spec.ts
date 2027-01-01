@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, signIn, undo } from './node'
 
 const films = '/storage/files?folder=/srv&path=library/films'
 const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
@@ -55,9 +55,9 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
   await page.goBack()
   await expect(content).toHaveValue('{"trash_days": 60}')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await ended(page, 'Save settings.json in recipes_data')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Save settings.json in recipes_data')
 })
 
@@ -81,7 +81,7 @@ test('does not save a file over a newer version', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('The file has changed in the meantime. Open it again.')).toBeVisible()
   await expect(content).toHaveValue('Rain.')
-  await other.getByRole('button', { name: 'Undo' }).click()
+  await undo(other)
   await ended(other, /^Undo: Save beach\.txt/)
 })
 

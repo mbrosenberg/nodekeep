@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, signIn, undo } from './node'
 
 const compose = (title: string, version: string) => `name: ${title.toLowerCase()}
 services:
@@ -76,7 +76,7 @@ test('moves a database to a newer version, and back', async ({ page }) => {
   await expect(page.getByRole('row', { name: /ledger-db/ })).toContainText('postgres:19.0')
 
   await page.goto(run)
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Update ledger-db to PostgreSQL 19.0')
   await expect(page.getByText('What Ledger has saved since then is not in it.')).toBeVisible()
   await page.goto('/apps/ledger')

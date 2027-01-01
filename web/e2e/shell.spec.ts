@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, signIn } from './node'
+import { ended, panelOf, signIn } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
 
@@ -75,19 +75,24 @@ test('leads back to a run that waits, also from the apps', async ({ page }) => {
   await signIn(page, '/network/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible({ timeout: 20_000 })
-  const note = page.getByText('“Turn the firewall on” waits for you')
-  await expect(note).toHaveCount(0)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click()
-  await expect(note).toBeVisible()
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Your apps' }).click()
+  const question = panelOf(page).getByRole('group', { name: 'Do this page, your apps, and SSH still work?' })
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await page.getByRole('button', { name: 'Close the panel' }).click()
+  await expect(question).toHaveCount(0)
+  await menu.getByRole('link', { name: 'Apps', exact: true }).click()
+  await expect(question).toBeVisible()
+  // Whoever comes back with another address has it at once.
+  await page.goto('/people')
+  await expect(question).toBeVisible()
+  await menu.getByRole('link', { name: 'Your apps' }).click()
   await expect(page.getByRole('heading', { name: 'Your apps', level: 1 })).toBeVisible()
-  await expect(note).toBeVisible()
-  await page.getByRole('link', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await ended(page, 'Turn the firewall on', { status: 'canceled' })
-  await page.goto('/start')
-  await expect(page.getByRole('heading', { name: 'Your apps', level: 1 })).toBeVisible()
-  await expect(note).toHaveCount(0)
+  // There is no panel, so the page asks by itself.
+  await expect(page.getByText(/^Turn the firewall on\. It goes back in/)).toBeVisible()
+  const undo = page.getByRole('button', { name: 'Undo Turn the firewall on' })
+  await undo.click()
+  await expect(undo).toHaveCount(0)
+  await page.goto('/network/firewall')
+  await expect(page.getByRole('button', { name: 'Turn on the firewall' })).toBeVisible()
 })
 
 /** Lets the node tell each page that connects about these runs, and then about nothing more. */
@@ -104,34 +109,46 @@ async function tell(page: Page, runs: () => object[]) {
 const steps = ['STEP_STATUS_DONE', 'STEP_STATUS_DONE', 'STEP_STATUS_RUNNING', 'STEP_STATUS_PENDING', 'STEP_STATUS_PENDING'].map((status) => ({ title: 'Step', status }))
 const running = (id: string, title: string, more = {}) => ({ id, title, status: 'RUN_STATUS_RUNNING', steps, ...more })
 
-test('says in the bar what goes on, and leads there', async ({ page }) => {
+test('says in the bar what goes on, and shows it in the panel', async ({ page }) => {
   let runs: object[] = []
   await tell(page, () => runs)
+  await page.route('**/StreamRun', (route) => route.abort())
   await signIn(page, '/apps')
   const bar = page.getByRole('banner')
-  await expect(bar.getByRole('link', { name: 'Activity', exact: true })).toHaveAttribute('href', '/history')
-  runs = [running('abc', 'Update Photos'), running('def', 'Scan Photos', { parentRunId: 'abc' }), running('ghi', 'Back up everything', { status: 'RUN_STATUS_SUCCEEDED' })]
-  await expect(bar.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })).toHaveAttribute('href', '/runs/abc')
+  const panel = panelOf(page)
+  const all = bar.getByRole('button', { name: 'Activity', exact: true })
+  await all.click()
+  await expect(panel).toContainText('Nothing runs.')
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  runs = [running('abc', 'Update Photos'), running('def', 'Scan Photos', { parentRunId: 'abc' })]
+  await bar.getByRole('button', { name: 'Activity: Update Photos Step 3 of 5' }).click()
+  await expect(panel.getByRole('heading', { name: 'Update Photos' })).toBeVisible()
+  await expect(page).toHaveURL('/apps?run=abc')
+  await page.getByRole('button', { name: 'Close the panel' }).click()
   runs = [running('abc', 'Update Photos'), running('ghi', 'Back up everything')]
-  await expect(bar.getByRole('link', { name: 'Activity: 2 running' })).toHaveAttribute('href', '/history')
+  await bar.getByRole('button', { name: 'Activity: 2 running' }).click()
+  await expect(panel.getByRole('region', { name: 'Running' }).getByRole('listitem')).toHaveCount(2)
+  await expect(panel.getByRole('link', { name: 'Show all in History' })).toHaveAttribute('href', '/history')
+  await page.keyboard.press('Escape')
   runs = []
-  await expect(bar.getByRole('link', { name: 'Activity', exact: true })).toBeVisible()
+  await expect(all).toBeVisible()
+
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('link', { name: /^Activity/ })).toHaveCount(0)
+  const line = page.getByRole('button', { name: 'Activity: Update Photos Step 3 of 5' })
+  await expect(line).toHaveCount(0)
   runs = [running('abc', 'Update Photos')]
-  const line = page.getByRole('link', { name: 'Activity: Update Photos Step 3 of 5' })
   await expect(line).toBeInViewport({ ratio: 1 })
   // It is above the menu too, and closes it.
-  const sheet = page.getByRole('dialog', { name: 'Menu' })
+  const menu = page.getByRole('dialog', { name: 'Menu' })
   await page.getByRole('button', { name: 'Menu' }).click()
-  await expect(sheet).toBeVisible()
+  await expect(menu).toBeVisible()
   await line.click()
-  await expect(page).toHaveURL('/runs/abc')
-  await expect(sheet).toHaveCount(0)
-  await page.getByRole('button', { name: 'Menu' }).click()
-  await page.goBack()
+  await expect(panel.getByRole('heading', { name: 'Update Photos' })).toBeVisible()
+  await expect(menu).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
   await expect(page).toHaveURL('/apps')
-  await expect(sheet).toHaveCount(0)
 })
 
 test('has the menu in a sheet on a phone', async ({ page }) => {

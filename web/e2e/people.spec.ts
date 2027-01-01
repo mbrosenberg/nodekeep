@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, panelOf, signIn, undo } from './node'
 
 test('adds a person with a link for the first passkey', async ({ page }) => {
   await signIn(page, '/people')
@@ -45,15 +45,16 @@ test('adds a person with a link for the first passkey', async ({ page }) => {
 
 test('adds a group, and lets it open an address', async ({ page }) => {
   await signIn(page, '/people/groups')
-  await page.getByRole('textbox', { name: 'Name of a new group' }).fill('Friends')
-  await page.getByRole('button', { name: 'Add group' }).click()
+  await page.getByRole('link', { name: 'Add group' }).click()
+  await panelOf(page).getByRole('textbox', { name: 'Name' }).fill('Friends')
+  await panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add the group Friends')
 
   await page.goto('/network/address?host=photos.home.example.dev')
   await page.getByRole('checkbox', { name: 'Friends' }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change photos.home.example.dev')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Change photos.home.example.dev')
 
   await page.goto('/people/groups')

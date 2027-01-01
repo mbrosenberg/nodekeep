@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, scan } from './node'
+import { ended, logOf, ok, panelOf, scan, undo } from './node'
 
 test('shows what needs somebody first, and where it is', async ({ page }) => {
   await scan(page)
@@ -27,7 +27,7 @@ test('patches a package on the page of the node', async ({ page }) => {
   await expect(packages.getByRole('button', { name: /openssl/ }).first()).toBeVisible()
   await expect(packages.getByText('sudo', { exact: true })).toHaveCount(0)
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Apply patch to sudo')
 })
 
@@ -63,7 +63,7 @@ test('shows one place only, and patches just that', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Choose sudo' })).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: 'Choose Photos', exact: true })).toBeVisible()
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, /^Undo: Apply \d+ patches$/)
 })
 
@@ -72,12 +72,12 @@ test('patches one package of the node, and goes back', async ({ page }) => {
   await page.goto('/security/patches')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
   await ended(page, 'Apply patch to openssl')
-  await expect(page.getByRole('list', { name: 'Log' })).toContainText('It closes CVE-2099-0201')
+  await expect(await logOf(page)).toContainText('It closes CVE-2099-0201')
   await page.goto('/security/cves')
   await expect(page.getByRole('link', { name: 'CVE-2099-0301' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'CVE-2099-0201' })).toHaveCount(0)
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Apply patch to openssl')
   await page.goto('/security/cves')
   await expect(page.getByRole('link', { name: 'CVE-2099-0201' })).toBeVisible()
@@ -150,7 +150,7 @@ test('accepts a vulnerability without a patch for a while', async ({ page }) => 
   await page.getByRole('combobox', { name: 'Only' }).selectOption('No patch yet')
   await page.getByRole('link', { name: 'Accept CVE-2099-0801' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('Nobody sorts files of others here.')
-  await page.getByRole('button', { name: 'Accept' }).click()
+  await panelOf(page).getByRole('button', { name: 'Accept' }).click()
   await ended(page, 'Accept CVE-2099-0801')
   await page.goto('/security/cves?only=accepted')
   await expect(page.getByRole('row', { name: /CVE-2099-0801/ })).toContainText('Nobody sorts files of others here.')

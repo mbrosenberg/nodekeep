@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, panelOf, signIn, undo } from './node'
 
 test('changes the name of the node, and takes it back', async ({ page }) => {
   await signIn(page, '/nodes/system')
@@ -8,7 +8,7 @@ test('changes the name of the node, and takes it back', async ({ page }) => {
   await name.fill('cellar')
   await page.getByRole('button', { name: 'Save name and time' }).click()
   await ended(page, 'Change the node')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Change the node')
   await ok(page)
   await expect(name).toHaveValue('nodekeep')
@@ -35,7 +35,7 @@ test('adds a key for SSH, and removes it', async ({ page }) => {
   await page.getByRole('link', { name: 'Add key' }).click()
   await page.getByRole('combobox', { name: 'User' }).selectOption('root')
   await page.getByRole('textbox', { name: 'Public key' }).fill('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g sam@tablet')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add a key for root')
   await ok(page)
   await page.getByRole('button', { name: 'Remove the key sam@tablet of root' }).click()
@@ -69,7 +69,8 @@ test('restarts a service that has failed on the overview', async ({ page }) => {
   await signIn(page)
   const main = page.getByRole('main')
   await expect(main.getByRole('link', { name: 'Show fancontrol' })).toHaveAttribute('href', '/nodes/services/fancontrol')
-  await main.getByRole('button', { name: 'Restart fancontrol' }).click()
+  // The history below can have such a run already.
+  await main.getByRole('button', { name: 'Restart fancontrol' }).first().click()
   await ended(page, 'Restart fancontrol')
 })
 

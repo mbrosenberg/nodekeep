@@ -1,14 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, scan, signIn } from './node'
+import { ended, ok, receipt, scan, signIn } from './node'
 
 test('restarts an app on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 })
   await signIn(page, '/apps')
   const restart = page.getByRole('button', { name: 'Restart Recipes' })
   await restart.click()
-  await ended(page, 'Restart Recipes')
+  await receipt(page, 'Restarted')
   // The list is where it was.
-  await ok(page)
   await expect(restart).toBeInViewport()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await page.getByRole('button', { name: 'Menu' }).click()
@@ -77,7 +76,7 @@ test('no page is wider than a phone', async ({ page }) => {
   for (const path of [
     '/', '/?days=30', '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/connections', '/apps/photos/compose', '/apps/photos/versions', '/apps/photos/database?container=photos-db', '/add-app',
     '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/nodes/platform', '/storage/images', '/storage/volumes', '/storage/files', '/storage/files?folder=/srv&path=library/films', '/storage/files?app=photos', '/storage/files?volume=photos_data', '/storage/files/text?volume=recipes_data', '/add-app?container=wiki',
-    '/secrets', '/containers/openbao', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/groups', '/people/user-sam', '/add-person', '/start', '/network', '/network/addresses', '/network/address', '/network/address?host=photos.home.example.dev', '/network/address?host=doorbell.home.example.dev', '/network/domain', '/network/names', '/network/firewall', '/network/firewall/rule', '/network/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=photos', '/nodes/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/cves?only=accepted', '/security/hardening', '/security/hardening?state=all&open=["SSH and logins","Docker","docker-power"]', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/job', '/automation/playbooks', '/automation/playbook', '/automation/playbook?name=release-recipes', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/storage', '/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/history?show=secrets', '/settings', '/settings/messages', '/settings/email', '/settings/email/photos', '/settings/mail-server',
+    '/secrets', '/containers/openbao', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/groups', '/people/user-sam', '/people/add', '/start', '/network', '/network/addresses', '/network/address', '/network/address?host=photos.home.example.dev', '/network/address?host=doorbell.home.example.dev', '/network/domain', '/network/names', '/network/firewall', '/network/firewall/rule', '/network/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=photos', '/nodes/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/cves?only=accepted', '/security/hardening', '/security/hardening?state=all&open=["SSH and logins","Docker","docker-power"]', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/job', '/automation/playbooks', '/automation/playbook', '/automation/playbook?name=release-recipes', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/storage', '/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/history?show=secrets', '/settings', '/settings/messages', '/settings/email', '/settings/email/photos', '/settings/mail-server',
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
