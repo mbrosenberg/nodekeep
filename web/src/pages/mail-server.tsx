@@ -40,7 +40,7 @@ function MailServerForm({ email: { server } }: { email: GetEmailResponse }) {
     appDomain: server?.appDomain ?? '',
   })
   const { host, port, user, from, password, own, appDomain } = draft
-  const { propose, cancel } = useForm({ to: '/settings/email' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/settings/email' }, { savedBy })
   const { data: network } = useNetwork()
   const save = (event: FormEvent) => {
     event.preventDefault()

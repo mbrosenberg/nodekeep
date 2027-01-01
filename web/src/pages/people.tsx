@@ -112,8 +112,8 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
 }
 
 export function AddGroup() {
-  const { draft, change, savedBy } = useDraft('group', { title: '' })
-  const form = useForm({ to: '/people/groups' }, savedBy, 'Add group')
+  const { draft, change, savedBy, failed } = useDraft('group', { title: '' })
+  const form = useForm({ to: '/people/groups' }, { savedBy, failed }, 'Add group')
   return (
     <PanelForm title="Add group" form={form} onSubmit={() => form.propose.mutate({ case: 'addGroup', value: { title: draft.title } })}>
       <TextField title="Name" value={draft.title} onChange={(title) => change({ title })} placeholder="Friends" required />
@@ -156,8 +156,8 @@ export function PersonPage() {
 }
 
 function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
-  const { draft, change, savedBy } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
-  const form = useForm({ to: '/people' }, savedBy, person ? 'Save' : 'Add person')
+  const { draft, change, savedBy, failed } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
+  const form = useForm({ to: '/people' }, { savedBy, failed }, person ? 'Save' : 'Add person')
   // Somebody may have removed a group.
   const chosen = draft.groups.filter((name) => groups.some((group) => group.name === name))
   const save = () => form.propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })

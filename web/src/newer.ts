@@ -1,30 +1,30 @@
-import { useSyncExternalStore } from 'react'
+import { createStore, useStore } from './store'
 
 /** Why the page has to stay as it is for now. */
-const reasons = new Set<string>()
-const listeners = new Set<() => void>()
-let newer = false
+const reasons = new Set<string | symbol>()
+const newer = createStore(false)
 
-const reload = () => newer && reasons.size === 0 && window.location.reload()
+const reload = () => newer.get() && reasons.size === 0 && window.location.reload()
 
 /** Says whether something would be lost if the page was loaded again. */
-export function holdPage(reason: string, hold: boolean) {
+export function holdPage(reason: string | symbol, hold: boolean) {
   if (hold) reasons.add(reason)
   else if (reasons.delete(reason)) reload()
 }
 
+/** Keeps the page as it is until somebody calls the returned function. */
+export function hold() {
+  const reason = Symbol()
+  holdPage(reason, true)
+  return () => holdPage(reason, false)
+}
+
 /** Says that Nodekeep has a newer page than this one, which comes as soon as nothing holds it back. */
 export function hearOfNewer() {
-  if (newer) return
-  newer = true
-  for (const listener of listeners) listener()
+  if (newer.get()) return
+  newer.set(true)
   reload()
 }
 
-const listen = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
 /** Whether Nodekeep has a newer page than this one. */
-export const useNewer = () => useSyncExternalStore(listen, () => newer)
+export const useNewer = () => useStore(newer)

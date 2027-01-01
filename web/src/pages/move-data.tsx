@@ -40,7 +40,7 @@ function MoveForm({ from, options: { apps, targets, backups } }: { from: string;
   const source = targets.find(({ name }) => name === from)
   const leaves = source?.health === DiskHealth.WEAK || source?.health === DiskHealth.FAILING
   const { draft, change, savedBy } = useDraft<{ apps?: string[]; disk?: string }>(`move ${from}`, { apps: undefined, disk: undefined })
-  const { propose, cancel } = useForm({ to: '/storage' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/storage' }, { savedBy })
   // Until somebody chooses, this follows what the node says.
   const names = draft.apps ?? (leaves || here.length === 1 ? here.map(({ name }) => name) : [])
   const chosen = here.filter(({ name }) => names.includes(name))

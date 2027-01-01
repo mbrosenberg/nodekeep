@@ -6,7 +6,7 @@ import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { LiveState, RunLink } from '../ui/live'
 import { Empty, EntryPage, Item, Line, Load, Section, Status, Table } from '../ui/parts'
-import { runStatuses } from './run-status'
+import { runStatuses } from '../ui/run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
 

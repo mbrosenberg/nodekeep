@@ -137,9 +137,9 @@ export function UndoButton({ run, kind }: UndoButtonProps) {
 /** A quick action that goes on, in the place of its button. */
 function Busy({ doing }: { doing: Doing }) {
   return (
-    <span data-busy className="text-bone-3 border-rule-2 inline-flex min-h-7 items-center gap-2 rounded-md border px-2.5 font-medium whitespace-nowrap">
+    <span data-busy className="text-bone-3 border-rule-2 inline-flex min-h-7 max-w-80 min-w-0 items-center gap-2 rounded-md border px-2.5 font-medium">
       <Mark kind={doing.waitsFor ? 'waits' : 'running'} />
-      {doing.waitsFor ? `Waits for ${doing.waitsFor}` : doingOf(doing.word)}
+      <span className="min-w-0 truncate">{doing.waitsFor ? `Waits for ${doing.waitsFor}` : doingOf(doing.word)}</span>
     </span>
   )
 }
@@ -149,9 +149,9 @@ export function Receipt({ doing }: { doing: Doing }) {
   const { done } = doing
   if (!done) return null
   return (
-    <span data-receipt className="text-bone-2 animate-receipt inline-flex min-h-7 items-center gap-2 whitespace-nowrap">
+    <span data-receipt className="text-bone-2 animate-receipt inline-flex min-h-7 max-w-full min-w-0 items-center gap-2">
       <Mark kind="done" />
-      {receiptText(doing)}
+      <span className="min-w-0 truncate">{receiptText(doing)}</span>
       {done.canUndo && <UndoButton run={done} kind="link" />}
     </span>
   )

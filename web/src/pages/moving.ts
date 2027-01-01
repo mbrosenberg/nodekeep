@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { createStore, useStore } from '../store'
 import type { At } from './file-path'
 
 /** Files that somebody takes to another folder. */
@@ -9,18 +9,9 @@ export interface Moving {
   names: string[]
 }
 
-let moving: Moving | undefined
-const listeners = new Set<() => void>()
+const moving = createStore<Moving | undefined>(undefined)
 
 /** Takes files along until the user opens the folder where they belong. */
-export function setMoving(to: Moving | undefined) {
-  moving = to
-  listeners.forEach((listener) => listener())
-}
+export const setMoving = moving.set
 
-const subscribe = (listener: () => void) => {
-  listeners.add(listener)
-  return () => void listeners.delete(listener)
-}
-
-export const useMoving = () => useSyncExternalStore(subscribe, () => moving)
+export const useMoving = () => useStore(moving)

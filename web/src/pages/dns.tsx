@@ -75,8 +75,8 @@ export function NamePanel() {
 
 /** entry is the one to change, or nothing to add one. */
 function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
-  const { draft, change, savedBy } = useDraft('name', { name: entry?.name ?? '', address: entry?.address ?? '' })
-  const form = useForm({ to: '/network/names' }, savedBy, entry ? 'Save' : 'Add name')
+  const { draft, change, savedBy, failed } = useDraft('name', { name: entry?.name ?? '', address: entry?.address ?? '' })
+  const form = useForm({ to: '/network/names' }, { savedBy, failed }, entry ? 'Save' : 'Add name')
   return (
     <PanelForm title={entry ? `Change ${entry.name}` : 'Add name'} form={form} onSubmit={() => form.propose.mutate({ case: 'setName', value: { oldName: entry?.name, name: draft } })}>
       <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} placeholder="camera" required hint={`A single word is a name below ${domain}`} />
@@ -106,9 +106,9 @@ export function ResolverPanel() {
 
 function ResolverForm({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
   const known = network.resolvers.some(({ id }) => id === settings.resolver)
-  const { draft, change, savedBy } = useDraft('resolver', { choice: known ? settings.resolver : other, address: known ? '' : settings.resolver })
+  const { draft, change, savedBy, failed } = useDraft('resolver', { choice: known ? settings.resolver : other, address: known ? '' : settings.resolver })
   const { choice, address } = draft
-  const form = useForm({ to: '/network/names' }, savedBy)
+  const form = useForm({ to: '/network/names' }, { savedBy, failed })
   const resolver = choice === other ? address : choice
   return (
     <PanelForm title="Change the resolver" form={form} disabled={resolver === settings.resolver} onSubmit={() => form.propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, resolver } } })}>

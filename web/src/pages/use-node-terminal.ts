@@ -1,8 +1,8 @@
 import { useMutation } from '@tanstack/react-query'
-import { api, type Change, messageOf, Topic, useCall } from '../api'
+import { api, type Change, Topic, useCall } from '../api'
 import { RunStatus } from '../gen/nodekeep/v1/change_pb'
-import { useNotice } from '../ui/notice-context'
-import { start } from '../ui/propose'
+import { hold } from '../newer'
+import { start, useTell } from '../ui/propose'
 import { waitFor } from '../watch-run'
 
 /** Who can open the terminal of the node, and what was recorded there. */
@@ -29,13 +29,18 @@ export type Switch = keyof typeof changes
 
 /** Turns the terminal of the node on or off, and stays on the page that shows it. */
 export function useTerminalSwitch() {
-  const notice = useNotice()
+  const tell = useTell()
   const { refetch } = useNodeTerminal()
   return useMutation({
     mutationFn: async (word: Switch) => {
-      for (const change of changes[word]) await make(change)
+      const letGo = hold()
+      try {
+        for (const change of changes[word]) await make(change)
+      } finally {
+        letGo()
+      }
     },
-    onError: (error) => notice(messageOf(error)),
+    onError: tell,
     onSettled: () => refetch(),
   })
 }

@@ -49,10 +49,10 @@ function TextEditor({ at, opened, onEdit, savedBy: openedBy }: TextEditorProps) 
   const old = opened?.text
   const { draft, change, savedBy } = useDraft('file', { path: at.path ?? '', text: old ?? '' })
   const { path, text } = draft
-  const { propose, cancel } = useForm({ to: '/storage/files', search: { ...at, path: parentOf(at.path ?? '') || undefined } }, (run) => {
+  const { propose, cancel } = useForm({ to: '/storage/files', search: { ...at, path: parentOf(at.path ?? '') || undefined } }, { savedBy: (run) => {
     savedBy(run)
     openedBy(run)
-  })
+  } })
   const save = (event: FormEvent) => {
     event.preventDefault()
     // A text field turns the line endings of Windows into others.

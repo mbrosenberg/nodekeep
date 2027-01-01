@@ -93,6 +93,7 @@ function Interrupted({ title, name, interruption }: { title: string; name: strin
     >
       “{interruption.runTitle}” did not finish. {interruption.problem}
       {interruption.nextTime && ` Nodekeep tries again ${when(interruption.nextTime)}.`}
+      {interruption.incomplete && ' If you start it before, it goes on with what is there, and Nodekeep does not repair it any more.'}
     </Note>
   )
 }
@@ -108,7 +109,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
       empty={workload.interruption ? 'Its containers are gone.' : 'Its containers are gone. Start it again with a change in its configuration.'}
       columns={[
         { title: 'Container', cell: (container) => <ContainerName container={container} /> },
-        { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
+        { title: 'State', cell: (container) => <ContainerStatus container={container} workload={workload.name} /> },
         { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
         { title: 'Newest version', below: true, cell: (container) => <NewestVersion workload={app.name} container={container.name} /> },
         {
@@ -119,7 +120,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
         {
           title: '',
           cell: (container) => (
-            <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name }}>
+            <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name, workload: workload.name }}>
               {!ended.includes(container.name) && <ChangeVersion workload={app.name} container={container.name} />}
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>

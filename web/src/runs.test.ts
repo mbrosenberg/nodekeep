@@ -2,7 +2,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import { timestampFromMs } from '@bufbuild/protobuf/wkt'
 import { expect, test } from 'vitest'
 import { RunSchema, RunStatus, StepStatus, SubjectKind } from './gen/nodekeep/v1/change_pb'
-import { afterNews, doingOf, isAbout, isRestarting, nothing, stepOf } from './runs'
+import { affects, afterNews, doingOf, isAbout, isRestarting, nothing, stepOf, stepText, terminalIn, wentBack } from './runs'
 
 const { DONE, RUNNING, PENDING } = StepStatus
 const { SUCCEEDED, FAILED } = RunStatus
@@ -49,6 +49,7 @@ test('Nodekeep only restarts if nobody tells anything, and a run explains that',
 test('is at a step that there is', () => {
   const at = (...steps: StepStatus[]) => stepOf(run('1', { steps: steps.map((status) => ({ status })) }))
   expect([at(DONE, DONE, RUNNING, PENDING), at(PENDING, PENDING), at(DONE, DONE), at()]).toEqual([3, 1, 2, 0])
+  expect([stepText(run('1', { steps: [{ status: DONE }, { status: RUNNING }] })), stepText(run('1', { steps: [{}] }))]).toEqual(['Step 2 of 2', ''])
 })
 
 test('says what a run does', () => {
@@ -62,4 +63,34 @@ test('says what a run does', () => {
 test('is about what it changes', () => {
   const restart = run('1', { subjects: [{ kind: SubjectKind.WORKLOAD, name: 'photos' }] })
   expect([isAbout(restart, { kind: SubjectKind.WORKLOAD, name: 'photos' }), isAbout(restart, { kind: SubjectKind.CONTAINER, name: 'photos' }), isAbout(restart)]).toEqual([true, false, false])
+})
+
+test('an update of an app changes its containers, but a restart of one of them not the others', () => {
+  const photos = { kind: SubjectKind.WORKLOAD, name: 'photos' }
+  const about = (name: string) => ({ kind: SubjectKind.CONTAINER, name, workload: 'photos' })
+  const update = run('1', { change: 'set_app_version', subjects: [photos] })
+  const restart = run('2', { change: 'restart', subjects: [photos, { kind: SubjectKind.CONTAINER, name: 'photos-db' }] })
+  expect([affects(update, about('photos-web')), affects(restart, about('photos-web')), affects(restart, about('photos-db'))]).toEqual([true, false, true])
+  expect([affects(run('3', { change: 'scan', subjects: [photos] }), about('photos-web')), affects(update, { kind: SubjectKind.CONTAINER, name: 'wiki' })]).toEqual([false, false])
+  // The receipt of the update does not go to one of them.
+  expect(isAbout(update, about('photos-web'))).toBe(false)
+})
+
+test('shows somebody their own terminal before that of somebody else', () => {
+  const terminal = (id: string, actor: string, container = 'photos-web') => run(id, { actor, terminal: true, subjects: [{ kind: SubjectKind.CONTAINER, name: container }] })
+  const [sam, alex, other] = [terminal('1', 'Sam'), terminal('2', 'Alex'), terminal('3', 'Alex', 'wiki')]
+  const isAlex = ({ actor }: { actor: string }) => actor === 'Alex'
+  expect(terminalIn([sam, other, alex], 'photos-web', isAlex)).toBe(alex)
+  expect(terminalIn([sam, other], 'photos-web', isAlex)).toBe(sam)
+  expect(terminalIn([other], 'photos-web', isAlex)).toBeUndefined()
+})
+
+test('knows when nothing is left of a run', () => {
+  const back = (status: StepStatus) => ({ goesBack: true, status })
+  expect(wentBack(run('1', { steps: [{ status: DONE }, back(RUNNING)] }))).toBe(false)
+  expect(wentBack(run('1', { status: FAILED, steps: [{ status: StepStatus.UNDONE }, back(DONE)] }))).toBe(true)
+  expect(wentBack(run('1', { status: FAILED, steps: [{ status: DONE }, back(StepStatus.FAILED)] }))).toBe(false)
+  expect(wentBack(run('1', { status: RunStatus.CANCELED, steps: [{ status: PENDING }] }))).toBe(true)
+  // Something that nothing takes back has happened.
+  expect(wentBack(run('1', { status: RunStatus.CANCELED, steps: [{ status: DONE }, { status: PENDING }] }))).toBe(false)
 })

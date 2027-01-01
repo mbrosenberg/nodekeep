@@ -1,11 +1,14 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
-import { useSyncExternalStore } from 'react'
+import { factsOf } from './changes'
 import { type Run, RunStatus, StepStatus, SubjectKind } from './gen/nodekeep/v1/change_pb'
+import { createStore, useStore } from './store'
 
 /** Something that a run is about, such as the app with a name. The node has no name. */
 export interface About {
   kind: SubjectKind
   name: string
+  /** What a container belongs to. Most of what changes an app changes its containers too. */
+  workload?: string
 }
 
 /** A change that has to wait, because another run changes the same thing. */
@@ -69,53 +72,62 @@ export function afterNews(before: Activity, news: readonly Run[], isFirst = fals
 
 export const nothing: Activity = { running: [], ended: [], failed: [], waiting: [] }
 
-let activity = nothing
-const listeners = new Set<() => void>()
-
-function setActivity(next: Activity) {
-  if (next === activity) return
-  activity = next
-  for (const listener of listeners) listener()
-}
+const activity = createStore(nothing)
+const change = (changed: Partial<Activity>) => activity.set({ ...activity.get(), ...changed })
 
 /** Takes what the node tells about its runs. */
-export const hearOf = (news: readonly Run[], isFirst: boolean) => setActivity(afterNews(activity, news, isFirst))
+export const hearOf = (news: readonly Run[], isFirst: boolean) => activity.set(afterNews(activity.get(), news, isFirst))
 
 /** Takes the end of a run from whoever has followed it, which can be earlier than the events. */
-export const hearOfEnd = (run: Run) => setActivity(afterNews(activity, [run]))
+export const hearOfEnd = (run: Run) => hearOf([run], false)
 
 /** Says that the connection is lost. */
-export const loseSight = () => setActivity({ ...activity, lost: true })
+export const loseSight = () => change({ lost: true })
 
 /** Says that somebody has seen that a run has failed, or has seen all of them. */
 export const sawFailure = (id?: string) => {
-  const failed = id ? activity.failed.filter((other) => other !== id) : []
-  if (failed.length < activity.failed.length) setActivity({ ...activity, failed })
+  const before = activity.get().failed
+  const failed = id ? before.filter((other) => other !== id) : []
+  if (failed.length < before.length) change({ failed })
 }
 
-/** The runs during which nobody can reach Nodekeep for a while. */
-const restarts = ['update_nodekeep', 'follow_version', 'restore_release', 'restart_node', 'shut_down_node']
+export const canRestart = ({ change }: Run) => factsOf(change).restarts === true
 
 /** Whether Nodekeep is away because of what a run does. */
-export const isRestarting = ({ lost, running }: Activity) => lost === true && running.some(({ change }) => restarts.includes(change))
-export const canRestart = ({ change }: Run) => restarts.includes(change)
+export const isRestarting = ({ lost, running }: Activity) => lost === true && running.some(canRestart)
 
-export const addWaiting = (waiting: Waiting) => setActivity({ ...activity, waiting: [...activity.waiting.filter(({ key }) => key !== waiting.key), waiting] })
-export const endWaiting = (key: number) => setActivity({ ...activity, waiting: activity.waiting.filter((waiting) => waiting.key !== key) })
-
-const listen = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+export const endWaiting = (key: number) => change({ waiting: activity.get().waiting.filter((waiting) => waiting.key !== key) })
+export const addWaiting = (waiting: Waiting) => change({ waiting: [...activity.get().waiting.filter(({ key }) => key !== waiting.key), waiting] })
 
 /** What goes on right now and what has ended lately, whoever has started it. */
-export const useActivity = () => useSyncExternalStore(listen, () => activity)
+export const useActivity = () => useStore(activity)
+
+/** The run in progress that is right, if there is one. Nothing renders again because of another run. */
+export const useRunning = (isRight: (run: Run) => boolean) => useStore(activity, ({ running }) => running.find(isRight))
+
+/** Whether a run has failed since somebody has looked at the failures. */
+export const useIsNewFailure = (id: string) => useStore(activity, ({ failed }) => failed.includes(id))
 
 /** Whether a run is about something. */
 export const isAbout = ({ subjects }: Run, about?: About) => about !== undefined && subjects.some(({ kind, name }) => kind === about.kind && name === about.name)
 
-/** The run in progress that is about something. */
-export const useRunAbout = (about?: About) => useActivity().running.find((run) => isAbout(run, about))
+/** Whether a run changes something, either by itself or together with the app that it belongs to. */
+export const affects = (run: Run, about?: About) =>
+  isAbout(run, about) ||
+  (about?.workload !== undefined &&
+    !factsOf(run.change).aside &&
+    // A run that names containers changes only those.
+    !run.subjects.some(({ kind }) => kind === SubjectKind.CONTAINER) &&
+    isAbout(run, { kind: SubjectKind.WORKLOAD, name: about.workload }))
+
+/** The run in progress that changes something. */
+export const useRunAbout = (about?: About) => useRunning((run) => affects(run, about))
+
+/** The open terminal in a container. Everybody has their own, so that of the user comes first. */
+export function terminalIn(running: readonly Run[], container: string, isOwn: (run: Run) => boolean) {
+  const open = running.filter((run) => run.terminal && isAbout(run, { kind: SubjectKind.CONTAINER, name: container }))
+  return open.find(isOwn) ?? open[0]
+}
 
 /** Returns at which of its steps a run is, from 1. */
 export function stepOf({ steps }: Run) {
@@ -123,39 +135,16 @@ export function stepOf({ steps }: Run) {
   return Math.min(done + 1, steps.length)
 }
 
-/** What a run does, before its end, by the name of its change in the contract. */
-const doings: Partial<Record<string, string>> = {
-  restart: 'Restarting',
-  stop: 'Stopping',
-  start: 'Starting',
-  control_service: 'Changing',
-  add_app: 'Adding',
-  set_app_version: 'Updating',
-  update_workloads: 'Updating',
-  apply_patches: 'Updating',
-  update_nodekeep: 'Updating',
-  upgrade_database: 'Updating',
-  back_up: 'Backing up',
-  restore_app: 'Restoring',
-  restore_files: 'Restoring',
-  restore_kept: 'Bringing back',
-  undo_run: 'Going back',
-  restore_app_version: 'Going back',
-  repair_workload: 'Repairing',
-  move_data: 'Moving data',
-  scan: 'Scanning',
-  check_hardening: 'Checking',
-  check_playbook: 'Checking',
-  test_backup: 'Testing',
-  test_database_upgrade: 'Testing',
-  test_app_email: 'Testing',
-  run_job: 'Running',
-  run_playbook: 'Running',
-}
+/** Says at which step a run is, if it has several. */
+export const stepText = (run: Run) => (run.steps.length > 1 ? `Step ${stepOf(run)} of ${run.steps.length}` : '')
 
 /** Says what a run does, such as "Updating to 2.4.1". */
 export function doingOf({ change, differences }: Run) {
-  const word = doings[change] ?? (change.startsWith('remove_') ? 'Removing' : 'Changing')
+  const word = factsOf(change).doing ?? (change.startsWith('remove_') ? 'Removing' : 'Changing')
   const [only, ...others] = differences
   return word === 'Updating' && only?.after && others.length === 0 ? `${word} to ${only.after}` : word
 }
+
+/** Whether nothing is left of what a run has done. */
+export const wentBack = ({ status, steps }: Run) =>
+  status !== RunStatus.RUNNING && (steps.some((step) => step.goesBack && step.status === StepStatus.DONE) || (status === RunStatus.CANCELED && !steps.some((step) => step.status === StepStatus.DONE)))

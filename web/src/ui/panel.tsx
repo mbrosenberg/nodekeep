@@ -1,10 +1,12 @@
-import { useRouterState } from '@tanstack/react-router'
+import { useRouter, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { RunPanel } from '../pages/run-panel'
-import { sawFailure } from '../runs'
+import { sawFailure, useActivity, useRunning } from '../runs'
 import { ActivityPanel } from './activity'
-import { allRuns, setFormHost, useOpenForm, usePanel, useShownRun } from './panel-state'
+import { PanelFoot } from './panel-frame'
+import { allRuns, isPanelOpen, setFormHost, useOpenForm, usePanel, useShownRun } from './panel-state'
 import { Sheet } from './sheet'
+import { TrialQuestion } from './trial'
 import { useWide } from './use-wide'
 
 /** Stands for the form where others have the ID of a run. */
@@ -32,7 +34,8 @@ function useEscape(close: (() => void) | undefined) {
 
 /**
  * The part of the page at the right: a run, a form, or all runs. The page next to it can still be
- * used. trial is a run that goes back by itself. It comes again on each page until somebody has decided.
+ * used. trial is a run that goes back by itself. Its question stays below whatever the panel shows, and
+ * comes again on each page until somebody has decided.
  */
 export function Panel({ trial }: { trial?: string }) {
   const run = useShownRun()
@@ -48,17 +51,28 @@ export function Panel({ trial }: { trial?: string }) {
   if (now !== undefined && now !== last) setLast(now)
   const [isThere, setThere] = useState(isOpen)
   if (isOpen && !isThere) setThere(true)
+  const router = useRouter()
   useEffect(() => {
     if (trial) show(trial)
-    // Somebody who closes it has it again on the next page.
-  }, [trial, pathname, show])
+  }, [trial, show])
+  useEffect(() => {
+    // Somebody who closes it has it again on the next page. A form there stays open above it.
+    if (trial && !isPanelOpen(router)) show(trial)
+  }, [trial, pathname, router, show])
   useEscape(wide ? leave : undefined)
   const shown = now ?? last
+  const { lost } = useActivity()
+  const asking = useRunning((run) => run.trial !== undefined && run.id !== shown)
   const content = (
     <>
       {shown === allRuns ? <AllRuns /> : shown !== undefined && shown !== theForm && <RunPanel key={shown} id={shown} />}
       {/* A form keeps what is in it while the panel shows the run that saves it. */}
       {form && <div ref={setFormHost} className={run === undefined ? 'contents' : 'hidden'} />}
+      {asking && (
+        <PanelFoot>
+          <TrialQuestion named run={asking} lost={lost} />
+        </PanelFoot>
+      )}
     </>
   )
   if (!wide) {

@@ -75,3 +75,18 @@ export async function find(page: Page, text: string) {
   await page.getByRole('button', { name: /^(Find or do|Search)$/ }).click()
   await page.getByRole('combobox', { name: 'Find or do' }).fill(text)
 }
+
+/** What a stream of the node sends before it ends. */
+export function streamOf(...messages: object[]) {
+  const envelope = (flags: number, content: object) => {
+    const body = Buffer.from(JSON.stringify(content))
+    const head = Buffer.alloc(5)
+    head.writeUInt8(flags)
+    head.writeUInt32BE(body.length, 1)
+    return Buffer.concat([head, body])
+  }
+  return { contentType: 'application/connect+json', body: Buffer.concat([...messages.map((message) => envelope(0, message)), envelope(2, {})]) }
+}
+
+/** Lets the node tell each page that connects about these runs, and then about nothing more. */
+export const tell = (page: Page, runs: () => object[]) => page.route('**/WatchEvents', (route) => route.fulfill(streamOf({ runs: runs() })))

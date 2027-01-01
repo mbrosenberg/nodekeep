@@ -1,16 +1,16 @@
 import { Link, useParams } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { api, messageOf, Topic, useCall } from '../api'
+import { api, Topic, useCall } from '../api'
 import { type Run, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
-import { isAbout, useActivity } from '../runs'
+import { terminalIn, useActivity } from '../runs'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, nameOf, when } from '../ui/format'
 import { LazyTerminal } from '../ui/lazy-terminal'
 import { LiveLog } from '../ui/live-log'
-import { useNotice } from '../ui/notice-context'
 import { Facts, Item, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
+import { useRunControl } from '../ui/run-control'
 import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
 import { OpenBao } from './openbao'
@@ -43,7 +43,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
           <Page
             title={name}
             path={pathOf(shown)}
-            about={{ kind: SubjectKind.CONTAINER, name: name }}
+            about={{ kind: SubjectKind.CONTAINER, name, workload }}
             status={<Status mark={state.mark}>{state.text}</Status>}
             text={container.image}
             actions={
@@ -216,21 +216,20 @@ export function ContainerTerminalPage() {
 }
 
 function ContainerTerminal({ container }: { container: Container }) {
-  const about = { kind: SubjectKind.CONTAINER, name: container.name }
   const { running } = useActivity()
   const user = useSession().data?.user?.name
-  const open = running.find((run) => run.terminal && isAbout(run, about))
-  const notice = useNotice()
-  const end = (run: Run) => api.cancelRun({ runId: run.id }).catch((error: unknown) => notice(messageOf(error)))
+  const { cancel } = useRunControl()
   // Nobody else may see what somebody does there.
-  const isOwn = open && nameOf(open.actor) === user
+  const isOf = (run: Run) => nameOf(run.actor) === user
+  const open = terminalIn(running, container.name, isOf)
+  const isOwn = open && isOf(open)
   return (
     <>
       <Item
         title={isOwn ? 'The terminal is open' : open ? `${nameOf(open.actor)} has a terminal open` : 'No terminal is open'}
         action={
           isOwn ? (
-            <Button word="End" label="End the terminal" onClick={() => void end(open)} />
+            <Button word="End" label="End the terminal" onClick={() => cancel(open.id)} />
           ) : (
             runs(container) && <ChangeButton word="Open terminal" subject={`in ${container.name}`} change={{ case: 'openTerminal', value: { container: container.name } }} />
           )

@@ -179,7 +179,7 @@ function AddressForm({ host, address, suggested, domain }: { host?: string; addr
   const services = app?.composition?.services ?? []
   const shown = isDevice ? draft.route : withContainer(draft.route, services, app?.routes)
   const onChange = (route: RouteDraft) => change({ route })
-  const { propose, cancel } = useForm({ to: '/network/addresses' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/network/addresses' }, { savedBy })
   return (
     <form
       className="flex flex-col gap-10"

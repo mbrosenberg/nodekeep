@@ -302,8 +302,8 @@ function Details({ id, rule }: { id: string; rule: HardeningRule }) {
 export function AcceptHardening() {
   const { rules: ids } = useSearch({ from: '/security/hardening/accept' })
   const rules = useHardening().data?.rules.filter((rule) => ids.includes(rule.id)) ?? []
-  const { draft, change, savedBy } = useDraft('accept', { reason: '' })
-  const form = useForm({ to: '/security/hardening' }, savedBy, 'Accept')
+  const { draft, change, savedBy, failed } = useDraft('accept', { reason: '' })
+  const form = useForm({ to: '/security/hardening' }, { savedBy, failed }, 'Accept')
   const [only, ...others] = rules
   if (!only) return null
   return (

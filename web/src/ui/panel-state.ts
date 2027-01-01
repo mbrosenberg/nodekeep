@@ -1,5 +1,6 @@
 import { type AnyRouter, useRouter, useSearch } from '@tanstack/react-router'
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { createStore, useStore } from '../store'
 
 /** Stands in the address for the list of all runs, in the place of the ID of one. */
 export const allRuns = 'all'
@@ -15,7 +16,7 @@ export const useShownRun = () => useSearch({ strict: false }).run
 export const isRunShown = (router: AnyRouter) => (router.state.location.search as { run?: string }).run !== undefined
 
 /** Whether the panel has something in it now. */
-export const isPanelOpen = (router: AnyRouter) => form !== undefined || isRunShown(router)
+export const isPanelOpen = (router: AnyRouter) => hasForm() || isRunShown(router)
 
 export function usePanel() {
   const router = useRouter()
@@ -28,25 +29,16 @@ export interface OpenForm {
   leave: () => void
 }
 
-let form: OpenForm | undefined
-let host: HTMLElement | null = null
-const listeners = new Set<() => void>()
-const tell = () => listeners.forEach((listener) => listener())
-const listen = (listener: () => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
+const openForm = createStore<OpenForm | undefined>(undefined)
+const host = createStore<HTMLElement | null>(null)
 
-export const hasForm = () => form !== undefined
+export const hasForm = () => openForm.get() !== undefined
 
 /** The form in the panel, if there is one. */
-export const useOpenForm = () => useSyncExternalStore(listen, () => form)
+export const useOpenForm = () => useStore(openForm)
 
 /** Where the panel has its space for a form. */
-export const setFormHost = (element: HTMLElement | null) => {
-  host = element
-  tell()
-}
+export const setFormHost = host.set
 
 /** Says that the open page has a form for the panel. Returns where that form goes. */
 export function useFormHost(leave: () => void) {
@@ -58,16 +50,14 @@ export function useFormHost(leave: () => void) {
   useLayoutEffect(() => {
     const own = { leave: () => latest.current() }
     const opener = document.activeElement
-    form = own
-    tell()
+    openForm.set(own)
     // Whoever opens a form wants to see that, and not the run from before.
     if (isRunShown(router)) void showInPanel(router, undefined)
     return () => {
-      if (form === own) form = undefined
-      tell()
+      if (openForm.get() === own) openForm.set(undefined)
       // The keyboard goes back to where it was before the form.
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
   }, [router])
-  return useSyncExternalStore(listen, () => host)
+  return useStore(host)
 }

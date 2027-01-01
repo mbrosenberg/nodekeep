@@ -105,9 +105,9 @@ export function AddSecret() {
 }
 
 function SecretForm({ owners, initial, name: asked }: { owners: SecretOwner[]; initial?: string; name?: string }) {
-  const { draft, change, savedBy } = useDraft('secret', { path: initial, name: asked ?? '', way: 'own' as Way, value: '', file: '' })
+  const { draft, change, savedBy, failed } = useDraft('secret', { path: initial, name: asked ?? '', way: 'own' as Way, value: '', file: '' })
   const { name, way, value, file } = draft
-  const form = useForm({ to: '/secrets' }, savedBy, 'Add secret')
+  const form = useForm({ to: '/secrets' }, { savedBy, failed }, 'Add secret')
   // The list can still change, and the form shows the first of it.
   const owner = owners.find(({ path }) => path === draft.path) ?? owners[0]
   const path = owner?.path ?? ''
@@ -208,9 +208,9 @@ export function SecretPage() {
 /** Gives a secret another value. */
 export function NewValue() {
   const { path, name } = useSearch({ from: '/secrets/edit/value' })
-  const { draft, change, savedBy } = useDraft('value', { way: 'own' as 'own' | 'random', value: '' })
+  const { draft, change, savedBy, failed } = useDraft('value', { way: 'own' as 'own' | 'random', value: '' })
   const { way, value } = draft
-  const form = useForm({ to: '/secrets/edit', search: { path, name } }, savedBy)
+  const form = useForm({ to: '/secrets/edit', search: { path, name } }, { savedBy, failed })
   const save = () => form.propose.mutate({ case: 'setSecrets', value: { path, values: [{ name, value: way === 'random' ? '' : value }] } })
   return (
     <PanelForm title={`Change ${name}`} form={form} disabled={way === 'own' && !value} onSubmit={save}>

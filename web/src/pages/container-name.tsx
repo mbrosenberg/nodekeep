@@ -17,10 +17,11 @@ export function ContainerName({ container }: { container: Container }) {
   )
 }
 
-export function ContainerStatus({ container }: { container: Container }) {
+/** workload is what the container belongs to, if that is anything. */
+export function ContainerStatus({ container, workload }: { container: Container; workload?: string }) {
   const state = stateOf(container)
   return (
-    <LiveState about={{ kind: SubjectKind.CONTAINER, name: container.name }}>
+    <LiveState about={{ kind: SubjectKind.CONTAINER, name: container.name, workload }}>
       <Status mark={state.mark}>{state.text}</Status>
     </LiveState>
   )

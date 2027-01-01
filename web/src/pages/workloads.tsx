@@ -33,7 +33,7 @@ const rowsOf = (workloads: Workload[]): Row[] =>
 /** The container whose version a row shows. A workload with several has none of its own. */
 const onlyOf = ({ workload, container }: Row) => (container ?? (workload.containers.length === 1 ? workload.containers[0] : undefined))?.name
 
-const aboutOf = ({ workload, container }: Row): About => (container ? { kind: SubjectKind.CONTAINER, name: container.name } : { kind: SubjectKind.WORKLOAD, name: workload.name })
+const aboutOf = ({ workload, container }: Row): About => (container ? { kind: SubjectKind.CONTAINER, name: container.name, workload: workload.name } : { kind: SubjectKind.WORKLOAD, name: workload.name })
 
 const containersOf = (row: Row) => (row.container ? [row.container] : row.workload.containers)
 

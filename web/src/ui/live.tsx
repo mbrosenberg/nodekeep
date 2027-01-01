@@ -2,7 +2,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link } from '@tanstack/react-router'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
-import { type About, doingOf, stepOf, useRunAbout } from '../runs'
+import { type About, doingOf, stepText, useRunAbout } from '../runs'
 import { duration, roughly } from './format'
 import { Mark } from './mark'
 import { StepScale } from './step-scale'
@@ -18,7 +18,7 @@ export const RunLink = ({ id, className = 'link', ...link }: RunLinkProps) => <L
 
 /** A run in the header of what it changes. It opens the panel. */
 export function LiveLine({ run }: { run: Run }) {
-  const at = run.steps.length > 1 ? `Step ${stepOf(run)} of ${run.steps.length}` : ''
+  const at = stepText(run)
   return (
     <RunLink id={run.id} aria-label={`${doingOf(run)}${at && `, ${at}`}. Show the run`} className="type-sentence text-bone-2 inline-flex min-h-7 items-center gap-2 whitespace-nowrap">
       <Mark kind="running" />

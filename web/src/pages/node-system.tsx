@@ -150,11 +150,11 @@ export function AddKey() {
 }
 
 function KeyForm({ node }: { node: GetNodeResponse }) {
-  const { draft, change, savedBy } = useDraft('key', { user: '', key: '' })
+  const { draft, change, savedBy, failed } = useDraft('key', { user: '', key: '' })
   const { key } = draft
   // Root usually cannot sign in over SSH.
   const user = (node.users.find(({ name }) => name === draft.user) ?? node.users.find(({ name }) => name !== 'root'))?.name ?? 'root'
-  const form = useForm({ to: '/nodes/system' }, savedBy, 'Add key')
+  const form = useForm({ to: '/nodes/system' }, { savedBy, failed }, 'Add key')
   return (
     <PanelForm title="Add key" form={form} onSubmit={() => form.propose.mutate({ case: 'addSshKey', value: { user, publicKey: key } })}>
       <SelectField title="User" value={user} onChange={(user) => change({ user })} options={node.users.map(({ name }) => [name, name])} />

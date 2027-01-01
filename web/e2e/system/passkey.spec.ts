@@ -113,7 +113,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.goto('https://home.example.test/nodes')
   await page.getByRole('button', { name: 'Restart the node' }).click()
   await ended(page, 'Restart the node')
-  await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
+  await expect(node.panelOf(page).getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
 /** Signs in to an app at the real Pocket ID, as the app itself would do it. */

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, panelOf, signIn } from './node'
+import { ended, panelOf, signIn, tell } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
 
@@ -81,6 +81,14 @@ test('leads back to a run that waits, also from the apps', async ({ page }) => {
   await expect(question).toHaveCount(0)
   await menu.getByRole('link', { name: 'Apps', exact: true }).click()
   await expect(question).toBeVisible()
+  // It stays there, whatever else the panel shows.
+  await panelOf(page).getByRole('button', { name: 'Activity' }).click()
+  await expect(panelOf(page).getByRole('region', { name: 'Running' })).toBeVisible()
+  await expect(question).toContainText('Turn the firewall on')
+  await page.getByRole('button', { name: 'Restart Recipes' }).click()
+  await expect(panelOf(page).getByRole('heading', { name: 'Restart Recipes', level: 2 })).toBeVisible()
+  await expect(question).toBeVisible()
+  await expect(question.getByRole('button', { name: 'Keep', exact: true })).toBeVisible()
   // Whoever comes back with another address has it at once.
   await page.goto('/people')
   await expect(question).toBeVisible()
@@ -95,17 +103,6 @@ test('leads back to a run that waits, also from the apps', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Turn on the firewall' })).toBeVisible()
 })
 
-/** Lets the node tell each page that connects about these runs, and then about nothing more. */
-async function tell(page: Page, runs: () => object[]) {
-  const envelope = (flags: number, content: object) => {
-    const body = Buffer.from(JSON.stringify(content))
-    const head = Buffer.alloc(5)
-    head.writeUInt8(flags)
-    head.writeUInt32BE(body.length, 1)
-    return Buffer.concat([head, body])
-  }
-  await page.route('**/WatchEvents', (route) => route.fulfill({ contentType: 'application/connect+json', body: Buffer.concat([envelope(0, { runs: runs() }), envelope(2, {})]) }))
-}
 const steps = ['STEP_STATUS_DONE', 'STEP_STATUS_DONE', 'STEP_STATUS_RUNNING', 'STEP_STATUS_PENDING', 'STEP_STATUS_PENDING'].map((status) => ({ title: 'Step', status }))
 const running = (id: string, title: string, more = {}) => ({ id, title, status: 'RUN_STATUS_RUNNING', steps, ...more })
 

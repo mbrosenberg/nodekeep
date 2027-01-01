@@ -4,13 +4,14 @@ import { useMutation } from '@tanstack/react-query'
 import { type AnyRouter, type LinkProps, useRouter } from '@tanstack/react-router'
 import { use } from 'react'
 import { api, type Change, isSignedOut, messageOf, queries } from '../api'
-import { InTheWaySchema, type PlanChangeRequestSchema, type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
+import { factsOf, showsItself } from '../changes'
+import { InTheWaySchema, type Plan, type PlanChangeRequestSchema, type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
+import { hold } from '../newer'
 import { addWaiting, endWaiting, hearOfEnd } from '../runs'
 import { waitFor } from '../watch-run'
-import { forgetSaved, isSavedBy, moveSaved } from './draft'
+import { forgetSaved, isSavedBy, keepFailure, moveSaved } from './draft'
 import { useNotice } from './notice-context'
 import { allRuns, hasForm, isPanelOpen, isRunShown, showInPanel } from './panel-state'
-import { isQuick, showsItself, wasQuick } from './quick'
 import { begin, end, leaveReceipt, SlotContext, waits } from './receipts'
 import { goOn, type Then, useLeave } from './way-back'
 import type { Word } from './words'
@@ -20,15 +21,11 @@ type Request = MessageInitShape<typeof PlanChangeRequestSchema>
 /** Somebody does not want to wait any more. */
 class Stopped extends Error {}
 
-/** How long a run can keep others from the same thing after its end, in milliseconds. */
-const aftermath = 300
-
 /**
  * Plans something and applies it. If another run changes the same thing, it waits for the end of
- * that one, and plans anew. onWait hears for which run it waits. Returns the run, with what the plan
- * says that the user should know.
+ * that one, and plans anew. onWait hears for which run it waits. Returns the run and its plan.
  */
-export async function start(request: Request, onWait?: (blocker: string | undefined) => void): Promise<{ run: Run; warnings: string[] }> {
+export async function start(request: Request, onWait?: (blocker: string | undefined) => void): Promise<{ run: Run; plan: Plan }> {
   const key = Math.random()
   try {
     for (;;) {
@@ -38,20 +35,26 @@ export async function start(request: Request, onWait?: (blocker: string | undefi
         const { run } = await api.applyPlan({ planId: plan.id })
         if (!run) throw new Error('There is no run')
         onWait?.(undefined)
-        return { run, warnings: plan.warnings }
+        return { run, plan }
       } catch (error) {
         const [blocker] = ConnectError.from(error).findDetails(InTheWaySchema)
         if (!blocker) throw error
         onWait?.(blocker.title)
         await new Promise<void>((resolve, reject) => {
           addWaiting({ key, title: plan.title, blocker: blocker.title, stop: () => reject(new Stopped()) })
-          waitFor(blocker.runId).then(() => setTimeout(resolve, aftermath), reject)
+          waitFor(blocker.runId).then(() => resolve(), reject)
         })
       }
     }
   } finally {
     endWaiting(key)
   }
+}
+
+/** Says why something did not work. A session that has ended leads to the sign-in by itself. */
+export function useTell() {
+  const notice = useNotice()
+  return (error: unknown) => void (error instanceof Stopped || isSignedOut(error) || notice(messageOf(error)))
 }
 
 /** Where somebody is, so that nobody is led away from a page that they have opened meanwhile. */
@@ -75,7 +78,7 @@ interface Options<T> {
 /** Makes something at once. The result has the run that was quick, after its end. */
 function useRuns<T>(request: (chosen: T) => Request, { then, savedBy, word, quick = () => false, isHere = () => false }: Options<T>) {
   const router = useRouter()
-  const notice = useNotice()
+  const tell = useTell()
   const slot = use(SlotContext)
   return useMutation({
     mutationFn: async (chosen: T) => {
@@ -88,34 +91,37 @@ function useRuns<T>(request: (chosen: T) => Request, { then, savedBy, word, quic
         if (receipt !== undefined) waits(receipt, blocker)
         else if (blocker) void showInPanel(router, allRuns)
       }
+      // Only this page knows that something waits, and where it leads.
+      const letGo = hold()
       let started: Awaited<ReturnType<typeof start>>
       try {
         started = await start(wanted, onWait)
       } catch (error) {
         if (receipt !== undefined) end(receipt)
+        letGo()
         throw error
       }
-      const { run, warnings } = started
+      const { run, plan } = started
       savedBy?.(run.id, chosen)
-      // A receipt cannot say what somebody should know about what they have entered.
-      const isTold = savedBy !== undefined && warnings.length > 0
+      // A receipt cannot say what somebody should know about what they have entered, or about what
+      // nothing brings back.
+      const isTold = plan.warnings.length > 0 && (savedBy !== undefined || plan.final)
       if (isTold && receipt !== undefined) {
         end(receipt)
         receipt = undefined
       }
       if (!isHere(chosen) && (!isShort || isTold || isPanelOpen(router))) void showInPanel(router, run.id)
-      const over = finish(router, run.id, { then: then ?? before?.then, place, receipt, isForm: savedBy !== undefined })
+      const over = finish(router, run.id, { then: then ?? before?.then, place, receipt }).finally(letGo)
       // The panel tells how a long one goes on, also to somebody who is on another page by then.
       if (!isShort) return void over.catch(() => undefined)
       return over
     },
-    // A session that has ended leads to the sign-in by itself.
-    onError: (error) => error instanceof Stopped || isSignedOut(error) || notice(messageOf(error)),
+    onError: tell,
   })
 }
 
 /** Follows a run to its end, and leads to where it makes sense to go on. */
-async function finish(router: AnyRouter, id: string, { then, place, receipt, isForm }: { then?: Then; place: string; receipt?: number; isForm: boolean }) {
+async function finish(router: AnyRouter, id: string, { then, place, receipt }: { then?: Then; place: string; receipt?: number }) {
   let shown = false
   const isHere = () => placeOf(router) === place
   const run = await waitFor(id, ({ hasResult }) => {
@@ -131,8 +137,11 @@ async function finish(router: AnyRouter, id: string, { then, place, receipt, isF
   if (run.status !== RunStatus.SUCCEEDED) {
     if (receipt !== undefined) end(receipt)
     if (then) afterRetry.set(id, { then, place })
-    // A form in the panel comes back with the reason. Otherwise the panel opens with it.
-    if (run.status === RunStatus.FAILED) await showInPanel(router, isForm && isHere() && hasForm() ? undefined : id)
+    if (run.status === RunStatus.FAILED) {
+      keepFailure(run)
+      // The form that it should save comes back with the reason. Otherwise the panel opens with it.
+      await showInPanel(router, isSavedBy(id) && isHere() && hasForm() ? undefined : id)
+    }
     return run
   }
   if (isSavedBy(id)) {
@@ -152,16 +161,16 @@ async function finish(router: AnyRouter, id: string, { then, place, receipt, isF
  * savedBy, to begin with what is saved after that.
  */
 export const usePropose = (then?: Then, savedBy?: (run: string) => void, word: Word = 'Save') =>
-  useRuns((change: Change) => ({ change: { change } }), { then, savedBy, word, quick: (change) => isQuick(change.case), isHere: (change) => showsItself(change.case) })
+  useRuns((change: Change) => ({ change: { change } }), { then, savedBy, word, quick: (change) => factsOf(change.case).quick === true, isHere: (change) => showsItself(change.case) })
 
 /** Takes back what a run has done. */
-export const useUndo = () => useRuns(({ id }: Run) => ({ change: { change: { case: 'undoRun', value: { runId: id } } } }), { word: 'Undo', quick: ({ change }) => wasQuick(change) })
+export const useUndo = () => useRuns(({ id }: Run) => ({ change: { change: { case: 'undoRun', value: { runId: id } } } }), { word: 'Undo', quick: ({ change }) => factsOf(change).quick === true })
 
 /** Tries the change of a failed run again. A form behind it waits for the new run. */
 export const useRetry = () => useRuns((run: string) => ({ retryRunId: run }), { word: 'Try again', savedBy: (next, run) => moveSaved(run, next) })
 
-/** What a form needs. Once it is saved or canceled, it leads to where it was opened from, or to its parent. */
-export function useForm(parent: LinkProps, savedBy: (run: string) => void, word?: Word) {
+/** What a form needs, with what its draft knows. Once it is saved or canceled, it leads to where it was opened from, or to its parent. */
+export function useForm(parent: LinkProps, { savedBy, failed }: { savedBy: (run: string) => void; failed?: Run }, word?: Word) {
   const propose = usePropose({ leave: parent }, savedBy, word)
-  return { propose, cancel: useLeave(parent), failed: propose.data?.status === RunStatus.FAILED ? propose.data : undefined }
+  return { propose, cancel: useLeave(parent), failed }
 }

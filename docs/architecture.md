@@ -34,7 +34,7 @@ The bar shows which runs are in progress, whoever has started them. Somebody who
 
 A click performs an action at once. No page asks first, and none goes away: the run shows where somebody has started it.
 
-- **A quick change**, such as a restart or a removal, says at its button how it goes on. Afterwards, there is a receipt for 8 seconds, such as "Restarted", with `Undo`. If the button is gone, the receipt is at the row of what has changed, or else in the header of the page. If somebody saves a form and the plan has something that they should know, the panel opens with that instead. See [`quick.ts`](../web/src/ui/quick.ts) and [`receipts.ts`](../web/src/ui/receipts.ts).
+- **A quick change**, such as a restart or a removal, says at its button how it goes on. Afterwards, there is a receipt for 8 seconds, such as "Restarted", with `Undo`, and until when something removed can come back. If the button is gone, the receipt is at the row of what has changed, or else in the header of the page. If the plan has something that the user should know, and comes from a form or cannot be undone, the panel opens with that instead. See [`changes.ts`](../web/src/changes.ts) and [`receipts.ts`](../web/src/ui/receipts.ts).
 - **A change that takes longer**, such as an update or a backup, opens the panel at the right. It has the steps, what the user should know, what is different, the log, and `Cancel` or `Undo`. On a phone it is a sheet. The page next to it can still be used, and the run goes on without the panel.
 - **The page of what changes** shows the run too: in the header of an app, and in the row of a list. It finds the run by what that is about, whoever has started it.
 - **The address names the run**, as `?run=` and its ID. So it can be loaded again, and sent to somebody. `/runs/` and an ID, as in the messages, leads to the history with the panel. See [`panel.tsx`](../web/src/ui/panel.tsx).
@@ -43,15 +43,15 @@ A click performs an action at once. No page asks first, and none goes away: the 
 
 A page that makes no sense after a change, such as the one of an app that was removed, leads back to where the user has opened it, with the same filter and at the same height. That is why filters are part of the address, see [`way-back.ts`](../web/src/ui/way-back.ts). Nobody is led away from a page that they have opened in the meantime.
 
-If a run has failed, the form still has everything that the user has entered, to try again. A page that nobody has saved has it too after the back button of the browser. The page keeps this in memory only, because forms hold passwords and tokens. It forgets it when a run has saved the form or the session has ended, and a form that is opened anew begins with what is saved. So does a field for which something else has been saved in the meantime, see [`draft.ts`](../web/src/ui/draft.ts).
+If a run has failed, the form still has everything that the user has entered, to try again, and a form in the panel says why it failed. A page that nobody has saved has it too after the back button of the browser. The page keeps this in memory only, because forms hold passwords and tokens. It forgets it when a run has saved the form or the session has ended, and a form that is opened anew begins with what is saved. So does a field for which something else has been saved in the meantime, see [`draft.ts`](../web/src/ui/draft.ts).
 
-After an update of Nodekeep, an open page loads itself again. If somebody has entered something, uploads files, or looks at a run, it waits and offers `Reload`, see [`newer.ts`](../web/src/newer.ts).
+After an update of Nodekeep, an open page loads itself again. It waits while somebody has entered something, uploads files, or looks at a run, while a change that they have started there goes on or waits for another one, and while a receipt is there. The panel offers `Reload`, see [`newer.ts`](../web/src/newer.ts).
 
 ## Every change is a plan
 
 `PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once, and shows what the plan says together with the run. What somebody removes stays for a while, see [Removed things](#removed-things).
 
-A change that could cut the user off, such as one of the firewall, the network, or the VPN, is on trial. The panel then asks whether everything still works, with `Keep` and `Undo`, on each page that the user opens and also after a new sign-in. Without an answer, it goes back by itself.
+A change that could cut the user off, such as one of the firewall, the network, or the VPN, is on trial. The panel then asks whether everything still works, with `Keep` and `Undo`, on each page that the user opens and also after a new sign-in. The question stays at the bottom of the panel while it shows something else. Without an answer, it goes back by itself.
 
 `ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. Before a run takes back what it has done, it asks Docker for at most 10 seconds why containers did not start, and keeps their last lines without the secrets, see [`crash.go`](../internal/agent/crash.go). The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
@@ -100,7 +100,7 @@ An app, a volume, files, a secret, a person, a group, a place for backups, and a
 - **A service of the node** is not in this list. It stays for 30 days, see [Services that nobody needs](#services-that-nobody-needs).
 - **Uploads** also keep the file that they replace. For the text of a file, there is a copy for 30 days.
 
-A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their runs have no `Undo`. An image comes from its registry again.
+A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their runs have no `Undo`, and a playbook cannot make them. An image comes from its registry again.
 
 ## Platform
 

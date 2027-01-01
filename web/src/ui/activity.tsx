@@ -1,29 +1,25 @@
-import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { api, messageOf } from '../api'
-import { type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
-import { isRestarting, stepOf, useActivity } from '../runs'
+import type { Run } from '../gen/nodekeep/v1/change_pb'
+import { isRestarting, stepText, useActivity } from '../runs'
 import { Button, LinkButton, Receipt, UndoButton } from './action'
 import { Countdown } from './countdown'
-import { count, duration } from './format'
+import { count, tookOf } from './format'
 import { Icon } from './icons'
 import { Mark, type MarkKind } from './mark'
-import { useNotice } from './notice-context'
 import { PanelFrame } from './panel-frame'
 import { allRuns, usePanel } from './panel-state'
 import { Empty } from './parts'
 import { useLastReceipt } from './receipts'
 import { RowContext } from './row-context'
+import { useRunControl } from './run-control'
+import { runStatuses } from './run-status'
 import { StepScale } from './step-scale'
-
-/** The mark of how a run has ended. */
-const endMarks: Partial<Record<RunStatus, MarkKind>> = { [RunStatus.SUCCEEDED]: 'done', [RunStatus.FAILED]: 'wrong', [RunStatus.CANCELED]: 'off' }
 
 /** At which step a run is, or when it goes back. */
 export function Where({ run }: { run: Run }) {
   if (run.trial?.endTime) return <>goes back in <Countdown to={run.trial.endTime} /></>
-  return run.steps.length > 1 && `Step ${stepOf(run)} of ${run.steps.length}`
+  return stepText(run)
 }
 
 /** What goes on right now, in a few words. */
@@ -104,14 +100,11 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 const row = 'flex min-h-9 items-center gap-3 py-1.5'
 
-const tookOf = (start?: Timestamp, end?: Timestamp) => start && end && duration(timestampMs(end) - timestampMs(start))
-
 /** All that goes on, that waits, and that has ended lately. */
 export function ActivityPanel() {
   const { running, waiting, ended } = useActivity()
   const { show } = usePanel()
-  const notice = useNotice()
-  const cancel = (run: Run) => api.cancelRun({ runId: run.id }).catch((error: unknown) => notice(messageOf(error)))
+  const { cancel } = useRunControl()
   return (
     <PanelFrame>
       <div className="flex flex-col gap-6">
@@ -129,7 +122,7 @@ export function ActivityPanel() {
                     <Where run={run} />
                   </span>
                 </span>
-                {run.canCancel && !run.trial && <Button word="Cancel" label={`Cancel ${run.title}`} onClick={() => void cancel(run)} />}
+                {run.canCancel && !run.trial && <Button word="Cancel" label={`Cancel ${run.title}`} onClick={() => cancel(run.id)} />}
               </li>
             ))}
           </Group>
@@ -152,7 +145,7 @@ export function ActivityPanel() {
           <Group title="Ended here">
             {ended.map((run) => (
               <li key={run.id} className={row}>
-                <Mark kind={endMarks[run.status] ?? 'none'} />
+                <Mark kind={runStatuses[run.status].mark} />
                 <LinkButton className="min-w-0 flex-1 truncate" onClick={() => show(run.id)}>
                   {run.title}
                 </LinkButton>

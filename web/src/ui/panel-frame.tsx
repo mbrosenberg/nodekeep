@@ -14,6 +14,9 @@ interface PanelFrameProps {
   children: ReactNode
 }
 
+/** What stays at the bottom of the panel. */
+export const PanelFoot = ({ children }: { children: ReactNode }) => <div className="border-rule-1 flex min-h-16 flex-none items-center gap-4 border-t px-6 py-3 max-md:px-4">{children}</div>
+
 /** What the panel has around a run, a form, or the list of all runs. On a phone, it is a sheet without a button to close it. */
 export function PanelFrame({ title, foot, onClose, children }: PanelFrameProps) {
   const { show, close } = usePanel()
@@ -33,7 +36,7 @@ export function PanelFrame({ title, foot, onClose, children }: PanelFrameProps) 
         {wide && <IconButton icon="close" title="Close" aria-label="Close the panel" className="ml-auto" onClick={onClose ?? close} />}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-6 pt-5 pb-6 max-md:px-4 max-md:pt-2">{children}</div>
-      {foot && <div className="border-rule-1 flex min-h-16 flex-none items-center gap-4 border-t px-6 py-3 max-md:px-4">{foot}</div>}
+      {foot && <PanelFoot>{foot}</PanelFoot>}
     </>
   )
 }

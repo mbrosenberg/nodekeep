@@ -1,6 +1,8 @@
+import { create } from '@bufbuild/protobuf'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { beforeEach, expect, test } from 'vitest'
-import { draftOf, forgetEntries, forgetSaved, isSavedBy, keepChanges, markSaved, moveSaved } from './draft'
+import { RunSchema } from '../gen/nodekeep/v1/change_pb'
+import { draftOf, failureOf, forgetEntries, forgetSaved, isSavedBy, keepChanges, keepFailure, markSaved, moveSaved } from './draft'
 import { rememberPages } from './way-back'
 
 const start = { title: '', ports: '', route: { access: 'everyone', port: '80' } }
@@ -76,4 +78,21 @@ test('keeps the changes for the next try of a run', () => {
   expect([isSavedBy('first'), isSavedBy('second')]).toEqual([false, true])
   forgetSaved('second')
   expect(draftOf(1, 'rule', start)).toEqual(start)
+})
+
+test('knows why a run could not save a form, until another one tries', () => {
+  open('/network/names/resolver')
+  const failed = create(RunSchema, { id: 'first' })
+  // Also if nobody has changed anything in it.
+  markSaved(1, 'resolver', 'first')
+  keepFailure(create(RunSchema, { id: 'other' }))
+  expect(failureOf(1, 'resolver')).toBeUndefined()
+  keepFailure(failed)
+  keepChanges(1, 'resolver', start, { title: 'Another' })
+  expect(failureOf(1, 'resolver')).toBe(failed)
+  markSaved(1, 'resolver', 'second')
+  expect(failureOf(1, 'resolver')).toBeUndefined()
+  keepFailure(create(RunSchema, { id: 'second' }))
+  moveSaved('second', 'third')
+  expect(failureOf(1, 'resolver')).toBeUndefined()
 })

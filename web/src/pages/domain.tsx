@@ -43,7 +43,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
     record: settings.publicRecord,
   })
   const { domain, method, email, provider, token, internet, record } = draft
-  const { propose, cancel } = useForm({ to: '/network' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/network' }, { savedBy })
   const overDns = method === 'dns'
   const keeper = overDns ? network.dnsProviders.find(({ id, keepsRecord }) => keepsRecord && id === provider) : undefined
   // There is no token yet for a provider that the node does not use.

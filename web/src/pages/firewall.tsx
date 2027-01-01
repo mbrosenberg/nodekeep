@@ -250,7 +250,7 @@ const lifetimes: [string, string][] = [
 
 function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallRule> & Pick<FirewallRule, 'source'> }) {
   const { endTime } = suggested
-  const { draft, change, savedBy } = useDraft('rule', {
+  const { draft, change, savedBy, failed } = useDraft('rule', {
     title: suggested.title ?? '',
     ports: suggested.ports ?? '',
     protocol: suggested.protocol ?? PortProtocol.UNSPECIFIED,
@@ -261,7 +261,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
     lifetime: endTime ? ends : stays,
   })
   const { title, ports, protocol, source, address, block, limited, lifetime } = draft
-  const form = useForm({ to: '/network/firewall' }, savedBy, id ? 'Save' : 'Add rule')
+  const form = useForm({ to: '/network/firewall' }, { savedBy, failed }, id ? 'Save' : 'Add rule')
   const single = source === FirewallSource.ADDRESS
   return (
     <PanelForm

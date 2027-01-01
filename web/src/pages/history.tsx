@@ -14,9 +14,9 @@ import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
 import { useWatchedRun } from '../watch-run'
 import { keyOf } from './entry-key'
-import { partsOf } from './log-parts'
+import { useLogParts } from './log-parts'
 import { Differences, RunOutput, RunSteps } from './run-parts'
-import { runStatuses } from './run-status'
+import { runStatuses } from '../ui/run-status'
 import { SecretReads } from './secret-reads'
 import { Warnings } from './warnings'
 
@@ -71,7 +71,7 @@ function RetryButton({ run }: { run: Run }) {
 /** What a run has done, step by step. */
 function Details({ id, run: wanted, dated }: { id: string; run: string; dated: boolean }) {
   const { run, lines, crashes, error } = useWatchedRun(wanted)
-  const { warnings, rest } = partsOf(lines)
+  const { warnings, rest } = useLogParts(lines, run)
   return (
     <div id={id} className={`flex max-w-[calc(560px+var(--at))] flex-col gap-4 pt-4 pb-4 md:pl-(--at) ${dated ? '[--at:352px]' : '[--at:268px]'} max-md:[--at:0px]`}>
       {!run && (error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />)}

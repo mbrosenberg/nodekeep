@@ -35,7 +35,7 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer
     sign: settings?.signOfLifeAddress ?? '',
   })
   const { push, address, token, byEmail, emailTo, muted, sign } = draft
-  const { propose } = useForm({ to: '/settings' }, savedBy)
+  const { propose } = useForm({ to: '/settings' }, { savedBy })
 
   const save = (event: FormEvent) => {
     event.preventDefault()
