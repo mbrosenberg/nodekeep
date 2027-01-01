@@ -37,10 +37,10 @@ interface RunResultsProps {
 /** How the last runs of something have ended. Each opens in place. */
 export function RunResults({ runs, time, startedBy, retry = true }: RunResultsProps) {
   const columns: Column<HistoryEntry>[] = [
-    { title: 'When', stack: 'name', width: startedBy ? 190 : 220, keep: true, cell: ({ run }) => run?.startTime && <span className="type-mono">{time.when(run.startTime)}</span> },
-    { title: 'Took', stack: 'side', width: 110, keep: true, cell: ({ run }) => <span className="text-bone-2">{run && tookOf(run.startTime, run.endTime)}</span> },
+    { title: 'When', stack: 'name', width: startedBy ? 180 : 220, keep: true, cell: ({ run }) => run?.startTime && <span className="type-mono">{time.when(run.startTime)}</span> },
+    { title: 'Took', stack: 'side', width: 95, keep: true, cell: ({ run }) => <span className="text-bone-2">{run && tookOf(run.startTime, run.endTime)}</span> },
     { title: 'Outcome', stack: 'line', width: startedBy ? 560 : 660, cell: (entry) => <OutcomeCell entry={entry} /> },
-    { title: '', width: 120, keep: true, cell: ({ run }) => run && <Actions>{retry && run.canRetry && <RetryButton run={run.id} subject={`${run.title}, ${run.startTime ? time.when(run.startTime) : ''}`} />}</Actions> },
+    { title: '', width: 95, keep: true, cell: ({ run }) => run && <Actions>{retry && run.canRetry && <RetryButton run={run.id} subject={`${run.title}, ${run.startTime ? time.when(run.startTime) : ''}`} />}</Actions> },
   ]
   if (startedBy) columns.splice(1, 0, { title: 'Started by', stack: 'fact', width: 200, cell: (entry) => <span className="text-bone-2">{startedBy(entry)}</span> })
   return (
