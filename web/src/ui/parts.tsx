@@ -1,14 +1,17 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { Fragment, type ReactNode, useState } from 'react'
+import { Fragment, type ReactNode, type RefCallback, use, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { messageOf } from '../api'
+import { Above } from './above'
 import { Button } from './action'
 import { number } from './format'
 import { Icon } from './icons'
 import { Mark, type MarkKind } from './mark'
 import { More } from './more'
+import { PhoneLine } from './phone-line'
 import { RowContext } from './row-context'
-import type { Tab } from './sections'
+import { entries, type EntryName, type Tab, tabsOf } from './sections'
 
 /** A page or a folder that another one is in. */
 export interface Step {
@@ -37,8 +40,10 @@ export function Path({ steps, children }: { steps: Step[]; children: ReactNode }
 
 export interface PageProps {
   title: string
-  /** What the page is for, in one sentence. */
-  text?: string
+  /** The part of it that is open, if it has several. */
+  tab?: string
+  /** What the page is for or how it is there, in a sentence or two. */
+  text?: ReactNode
   /** What the path calls the page, if that is not the title. */
   name?: string
   /** The pages above this one. */
@@ -50,11 +55,18 @@ export interface PageProps {
   children: ReactNode
 }
 
-export function Page({ title, text, name, path, status, actions, more, children }: PageProps) {
+export function Page({ title, tab, text, name, path, status, actions, more, children }: PageProps) {
+  const line = use(PhoneLine)
+  const above = path?.at(-1)
   return (
     <>
-      <title>{`${title} · Nodekeep`}</title>
-      {path && <Path steps={path}>{name ?? title}</Path>}
+      <title>{[tab, title, 'Nodekeep'].filter(Boolean).join(' · ')}</title>
+      {line && above && createPortal(<Above step={above} />, line)}
+      {path && (
+        <div className="contents max-md:hidden">
+          <Path steps={path}>{name ?? title}</Path>
+        </div>
+      )}
       <header className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -75,19 +87,47 @@ export function Page({ title, text, name, path, status, actions, more, children 
   )
 }
 
-/**
- * The parts of a page that has several. counts says how much there is in one, by its title.
- * They take a second line where one is too short, so that all of them can be seen.
- */
+interface EntryPageProps extends Omit<PageProps, 'title' | 'tab' | 'path' | 'name'> {
+  entry: EntryName
+  tab: string
+  /** What it is called, if that is not the name of the entry. */
+  title?: string
+  counts?: Record<string, number | undefined>
+  /** What the links to the other parts keep of the address. */
+  search?: object
+}
+
+/** A page of an entry of the menu that has several parts. */
+export function EntryPage({ entry, title = entries[entry].title, counts, search, children, ...page }: EntryPageProps) {
+  const tabs = tabsOf(entry).map((tab) => (search ? { ...tab, link: { ...tab.link, search } as LinkProps } : tab))
+  return (
+    <Page title={title} {...page}>
+      <Tabs label={entries[entry].title} tabs={tabs} counts={counts} />
+      {children}
+    </Page>
+  )
+}
+
+/** Shows the part that is open, where a phone has no space for all of them. */
+const reveal: RefCallback<HTMLElement> = (list) => {
+  const open = list?.querySelector<HTMLElement>('[aria-current]')
+  if (list && open) list.scrollLeft = open.offsetLeft - (list.clientWidth - open.offsetWidth) / 2
+}
+
+/** The parts of a page that has several. counts says how much there is in one, by its title. */
 export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
   return (
-    <nav aria-label={label} className="border-rule-2 flex flex-wrap gap-x-6 border-b max-md:gap-x-5">
+    <nav
+      ref={reveal}
+      aria-label={label}
+      className="relative flex flex-none gap-x-6 overflow-x-auto md:-mt-1 shadow-[inset_0_-1px_0_var(--color-rule-2)] [scrollbar-width:none] max-md:-mx-4 max-md:mask-r-from-[calc(100%-24px)] max-md:px-4"
+    >
       {tabs.map((tab) => (
         <Link
           key={tab.title}
           {...tab.link}
           activeOptions={{ exact: true, includeSearch: false }}
-          className="type-name text-bone-2 hover:text-bone-1 -mb-px border-b-2 border-transparent pt-2.5 pb-2 whitespace-nowrap"
+          className="type-name text-bone-2 hover:text-bone-1 border-b-2 border-transparent pt-2.5 pb-2 whitespace-nowrap -outline-offset-2!"
           activeProps={{ className: 'border-bone-1! text-bone-1!' }}
         >
           {tab.title}
@@ -130,10 +170,15 @@ interface SectionProps {
   children: ReactNode
 }
 
+/** A link can lead to a section that comes only once its data is there. */
+const arrive: RefCallback<HTMLElement> = (section) => {
+  if (section?.id && window.location.hash === `#${section.id}`) section.scrollIntoView()
+}
+
 /** A title with a line below it, and what belongs to it. */
 export function Section({ id, title, note, actions, children }: SectionProps) {
   return (
-    <section id={id} aria-label={title} className="flex min-w-0 flex-col [main>&:not(:first-child)]:mt-4">
+    <section ref={arrive} id={id} aria-label={title} className="flex min-w-0 scroll-mt-16 flex-col [main>&:not(:first-child)]:mt-4">
       <RowContext value>
         <div className="border-rule-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
           <h2 className="type-heading">{title}</h2>

@@ -74,18 +74,18 @@ test('restarts a service that has failed on the overview', async ({ page }) => {
 })
 
 test('shows the disks, and cleans up', async ({ page }) => {
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   await expect(page.getByRole('row', { name: /NVMe disk/ })).toContainText('Good')
   await expect(page.getByRole('region', { name: 'What uses the space' })).toContainText(/Recipes.*System/)
   await expect(page.getByRole('region', { name: 'Not needed any more' })).toContainText('What remains of builds')
   await page.getByRole('button', { name: 'Clean up the node' }).click()
   await ended(page, 'Clean up the node')
-  await page.goto('/nodes/storage')
+  await page.goto('/storage')
   await expect(page.getByText('There is nothing to clean up.')).toBeVisible()
 })
 
 test('scans only the node', async ({ page }) => {
-  await signIn(page, '/nodes')
+  await signIn(page, '/nodes/security')
   await page.getByRole('button', { name: 'Scan the node' }).click()
   await ended(page, /^Scan /)
 })

@@ -9,7 +9,7 @@ An app is one Compose file with one or more containers. Under **Apps → Add app
 | An image | Writes the Compose file for you, with a volume for each folder that the image declares. A private image on ghcr.io needs a token too. |
 | A Compose file | Uses it as it is |
 
-A container that runs already can become an app too: **Docker → Not managed → Take over**. It keeps its volumes.
+A container that runs already can become an app too: **Apps → Not managed → Take over**. It keeps its volumes.
 
 `Save` starts the app. If the app does not get healthy, Nodekeep removes it again, and the page says why. See [When an app does not start](#when-an-app-does-not-start).
 
@@ -71,7 +71,7 @@ Many apps need to know their own address. Write `${NODEKEEP_HOST}` for it, such 
 
 Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**, and restart the app. The Compose file, the history, and the logs of Nodekeep never contain it.
 
-An app can also read its secrets from OpenBao itself. Allow it under **Secrets → App access**. Its container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
+An app can also read its secrets from OpenBao itself. Allow it under **Configuration** of the app, at **Access to OpenBao**. Its container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
 
 | Variable | Content |
 | --- | --- |
@@ -85,7 +85,7 @@ Only the services that you allow get the role and its secret, and only in their 
 
 ## Who can open it
 
-Each address under **Routing** says who may open it: some groups, everyone with an account, or anybody without a sign-in. Nodekeep asks for the sign-in, so an app without one of its own needs nothing else. One that has its own can trust these headers:
+Each address under **Network → Addresses** says who may open it: some groups, everyone with an account, or anybody without a sign-in. Nodekeep asks for the sign-in, so an app without one of its own needs nothing else. One that has its own can trust these headers:
 
 | Header | Content |
 | --- | --- |
@@ -98,7 +98,7 @@ Nobody else can set them, and an address without a sign-in never has them.
 
 ### At home, or from the internet
 
-An address opens only from your home network and the VPN of Nodekeep, unless you turn on **Reachable from the internet** there. What runs on the node itself is not at home, in a container or next to them, because it can be a tunnel. This matters in three cases, and **Routing** shows when it has refused somebody:
+An address opens only from your home network and the VPN of Nodekeep, unless you turn on **Reachable from the internet** there. What runs on the node itself is not at home, in a container or next to them, because it can be a tunnel. This matters in three cases, and **Network → Addresses** shows when it has refused somebody:
 
 - **An app calls the address of another app**, such as a dashboard that asks each app for its state. Let it use the name of the container instead of the address. Both apps need a shared network for that. Create one with `docker network create shared`, and add it to both Compose files:
 
@@ -130,7 +130,7 @@ http:
 
 ### A device at home
 
-Under **Routing**, `Add address` also leads to a NAS, a printer, a camera, or another server at home, with a certificate that every browser accepts, and with the sign-in of Nodekeep.
+Under **Network → Addresses**, `Add address` also leads to a NAS, a printer, a camera, or another server at home, with a certificate that every browser accepts, and with the sign-in of Nodekeep.
 
 - Give the device a fixed IP address in your router. Another device could get it otherwise.
 - If the device speaks HTTPS, Nodekeep remembers its certificate. If the device shows another one, the address leads nowhere, and you get a message. Press `Accept` if you have renewed the certificate or installed the device anew.
@@ -230,7 +230,7 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 ## Update an app
 
-Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Platform.
+Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Nodes, Platform.
 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
@@ -319,7 +319,7 @@ Docker makes the folder on the first start. Put your files into it under [Files]
 
 ## Files
 
-**Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Docker → Volumes**.
+**Storage → Files** shows every disk in use, and the folders and volumes of each app. **System** is the folder `/srv` on the disk of the system. A volume that no app has opens from **Storage → Volumes**.
 
 - **`Add file`** takes several files of any size. You can also drop files and whole folders on the page. If the connection breaks, they go on by themselves. After you have closed or loaded the page, press `Continue` beside the file within a day, choose the same file again, and it goes on where it was. The file gets its name only once all of it is there and checked, so no app sees half a file. If the name exists already, `Replace` puts the new file in its place, and `Keep both` gives it another name. Nodekeep keeps the replaced file for 7 days.
 - **`Download`** saves one file as it is, and a folder or several files as a ZIP file.

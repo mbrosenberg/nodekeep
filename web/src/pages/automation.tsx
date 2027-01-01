@@ -1,29 +1,18 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automation_pb'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
-import { Empty, Item, Line, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { Empty, EntryPage, Item, Line, Load, Section, Status, Table } from '../ui/parts'
 import { runStatuses } from './run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
 
-function AutomationFrame({ actions, children }: { actions: ReactNode; children: ReactNode }) {
-  return (
-    <Page title="Automation" actions={actions}>
-      <Tabs label="Automation" tabs={sections.automation.tabs} />
-      {children}
-    </Page>
-  )
-}
-
 export function JobsPage() {
   const jobs = useJobs()
   return (
-    <AutomationFrame actions={<ButtonLink word="Add job" to="/automation/job" />}>
+    <EntryPage entry="automation" tab="Jobs" actions={<ButtonLink word="Add job" to="/automation/job" />}>
       <Load from={jobs}>
         {(data) => (
           <>
@@ -32,7 +21,7 @@ export function JobsPage() {
           </>
         )}
       </Load>
-    </AutomationFrame>
+    </EntryPage>
   )
 }
 
@@ -147,7 +136,7 @@ export function LastRun({ run }: { run: Run | undefined }) {
 
 export function PlaybooksPage() {
   return (
-    <AutomationFrame actions={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
+    <EntryPage entry="automation" tab="Playbooks" actions={<ButtonLink word="Add playbook" to="/automation/playbook" />}>
       <Section title="Comes with Nodekeep">
         <Item title="Hardening" action={<ButtonLink word="Open" label="Open the hardening" to="/security/hardening" />}>
           Protects Debian, SSH, and Docker after the CIS Benchmark. You choose rule by rule what to set.
@@ -156,7 +145,7 @@ export function PlaybooksPage() {
       <Section title="Yours" note="Written for Ansible">
         <Load from={usePlaybooks()}>{({ playbooks }) => <PlaybookTable playbooks={playbooks} />}</Load>
       </Section>
-    </AutomationFrame>
+    </EntryPage>
   )
 }
 

@@ -1,11 +1,11 @@
 import { Link, useParams } from '@tanstack/react-router'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
 import { nearDay } from '../ui/format'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
-import { Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { EntryPage, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm, usePropose } from '../ui/propose'
 import { GroupChoice } from './group-choice'
 import { PasskeyLink, PersonAccess } from './person-access'
@@ -14,18 +14,28 @@ import { usePeople } from './use-people'
 
 const path = [{ title: 'People', link: { to: '/people' } as const }]
 
+function PeopleFrame({ tab, text, actions, children }: { tab: string; text: string; actions?: ReactNode; children: (data: ListPeopleResponse) => ReactNode }) {
+  const people = usePeople()
+  return (
+    <EntryPage entry="people" tab={tab} text={text} actions={actions} counts={{ People: people.data?.people.filter(({ keptUntil }) => !keptUntil).length, Groups: people.data?.groups.length }}>
+      <Load from={people}>{children}</Load>
+    </EntryPage>
+  )
+}
+
 export function PeoplePage() {
   return (
-    <Page title="People" text="One sign-in for all apps, with a passkey." actions={<ButtonLink word="Add person" to="/add-person" />}>
-      <Load from={usePeople()}>
-        {(data) => (
-          <>
-            <Persons data={data} />
-            <Groups data={data} />
-          </>
-        )}
-      </Load>
-    </Page>
+    <PeopleFrame tab="People" text="One sign-in for all apps, with a passkey." actions={<ButtonLink word="Add person" to="/add-person" />}>
+      {(data) => <Persons data={data} />}
+    </PeopleFrame>
+  )
+}
+
+export function GroupsPage() {
+  return (
+    <PeopleFrame tab="Groups" text="Who may open what. Each address says which groups can open it.">
+      {(data) => <Groups data={data} />}
+    </PeopleFrame>
   )
 }
 
@@ -89,7 +99,7 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
     propose.mutate({ case: 'addGroup', value: { title } })
   }
   return (
-    <Section title="Groups" note="An address says which groups can open it">
+    <>
       <Table
         label="Groups"
         rows={groups}
@@ -106,9 +116,9 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
         <div className="w-full max-w-xs">
           <TextField title="Name of a new group" value={title} onChange={(title) => change({ title })} placeholder="Friends" required />
         </div>
-        <Button word="Add group" submit kind="outlined" disabled={propose.isPending} />
+        <Button word="Add group" submit disabled={propose.isPending} />
       </form>
-    </Section>
+    </>
   )
 }
 

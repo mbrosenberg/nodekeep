@@ -317,7 +317,7 @@ func (s *service) blocksOf(ctx context.Context, containers []docker.Container, a
 			if trouble != nil {
 				blocks[id] = &docker.Block{Disk: "the disk " + name + ", which " + trouble.state, Advice: trouble.advice}
 			} else if links := s.linksOf(id, users, map[string]usedDisk{name: used[name]}); len(links) > 0 {
-				advice := "Remove the link under Files, or choose the other folder in compose.yaml."
+				advice := "Remove the link under Storage, Files, or choose the other folder in compose.yaml."
 				if ownPlace(links[0].folder) { // Nobody has chosen this folder, and Files does not show it.
 					advice = "Somebody has put a link in the place of the volume. Restore the volume from a backup."
 				}

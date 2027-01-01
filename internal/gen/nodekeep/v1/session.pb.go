@@ -662,137 +662,6 @@ func (x *Node) GetOperatingSystem() string {
 	return ""
 }
 
-type GetLoadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetLoadRequest) Reset() {
-	*x = GetLoadRequest{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetLoadRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetLoadRequest) ProtoMessage() {}
-
-func (x *GetLoadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetLoadRequest.ProtoReflect.Descriptor instead.
-func (*GetLoadRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{11}
-}
-
-type GetLoadResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Of all processor cores together.
-	CpuPercent       float64 `protobuf:"fixed64,1,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
-	MemoryUsedBytes  uint64  `protobuf:"varint,2,opt,name=memory_used_bytes,json=memoryUsedBytes,proto3" json:"memory_used_bytes,omitempty"`
-	MemoryTotalBytes uint64  `protobuf:"varint,3,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
-	DiskUsedBytes    uint64  `protobuf:"varint,4,opt,name=disk_used_bytes,json=diskUsedBytes,proto3" json:"disk_used_bytes,omitempty"`
-	DiskTotalBytes   uint64  `protobuf:"varint,5,opt,name=disk_total_bytes,json=diskTotalBytes,proto3" json:"disk_total_bytes,omitempty"`
-	// Of the processor. Absent if it has no sensor.
-	TemperatureCelsius *float64 `protobuf:"fixed64,6,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
-	// From which part of the processor, the memory, or the disk on it is nearly full, such as 0.9.
-	NearlyFull    float64 `protobuf:"fixed64,7,opt,name=nearly_full,json=nearlyFull,proto3" json:"nearly_full,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetLoadResponse) Reset() {
-	*x = GetLoadResponse{}
-	mi := &file_nodekeep_v1_session_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetLoadResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetLoadResponse) ProtoMessage() {}
-
-func (x *GetLoadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_session_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetLoadResponse.ProtoReflect.Descriptor instead.
-func (*GetLoadResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_session_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *GetLoadResponse) GetCpuPercent() float64 {
-	if x != nil {
-		return x.CpuPercent
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetMemoryUsedBytes() uint64 {
-	if x != nil {
-		return x.MemoryUsedBytes
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetMemoryTotalBytes() uint64 {
-	if x != nil {
-		return x.MemoryTotalBytes
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetDiskUsedBytes() uint64 {
-	if x != nil {
-		return x.DiskUsedBytes
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetDiskTotalBytes() uint64 {
-	if x != nil {
-		return x.DiskTotalBytes
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetTemperatureCelsius() float64 {
-	if x != nil && x.TemperatureCelsius != nil {
-		return *x.TemperatureCelsius
-	}
-	return 0
-}
-
-func (x *GetLoadResponse) GetNearlyFull() float64 {
-	if x != nil {
-		return x.NearlyFull
-	}
-	return 0
-}
-
 var File_nodekeep_v1_session_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_session_proto_rawDesc = "" +
@@ -840,19 +709,7 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x05admin\x18\x03 \x01(\bR\x05admin\"E\n" +
 	"\x04Node\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
-	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystem\"\x10\n" +
-	"\x0eGetLoadRequest\"\xcd\x02\n" +
-	"\x0fGetLoadResponse\x12\x1f\n" +
-	"\vcpu_percent\x18\x01 \x01(\x01R\n" +
-	"cpuPercent\x12*\n" +
-	"\x11memory_used_bytes\x18\x02 \x01(\x04R\x0fmemoryUsedBytes\x12,\n" +
-	"\x12memory_total_bytes\x18\x03 \x01(\x04R\x10memoryTotalBytes\x12&\n" +
-	"\x0fdisk_used_bytes\x18\x04 \x01(\x04R\rdiskUsedBytes\x12(\n" +
-	"\x10disk_total_bytes\x18\x05 \x01(\x04R\x0ediskTotalBytes\x124\n" +
-	"\x13temperature_celsius\x18\x06 \x01(\x01H\x00R\x12temperatureCelsius\x88\x01\x01\x12\x1f\n" +
-	"\vnearly_full\x18\a \x01(\x01R\n" +
-	"nearlyFullB\x16\n" +
-	"\x14_temperature_celsiusBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystemBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_session_proto_rawDescOnce sync.Once
@@ -866,7 +723,7 @@ func file_nodekeep_v1_session_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_session_proto_rawDescData
 }
 
-var file_nodekeep_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_nodekeep_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_nodekeep_v1_session_proto_goTypes = []any{
 	(*SignInRequest)(nil),         // 0: nodekeep.v1.SignInRequest
 	(*SignInResponse)(nil),        // 1: nodekeep.v1.SignInResponse
@@ -879,12 +736,10 @@ var file_nodekeep_v1_session_proto_goTypes = []any{
 	(*WaitingRun)(nil),            // 8: nodekeep.v1.WaitingRun
 	(*User)(nil),                  // 9: nodekeep.v1.User
 	(*Node)(nil),                  // 10: nodekeep.v1.Node
-	(*GetLoadRequest)(nil),        // 11: nodekeep.v1.GetLoadRequest
-	(*GetLoadResponse)(nil),       // 12: nodekeep.v1.GetLoadResponse
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_session_proto_depIdxs = []int32{
-	13, // 0: nodekeep.v1.SignInResponse.expire_time:type_name -> google.protobuf.Timestamp
+	11, // 0: nodekeep.v1.SignInResponse.expire_time:type_name -> google.protobuf.Timestamp
 	9,  // 1: nodekeep.v1.GetSessionResponse.user:type_name -> nodekeep.v1.User
 	10, // 2: nodekeep.v1.GetSessionResponse.node:type_name -> nodekeep.v1.Node
 	8,  // 3: nodekeep.v1.GetSessionResponse.waiting_run:type_name -> nodekeep.v1.WaitingRun
@@ -900,14 +755,13 @@ func file_nodekeep_v1_session_proto_init() {
 	if File_nodekeep_v1_session_proto != nil {
 		return
 	}
-	file_nodekeep_v1_session_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_session_proto_rawDesc), len(file_nodekeep_v1_session_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   13,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

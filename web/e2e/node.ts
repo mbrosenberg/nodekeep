@@ -37,3 +37,9 @@ export async function keep(page: Page, title: string | RegExp, timeout = 20_000)
 export async function agree(page: Page, title: string | RegExp) {
   await page.getByRole('dialog', { name: title }).getByRole('button', { name: 'Continue' }).click()
 }
+
+/** Opens the search, and writes into it. */
+export async function find(page: Page, text: string) {
+  await page.getByRole('button', { name: /^(Find or do|Search)$/ }).click()
+  await page.getByRole('combobox', { name: 'Find or do' }).fill(text)
+}

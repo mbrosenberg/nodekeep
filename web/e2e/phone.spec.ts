@@ -11,7 +11,7 @@ test('restarts an app on a phone', async ({ page }) => {
   await ok(page)
   await expect(restart).toBeInViewport()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Menu' }).click()
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'History' }).click()
   await expect(page.getByRole('heading', { name: 'History' })).toBeVisible()
 })
@@ -65,7 +65,7 @@ test('wraps the lines of a log on a phone', async ({ page }) => {
 })
 
 test('the form for a disk opens where a thumb can reach it', async ({ page }) => {
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   await page.getByRole('link', { name: 'Use disk Example Films' }).click()
   const form = page.getByRole('form', { name: /^Use USB disk/ })
   await expect(form.getByRole('button', { name: 'Use disk' })).toBeInViewport()
@@ -76,8 +76,8 @@ test('no page is wider than a phone', async ({ page }) => {
   await scan(page)
   for (const path of [
     '/', '/?days=30', '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/connections', '/apps/photos/compose', '/apps/photos/versions', '/apps/photos/database?container=photos-db', '/add-app',
-    '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/platform', '/docker', '/docker/volumes', '/files', '/files?folder=/srv&path=library/films', '/files?app=photos', '/files?volume=photos_data', '/files/text?volume=recipes_data', '/docker/unmanaged', '/add-app?container=wiki',
-    '/secrets', '/secrets/access', '/secrets/reads', '/secrets/vault', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/user-sam', '/add-person', '/start', '/routing', '/routing/address', '/routing/address?host=photos.home.example.dev', '/routing/address?host=doorbell.home.example.dev', '/routing/domain', '/dns', '/firewall', '/firewall/blocked', '/firewall/rule', '/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=%40node', '/security/cves', '/security/cves/CVE-2099-0101', '/security/accepted', '/security/hardening', '/security/hardening?state=all&open=["SSH and logins","Docker","docker-power"]', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/job', '/automation/playbooks', '/automation/playbook', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/nodes/storage', '/nodes/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/settings', '/settings/messages', '/settings/email', '/settings/email/photos', '/settings/mail-server',
+    '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/nodes/platform', '/storage/images', '/storage/volumes', '/storage/files', '/storage/files?folder=/srv&path=library/films', '/storage/files?app=photos', '/storage/files?volume=photos_data', '/storage/files/text?volume=recipes_data', '/add-app?container=wiki',
+    '/secrets', '/containers/openbao', '/secrets/add', '/secrets/edit?path=apps/photos&name=DB_PASSWORD', '/people', '/people/groups', '/people/user-sam', '/add-person', '/start', '/network', '/network/addresses', '/network/address', '/network/address?host=photos.home.example.dev', '/network/address?host=doorbell.home.example.dev', '/network/domain', '/network/names', '/network/firewall', '/network/firewall/rule', '/network/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=photos', '/nodes/security', '/security/cves', '/security/cves/CVE-2099-0101', '/security/cves?only=accepted', '/security/hardening', '/security/hardening?state=all&open=["SSH and logins","Docker","docker-power"]', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/job', '/automation/playbooks', '/automation/playbook', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/storage', '/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/history?show=secrets', '/settings', '/settings/messages', '/settings/email', '/settings/email/photos', '/settings/mail-server',
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -90,7 +90,7 @@ test('shows all parts of a page on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, '/security/hardening')
   const tabs = page.getByRole('navigation', { name: 'Security' }).getByRole('link')
-  await expect(tabs).toHaveCount(5)
+  await expect(tabs).toHaveCount(4)
   for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
 })
 

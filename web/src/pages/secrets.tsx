@@ -1,26 +1,15 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { Secret, SecretAccess, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import type { Secret, SecretOwner } from '../gen/nodekeep/v1/secret_pb'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
-import { count, nameOf, when } from '../ui/format'
-import { type Column, Columns, Empty, Facts, Item, Rows, Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
-import { useForm, usePropose } from '../ui/propose'
-import { useShow } from '../ui/way-back'
+import { Choice, Fields, SaveOrCancel, SelectField, TextField } from '../ui/form'
+import { when } from '../ui/format'
+import { type Column, Columns, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { useForm } from '../ui/propose'
 import { parseEnv } from './env-file'
 import { useSecrets } from './use-secrets'
-
-function SecretsPage({ children }: { children: ReactNode }) {
-  return (
-    <Page title="Secrets" text="All of them are in OpenBao. “Who read what” lists everyone who has seen one." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
-      <Tabs label="Secrets" tabs={sections.secrets.tabs} />
-      {children}
-    </Page>
-  )
-}
 
 const ofApp = (secret: Secret) => secret.path.startsWith('apps/')
 
@@ -81,7 +70,7 @@ function Outdated({ secrets }: { secrets: Secret[] }) {
 export function SecretListPage() {
   const secrets = useSecrets()
   return (
-    <SecretsPage>
+    <Page title="Secrets" text="Nodekeep keeps them in OpenBao, and hands them over when a container starts." actions={<ButtonLink word="Add secret" to="/secrets/add" />}>
       <Load from={secrets}>
         {({ secrets }) => (
           <>
@@ -95,140 +84,12 @@ export function SecretListPage() {
           </>
         )}
       </Load>
-    </SecretsPage>
-  )
-}
-
-function AccessRow({ access }: { access: SecretAccess }) {
-  const { draft, change, savedBy } = useDraft(`access of ${access.app}`, { direct: access.services, write: access.canWrite })
-  const { write } = draft
-  // A new Compose file may have dropped a service that had access.
-  const direct = draft.direct.filter((name) => access.availableServices.includes(name))
-  const propose = usePropose(undefined, savedBy)
-  const changed = write !== access.canWrite || direct.toSorted().join() !== access.services.toSorted().join()
-  return (
-    <Section
-      title={access.title}
-      note={`${count(access.secrets, 'secret')}${access.lastReadTime ? `, last read ${when(access.lastReadTime)}` : ''}`}
-      actions={
-        changed ? (
-          <Button
-            word="Save"
-            label={`Save the access of ${access.title}`}
-            disabled={propose.isPending}
-            onClick={() => propose.mutate({ case: 'setSecretAccess', value: { app: access.app, services: direct, canWrite: write && direct.length > 0 } })}
-          />
-        ) : (
-          access.services.length > 0 && <ChangeButton word="Renew" subject={`the access of ${access.title}`} change={{ case: 'renewAccess', value: { app: access.app } }} />
-        )
-      }
-    >
-      <Rows>
-        {access.availableServices.map((service) => (
-          <Toggle
-            key={service}
-            title={`${service} asks OpenBao itself`}
-            text="It gets its own access and sees only the secrets of this app."
-            checked={direct.includes(service)}
-            onChange={(on) => change({ direct: on ? [...direct, service] : direct.filter((name) => name !== service) })}
-          />
-        ))}
-        {direct.length > 0 && <Toggle title="It may change them too" checked={write} onChange={(write) => change({ write })} />}
-      </Rows>
-    </Section>
-  )
-}
-
-export function SecretAccessPage() {
-  const access = useCall(['secret-access'], (signal) => api.listSecretAccess({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
-  return (
-    <SecretsPage>
-      <p className="type-sentence text-bone-2 max-w-[70ch]">Nodekeep hands the secrets over when a container starts. Only an app that can talk to OpenBao needs an access of its own.</p>
-      <Load from={access}>
-        {({ apps }) =>
-          apps.length === 0 ? <Empty>You host no app yet.</Empty> : apps.map((access) => <AccessRow key={`${access.app} ${access.services.join()} ${access.canWrite}`} access={access} />)
-        }
-      </Load>
-    </SecretsPage>
-  )
-}
-
-export function SecretReadsPage() {
-  const { problems } = useSearch({ from: '/secrets/reads' })
-  const show = useShow<{ problems: true }>()
-  const reads = useCall(['secret-reads'], (signal) => api.listSecretReads({}, { signal }), { topics: [Topic.SECRETS, Topic.RUNS], every: 60 })
-  return (
-    <SecretsPage>
-      <Load from={reads}>
-        {({ reads }) => (
-          <Section title="Requests" note="The newest first" actions={<Button word="Only problems" pressed={problems === true} onClick={() => show({ problems: problems ? undefined : true })} />}>
-            <Table
-              label="Requests"
-              rows={reads.filter((read) => read.refused || !problems).map((read, index) => ({ ...read, index }))}
-              rowKey={(read) => String(read.index)}
-              empty={problems ? 'OpenBao has refused nothing.' : 'Nobody has read a secret yet.'}
-              columns={[
-                { title: 'Who', cell: (read) => nameOf(read.actor) },
-                { title: 'Did', cell: (read) => read.action },
-                { title: 'What', cell: (read) => <span className="type-mono break-all">{read.target}</span> },
-                { title: 'When', cell: (read) => read.time && <span className="whitespace-nowrap">{when(read.time)}</span> },
-                { title: 'From', wide: true, cell: (read) => <span className="type-mono">{read.address}</span> },
-                { title: 'Result', cell: (read) => (read.refused ? <Status mark="wrong">refused</Status> : <Status mark="done">done</Status>) },
-              ]}
-            />
-          </Section>
-        )}
-      </Load>
-    </SecretsPage>
-  )
-}
-
-export function VaultPage() {
-  const vault = useCall(['vault'], (signal) => api.getVault({}, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
-  return (
-    <SecretsPage>
-      <Load from={vault}>
-        {(vault) => (
-          <Columns
-            side={
-              <Section title="OpenBao">
-                <Facts
-                  facts={[
-                    ['State', vault.open ? <Status key="state" mark="good">open</Status> : <Status key="state" mark="wrong">locked</Status>],
-                    ['Version', vault.version || 'Not known'],
-                    ['Holds', count(vault.secrets, 'secret')],
-                    ['Reachable by', ['Nodekeep', ...vault.reachableBy].join(', ')],
-                  ]}
-                />
-              </Section>
-            }
-          >
-            {!vault.open && (
-              <Note title="OpenBao is locked" action={<ChangeButton word="Restart" subject="OpenBao" change={{ case: 'restart', value: { workload: 'openbao', container: '' } }} />}>
-                No app can get a secret. Nodekeep opens it when it starts again.
-              </Note>
-            )}
-            <Section title="Recovery key">
-              <Item title="Opens your backups on a new node" action={<ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />}>
-                Keep it away from this one, for example in a password manager or on paper.
-              </Item>
-            </Section>
-            {vault.open && (
-              <Section title="Access of Nodekeep">
-                <Item title="Credentials in a file that only root can read" action={<ChangeButton word="Renew" subject="the access of Nodekeep" change={{ case: 'renewAccess', value: {} }} />}>
-                  Renew them if somebody else may have seen the file.
-                </Item>
-              </Section>
-            )}
-          </Columns>
-        )}
-      </Load>
-    </SecretsPage>
+    </Page>
   )
 }
 
 const ways = [
-  { value: 'own', title: 'I have a value', text: 'Paste it once. After that, “Who read what” lists everyone who sees it.' },
+  { value: 'own', title: 'I have a value', text: 'Paste it once. After that, the history lists everyone who sees it.' },
   { value: 'random', title: 'Nodekeep makes one', text: 'Long and random. Nobody has to see it.' },
   { value: 'file', title: 'Take many from an .env file', text: 'Each line becomes a secret. Nodekeep does not keep the file.' },
 ] as const

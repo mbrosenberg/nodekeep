@@ -23,10 +23,10 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await expect(page).toHaveURL(/settings\/account/)
   await context.clearCookies()
 
-  await page.goto('https://home.example.test/platform')
+  await page.goto('https://home.example.test/nodes/platform')
   await page.getByRole('link', { name: 'Sign in with passkey' }).click()
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
-  await expect(page.getByRole('heading', { name: 'Platform', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute('aria-current', 'page')
 
   await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
   await ended(page, 'Restart CoreDNS')
@@ -85,7 +85,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await node.keep(page, /^Fix \d+ rules$/, 300_000)
   await expect(page.getByText('This is still open')).toHaveCount(0)
 
-  await page.goto('https://home.example.test/firewall')
+  await page.goto('https://home.example.test/network/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await node.keep(page, 'Turn the firewall on', 300_000)
 
@@ -248,14 +248,14 @@ const playbook = `- name: Restart the notes
 
 /** Replaces the credentials of Nodekeep and of an app in the real OpenBao. */
 async function renewAccess(page: Page) {
-  await page.goto('https://home.example.test/secrets/vault')
+  await page.goto('https://home.example.test/containers/openbao')
   await page.getByRole('button', { name: 'Renew the access of Nodekeep' }).click()
   await ended(page, 'Renew the access of Nodekeep to OpenBao')
-  await page.goto('https://home.example.test/secrets/access')
-  await page.getByRole('region', { name: 'Whoami' }).getByRole('checkbox', { name: /^whoami asks/ }).check()
+  await page.goto('https://home.example.test/apps/whoami/configuration')
+  await page.getByRole('region', { name: 'Access to OpenBao' }).getByRole('checkbox', { name: /^whoami asks/ }).check()
   await page.getByRole('button', { name: 'Save the access of Whoami' }).click()
   await ended(page, 'Let Whoami read OpenBao')
-  await page.goto('https://home.example.test/secrets/access')
+  await page.goto('https://home.example.test/apps/whoami/configuration')
   await page.getByRole('button', { name: 'Renew the access of Whoami' }).click()
   await ended(page, 'Renew the access of Whoami to OpenBao')
 }
@@ -316,7 +316,7 @@ const films = `services:
 
 /** Erases the second disk, takes it out of use, uses it again as it is, and gives it to an app. guest.sh pulls it later. */
 async function takeDisk(page: Page, serial: string) {
-  const storage = 'https://home.example.test/nodes/storage'
+  const storage = 'https://home.example.test/storage'
   const take = async (what: RegExp) => {
     await page.goto(storage)
     await page.getByRole('link', { name: /^Use disk .*2\.0 GB$/ }).click()
@@ -358,19 +358,19 @@ async function limitNotes(page: Page) {
 /** Updates Nodekeep. The first release does not start, so the old version has to come back. */
 async function updateNodekeep(page: Page) {
   const update = async (status: string) => {
-    await page.goto('https://home.example.test/settings')
+    await page.goto('https://home.example.test/nodes/platform')
     await page.getByRole('button', { name: 'Update Nodekeep' }).click()
     await ended(page, /^Update Nodekeep to/, status)
   }
   const version = page.getByRole('region', { name: 'Nodekeep' }).getByText(/^Version [^ ]+$/)
-  await page.goto('https://home.example.test/settings')
+  await page.goto('https://home.example.test/nodes/platform')
   const old = await version.innerText()
   await update('failed')
   await expect(page.getByText(/does not work on this node, so version .* is back/).first()).toBeVisible()
-  await page.goto('https://home.example.test/settings')
+  await page.goto('https://home.example.test/nodes/platform')
   await expect(version).toHaveText(old)
   await update('succeeded')
-  await page.goto('https://home.example.test/settings')
+  await page.goto('https://home.example.test/nodes/platform')
   await expect(version).not.toHaveText(old)
 }
 

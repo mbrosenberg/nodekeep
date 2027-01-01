@@ -1,238 +1,99 @@
-import { Link, type LinkProps, useRouterState } from '@tanstack/react-router'
-import { type MouseEvent, type ReactNode, useEffect, useState } from 'react'
-import { flushSync } from 'react-dom'
-import { useEvents } from '../api'
-import type { GetLoadResponse, GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
-import { Button, ButtonLink, ChangeButton } from './action'
-import logo from '../logo.svg'
-import type { Place } from '../pages/finds'
-import { partOf, useLoad } from '../pages/use-load'
-import { useRelease } from '../pages/use-session'
+import { Link, useRouterState } from '@tanstack/react-router'
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react'
+import type { GetSessionResponse } from '../gen/nodekeep/v1/session_pb'
+import { useWorkloads } from '../pages/use-workloads'
+import { Above } from './above'
+import { Account } from './account'
+import { ActivityLine, ActivityLink } from './activity'
 import { Icon, type IconName } from './icons'
-import { Mark } from './mark'
-import { useNotice } from './notice-context'
-import { Note } from './parts'
+import { Name } from './logo'
+import { PhoneLine } from './phone-line'
 import { Search } from './search'
-import { sections } from './sections'
-import { isWide, useWide } from './use-wide'
+import { type EntryName, entries, entryOf, groups, tabsOf } from './sections'
+import { Sheet } from './sheet'
+import { useWide } from './use-wide'
+import { Waiting } from './waiting'
 
-interface Entry {
-  title: string
-  icon: IconName
-  to: LinkProps['to']
-  /** Whether a phone shows it in its bar. The rest is behind "More". */
-  main?: boolean
+/** The entry that the open page belongs to. A container is a part of an app or of the platform. */
+function useEntry() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const container = pathname.startsWith('/containers/') ? decodeURIComponent(pathname.split('/')[2] ?? '') : undefined
+  const { data } = useWorkloads({ enabled: container !== undefined })
+  const isPlatform = container !== undefined && data?.platform.some(({ containers }) => containers.some(({ name }) => name === container))
+  return { pathname, entry: isPlatform ? 'nodes' : entryOf(pathname) }
 }
 
-const navigation: { title?: string; entries: Entry[] }[] = [
-  { entries: [{ title: 'Overview', icon: 'gauge', to: '/', main: true }] },
-  {
-    title: 'Workloads',
-    entries: [
-      { title: 'Apps', icon: 'apps', to: '/apps', main: true },
-      { title: 'Platform', icon: 'layers', to: '/platform', main: true },
-      { title: 'Docker', icon: 'box', to: '/docker' },
-      { title: 'Files', icon: 'folder', to: '/files' },
-    ],
-  },
-  {
-    title: 'Network',
-    entries: [
-      { title: 'Routing', icon: 'route', to: '/routing' },
-      { title: 'DNS', icon: 'globe', to: '/dns' },
-      { title: 'Firewall', icon: 'wall', to: '/firewall' },
-      { title: 'VPN', icon: 'mesh', to: '/vpn' },
-    ],
-  },
-  {
-    title: 'Access',
-    entries: [
-      { title: 'People', icon: 'person', to: '/people' },
-      { title: 'Secrets', icon: 'key', to: '/secrets' },
-    ],
-  },
-  {
-    title: 'Protection',
-    entries: [
-      { title: 'Security', icon: 'shield', to: '/security', main: true },
-      { title: 'Backups', icon: 'archive', to: '/backups' },
-    ],
-  },
-  {
-    title: 'Operations',
-    entries: [
-      { title: 'Automation', icon: 'steps', to: '/automation' },
-      { title: 'Nodes', icon: 'units', to: '/nodes' },
-      { title: 'History', icon: 'list', to: '/history' },
-    ],
-  },
-]
+interface EntryLinkProps {
+  name: EntryName
+  current?: EntryName
+  /** For fingers, instead of a pointer. */
+  large?: boolean
+  quiet?: boolean
+  onClick?: () => void
+}
 
-const pages: Place[] = [
-  ...navigation.flatMap(({ title, entries }) => entries.map((entry) => ({ title: entry.title, kind: title ?? '', link: { to: entry.to } }))),
-  // The first part of these two has the address of the entry in the menu.
-  ...Object.values(sections).flatMap(({ title, tabs }) => tabs.filter((tab) => tab.title !== title && tab.title !== 'Overview').map((tab) => ({ ...tab, kind: title }))),
-  { title: 'Settings', kind: 'Nodekeep', link: { to: '/settings' } },
-  { title: 'Messages', kind: 'Settings', link: { to: '/settings/messages' } },
-  { title: 'Email', kind: 'Settings', link: { to: '/settings/email' } },
-]
+const smallEntry = 'min-h-[30px] gap-2 rounded-md px-2.5 hover:bg-ground-2'
+const largeEntry = 'min-h-12 gap-3 rounded-lg px-3 text-[16px] leading-6'
+const entryLook = (large = false, current = false, quiet = !large) =>
+  `flex flex-none items-center font-medium ${large ? largeEntry : smallEntry} ${current ? 'bg-ground-3! text-bone-1 [&>svg]:text-bone-1' : `${quiet ? 'text-bone-2' : 'text-bone-1'} [&>svg]:text-bone-3`}`
 
-const main = navigation.flatMap((group) => group.entries).filter((entry) => entry.main)
-
-/** The name is always next to it. */
-export const Logo = ({ size = 24 }: { size?: number }) => <img src={logo} alt="" width={size} height={size} className="flex-none" />
-
-const Name = ({ className }: { className: string }) => (
-  <span className={`flex items-center gap-1.5 text-[15px] font-semibold [font-stretch:112%] ${className}`}>
-    <Logo />
-    Nodekeep
-  </span>
-)
-
-/** What is in the bar of a phone. */
-const barEntry = 'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-[14px] font-medium'
-
-function NavLink({ entry, onClick }: { entry: Entry; onClick?: () => void }) {
+function EntryLink({ name, current, large, quiet, onClick }: EntryLinkProps) {
+  const { title, icon, link } = entries[name]
   return (
-    <Link
-      to={entry.to}
-      onClick={onClick}
-      className="text-bone-2 hover:bg-ground-2 [&>svg]:text-bone-3 flex min-h-[30px] items-center gap-2 rounded-md px-2.5 font-medium max-md:min-h-11"
-      activeProps={{ className: 'bg-ground-3! text-bone-1! [&>svg]:text-bone-1!' }}
-    >
-      <Icon name={entry.icon} />
-      {entry.title}
+    <Link {...link} onClick={onClick} activeOptions={{ exact: true, includeSearch: false }} aria-current={current === name ? 'page' : undefined} className={entryLook(large, current === name, quiet)}>
+      <Icon name={icon} size={large ? 20 : 16} />
+      {title}
     </Link>
   )
 }
 
-function Navigation({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
+interface MenuProps {
+  session: GetSessionResponse
+  current?: EntryName
+  large?: boolean
+  onClick?: () => void
+}
+
+/** Everything that there is, with the account at the end. */
+function Menu({ session, current, large, onClick }: MenuProps) {
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-3">
-      <Name className="px-1.5" />
-      {navigation.map((group) => (
-        <div key={group.title ?? ''} className="flex flex-col gap-px">
-          {group.title && <h2 className="type-small text-bone-3 px-2.5 pb-1">{group.title}</h2>}
-          {group.entries.map((entry) => (
-            <NavLink key={entry.title} entry={entry} onClick={onClick} />
+    <nav aria-label="Main" className={`flex flex-1 flex-col ${large ? 'gap-3' : 'gap-4'}`}>
+      {groups.map((group) => (
+        <div key={group[0]} className={`flex flex-col ${large ? '' : 'gap-px'}`}>
+          {group.map((name) => (
+            <EntryLink key={name} name={name} current={current} large={large} onClick={onClick} />
           ))}
         </div>
       ))}
-      <Account session={session} onClick={onClick} />
+      <div className={`border-rule-1 mt-auto flex flex-col border-t ${large ? 'pt-3' : 'gap-px border-none'}`}>
+        <EntryLink quiet name="settings" current={current} large={large} onClick={onClick} />
+        <Link to="/start" onClick={onClick} className={entryLook(large, false, true)}>
+          <Icon name="out" size={large ? 20 : 16} />
+          Your apps
+        </Link>
+      </div>
+      <Account name={session.user?.name ?? ''} large={large} className={`border-rule-1 border-t ${large ? 'px-3 pt-3' : '-mt-2 -mb-3 h-[49px] pr-1 pl-1.5'}`} />
     </nav>
   )
 }
 
-function SignOut() {
-  const notice = useNotice()
-  const signOut = async () => {
-    const response = await fetch('/auth/logout', { method: 'POST' }).catch(() => undefined)
-    // The session still works, so nobody may believe that it has ended.
-    if (response?.ok) window.location.assign('/sign-in')
-    else notice('You are still signed in, because Nodekeep does not answer. Try it again.')
-  }
-  return <Button word="Sign out" className="-ml-2 self-start" onClick={() => void signOut()} />
-}
-
-function Account({ session, onClick }: { session: GetSessionResponse; onClick?: () => void }) {
+/** The top of a phone: what the product is, or the way to the page above. */
+function TopLine({ pathname, entry, lineRef }: { pathname: string; entry?: EntryName; lineRef: Ref<HTMLDivElement> }) {
+  const isPart = entry && (entries[entry].link.to === pathname || tabsOf(entry).some(({ link }) => link.to === pathname))
+  const above = entries[!entry || isPart ? 'overview' : entry]
   return (
-    <div className="border-rule-1 mt-auto flex flex-col gap-2 border-t px-2.5 pt-3">
-      <div className="-mx-2.5 flex flex-col gap-px">
-        <NavLink entry={{ title: 'Your apps', icon: 'out', to: '/start' }} onClick={onClick} />
-        <NavLink entry={{ title: 'Settings', icon: 'sliders', to: '/settings' }} onClick={onClick} />
-      </div>
-      <p className="truncate font-medium">
-        {session.user?.name}
-        <span className="second-line truncate">{session.version && `Nodekeep ${session.version}`}</span>
-      </p>
-      <SignOut />
+    <div className="flex h-13 flex-none items-center px-4 md:hidden">
+      {pathname === '/' ? (
+        <Name />
+      ) : (
+        <>
+          <div ref={lineRef} className="peer min-w-0" />
+          <div className="min-w-0 peer-[:not(:empty)]:hidden">
+            <Above step={above} />
+          </div>
+        </>
+      )}
     </div>
-  )
-}
-
-function Value({ name, full, children }: { name: string; full?: boolean; children: ReactNode }) {
-  return (
-    <span className="whitespace-nowrap">
-      <span className="text-bone-3">{name}</span> <span className={full ? 'text-orange' : ''}>{children}</span>
-      {full && <span className="sr-only"> nearly full</span>}
-    </span>
-  )
-}
-
-/** What the bar says about how busy the node is. */
-function Load({ load }: { load: GetLoadResponse }) {
-  const share = (name: string, part: number) => (
-    <Value name={name} full={part >= load.nearlyFull}>
-      {Math.round(part * 100)} %
-    </Value>
-  )
-  return (
-    <>
-      {share('CPU', load.cpuPercent / 100)}
-      {share('MEM', partOf(load.memoryUsedBytes, load.memoryTotalBytes))}
-      <Link to="/nodes/storage" className="hover:decoration-bone-1 decoration-transparent underline underline-offset-3">
-        {share('DISK', partOf(load.diskUsedBytes, load.diskTotalBytes))}
-      </Link>
-      {load.temperatureCelsius !== undefined && <Value name="TEMP">{Math.round(load.temperatureCelsius)} °C</Value>}
-    </>
-  )
-}
-
-function TopBar({ session }: { session: GetSessionResponse }) {
-  // A phone has no space for the bar.
-  const { data: load } = useLoad({ every: 10, enabled: useWide() })
-  return (
-    <header className="border-rule-1 flex min-h-12 items-center gap-5 border-b px-4 py-2 max-md:hidden md:px-8">
-      <span className="flex items-center gap-2.5">
-        <Mark kind={load ? 'good' : 'none'} />
-        {session.node?.name}
-        <span className="text-bone-3 whitespace-nowrap max-xl:hidden">{session.node?.operatingSystem}</span>
-      </span>
-      <Search id="search" pages={pages} shortcut="Ctrl K" />
-      {load && <Load load={load} />}
-    </header>
-  )
-}
-
-/** Leads to a run that goes back by itself unless the user agrees to it. */
-function Waiting({ session }: { session: GetSessionResponse }) {
-  const here = useRouterState({ select: (state) => state.location.pathname })
-  const run = session.waitingRun
-  if (!run || here === `/runs/${run.id}`) return null
-  return (
-    <Note mark="look" title={`“${run.title}” waits for you`} action={<ButtonLink word="Continue" to="/runs/$id" params={{ id: run.id }} />}>
-      It goes back by itself unless you agree to it.
-    </Note>
-  )
-}
-
-/** Offers a newer version of Nodekeep. */
-function Newer() {
-  const { data } = useRelease()
-  const here = useRouterState({ select: (state) => state.location.pathname })
-  if (!data?.newer || here.startsWith('/runs/')) return null
-  return (
-    <Note mark="better" title={`Nodekeep ${data.newer} is there`} action={<ChangeButton word="Update" subject="Nodekeep" change={{ case: 'updateNodekeep', value: { version: data.newer } }} />}>
-      You have {data.version}.{' '}
-      <a href={data.notesUrl} target="_blank" rel="noreferrer" className="link">
-        What is new
-      </a>
-    </Note>
-  )
-}
-
-/** The frame for people who only use the apps. */
-export function VisitorShell({ children }: { children: ReactNode }) {
-  return (
-    <>
-      <header className="border-rule-1 flex min-h-12 items-center border-b px-4 py-2 md:px-8">
-        <Name className="flex-1" />
-        <SignOut />
-      </header>
-      <main id="content" className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 md:px-8">
-        {children}
-      </main>
-    </>
   )
 }
 
@@ -242,69 +103,113 @@ const skip = (event: MouseEvent) => {
   document.getElementById('content')?.focus()
 }
 
-/** Goes to the search with Ctrl K. Without a bar at the top, it is in the menu. */
-function useShortcut(setMenu: (open: boolean) => void) {
+/** Whether somebody writes something, where a key is a character. */
+const writes = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))
+
+/** Opens the search with Ctrl K, or with a slash outside of a field. */
+function useShortcut(open: () => void) {
   useEffect(() => {
-    const search = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return
+    const press = (event: KeyboardEvent) => {
+      const control = event.ctrlKey || event.metaKey
+      if (!(event.key.toLowerCase() === 'k' && control) && !(event.key === '/' && !control && !event.altKey && !writes(event.target))) return
+      // A question comes first.
+      if (document.querySelector('dialog:modal')) return
       event.preventDefault()
-      if (!isWide()) flushSync(() => setMenu(true))
-      document.getElementById(isWide() ? 'search' : 'menu-search')?.focus()
+      open()
     }
-    window.addEventListener('keydown', search)
-    return () => window.removeEventListener('keydown', search)
-  }, [setMenu])
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [open])
+}
+
+const phoneEntry = 'flex h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-[14px] font-medium'
+const onPhone: EntryName[] = ['overview', 'apps', 'security']
+
+function PhoneButton({ word, icon, current, ...button }: { word: string; icon: IconName; current?: boolean; onClick: () => void; 'aria-expanded'?: boolean; 'aria-controls'?: string; 'aria-haspopup'?: 'dialog'; ref?: Ref<HTMLButtonElement> }) {
+  return (
+    <button type="button" {...button} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
+      <Icon name={icon} size={20} />
+      {word}
+    </button>
+  )
 }
 
 export function Shell({ session, children }: { session: GetSessionResponse; children: ReactNode }) {
+  const { pathname, entry } = useEntry()
+  const wide = useWide()
   const [menu, setMenu] = useState(false)
-  useShortcut(setMenu)
-  useEvents()
+  const [search, setSearch] = useState(false)
+  const [line, setLine] = useState<HTMLElement | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const open = menu && !wide
+  // The button of the browser for the page before leads away from the menu too.
+  const [at, setAt] = useState(pathname)
+  if (at !== pathname) {
+    setAt(pathname)
+    setMenu(false)
+  }
+  const { find, leave } = useMemo(
+    () => ({
+      find: () => {
+        setMenu(false)
+        setSearch(true)
+      },
+      leave: () => setMenu(false),
+    }),
+    [],
+  )
+  useShortcut(find)
   return (
-    <div className="flex min-h-dvh">
+    <PhoneLine value={line}>
       <a href="#content" onClick={skip} className="bg-bone-1 text-ground-1 sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Skip to the content
       </a>
-      <div className="border-rule-1 sticky top-0 flex h-dvh w-[216px] flex-none overflow-y-auto border-r px-3 py-3 max-md:hidden">
-        <Navigation session={session} />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar session={session} />
-        <main id="content" tabIndex={-1} className="outline-none flex min-w-0 flex-1 flex-col gap-6 px-4 pt-6 pb-28 md:px-8 md:pt-8 md:pb-16">
-          <Waiting session={session} />
-          <Newer />
-          {children}
-        </main>
-      </div>
-      {menu && (
-        <div className="bg-ground-1 fixed inset-0 z-30 flex flex-col gap-5 overflow-y-auto px-4 pt-4 pb-28 md:hidden">
-          <Search id="menu-search" pages={pages} onChosen={() => setMenu(false)} />
-          <Navigation session={session} onClick={() => setMenu(false)} />
+      <div className="flex min-h-dvh">
+        <div className="border-rule-1 sticky top-0 flex h-dvh w-[216px] flex-none flex-col overflow-y-auto border-r px-3 pb-3 max-md:hidden">
+          <Name className="mb-2 h-12 flex-none pl-1.5" />
+          <Menu session={session} current={entry} />
         </div>
+        <div inert={open} className="flex min-w-0 flex-1 flex-col">
+          <TopLine pathname={pathname} entry={entry} lineRef={setLine} />
+          <header className="bg-ground-1 border-rule-1 sticky top-0 z-20 h-12 flex-none border-b px-10 max-md:hidden">
+            <div className="flex h-full max-w-[1120px] items-center justify-between gap-6">
+              <button type="button" aria-label="Find or do" aria-haspopup="dialog" aria-keyshortcuts="Control+K /" onClick={find} className="border-edge text-bone-3 hover:bg-ground-2 flex h-8 w-95 items-center gap-2.5 rounded-md border pr-1.5 pl-2.5">
+                <Icon name="search" />
+                Find or do…
+                <kbd className="type-mono-small border-rule-2 ml-auto rounded-sm border px-1.5">Ctrl K</kbd>
+              </button>
+              <ActivityLink />
+            </div>
+          </header>
+          <main id="content" tabIndex={-1} className="flex w-full max-w-[1200px] min-w-0 flex-1 flex-col gap-6 px-4 pt-1 pb-36 outline-none md:px-10 md:pt-8 md:pb-16">
+            <Waiting run={session.waitingRun} />
+            {children}
+          </main>
+        </div>
+      </div>
+      {open && (
+        <Sheet id="menu" label="Menu" opener={button} onClose={leave}>
+          <Menu large session={session} current={entry} onClick={leave} />
+        </Sheet>
       )}
-      <nav aria-label="Phone" className="border-rule-1 bg-ground-1 fixed inset-x-0 bottom-0 z-40 flex border-t pb-[env(safe-area-inset-bottom)] md:hidden">
-        {main.map((entry) => (
-          <Link
-            key={entry.title}
-            to={entry.to}
-            onClick={() => setMenu(false)}
-            className={`${barEntry} text-bone-3`}
-            activeProps={{ className: 'text-bone-1!' }}
-          >
-            <Icon name={entry.icon} size={20} />
-            {entry.title}
-          </Link>
-        ))}
-        <button
-          type="button"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-          className={`${barEntry} ${menu ? 'text-bone-1' : 'text-bone-3'}`}
-        >
-          <Icon name={menu ? 'close' : 'more'} size={20} />
-          More
-        </button>
-      </nav>
-    </div>
+      <div className="bg-ground-2 border-rule-1 fixed inset-x-0 bottom-0 z-40 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
+        <ActivityLine onClick={leave} />
+        <nav aria-label="Phone" className="flex">
+          {onPhone.map((name) => {
+            const { title, icon, link } = entries[name]
+            const current = !open && entry === name
+            return (
+              <Link key={name} {...link} onClick={leave} activeOptions={{ exact: true, includeSearch: false }} aria-current={current ? 'page' : undefined} className={`${phoneEntry} ${current ? 'text-bone-1' : 'text-bone-3'}`}>
+                <Icon name={icon} size={20} />
+                {title}
+              </Link>
+            )
+          })}
+          <PhoneButton word="Search" icon="search" aria-haspopup="dialog" onClick={find} />
+          <PhoneButton ref={button} word="Menu" icon="menu" current={open} aria-expanded={open} aria-controls={open ? 'menu' : undefined} onClick={() => setMenu(!menu)} />
+        </nav>
+      </div>
+      <Search open={search} onClose={() => setSearch(false)} />
+    </PhoneLine>
   )
 }

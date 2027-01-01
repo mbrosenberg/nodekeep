@@ -11,6 +11,7 @@ import { type ListVulnerabilitiesResponse, type ScanTarget, TargetKind } from '.
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
 import type { Word } from '../ui/action'
 import { count } from '../ui/format'
+import type { IconName } from '../ui/icons'
 import { nameOfImage, shortName } from './docker-names'
 import { type Offer, powerOf, powerOfService, updatable } from './offers'
 import { newest, targetsOf } from './patches'
@@ -28,6 +29,10 @@ interface Found {
 /** Something to go to. */
 export interface Place extends Found {
   link: LinkProps
+  /** That of its entry in the menu, for a page. */
+  icon?: IconName
+  /** Tells that it is what something writes, and not its page. */
+  log?: boolean
 }
 
 /** Something to do now, as the button for it would do it. */
@@ -37,6 +42,7 @@ interface Action extends Found {
 }
 
 export type Find = (Place | Action) & {
+  /** Tells it apart from all others. */
   key: string
   /** What a text can find, in small letters. */
   words: string
@@ -76,7 +82,7 @@ function workloadPlace({ name, title, containers }: Workload, app: boolean): Fin
   const [only, ...others] = containers
   const names = containers.map((container) => container.name)
   if (app) return place({ title, kind: 'App', link: { to: '/apps/$name', params: { name } } }, ...names)
-  return place({ title, kind: 'Platform', link: only && others.length === 0 ? { to: '/containers/$name', params: { name: only.name } } : { to: '/platform' } }, ...names)
+  return place({ title, kind: 'Platform service', link: only && others.length === 0 ? { to: '/containers/$name', params: { name: only.name } } : { to: '/nodes/platform' } }, ...names)
 }
 
 function workloadActions(workload: Workload, kind: string, targets: ScanTarget[]): Find[] {
@@ -112,7 +118,7 @@ function actionsIn({ workloads, services, jobs, playbooks, security, backups }: 
   }
   return [
     ...apps.flatMap((app) => workloadActions(app, 'App', targets)),
-    ...platform.flatMap((service) => workloadActions(service, 'Platform', targets)),
+    ...platform.flatMap((service) => workloadActions(service, 'Platform service', targets)),
     ...unmanaged.flatMap((container) => {
       const offers = powerOf({ workload: '', containers: [container], single: true, canStop: true })
       const ids = targetsOf(targets, [container.name]).map((target) => target.id)
@@ -132,7 +138,21 @@ function actionsIn({ workloads, services, jobs, playbooks, security, backups }: 
     ...targets.filter((target) => target.kind === TargetKind.NODE).map((node) => action({ word: 'Scan', change: { case: 'scan', value: { targets: [node.id] } } }, 'the node', 'Security')),
     action({ word: 'Check', change: { case: 'scan', value: { versionsOnly: true } } }, 'for new versions', 'Security'),
     action({ word: 'Check', change: { case: 'checkHardening', value: {} } }, 'the hardening', 'Security'),
-    ...(services?.services ?? []).flatMap((service) => powerOfService(service).map((offer) => action(offer, service.name, 'Service', service.description))),
+    ...(services?.services ?? []).flatMap((service) => powerOfService(service).map((offer) => action(offer, service.name, 'System service', service.description))),
+  ]
+}
+
+/** What apps, containers, and the node write. An app with one container writes what that one does. */
+function logsIn({ workloads }: Known): Find[] {
+  const { apps, platform, unmanaged } = workloads ?? { apps: [], platform: [], unmanaged: [] }
+  const logOf = (title: string, kind: string, link: LinkProps, ...words: string[]) => place({ title: `Log of ${title}`, kind, link, log: true }, 'logs', ...words)
+  const ofContainer = (title: string, kind: string, name: string) => logOf(title, kind, { to: '/containers/$name/logs', params: { name } }, name)
+  return [
+    ...apps.map(({ name, title }) => logOf(title, 'App', { to: '/apps/$name/logs', params: { name } })),
+    ...platform.flatMap(({ title, containers }) => containers.map(({ name }) => ofContainer(containers.length === 1 ? title : name, 'Platform service', name))),
+    ...apps.filter(({ containers }) => containers.length > 1).flatMap(({ containers }) => containers.map(({ name }) => ofContainer(name, 'Container', name))),
+    ...unmanaged.map(({ name }) => ofContainer(name, 'Container', name)),
+    logOf('the node', 'Node', { to: '/nodes/log' }),
   ]
 }
 
@@ -166,23 +186,24 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...unmanaged.map(({ name }) => containerPlace(name)),
     ...(network?.addresses ?? []).flatMap(({ route, title }) =>
       // Nobody can change the addresses of Nodekeep itself.
-      route ? [place({ title: route.host, kind: 'Address', detail: title, link: isAdded(route) ? { to: '/routing/address', search: { host: route.host } } : { to: '/routing' } })] : [],
+      route ? [place({ title: route.host, kind: 'Address', detail: title, link: isAdded(route) ? { to: '/network/address', search: { host: route.host } } : { to: '/network/addresses' } })] : [],
     ),
     ...(secrets?.secrets ?? []).map(({ path, name, owner }) => place({ title: name, kind: 'Secret', detail: owner, link: { to: '/secrets/edit', search: { path, name } } })),
     ...(people?.people ?? []).filter((person) => !person.keptUntil).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
     ...(jobs?.jobs ?? []).map(({ name, settings }) => place({ title: settings?.title || name, kind: 'Job', link: { to: '/automation/job', search: { name } } })),
     ...(playbooks?.playbooks ?? []).map(({ name, description }) => place({ title: name, kind: 'Playbook', detail: description, link: { to: '/automation/playbook', search: { name } } })),
-    ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'Service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),
+    ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'System service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),
     ...(volumes?.volumes ?? []).map(({ name, app, hasFiles }) =>
-      place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/files', search: { volume: name } } : { to: '/docker/volumes' } }, name),
+      place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/storage/files', search: { volume: name } } : { to: '/storage/volumes' } }, name),
     ),
-    ...(images?.images ?? []).map((image) => place({ title: nameOfImage(image), kind: 'Image', link: { to: '/docker', search: { text: nameOfImage(image) } } }, ...image.names)),
+    ...(images?.images ?? []).map((image) => place({ title: nameOfImage(image), kind: 'Image', link: { to: '/storage/images', search: { text: nameOfImage(image) } } }, ...image.names)),
     ...(security ? vulnerabilitiesIn(security) : []),
+    ...logsIn(known),
   ]
 }
 
 /** Tells whether each term is in the words, or names the kind, such as "secret". */
-const hasAll = (terms: string[], { words, kind }: Find) => terms.every((term) => words.includes(term) || term === kind.toLowerCase())
+const hasAll = (terms: string[], { words, kind }: Find) => terms.every((term) => words.includes(term) || kind.toLowerCase().split(' ').includes(term))
 
 /** Tells whether the terms mean an action: at least one begins its word, and the others are in what it is about. */
 function means(terms: string[], find: Find, word: Word) {
@@ -205,4 +226,31 @@ export function matching(all: Find[], text: string): Find[] {
     ranks[title === wanted ? 0 : title.startsWith(wanted) ? 1 : 2].push(find)
   }
   return ranks.flat()
+}
+
+/** The groups that the search shows what it has found in. */
+export type Group = 'Places' | 'Actions' | 'Logs'
+
+const groupOf = (find: Find): Group => ('word' in find ? 'Actions' : find.log ? 'Logs' : 'Places')
+
+/** How many of each group are shown if there are more of all of them. */
+const most: Record<Group, number> = { Places: 7, Actions: 5, Logs: 2 }
+const mostTogether = 12
+
+/** Sorts what a text has found into groups. The group with what fits best comes first, and all of them together fit on a screen. */
+export function grouped(found: Find[]): { group: Group; finds: Find[] }[] {
+  const groups = new Map<Group, Find[]>()
+  for (const find of found) {
+    const group = groupOf(find)
+    const finds = groups.get(group)
+    if (finds) finds.push(find)
+    else groups.set(group, [find])
+  }
+  // What one group leaves is there for the others.
+  let left = mostTogether - [...groups].reduce((sum, [group, finds]) => sum + Math.min(finds.length, most[group]), 0)
+  return [...groups].map(([group, finds]) => {
+    const length = Math.min(finds.length, most[group] + Math.max(left, 0))
+    left -= Math.max(length - most[group], 0)
+    return { group, finds: finds.slice(0, length) }
+  })
 }

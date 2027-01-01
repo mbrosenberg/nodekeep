@@ -154,4 +154,8 @@ message ListMyAppsResponse {
 message MyApp {
   string title = 1;
   string host = 2;
+  // Whether its container does not run, so that nothing answers. Never set for a device.
+  bool stopped = 3;
+  // When the container has stopped. Absent while it runs, and if nobody knows.
+  google.protobuf.Timestamp stop_time = 4;
 }

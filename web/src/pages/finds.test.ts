@@ -9,11 +9,11 @@ import { ListPeopleResponseSchema } from '../gen/nodekeep/v1/people_pb'
 import { ListSecretsResponseSchema } from '../gen/nodekeep/v1/secret_pb'
 import { ListVulnerabilitiesResponseSchema, TargetKind } from '../gen/nodekeep/v1/security_pb'
 import { type ContainerSchema, ContainerState, ListWorkloadsResponseSchema } from '../gen/nodekeep/v1/workload_pb'
-import { findsIn, type Known, matching, type Place } from './finds'
+import { findsIn, grouped, type Known, matching, type Place } from './finds'
 
 const pages: Place[] = [
-  { title: 'Platform', kind: 'Workloads', link: { to: '/platform' } },
-  { title: 'Blocked', kind: 'Firewall', link: { to: '/firewall/blocked' } },
+  { title: 'Platform', kind: 'Nodes', link: { to: '/nodes/platform' } },
+  { title: 'Firewall', kind: 'Network', link: { to: '/network/firewall' } },
 ]
 
 const container = (name: string, runs = true): MessageInitShape<typeof ContainerSchema> => ({ name, state: runs ? ContainerState.RUNNING : ContainerState.EXITED })
@@ -64,12 +64,14 @@ test('finds everything by its name', () => {
   expect(found('photos')).toEqual([
     'Photos, App', 'Photos of 2020, App', 'photos-old-web, Container, Photos of 2020', 'photos-web, Container, Photos', 'photos-db, Container, Photos',
     'photos.home.example.test, Address, Photos', 'photos_data, Volume, Photos', 'DB_PASSWORD, Secret, Photos', 'ghcr.io/example/photos:2.4.0, Image',
+    'Log of Photos of 2020, App', 'Log of Photos, App', 'Log of photos-web, Container', 'Log of photos-db, Container',
   ])
   expect(found('sam@example')).toEqual(['Sam Example, Person, sam@example.com'])
   expect(found('nightly')).toEqual(['Nightly look, Job'])
   expect(found('tidy')).toEqual(['tidy-up, Playbook'])
-  expect(found('shell')).toEqual(['ssh, Service, Secure shell'])
-  expect(found('firewall bl')).toEqual(['Blocked, Firewall'])
+  expect(found('shell')).toEqual(['ssh, System service, Secure shell'])
+  expect(found('network fire')).toEqual(['Firewall, Network'])
+  expect(found('log traefik')).toEqual(['Log of Traefik, Platform service'])
 })
 
 test('finds each vulnerability and each package once', () => {
@@ -79,7 +81,7 @@ test('finds each vulnerability and each package once', () => {
 
 test('shows what begins with the text first, and pages and apps before the rest', () => {
   expect(titles('pl')).toEqual(['Platform', 'photos.home.example.test', 'home.example.test', 'Sam Example', 'ghcr.io/example/photos:2.4.0'])
-  expect(titles('b')[0]).toBe('Blocked')
+  expect(titles('f')[0]).toBe('Firewall')
   expect(titles('secret db')).toEqual(['DB_PASSWORD', 'DB_PASSWORD'])
   expect(titles('')).toEqual([])
 })
@@ -115,4 +117,21 @@ test('is fast with many vulnerabilities', () => {
   for (const text of ['c', 'cv', 'cve', 'cve-2099-4', 'package-7', 'nothing like that']) matching(all, text)
   expect(performance.now() - begin).toBeLessThan(500)
   expect(new Set(all.map(({ key }) => key)).size).toBe(all.length)
+})
+
+const groupsOf = (text: string) => grouped(matching(all, text)).map(({ group, finds }) => [group, finds.length])
+
+test('puts the group first that has what fits best', () => {
+  expect(groupsOf('photos').map(([group]) => group)).toEqual(['Places', 'Logs'])
+  expect(groupsOf('restart')[0]?.[0]).toBe('Actions')
+  expect(groupsOf('log of')[0]?.[0]).toBe('Logs')
+  expect(groupsOf('nothing like that')).toEqual([])
+})
+
+test('shows a few of each group, and more of one if the others have none', () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({ id: `CVE-2099-${index}`, package: 'photos-lib', target: '@node' }))
+  const all = findsIn(pages, { ...known, security: create(ListVulnerabilitiesResponseSchema, { vulnerabilities: many }) })
+  const lengths = (text: string) => Object.fromEntries(grouped(matching(all, text)).map(({ group, finds }) => [group, finds.length]))
+  expect(lengths('cve-')).toEqual({ Places: 12 })
+  expect(lengths('photos')).toEqual({ Places: 10, Logs: 2 })
 })

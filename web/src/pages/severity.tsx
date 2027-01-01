@@ -1,6 +1,7 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
 import { Severity } from '../gen/nodekeep/v1/security_pb'
 import { count, number, sum } from '../ui/format'
+import { linkToPlace } from './place-link'
 import { RiskMark } from './risk'
 import { riskLooks } from './risk-look'
 import { isIn } from './security-filter'
@@ -69,7 +70,7 @@ export function PlaceRisk({ name, where, brief }: { name: string; where: string;
   const targets = useScanTargets().data?.targets.filter((target) => target.scanTime && isIn(where, target)) ?? []
   const [first, ...others] = targets
   if (!first) return <span className="text-bone-3">Not scanned</span>
-  const link: LinkProps = others.length === 0 ? { to: '/security/place', search: { id: first.id } } : { to: '/security/cves', search: { where } }
+  const link: LinkProps = others.length === 0 ? linkToPlace(first.id) : { to: '/security/cves', search: { where } }
   const total = sum(targets.map(totalOf))
   return (
     <Link {...link} aria-label={`Vulnerabilities of ${name}`} className="group inline-flex items-baseline gap-3">

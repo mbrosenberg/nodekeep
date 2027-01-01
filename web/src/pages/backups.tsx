@@ -1,7 +1,7 @@
 import type { GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
-import { Columns, Empty, Facts, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Columns, Empty, Facts, Item, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
 import { BackupTime } from './last-backup'
 import { newestOf, testedOf, useBackups } from './use-backups'
@@ -14,6 +14,7 @@ function NoBackups() {
   return (
     <Page title="Backups" text="Nodekeep makes no backups yet. Choose where they go. It encrypts everything before it leaves this node.">
       <BackupTargetForm />
+      <RecoveryKey />
     </Page>
   )
 }
@@ -29,6 +30,7 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
           <>
             <Setup backups={backups} />
             {second ? <SecondPlace second={second} swappable={!problem} /> : !target?.withApps && <NoSecondPlace />}
+            <RecoveryKey />
           </>
         }
       >
@@ -116,6 +118,17 @@ function OnOneDisk({ backups: { target, second } }: { backups: GetBackupsRespons
 }
 
 const toSecond = { to: '/backups/target', search: { second: true } } as const
+
+/** Without it, nobody can read the backups once this node is gone. */
+function RecoveryKey() {
+  return (
+    <Section title="Recovery key">
+      <Item title="Opens your backups on a new node" action={<ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />}>
+        Keep it away from this one, for example in a password manager or on paper.
+      </Item>
+    </Section>
+  )
+}
 
 function NoSecondPlace() {
   return (

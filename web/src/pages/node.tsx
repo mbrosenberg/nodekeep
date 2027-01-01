@@ -3,41 +3,43 @@ import type { GetNodeResponse } from '../gen/nodekeep/v1/node_pb'
 import { ChangeButton } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
-import { Facts, Load, Page, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { EntryPage, Facts, Load } from '../ui/parts'
 import { RestartNode, RestartNote } from './restart-note'
 import { PlaceRisk } from './severity'
 import { Usage } from './usage'
 import { useNode } from './use-node'
 
 /** What all pages about the node have in common. */
-export function NodeFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+export function NodeFrame({ tab, actions, children }: { tab: string; actions?: ReactNode; children: ReactNode }) {
   const { data: node } = useNode()
   return (
-    <Page title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions}>
-      <Tabs label="Node" tabs={sections.nodes.tabs} />
+    <EntryPage entry="nodes" tab={tab} title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions}>
       {children}
-    </Page>
+    </EntryPage>
   )
 }
 
 export function NodePage() {
   return (
     <NodeFrame
+      tab="Overview"
       actions={
         <>
-          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: ['@node'] } }} />
           <RestartNode />
           <ChangeButton word="Shut down" subject="the node" change={{ case: 'shutDownNode', value: {} }} />
         </>
       }
     >
-      <Load from={useNode()}>{(node) => <Overview node={node} />}</Load>
+      {/* Nobody tells when the temperature changes. */}
+      <Load from={useNode(30)}>{(node) => <Overview node={node} />}</Load>
     </NodeFrame>
   )
 }
 
 function Overview({ node }: { node: GetNodeResponse }) {
+  const celsius = node.temperatureCelsius
+  // Not every node has a sensor.
+  const temperature: [string, ReactNode][] = celsius === undefined ? [] : [['Temperature', `${Math.round(celsius)} °C`]]
   return (
     <>
       <RestartNote />
@@ -46,6 +48,7 @@ function Overview({ node }: { node: GetNodeResponse }) {
         facts={[
           ['Hardware', [node.architecture, count(node.cpuCount, 'core'), node.memoryBytes > 0n && bytes(node.memoryBytes)].filter(Boolean).join(', ')],
           ['Kernel', node.kernel],
+          ...temperature,
           ['Address', node.network?.now ? `${node.network.now.address}, over ${node.network.interface}` : 'None'],
           ['Runs since', node.bootTime ? when(node.bootTime) : 'Unknown'],
           [
@@ -60,7 +63,7 @@ function Overview({ node }: { node: GetNodeResponse }) {
 
 export function NodeLogPage() {
   return (
-    <NodeFrame>
+    <NodeFrame tab="Log">
       <LiveLog name="node" from={{ node: true }} />
     </NodeFrame>
   )

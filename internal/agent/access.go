@@ -303,18 +303,3 @@ func (s *service) GetSession(ctx context.Context, _ *connect.Request[nodekeepv1.
 	}
 	return connect.NewResponse(response), nil
 }
-
-func (s *service) GetLoad(ctx context.Context, _ *connect.Request[nodekeepv1.GetLoadRequest]) (*connect.Response[nodekeepv1.GetLoadResponse], error) {
-	status, err := s.Host.Collect(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&nodekeepv1.GetLoadResponse{
-		CpuPercent:       status.CPUPercent,
-		MemoryUsedBytes:  status.Memory.Total - status.Memory.Available,
-		MemoryTotalBytes: status.Memory.Total,
-		DiskUsedBytes:    status.Root.Total - status.Root.Available, DiskTotalBytes: status.Root.Total,
-		TemperatureCelsius: s.System.Temperature(),
-		NearlyFull:         nearlyFull,
-	}), nil
-}

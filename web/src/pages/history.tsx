@@ -2,13 +2,14 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
 import { api, Topic } from '../api'
 import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf, when } from '../ui/format'
 import { Empty, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
 import { runStatuses } from './run-status'
+import { SecretReads } from './secret-reads'
 
 /** One line of the history. dated tells to show the day too, for a list without titles for days. */
 export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: boolean }) {
@@ -50,9 +51,26 @@ function byDay(entries: HistoryEntry[]) {
   return days
 }
 
+const parts = [{ title: 'Changes' }, { title: 'Secret reads', show: 'secrets' }] as const
+
 export function HistoryPage() {
-  const { text = '' } = useSearch({ from: '/history' })
-  const show = useShow<{ text: string }>()
+  const { text = '', show: shown, problems } = useSearch({ from: '/history' })
+  const show = useShow<{ text: string; show: 'secrets'; problems: true }>()
+  return (
+    <Page
+      title="History"
+      text="Who changed what, and how to take it back."
+      actions={!shown && <SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />}
+    >
+      <div>
+        <Filters label="Show" filters={parts} chosen={shown ? 1 : 0} onChoose={(index) => show({ show: index === 1 ? 'secrets' : undefined, text: undefined, problems: undefined })} />
+      </div>
+      {shown ? <SecretReads problems={problems} onProblems={(problems) => show({ problems: problems || undefined })} /> : <Changes text={text} />}
+    </Page>
+  )
+}
+
+function Changes({ text }: { text: string }) {
   const query = useSettled(text.trim())
   const history = useInfiniteQuery({
     queryKey: ['history', query],
@@ -62,41 +80,35 @@ export function HistoryPage() {
     meta: { topics: [Topic.RUNS] },
   })
   return (
-    <Page
-      title="History"
-      text="Who changed what, and how to take it back."
-      actions={<SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />}
-    >
-      <Load from={history}>
-        {({ pages }) => {
-          const entries = pages.flatMap((page) => page.entries)
-          const problem = pages[0]?.integrityProblem
-          return (
-            <>
-              {problem && (
-                <Note title="Someone has changed the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
-                  Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
-                </Note>
-              )}
-              {entries.length === 0 && <Empty>{query ? 'Nothing matches.' : 'Nothing has happened yet.'}</Empty>}
-              {byDay(entries).map(({ day, entries }) => (
-                <Section key={day} title={day}>
-                  <Rows label={day}>
-                    {entries.map((entry, index) => (
-                      <Entry key={index} entry={entry} />
-                    ))}
-                  </Rows>
-                </Section>
-              ))}
-              {history.hasNextPage && (
-                <div>
-                  <Button word="Show older" onClick={() => void history.fetchNextPage()} disabled={history.isFetchingNextPage} />
-                </div>
-              )}
-            </>
-          )
-        }}
-      </Load>
-    </Page>
+    <Load from={history}>
+      {({ pages }) => {
+        const entries = pages.flatMap((page) => page.entries)
+        const problem = pages[0]?.integrityProblem
+        return (
+          <>
+            {problem && (
+              <Note title="Someone has changed the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
+                Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
+              </Note>
+            )}
+            {entries.length === 0 && <Empty>{query ? 'Nothing matches.' : 'Nothing has happened yet.'}</Empty>}
+            {byDay(entries).map(({ day, entries }) => (
+              <Section key={day} title={day}>
+                <Rows label={day}>
+                  {entries.map((entry, index) => (
+                    <Entry key={index} entry={entry} />
+                  ))}
+                </Rows>
+              </Section>
+            ))}
+            {history.hasNextPage && (
+              <div>
+                <Button word="Show older" onClick={() => void history.fetchNextPage()} disabled={history.isFetchingNextPage} />
+              </div>
+            )}
+          </>
+        )
+      }}
+    </Load>
   )
 }

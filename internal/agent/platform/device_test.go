@@ -159,7 +159,7 @@ func TestCheckDevice(t *testing.T) {
 	}
 	named := settings()
 	named.Records = []Record{{"nas.home.example.dev", "192.168.1.30"}}
-	if err := CheckNetwork(&named, []Route{nas("http", nil)}); err == nil || !strings.Contains(err.Error(), "under DNS") {
+	if err := CheckNetwork(&named, []Route{nas("http", nil)}); err == nil || !strings.Contains(err.Error(), "under Network, Names") {
 		t.Errorf("CheckNetwork() = %v for a name that leads to the device already", err)
 	}
 }

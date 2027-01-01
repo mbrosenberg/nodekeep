@@ -19,7 +19,7 @@ export const appOf = (places: Places | undefined, at: At) => (diskOf(places, at)
 
 /** What leads to a folder, with the folder itself at the end. */
 export function stepsOf(places: Places | undefined, at: At): Step[] {
-  const step = (title: string, search: At & { app?: string }): Step => ({ title, link: { to: '/files', search } })
+  const step = (title: string, search: At & { app?: string }): Step => ({ title, link: { to: '/storage/files', search } })
   const top = { volume: at.volume, folder: at.folder }
   const app = appOf(places, at)
   const title = diskOf(places, at)?.title ?? app?.places.find(({ path }) => path && isSame(toAt(path), top))?.title ?? shortName(at.volume ?? at.folder ?? '')

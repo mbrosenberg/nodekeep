@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
 test('gives an app a second address, changes it, and removes it', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   await page.getByRole('link', { name: 'Add address' }).click()
   await page.getByRole('combobox', { name: 'App', exact: true }).selectOption('Recipes')
   await page.getByRole('textbox', { name: 'Address' }).fill('cook.home.example.dev')
@@ -32,7 +32,7 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
 })
 
 test('gives a device a name, and tests it', async ({ page }) => {
-  await signIn(page, '/dns')
+  await signIn(page, '/network/names')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('camera')
   await page.getByRole('textbox', { name: 'Address of the device' }).fill('192.168.1.40')
   await page.getByRole('button', { name: 'Add name' }).click()
@@ -50,14 +50,14 @@ test('gives a device a name, and tests it', async ({ page }) => {
 })
 
 test('gets the certificates over the DNS provider', async ({ page }) => {
-  await signIn(page, '/routing/domain')
+  await signIn(page, '/network/domain')
   await page.getByRole('radio', { name: /over your DNS provider/ }).check()
   await page.getByRole('combobox', { name: 'DNS provider' }).selectOption('Cloudflare')
   await page.getByLabel('Token').fill('fake-dns-token')
   await page.getByRole('checkbox', { name: /to your router/ }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the settings of the network')
-  await page.goto('/routing/domain')
+  await page.goto('/network/domain')
   await expect(page.getByRole('region', { name: 'From the internet' })).toContainText('203.0.113.7')
 })
 
@@ -66,7 +66,7 @@ test('says on one page only that the address of the node has changed', async ({ 
   const note = page.getByText(/^The node has the address/)
   await expect(note).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fix the address of the node' })).toBeVisible()
-  for (const [path, region] of [['/dns', 'Names at home'], ['/routing/domain', 'From the internet']] as const) {
+  for (const [path, region] of [['/network/names', 'Names at home'], ['/network/domain', 'From the internet']] as const) {
     await page.goto(path)
     await expect(page.getByRole('region', { name: region })).toBeVisible()
     await expect(note).toHaveCount(0)
@@ -74,7 +74,7 @@ test('says on one page only that the address of the node has changed', async ({ 
 })
 
 test('keeps an address and its buttons on one line each', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   const row = page.getByRole('row', { name: /^recipes/ })
   const top = async (name: string, role: 'link' | 'button') => {
     const box = await row.getByRole(role, { name }).boundingBox()

@@ -8,6 +8,7 @@ import { LiveLog } from '../ui/live-log'
 import { Facts, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
 import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
+import { OpenBao } from './openbao'
 import { Power } from './power'
 import { PlaceRisk } from './severity'
 import { ChangeVersion, NewestVersion, UpdateButton } from './update'
@@ -87,7 +88,7 @@ function Problem({ shown }: { shown: Shown }) {
   if (!problem) return null
   const action =
     problem.solution === ProblemSolution.STORAGE ? (
-      <ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />
+      <ButtonLink word="Show" label="Show the disks" to="/storage" />
     ) : problem.solution === ProblemSolution.CONFIGURATION && !platform && workload ? (
       <ButtonLink word="Change" to="/apps/$name/configuration" params={{ name: workload }} />
     ) : (
@@ -111,6 +112,7 @@ function Overview({ shown }: { shown: Shown }) {
   return (
     <>
       <Problem shown={shown} />
+      {platform && workload === 'openbao' && <OpenBao />}
       <Usage containers={[container.name]} limit={container.memoryLimitBytes} />
       <div className="mt-4 grid items-start gap-x-10 gap-y-10 md:grid-cols-2">
         <Section title="Runtime">
@@ -149,7 +151,7 @@ function Overview({ shown }: { shown: Shown }) {
               { title: 'In the container', cell: (mount) => <span className="type-mono break-all">{mount.target}</span> },
               { title: 'On the node', cell: (mount) =>
                   mount.volume ? (
-                    <Link to="/files" search={{ volume: mount.volume }} className="link type-mono break-all">
+                    <Link to="/storage/files" search={{ volume: mount.volume }} className="link type-mono break-all">
                       {mount.volume}
                     </Link>
                   ) : (

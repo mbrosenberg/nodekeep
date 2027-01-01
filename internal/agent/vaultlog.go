@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -107,40 +106,34 @@ func (s *service) GetVault(ctx context.Context, _ *connect.Request[nodekeepv1.Ge
 	return connect.NewResponse(response), nil
 }
 
-func (s *service) ListSecretAccess(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretAccessRequest]) (*connect.Response[nodekeepv1.ListSecretAccessResponse], error) {
-	all, err := s.Apps.All(ctx)
+func (s *service) GetSecretAccess(ctx context.Context, req *connect.Request[nodekeepv1.GetSecretAccessRequest]) (*connect.Response[nodekeepv1.GetSecretAccessResponse], error) {
+	name := req.Msg.GetApp()
+	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	access, err := s.Platform.AllAccess(ctx)
+	access, _, err := store.Optional[platform.Access](ctx, s.Store, platform.KindAccess, name)
 	if err != nil {
 		return nil, err
 	}
-	last := map[string]time.Time{}
-	if err := s.vaultReads(func(read vault.Read) {
-		if !read.Refused {
-			last[read.App] = read.Time
-		}
-	}); err != nil {
+	count, err := s.Platform.Vault.Count(ctx, vault.App(name))
+	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListSecretAccessResponse{}
-	for name, app := range all {
-		count, err := s.Platform.Vault.Count(ctx, vault.App(name))
-		if err != nil {
+	response := &nodekeepv1.SecretAccess{App: name, Title: app.Title, Secrets: int32(count), Services: access.Services, CanWrite: access.Write} //nolint:gosec // A few.
+	if file, err := apps.Parse(app.Compose); err == nil {
+		response.AvailableServices = file.Services()
+	}
+	if len(access.Services) > 0 { // No other app asks OpenBao, and the log is long.
+		if err := s.vaultReads(func(read vault.Read) {
+			if !read.Refused && read.App == name {
+				response.LastReadTime = timestamppb.New(read.Time)
+			}
+		}); err != nil {
 			return nil, err
 		}
-		item := &nodekeepv1.SecretAccess{App: name, Title: app.Title, Secrets: int32(count), Services: access[name].Services, CanWrite: access[name].Write} //nolint:gosec // A few.
-		if file, err := apps.Parse(app.Compose); err == nil {
-			item.AvailableServices = file.Services()
-		}
-		if at, ok := last[name]; ok {
-			item.LastReadTime = timestamppb.New(at)
-		}
-		response.Apps = append(response.Apps, item)
 	}
-	slices.SortFunc(response.GetApps(), func(a, b *nodekeepv1.SecretAccess) int { return cmp.Compare(a.GetTitle(), b.GetTitle()) })
-	return connect.NewResponse(response), nil
+	return connect.NewResponse(&nodekeepv1.GetSecretAccessResponse{Access: response}), nil
 }
 
 // planSecretAccess plans how an app gets its secrets: from Nodekeep when it starts, or

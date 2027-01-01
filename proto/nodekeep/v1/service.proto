@@ -42,10 +42,6 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  // GetLoad returns how busy the node is.
-  rpc GetLoad(GetLoadRequest) returns (GetLoadResponse) {
-    option idempotency_level = NO_SIDE_EFFECTS;
-  }
   // GetHealth returns what is wrong with the node itself.
   rpc GetHealth(GetHealthRequest) returns (GetHealthResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -104,8 +100,8 @@ service NodekeepService {
   rpc GetSecret(GetSecretRequest) returns (GetSecretResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // ListSecretAccess tells how each app gets its secrets.
-  rpc ListSecretAccess(ListSecretAccessRequest) returns (ListSecretAccessResponse) {
+  // GetSecretAccess tells how an app gets its secrets.
+  rpc GetSecretAccess(GetSecretAccessRequest) returns (GetSecretAccessResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   // ListSecretReads tells who has read what.

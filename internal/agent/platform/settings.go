@@ -252,7 +252,7 @@ func CheckNetwork(settings *Settings, routes []Route) error {
 			return err
 		}
 		if record := slices.IndexFunc(settings.Records, func(r Record) bool { return r.Name == routes[i].Host }); record >= 0 {
-			return fault.Newf("%s cannot be a name under DNS, which leads to %s, and an address under Routing at the same time. Remove one of them first", routes[i].Host, settings.Records[record].Address)
+			return fault.Newf("%s cannot be a name under Network, Names, which leads to %s, and an address under Network, Addresses at the same time. Remove one of them first", routes[i].Host, settings.Records[record].Address)
 		}
 		if err := add(routes[i].Host, routes[i].Target()); err != nil {
 			return err

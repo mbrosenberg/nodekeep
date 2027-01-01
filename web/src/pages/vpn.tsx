@@ -4,34 +4,22 @@ import { type GetVpnResponse, type VpnDevice, VpnState } from '../gen/nodekeep/v
 import { ButtonLink, ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { when } from '../ui/format'
-import { Columns, Facts, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
-import type { MarkKind } from '../ui/mark'
+import { Columns, Facts, Load, LongName, Note, Section, Status, Table } from '../ui/parts'
 import { useNow } from '../ui/use-now'
+import { NetworkFrame } from './network'
 import { useVpn } from './use-vpn'
+import { vpnStates } from './vpn-state'
 
 const machines = 'https://login.tailscale.com/admin/machines'
 const dns = 'https://login.tailscale.com/admin/dns'
 
-const states: Record<VpnState, { mark: MarkKind; text: string }> = {
-  [VpnState.UNSPECIFIED]: { mark: 'none', text: 'unknown' },
-  [VpnState.MISSING]: { mark: 'off', text: 'off' },
-  [VpnState.BROKEN]: { mark: 'wrong', text: 'does not work' },
-  [VpnState.SIGNED_OUT]: { mark: 'look', text: 'signed out' },
-  [VpnState.UNAPPROVED]: { mark: 'look', text: 'not approved yet' },
-  [VpnState.OFF]: { mark: 'off', text: 'off' },
-  [VpnState.CONNECTING]: { mark: 'running', text: 'connecting' },
-  [VpnState.ON]: { mark: 'good', text: 'on' },
-}
-
 export function VpnPage() {
   const vpn = useVpn()
   const { data } = vpn
-  const state = data && states[data.state]
   return (
-    <Page
-      title="VPN"
-      text="How your own devices reach the node when they are not at home."
-      status={state && <Status mark={state.mark}>{state.text}</Status>}
+    <NetworkFrame
+      tab="VPN"
+      text={data && `${vpnStates[data.state]} It lets your own devices reach the node when they are not at home.`}
       actions={data?.managed && !data.runId && <Changes state={data.state} />}
     >
       <Load from={vpn}>
@@ -48,7 +36,7 @@ export function VpnPage() {
           </>
         )}
       </Load>
-    </Page>
+    </NetworkFrame>
   )
 }
 

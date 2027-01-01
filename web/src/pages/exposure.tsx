@@ -32,7 +32,7 @@ function Whole({ map }: { map: ExposureMap }) {
       <Drawing map={map} />
       <List map={map} />
       {map.more > 0 && (
-        <Link to="/routing" className="link self-start">
+        <Link to="/network/addresses" className="link self-start">
           {count(map.more, 'more', 'more')}
         </Link>
       )}
@@ -123,9 +123,9 @@ const State = ({ place }: { place: Place }) => (
 function Target({ place, className, children }: { place: Place; className: string; children: React.ReactNode }) {
   const look = `${className} hover:border-edge`
   if (place.app) return <Link to="/apps/$name" params={{ name: place.app }} className={look}>{children}</Link>
-  if (place.host) return <Link to="/routing/address" search={{ host: place.host }} className={look}>{children}</Link>
-  if (place.id === 'vpn') return <Link to="/vpn" className={look}>{children}</Link>
-  if (place.column === 1) return <Link to="/firewall" className={look}>{children}</Link>
+  if (place.host) return <Link to="/network/address" search={{ host: place.host }} className={look}>{children}</Link>
+  if (place.id === 'vpn') return <Link to="/network/vpn" className={look}>{children}</Link>
+  if (place.column === 1) return <Link to="/network/firewall" className={look}>{children}</Link>
   return <div className={className}>{children}</div>
 }
 

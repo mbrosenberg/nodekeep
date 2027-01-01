@@ -476,7 +476,7 @@ func (s *service) planAppVersion(ctx context.Context, user store.User, verb, nam
 	after.Images = usedPins(after.Images, definition)
 	if missing := apps.Missing(file, values); len(missing) > 0 {
 		if slices.Contains(missing, apps.HostVariable) {
-			return nil, fault.Newf("%s needs an address first, because ${%s} stands for it. Add one under Routing.", before.Title, apps.HostVariable)
+			return nil, fault.Newf("%s needs an address first, because ${%s} stands for it. Add one under Network, Addresses.", before.Title, apps.HostVariable)
 		}
 		var problems []string
 		if i := slices.IndexFunc(missing, platform.ForSignOn); i >= 0 {

@@ -139,7 +139,7 @@ func TestAttackerAlerts(t *testing.T) {
 	probe("192.0.2.2", "example.com")
 	// Somebody lets one in again before the agent looks.
 	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_UnblockAttacker{UnblockAttacker: &nodekeepv1.UnblockAttacker{Address: "192.0.2.1"}}})
-	s.reads(b, fake.Message{Title: "Blocked 2 attackers", Text: "192.0.2.1 looks for gaps at photos.home.example.dev\n192.0.2.2 looks for gaps", Link: s.page("/firewall")})
+	s.reads(b, fake.Message{Title: "Blocked 2 attackers", Text: "192.0.2.1 looks for gaps at photos.home.example.dev\n192.0.2.2 looks for gaps", Link: s.page("/network/firewall#blocked")})
 	probe("192.0.2.3", "example.com")
 	s.hears(b) // Not every few minutes.
 	s.ago(t, 7*time.Hour)
@@ -216,11 +216,11 @@ func TestTunnelAlerts(t *testing.T) {
 		t.Errorf("address = %v", got)
 	}
 	const ending = " A VPN that runs in a container looks like a tunnel too."
-	s.reads(b, fake.Message{Title: "A tunnel leads to " + id, Text: "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or turn on “Open Nodekeep from the internet”." + ending, Link: s.page("/routing/domain")})
+	s.reads(b, fake.Message{Title: "A tunnel leads to " + id, Text: "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or turn on “Open Nodekeep from the internet”." + ending, Link: s.page("/network/domain")})
 	s.hears(b)
 	refused("172.20.0.9", photos, `,"request_Cf-Ray":"1"`)
 	noted(photos)
-	s.reads(b, fake.Message{Title: "A tunnel leads to " + photos, Text: "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or turn on “Reachable from the internet” for it." + ending, Link: s.page("/routing/address?host=" + photos)})
+	s.reads(b, fake.Message{Title: "A tunnel leads to " + photos, Text: "This address is for home only, so nobody gets in that way. Remove it from the tunnel, or turn on “Reachable from the internet” for it." + ending, Link: s.page("/network/address?host=" + photos)})
 	// Whoever wants it on the internet hears no more of it.
 	opened := b.must(setRoute(photos, &nodekeepv1.Route{Host: photos, App: "photos", Container: "photos-web", Port: 8080, Access: nodekeepv1.Access_ACCESS_EVERYONE, Internet: true}))
 	if got := times(photos); got.GetTunnelTime() != nil || got.GetContainerTime() != nil {
