@@ -1,9 +1,11 @@
 import { Link, useParams, useSearch } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { type NodeService, ServiceState } from '../gen/nodekeep/v1/node_pb'
 import { Actions } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
+import { LiveState } from '../ui/live'
 import { Load, Page, Section, Status, Table } from '../ui/parts'
 import type { MarkKind } from '../ui/mark'
 import { useShow } from '../ui/way-back'
@@ -54,13 +56,13 @@ export function ServicesPage() {
                     </>
                   ),
                 },
-                { title: 'State', cell: (service) => <ServiceStateOf service={service} /> },
+                { title: 'State', cell: (service) => <LiveState about={{ kind: SubjectKind.SERVICE, name: service.name }}><ServiceStateOf service={service} /></LiveState> },
                 { title: 'Memory', wide: true, cell: (service) => service.memoryBytes > 0n && <span className="whitespace-nowrap">{bytes(service.memoryBytes)}</span> },
                 { title: 'Since', wide: true, cell: (service) => service.since && <span className="whitespace-nowrap">{when(service.since)}</span> },
                 {
                   title: '',
                   cell: (service) => (
-                    <Actions>
+                    <Actions about={{ kind: SubjectKind.SERVICE, name: service.name }}>
                       <ServicePower compact service={service} />
                     </Actions>
                   ),
@@ -85,6 +87,7 @@ export function ServicePage() {
         { title: 'Nodes', link: { to: '/nodes' } },
         { title: 'Services', link: { to: '/nodes/services' } },
       ]}
+      about={{ kind: SubjectKind.SERVICE, name: name }}
       status={service && <ServiceStateOf service={service} />}
       actions={service && <ServicePower service={service} />}
     >

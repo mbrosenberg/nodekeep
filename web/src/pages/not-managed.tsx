@@ -1,3 +1,4 @@
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { Section, Table } from '../ui/parts'
@@ -20,7 +21,7 @@ export function NotManaged({ containers }: { containers: Container[] }) {
           {
             title: '',
             cell: (container) => (
-              <Actions>
+              <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name }}>
                 <ButtonLink word="Take over" label={`Take over ${container.name}`} to="/add-app" search={{ container: container.name }} />
                 <Power compact single canStop subject={container.name} workload="" containers={[container]} />
                 <ChangeButton compact word="Remove" subject={container.name} change={{ case: 'removeContainer', value: { name: container.name } }} />

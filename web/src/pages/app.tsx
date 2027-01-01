@@ -1,6 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { api, Topic, useCall } from '../api'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { App, AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Container, Interruption, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, Button, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
@@ -48,6 +49,7 @@ function AppPage({ children }: { children: (shown: Shown) => ReactNode }) {
           <Page
             title={app.title}
             path={[{ title: 'Apps', link: { to: '/apps' } }]}
+            about={{ kind: SubjectKind.WORKLOAD, name: name }}
             status={state && <Status mark={state.mark}>{state.text}</Status>}
             text={route?.host}
             actions={
@@ -91,6 +93,7 @@ function Interrupted({ title, name, interruption }: { title: string; name: strin
     >
       “{interruption.runTitle}” did not finish. {interruption.problem}
       {interruption.nextTime && ` Nodekeep tries again ${when(interruption.nextTime)}.`}
+      {interruption.incomplete && ' If you start it before, it goes on with what is there, and Nodekeep does not repair it any more.'}
     </Note>
   )
 }
@@ -106,7 +109,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
       empty={workload.interruption ? 'Its containers are gone.' : 'Its containers are gone. Start it again with a change in its configuration.'}
       columns={[
         { title: 'Container', cell: (container) => <ContainerName container={container} /> },
-        { title: 'State', cell: (container) => <ContainerStatus container={container} /> },
+        { title: 'State', cell: (container) => <ContainerStatus container={container} workload={workload.name} /> },
         { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
         { title: 'Newest version', below: true, cell: (container) => <NewestVersion workload={app.name} container={container.name} /> },
         {
@@ -117,7 +120,7 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
         {
           title: '',
           cell: (container) => (
-            <Actions>
+            <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name, workload: workload.name }}>
               {!ended.includes(container.name) && <ChangeVersion workload={app.name} container={container.name} />}
               <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>

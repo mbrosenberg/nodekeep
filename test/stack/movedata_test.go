@@ -507,7 +507,7 @@ func TestFilesWaitForRepair(t *testing.T) {
 	} {
 		plan, err := b.api.PlanChange(t.Context(), connect.NewRequest(&nodekeepv1.PlanChangeRequest{Change: change}))
 		if err == nil {
-			_, err = b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.Msg.GetPlan().GetId(), Agreed: true}))
+			_, err = b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.Msg.GetPlan().GetId()}))
 		}
 		if err == nil {
 			t.Errorf("%v is possible", change)

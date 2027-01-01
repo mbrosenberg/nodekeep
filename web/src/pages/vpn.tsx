@@ -1,9 +1,10 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import type { ReactNode } from 'react'
 import { type GetVpnResponse, type VpnDevice, VpnState } from '../gen/nodekeep/v1/vpn_pb'
-import { ButtonLink, ChangeButton, ServerLink } from '../ui/action'
+import { ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { when } from '../ui/format'
+import { RunLink } from '../ui/live'
 import { Columns, Facts, Load, LongName, Note, Section, Status, Table } from '../ui/parts'
 import { useNow } from '../ui/use-now'
 import { NetworkFrame } from './network'
@@ -57,7 +58,7 @@ function Advice({ vpn }: { vpn: GetVpnResponse }) {
   const turnOn = <ChangeButton word="Turn on" subject="the VPN" change={on} />
   if (runId) {
     return (
-      <Note mark="none" title="The VPN is changing" action={<ButtonLink word="Show" label="Show the run" to="/runs/$id" params={{ id: runId }} />}>
+      <Note mark="none" title="The VPN is changing" action={<RunLink id={runId}>Show what happens</RunLink>}>
         The run may wait for you to sign the node in.
       </Note>
     )

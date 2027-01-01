@@ -1,4 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Address } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
@@ -110,7 +111,7 @@ function AddressActions({ address: { route, otherCertificate } }: { address: Add
   if (!route) return null
   const { host } = route
   return (
-    <Actions>
+    <Actions about={{ kind: SubjectKind.ROUTE, name: host }}>
       {otherCertificate && <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} />}
       {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
       {isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/network/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/network/domain" />}
@@ -178,7 +179,7 @@ function AddressForm({ host, address, suggested, domain }: { host?: string; addr
   const services = app?.composition?.services ?? []
   const shown = isDevice ? draft.route : withContainer(draft.route, services, app?.routes)
   const onChange = (route: RouteDraft) => change({ route })
-  const { propose, cancel } = useForm({ to: '/network/addresses' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/network/addresses' }, { savedBy })
   return (
     <form
       className="flex flex-col gap-10"

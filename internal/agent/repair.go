@@ -769,7 +769,7 @@ func giveUp(plan *change.Plan, owed *change.Owed) {
 		return
 	}
 	plan.Replaces, plan.Final = true, true
-	plan.Warnings = append(plan.Warnings, "“"+owed.Title+"” did not finish. If you go on, Nodekeep does not bring back how it was before any more.")
+	plan.Warnings = append(plan.Warnings, "“"+owed.Title+"” did not finish. Nodekeep does not bring back how it was before any more.")
 }
 
 // planStartIncomplete plans to start an app although some of its data may be missing, for
@@ -784,7 +784,7 @@ func (s *service) planStartIncomplete(ctx context.Context, user store.User, name
 	}
 	plan := &change.Plan{
 		Title: "Start " + app.Title, Replaces: true, Final: true, Locks: []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_WORKLOADS},
-		Warnings: []string{"Some of its data may be missing, because “" + owed.Title + "” did not finish. If you start it now, Nodekeep does not bring back the data from before any more."},
+		Warnings: []string{"Some of its data may be missing, because “" + owed.Title + "” did not finish. Nodekeep does not bring back the data from before any more."},
 		Summary:  app.Title + " works.",
 		Steps:    []change.Step{s.appStep("Start "+app.Title+", and test it", name, app, nil)},
 	}

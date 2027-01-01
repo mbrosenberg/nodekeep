@@ -41,7 +41,7 @@ func (s *service) PlanChange(ctx context.Context, req *connect.Request[nodekeepv
 
 func (s *service) ApplyPlan(ctx context.Context, req *connect.Request[nodekeepv1.ApplyPlanRequest]) (*connect.Response[nodekeepv1.ApplyPlanResponse], error) {
 	who := callerFrom(ctx)
-	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), req.Msg.GetAgreed(), who.run)
+	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), who.run)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +86,15 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 		}
 		if err != nil {
 			return err
+		}
+		if running != nil && run.Status != store.RunRunning {
+			// It has its result, but still keeps others from the same thing.
+			select {
+			case <-changed:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
 		lines, err := s.Store.Lines(ctx, id, sent)
 		if err != nil {
@@ -207,7 +216,7 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 		}
 		if run, ok := runs[entry.RunID]; ok {
 			item.Run = runToProto(run)
-			item.Run.KeptUntil = s.keptUntil(ctx, run)
+			item.Run.CanRetry, item.Run.KeptUntil = s.Changes.CanRetry(run.ID), s.keptUntil(ctx, run)
 		}
 		response.Entries = append(response.Entries, item)
 	}

@@ -4,7 +4,10 @@ import { Fragment, type ReactNode, type RefCallback, use, useState } from 'react
 import { createPortal } from 'react-dom'
 import { messageOf } from '../api'
 import { Above } from './above'
-import { Button } from './action'
+import { type About, useRunAbout } from '../runs'
+import { Button, LostDoings, Slot } from './action'
+import { LiveLine } from './live'
+import { LiveContext } from './live-context'
 import { number } from './format'
 import { Icon } from './icons'
 import { Mark, type MarkKind } from './mark'
@@ -49,13 +52,16 @@ export interface PageProps {
   /** The pages above this one. */
   path?: Step[]
   status?: ReactNode
+  /** What the page shows. Its header says what a run does with that. */
+  about?: About
   actions?: ReactNode
   /** Less important ones, which a phone shows behind one button. */
   more?: ReactNode
   children: ReactNode
 }
 
-export function Page({ title, tab, text, name, path, status, actions, more, children }: PageProps) {
+export function Page({ title, tab, text, name, path, status, about, actions, more, children }: PageProps) {
+  const run = useRunAbout(about)
   const line = use(PhoneLine)
   const above = path?.at(-1)
   return (
@@ -71,16 +77,17 @@ export function Page({ title, tab, text, name, path, status, actions, more, chil
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <h1 className="type-title text-balance">{title}</h1>
-            {status}
+            {run ? <LiveLine run={run} /> : status}
           </div>
           {text && <p className="type-sentence text-bone-2 mt-1">{text}</p>}
         </div>
-        {actions && (
-          <div className={`flex flex-wrap items-center gap-2 ${more ? 'relative max-md:w-full' : ''}`}>
+        <LiveContext value={run !== undefined}>
+          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative max-md:w-full' : ''}`}>
+            <LostDoings />
             {actions}
             {more && <More label={`More for ${title}`}>{more}</More>}
-          </div>
-        )}
+          </Slot>
+        </LiveContext>
       </header>
       {children}
     </>
@@ -102,7 +109,7 @@ export function EntryPage({ entry, title = entries[entry].title, counts, search,
   const tabs = tabsOf(entry).map((tab) => (search ? { ...tab, link: { ...tab.link, search } as LinkProps } : tab))
   return (
     <Page title={title} {...page}>
-      <Tabs label={entries[entry].title} tabs={tabs} counts={counts} />
+      <Tabs label={entries[entry].title} tabs={tabs} current={page.tab} counts={counts} />
       {children}
     </Page>
   )
@@ -114,8 +121,11 @@ const reveal: RefCallback<HTMLElement> = (list) => {
   if (list && open) list.scrollLeft = open.offsetLeft - (list.clientWidth - open.offsetWidth) / 2
 }
 
-/** The parts of a page that has several. counts says how much there is in one, by its title. */
-export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
+/**
+ * The parts of a page that has several. current is the title of the open one, if that has more
+ * addresses than its own. counts says how much there is in one, by its title.
+ */
+export function Tabs({ label, tabs, current, counts = {} }: { label: string; tabs: Tab[]; current?: string; counts?: Record<string, number | undefined> }) {
   return (
     <nav
       ref={reveal}
@@ -127,7 +137,8 @@ export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[];
           key={tab.title}
           {...tab.link}
           activeOptions={{ exact: true, includeSearch: false }}
-          className="type-name text-bone-2 hover:text-bone-1 border-b-2 border-transparent pt-2.5 pb-2 whitespace-nowrap -outline-offset-2!"
+          aria-current={tab.title === current ? 'page' : undefined}
+          className={`type-name hover:text-bone-1 border-b-2 pt-2.5 pb-2 whitespace-nowrap -outline-offset-2! ${tab.title === current ? 'border-bone-1 text-bone-1' : 'text-bone-2 border-transparent'}`}
           activeProps={{ className: 'border-bone-1! text-bone-1!' }}
         >
           {tab.title}
@@ -183,7 +194,11 @@ export function Section({ id, title, note, actions, children }: SectionProps) {
         <div className="border-rule-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
           <h2 className="type-heading">{title}</h2>
           {note && <span className="text-bone-3">{note}</span>}
-          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && (
+            <Slot beside className="ml-auto flex flex-wrap items-center gap-2">
+              {actions}
+            </Slot>
+          )}
         </div>
       </RowContext>
       {/* Rows begin right below the line, and anything else has some space. */}
@@ -200,7 +215,9 @@ export function Item({ title, action, children }: { title: ReactNode; action?: R
         <p>{title}</p>
         {children && <p className="second-line">{children}</p>}
       </div>
-      <RowContext value>{action}</RowContext>
+      <RowContext value>
+        <Slot className="flex flex-wrap items-center gap-2 empty:hidden">{action}</Slot>
+      </RowContext>
     </div>
   )
 }
@@ -320,12 +337,12 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
   const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide && !column.below).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
   return (
     <RowContext value>
-      <div data-rows className="overflow-x-auto max-md:-mx-4 md:-mx-3 md:px-3">
+      <div data-rows className="@container overflow-x-auto max-md:-mx-4 md:-mx-3 md:px-3">
         <table aria-label={label} className="w-full max-md:block">
           <thead className="max-md:hidden">
             <tr className="type-small text-bone-3 border-rule-1 border-b text-left">
               {columns.map((column) => (
-                <th key={column.title} scope="col" className={`py-2 pr-4 font-normal last:pr-0 xl:pr-6 ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
+                <th key={column.title} scope="col" className={`py-2 pr-4 font-normal last:pr-0 xl:pr-6 ${column.wide === 'very' ? 'max-2xl:hidden @max-[1100px]:hidden' : ''}`}>
                   {column.title || <span className="sr-only">Actions</span>}
                 </th>
               ))}
@@ -333,7 +350,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
           </thead>
           <tbody className="rows max-md:block">
             {rows.slice(0, length).map((row) => (
-              <tr key={rowKey(row)} className="group/row max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-2 max-md:px-4 max-md:py-4 md:hover:bg-ground-2">
+              <tr key={rowKey(row)} className="group/row has-data-receipt:animate-changed max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-2 max-md:px-4 max-md:py-4 md:hover:bg-ground-2">
                 {columns.map((column, index) => {
                   const Cell = index === 0 ? 'th' : 'td'
                   return (
@@ -341,7 +358,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
                       data-buttons={column.title === '' || undefined}
-                      className={`text-left font-normal max-md:empty:hidden md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left font-normal max-md:empty:hidden md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full' : ''} ${column.wide === 'very' ? 'max-2xl:hidden @max-[1100px]:hidden' : column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>
@@ -381,7 +398,7 @@ export function Note({ title, children, action, mark = 'wrong' }: NoteProps) {
       </div>
       {action && (
         <RowContext value>
-          <div className="flex flex-wrap items-center gap-2 max-md:pl-4 md:-my-1">{action}</div>
+          <Slot className="flex flex-wrap items-center gap-2 max-md:pl-4 md:-my-1">{action}</Slot>
         </RowContext>
       )}
     </div>

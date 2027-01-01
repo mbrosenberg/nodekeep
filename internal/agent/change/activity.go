@@ -130,6 +130,9 @@ func (r *Run) CanCancel() bool {
 		!slices.ContainsFunc(r.state.Steps, func(step store.Step) bool { return step.GoesBack || step.Status == store.StepFailed })
 }
 
+// TakesBack reports whether the run takes back what it has done if a step fails.
+func (r *Run) TakesBack() bool { return r.plan.takesBack() }
+
 // Subject names a thing that a run is about.
 func Subject(kind nodekeepv1.SubjectKind, name string) store.Subject {
 	return store.Subject{Kind: kind.String(), Name: name}

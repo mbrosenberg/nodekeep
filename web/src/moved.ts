@@ -21,6 +21,8 @@ const moved: Record<string, Place> = {
   '/firewall': { to: '/network/firewall' },
   '/firewall/blocked': { to: '/network/firewall', hash: 'blocked' },
   '/firewall/rule': { to: '/network/firewall/rule' },
+  '/add-person': { to: '/people/add' },
+  '/nodes/add-key': { to: '/nodes/system/add-key' },
   '/vpn': { to: '/network/vpn' },
   '/secrets/access': { to: '/apps' },
   '/secrets/reads': { to: '/history', search: { show: 'secrets' } },
@@ -34,6 +36,9 @@ const moved: Record<string, Place> = {
 export function newPlaceOf(pathname: string, search: Record<string, unknown>): Place | undefined {
   // The page of the node has what a scan has found in it.
   if (pathname === '/security/place' && search.id === nodeTarget) return { to: '/nodes/security', search: {} }
+  // A run is in the panel, over the history that has it too. Messages have such links.
+  const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
+  if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }
   const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
   const place = Object.hasOwn(moved, path) ? moved[path] : undefined
   return place && { ...place, search: { ...search, ...place.search } }

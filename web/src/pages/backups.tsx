@@ -1,6 +1,9 @@
-import type { GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
+import type { BackupItem, GetBackupsResponse, SecondBackupPlace } from '../gen/nodekeep/v1/backup_pb'
+import type { About } from '../runs'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
+import { LiveState } from '../ui/live'
 import { Columns, Empty, Facts, Item, Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { BackupTargetForm } from './backup-target'
 import { BackupTime } from './last-backup'
@@ -50,12 +53,12 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
                 </>
               ),
             },
-            { title: 'Last backup', cell: (item) => <BackupTime item={item} /> },
+            { title: 'Last backup', cell: (item) => <LiveState about={aboutOf(item)}><BackupTime item={item} /></LiveState> },
             { title: 'Size', wide: true, cell: (item) => (item.backups[0] ? bytes(item.backups[0].sizeBytes) : '') },
             {
               title: '',
               cell: (item) => (
-                <Actions>
+                <Actions about={aboutOf(item)}>
                   {item.present && <ChangeButton word="Back up" subject={item.title} compact change={{ case: 'backUp', value: { items: [item.name] } }} />}
                   {item.backups.length > 0 && <ButtonLink word="Restore" label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />}
                 </Actions>
@@ -67,6 +70,9 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
     </Page>
   )
 }
+
+/** The node itself is among what has backups. */
+const aboutOf = ({ name }: BackupItem): About => (name === '@node' ? { kind: SubjectKind.NODE, name: '' } : { kind: SubjectKind.WORKLOAD, name })
 
 /** Says in a sentence whether the user can rely on the backups. */
 function Summary({ backups: { items, problem, second } }: { backups: GetBackupsResponse }) {

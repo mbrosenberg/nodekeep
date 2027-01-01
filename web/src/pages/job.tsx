@@ -52,7 +52,7 @@ function Editor({ job, playbooks, apps, timeZone }: { job: Job | undefined; play
   // The lists can still change, and the form shows the first of each.
   const oneOf = (list: { name: string }[], wanted: string) => (list.find(({ name }) => name === wanted) ?? list[0])?.name ?? ''
   const draft = { ...chosen, playbook: oneOf(playbooks, chosen.playbook), app: oneOf(apps, chosen.app) }
-  const { propose, cancel } = useForm({ to: '/automation' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/automation' }, { savedBy })
   const own = !job?.builtIn
   const title = job?.settings?.title ?? 'New job'
   const kinds: [JobDraft['kind'], string][] = [

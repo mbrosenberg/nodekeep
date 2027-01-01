@@ -60,30 +60,30 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   // The scanner downloads its lists first.
   await page.goto('https://home.example.test/security')
   await page.getByRole('button', { name: 'Scan everything' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 600_000 })
+  await node.ended(page, 'Scan everything', { timeout: 600_000 })
   await page.goto('https://home.example.test/security/cves')
   await expect(page.getByRole('row', { name: /openssl/ }).first()).toBeVisible()
 
   await page.goto('https://home.example.test/security/patches')
   await page.getByRole('button', { name: 'Apply patch openssl' }).click()
   await ended(page, 'Apply patch to openssl')
-  await expect(page.getByRole('list', { name: 'Log' })).toContainText('It closes CVE-')
+  await expect(await node.logOf(page)).toContainText('It closes CVE-')
   await page.goto('https://home.example.test/security/patches')
   await expect(page.getByRole('table', { name: 'Patches' }).or(page.getByText('Everything is up to date.'))).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply patch openssl' })).toHaveCount(0)
 
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await node.undo(page)
   await ended(page, 'Undo: Apply patch to openssl')
 
   // What locks nobody out stays after Keep. The rest of the test needs SSH and sudo.
   await page.goto('https://home.example.test/security/hardening')
   await page.getByRole('button', { name: 'Check the hardening' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await ended(page, 'Check the hardening')
   await page.goto('https://home.example.test/security/hardening')
   await page.getByRole('button', { name: 'Fix all' }).click()
   await node.keep(page, /^Fix \d+ rules$/, 300_000)
-  await expect(page.getByText('This is still open')).toHaveCount(0)
+  await expect(await node.logOf(page)).not.toContainText('This is still open')
 
   await page.goto('https://home.example.test/network/firewall')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
@@ -113,7 +113,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.goto('https://home.example.test/nodes')
   await page.getByRole('button', { name: 'Restart the node' }).click()
   await ended(page, 'Restart the node')
-  await expect(page.getByText('The node has restarted, and everything runs again.')).toBeVisible()
+  await expect(node.panelOf(page).getByText('The node has restarted, and everything runs again.')).toBeVisible()
 })
 
 /** Signs in to an app at the real Pocket ID, as the app itself would do it. */
@@ -127,7 +127,7 @@ async function signOnToApp(page: Page) {
     await page.goto(configuration)
     await page.getByRole('button', { name: 'Show value of OIDC_CLIENT_SECRET' }).click()
     await ended(page, 'Show OIDC_CLIENT_SECRET of Whoami')
-    return page.getByRole('main').locator('code').innerText()
+    return node.panelOf(page).locator('code').innerText()
   }
   // The name that the app learns, or why Pocket ID refuses it.
   const signInWith = async (secret: string) => {
@@ -186,10 +186,10 @@ async function restoreApp(page: Page) {
   await page.goto('https://home.example.test/backups')
   await page.getByRole('radio', { name: /^A server/ }).check()
   const key = await page.getByText(/^ssh-ed25519 /).innerText()
-  await page.goto('https://home.example.test/nodes/add-key')
+  await page.goto('https://home.example.test/nodes/system/add-key')
   await page.getByRole('combobox', { name: 'User' }).selectOption('alex')
   await page.getByRole('textbox', { name: 'Public key' }).fill(key)
-  await page.getByRole('button', { name: 'Save' }).click()
+  await node.panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add a key for alex')
   await page.goto('https://home.example.test/backups')
   await page.getByRole('radio', { name: /^A server/ }).check()
@@ -216,7 +216,7 @@ async function restoreApp(page: Page) {
 
   await page.goto('https://home.example.test/backups/notes')
   await page.getByRole('button', { name: 'Test this backup' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await ended(page, /^Test the backup/)
   await page.goto('https://home.example.test/backups/notes')
   await page.getByRole('radio', { name: /^Replace/ }).check()
   await page.getByRole('button', { name: /^Restore Notes/ }).click()
@@ -325,9 +325,8 @@ async function takeDisk(page: Page, serial: string) {
     await page.getByRole('button', { name: 'Use disk' }).click()
   }
   await take(/^Erase it/)
-  await expect(page.getByRole('dialog')).toContainText(serial)
-  await node.agree(page, /^Erase the .* and use it as media/)
   await ended(page, /^Erase the .* and use it as media$/)
+  await expect(node.panelOf(page)).toContainText(serial)
   await page.goto(storage)
   await page.getByRole('button', { name: 'Remove Media' }).click()
   await ended(page, 'Remove the disk media')
@@ -357,7 +356,7 @@ async function limitNotes(page: Page) {
 
 /** Updates Nodekeep. The first release does not start, so the old version has to come back. */
 async function updateNodekeep(page: Page) {
-  const update = async (status: string) => {
+  const update = async (status: 'succeeded' | 'failed') => {
     await page.goto('https://home.example.test/nodes/platform')
     await page.getByRole('button', { name: 'Update Nodekeep' }).click()
     await ended(page, /^Update Nodekeep to/, status)
@@ -377,8 +376,8 @@ async function updateNodekeep(page: Page) {
 async function backUp(page: Page) {
   await page.goto('https://home.example.test/backups')
   await page.getByRole('button', { name: 'Back up everything' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await ended(page, 'Back up everything')
 }
 
 /** Waits until the run of a change has ended. */
-const ended = (page: Page, title: string | RegExp, status = 'succeeded') => node.ended(page, title, { status, timeout: 420_000 })
+const ended = (page: Page, title: string | RegExp, status: 'succeeded' | 'failed' = 'succeeded') => node.ended(page, title, { status, timeout: 420_000 })

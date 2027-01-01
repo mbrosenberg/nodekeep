@@ -8,6 +8,7 @@ import { RowContext } from './row-context'
 
 // It listens to the browser, which is not there.
 vi.mock('../api', () => ({ api: {} }))
+vi.mock('./use-wide', () => ({ useWide: () => true }))
 
 const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
 const colors = new Map([...css.matchAll(/--color-([a-z0-9-]+): #([0-9a-f]{6})/g)].map(([, name = '', hex = '']) => [name, hex]))

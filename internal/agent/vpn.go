@@ -148,9 +148,6 @@ func removeVPN() *nodekeepv1.Change {
 // minutes to sign the node in: holdVPN follows what changes there meanwhile.
 func (s *service) vpnPlan(title string, n nodeVPN, steps ...change.Step) *change.Plan {
 	plan := &change.Plan{Title: title, Locks: []string{vpnLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NETWORK}, Steps: steps}
-	if trial := steps[0].Trial; trial != nil {
-		plan.Warnings = []string{trial.Warning("The VPN goes on again by itself")}
-	}
 	plan.Expect(func(ctx context.Context) error {
 		now, err := s.loadVPN(ctx)
 		loses := now.connected() && n.connected() // It may only lose its connection for a moment.
@@ -442,7 +439,7 @@ func (s *service) planRemoveVPN(ctx context.Context, user store.User, _ *nodekee
 	}})
 	plan := s.vpnPlan("Remove the VPN", n, steps...)
 	plan.Locks = append(plan.Locks, packagesLock)
-	plan.Final = plan.Steps[0].Trial == nil // The trial asks the user as well.
+	plan.Final = true
 	plan.Summary = "Tailscale is gone. Your devices reach the node only at home."
 	plan.Warnings = append(plan.Warnings, "To turn the VPN on again, somebody has to sign the node in, and allow its route at Tailscale.")
 	return plan, nil

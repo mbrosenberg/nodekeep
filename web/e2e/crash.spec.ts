@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, receipt, signIn } from './node'
 
 const reason = 'did not start: PHOTOS_SECRET_KEY is missing'
 
@@ -10,8 +10,7 @@ async function addAndTryAgain(page: Page, owner: string, title: string) {
   await expect(page.getByLabel('Name')).toHaveValue('PHOTOS_SECRET_KEY')
   await page.getByLabel('Value', { exact: true }).fill('fake-key')
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, /PHOTOS_SECRET_KEY/)
-  await ok(page)
+  await receipt(page, 'Added')
 
   // The app has it now, so nothing but the next try is left.
   await ended(page, title, { status: 'failed, went back' })
@@ -27,12 +26,11 @@ test('says why a new version did not start, and tries it again', async ({ page }
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos:2.6.0'))
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Edit Photos', { status: 'failed, went back' })
-  const main = page.getByRole('main')
-  await expect(main.getByText(`photos-web ${reason}`, { exact: true })).toHaveCount(1)
-  await expect(main.getByText('Go back to 2.4.0')).toBeVisible()
-  await expect(main.getByText(/^Photos runs with 2\.4\.0 again\./)).toBeVisible()
-  await expect(main.getByText('Give it a value, and try again.')).toBeVisible()
+  const panel = await ended(page, 'Edit Photos', { status: 'failed, went back' })
+  await expect(panel.getByText(`photos-web ${reason}`, { exact: true })).toHaveCount(1)
+  await expect(panel.getByText('Go back to 2.4.0')).toBeVisible()
+  await expect(panel.getByText(/Photos runs with 2\.4\.0 again\./)).toBeVisible()
+  await expect(panel.getByText('Give it a value, and try again.')).toBeVisible()
   const lines = page.getByRole('list', { name: 'Last lines of photos-web' })
   await expect(lines).toContainText('database: 3 changes applied')
   await expect(lines).toContainText('the container ended with code 1')
@@ -40,10 +38,8 @@ test('says why a new version did not start, and tries it again', async ({ page }
   await page.getByRole('button', { name: 'Download the last lines of photos-web' }).click()
   expect((await download).suggestedFilename()).toBe('photos-web.log')
 
-  // The file waits behind the run, with what is not saved yet.
-  await ok(page)
+  // The file waits beside the run, with what is not saved yet.
   await expect(file).toHaveValue(/photos:2\.6\.0/)
-  await page.goForward()
 
   await addAndTryAgain(page, 'Photos', 'Edit Photos')
   await ok(page)
@@ -74,5 +70,5 @@ test('says why a new app did not start, on a phone', async ({ page }) => {
   await page.goto('/apps/gallery/configuration')
   await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Gallery' }).click()
-  await ended(page, 'Remove Gallery')
+  await receipt(page, 'Removed')
 })

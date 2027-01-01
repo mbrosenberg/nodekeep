@@ -448,7 +448,7 @@ func (s *Stack) AsRoot(ctx context.Context, wanted *nodekeepv1.Change) error {
 	if err != nil {
 		return err
 	}
-	run, err := s.changes.Apply(ctx, root, plan.GetId(), plan.GetFinal(), nil)
+	run, err := s.changes.Apply(ctx, root, plan.GetId(), nil)
 	// The run of an agent that is dead never ends, but its database does not answer any more.
 	for id := run.ID; err == nil && (run.Status == store.RunRunning || s.changes.Running(id) != nil); {
 		time.Sleep(20 * time.Millisecond)

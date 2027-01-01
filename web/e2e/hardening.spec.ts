@@ -1,10 +1,10 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, keep, ok, signIn } from './node'
+import { ended, keep, logOf, ok, signIn, undo } from './node'
 
 async function check(page: Page) {
   await signIn(page, '/security/hardening')
   await page.getByRole('button', { name: 'Check the hardening' }).click()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await ended(page, 'Check the hardening')
   await page.goto('/security/hardening')
 }
 
@@ -28,7 +28,7 @@ test('begins with folded groups, and unfolds them with the keyboard', async ({ p
   await expect(page.getByRole('checkbox', { name: 'Choose No file sharing without an app' })).toBeFocused()
   await page.keyboard.press('Tab')
   await page.keyboard.press('Space')
-  await expect(page.getByRole('button', { name: 'Accept No file sharing without an app' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Accept No file sharing without an app' })).toBeVisible()
   await expect(page.getByText('Computers that use these files over the network lose them.', { exact: true })).toBeVisible()
 
   // A search unfolds what it finds, and leaves out the rest. Its end brings back what was there.
@@ -42,7 +42,7 @@ test('begins with folded groups, and unfolds them with the keyboard', async ({ p
   await expect(services).toHaveAttribute('aria-expanded', 'true')
   await expect(row(page, 'SSH and logins')).toHaveAttribute('aria-expanded', 'false')
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Accept No file sharing without an app' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Accept No file sharing without an app' })).toBeVisible()
 })
 
 test('fixes one rule, comes back to its group, and takes it back', async ({ page }) => {
@@ -52,13 +52,13 @@ test('fixes one rule, comes back to its group, and takes it back', async ({ page
   await rule.click()
   await page.getByRole('button', { name: 'Fix No programs for old protocols' }).click()
   await ended(page, 'Fix: No programs for old protocols')
-  await expect(page.getByRole('list', { name: 'Log' })).toContainText('telnet')
+  await expect(await logOf(page)).toContainText('telnet')
   const run = page.url()
   await ok(page)
   await expect(row(page, 'No file sharing without an app')).toBeVisible()
   await expect(rule).toHaveCount(0)
   await page.goto(run)
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Fix: No programs for old protocols')
   await page.goto('/security/hardening')
   await row(page, 'Services and packages').click()
@@ -70,7 +70,7 @@ test('waits until the user agrees that signing in still works', async ({ page })
   await row(page, 'SSH and logins').click()
   await row(page, 'No SSH for root').click()
   await page.getByRole('button', { name: 'Fix No SSH for root' }).click()
-  await expect(page.getByRole('list', { name: 'Log' })).toContainText('+PermitRootLogin no')
+  await expect(await logOf(page)).toContainText('+PermitRootLogin no')
   await keep(page, 'Fix: No SSH for root')
 })
 
@@ -78,7 +78,7 @@ test('accepts a rule with a reason', async ({ page }) => {
   await check(page)
   await row(page, 'Services and packages').click()
   await row(page, 'No file sharing without an app').click()
-  await page.getByRole('button', { name: 'Accept No file sharing without an app' }).click()
+  await page.getByRole('link', { name: 'Accept No file sharing without an app' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('The television needs it.')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept: No file sharing without an app')
@@ -149,7 +149,7 @@ test('fixes only the rules that somebody has chosen', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Choose Containers go on while Docker restarts' })).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Choose Nobody uses Docker without sudo' })).toHaveCount(0)
   await page.goto(run)
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Fix 3 rules')
 })
 
@@ -175,7 +175,7 @@ test('accepts the rules that somebody has chosen, and keeps the filter', async (
   await expect(page.getByRole('checkbox', { name: 'Choose No windows over SSH' })).toHaveCount(0)
   await page.getByRole('checkbox', { name: 'Choose No rare file systems' }).check()
   await page.getByRole('checkbox', { name: 'Choose No FireWire' }).check()
-  await page.getByRole('button', { name: 'Accept selected' }).click()
+  await page.getByRole('link', { name: 'Accept selected' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('Nobody can plug something in.')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept 2 rules')
@@ -190,7 +190,7 @@ test('accepts the rules that somebody has chosen, and keeps the filter', async (
   await page.reload()
   await expect(page.getByText('Nobody can plug something in.')).toHaveCount(2)
   await page.goto(run)
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Accept 2 rules')
 })
 
@@ -204,11 +204,11 @@ test('accepts what Nodekeep cannot fix', async ({ page }) => {
   await page.getByRole('checkbox', { name: 'Choose all of Audit log' }).uncheck()
   await expect(page.getByText('1 chosen. Nodekeep cannot fix that.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fix selected' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Accept selected' }).click()
+  await page.getByRole('link', { name: 'Accept selected' }).click()
   await page.getByRole('textbox', { name: 'Reason' }).fill('It has to see the node.')
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await ended(page, 'Accept: No container can harm the node or the others')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Accept: No container can harm the node or the others')
 })
 

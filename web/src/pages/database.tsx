@@ -34,7 +34,7 @@ function Found({ app, details, container }: { app: string; details: GetContainer
 function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabaseUpgradeResponse; container: string }) {
   const { appTitle, database, now, newer, problem, backup, test } = upgrade
   // It keeps nothing: the page has no fields.
-  const { propose, cancel } = useForm({ to: '/apps/$name', params: { name: app } }, () => undefined)
+  const { propose, cancel } = useForm({ to: '/apps/$name', params: { name: app } }, { savedBy: () => undefined })
   const change = { app, service: database?.service, image: newer?.image }
   const moves = 'Another major version cannot read its files, so Nodekeep moves the data.'
   if (!newer && !database?.looked) return <NotLooked container={container} />

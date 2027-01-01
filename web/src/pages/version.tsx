@@ -46,7 +46,7 @@ function ChooseTag({ app, service, container, found }: { app: string; service: s
   const { draft, change, savedBy } = useDraft(`version of ${found.image}`, { version: found.tag })
   const [text, setText] = useState('')
   const [length, setLength] = useState(shownAtFirst)
-  const { propose, cancel } = useForm({ to: '/containers/$name', params: { name: container } }, savedBy)
+  const { propose, cancel } = useForm({ to: '/containers/$name', params: { name: container } }, { savedBy })
   const { version } = draft
   const matching = found.tags.filter((tag) => tag.toLowerCase().includes(text.trim().toLowerCase()))
   const save = (event: FormEvent) => {

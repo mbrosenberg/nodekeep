@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, panelOf, receipt, signIn } from './node'
 
 test('gives an app a second address, changes it, and removes it', async ({ page }) => {
   await signIn(page, '/network/addresses')
@@ -33,15 +33,27 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
 
 test('gives a device a name, and tests it', async ({ page }) => {
   await signIn(page, '/network/names')
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('camera')
-  await page.getByRole('textbox', { name: 'Address of the device' }).fill('192.168.1.40')
-  await page.getByRole('button', { name: 'Add name' }).click()
-  await expect(page).toHaveURL(/\/runs\//)
-  await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()
-  await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
-  await page.evaluate(() => window.history.go(-2))
+  const add = page.getByRole('link', { name: 'Add name' })
+  const panel = panelOf(page)
+  await add.click()
+  await expect(page).toHaveURL('/network/names/name')
+  await expect(panel.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL('/network/names')
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('camera')
+  await panel.getByRole('textbox', { name: 'Address of the device' }).fill('192.168.1.40')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  // The list next to it has the name.
   await expect(page.getByRole('row', { name: /^camera\.home\.example\.dev/ })).toContainText('192.168.1.40')
-  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('')
+  await receipt(page, 'Added')
+  await expect(panel).toHaveCount(0)
+  await add.click()
+  await expect(panel.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('')
+  await panel.getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('textbox', { name: 'Name to test' }).fill('printer')
   await page.getByRole('button', { name: 'Test' }).click()
   await expect(page.getByRole('region', { name: 'Test a name' })).toContainText('192.168.1.31')

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, ok, signIn, undo } from './node'
 
 test('gives a device at home an address, tests it, and removes it', async ({ page }) => {
   await signIn(page, '/network/addresses')
@@ -65,7 +65,7 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   await expect(page.getByRole('region', { name: 'How it works' }).getByRole('status')).toHaveText('shows another certificate')
   await page.getByRole('button', { name: 'Accept the certificate' }).click()
   await ended(page, 'Change doorbell.home.example.dev')
-  await page.getByRole('button', { name: /^Undo/ }).click()
+  await undo(page)
   await ended(page, 'Undo: Change doorbell.home.example.dev')
   await page.goto('/network/addresses')
   await expect(row).toContainText('another certificate')

@@ -21,5 +21,5 @@ export function PlaceLink({ target }: { target: ScanTarget }) {
 
 /** Leads to the form that accepts the risk of a vulnerability. */
 export function AcceptLink({ id }: { id: string }) {
-  return <ButtonLink word="Accept" label={`Accept ${id}`} to="/security/cves/$id" params={{ id }} hash="accept" />
+  return <ButtonLink word="Accept" label={`Accept ${id}`} to="/security/cves/$id/accept" params={{ id }} />
 }

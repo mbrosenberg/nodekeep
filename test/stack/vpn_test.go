@@ -168,8 +168,8 @@ func TestCancelSignInToVPN(t *testing.T) {
 	second := b.plan(setVPN(true))
 	id := b.begin(plan)
 	b.link(id)
-	if _, err := b.api.ApplyPlan(t.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: second.GetId()})); connect.CodeOf(err) != connect.CodeAborted {
-		t.Errorf("a second run at the same time: %v", err)
+	if got := b.inTheWay(second); got.GetRunId() != id || got.GetTitle() != plan.GetTitle() {
+		t.Errorf("in the way of a second run = %v", got)
 	}
 	if got := b.vpn(); got.GetRunId() != id {
 		t.Errorf("vpn = %v, and the run is %s", got, id)
@@ -322,10 +322,9 @@ func TestRemoveVPN(t *testing.T) {
 	// Nobody can be cut off from a VPN that is off, but nothing takes the change back.
 	b.must(setVPN(true))
 	b.keep(b.begin(b.plan(setVPN(false))))
-	if plan := b.plan(removeVPN()); !plan.GetFinal() {
-		t.Errorf("plan = %v", plan)
+	if run := b.must(removeVPN()); run.GetCanUndo() {
+		t.Errorf("run = %v", run)
 	}
-	b.must(removeVPN())
 
 	// The user removes it by hand, and installs one of their own.
 	b.must(setVPN(true))

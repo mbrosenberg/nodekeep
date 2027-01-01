@@ -185,7 +185,8 @@ message Plan {
   repeated Difference differences = 4;
   // What the user should know.
   repeated string warnings = 5;
-  // Whether nothing can take the change back, so that the user is asked before.
+  // Whether nothing can take the change back. A playbook cannot apply such a plan, because it may run
+  // while nobody is there.
   bool final = 13;
   reserved 6 to 12;
 }
@@ -198,14 +199,20 @@ message Difference {
 }
 
 message ApplyPlanRequest {
-  // Whether the user has agreed to what nothing can take back. A final plan needs it.
-  bool agreed = 3;
   string plan_id = 1;
-  reserved 2;
+  reserved 2, 3;
 }
 
 message ApplyPlanResponse {
   Run run = 1;
+}
+
+// InTheWay is a detail of the error of ApplyPlan if the change has to wait, because another run
+// changes the same thing. Once that one has ended, PlanChange and ApplyPlan can try again.
+message InTheWay {
+  string run_id = 1;
+  // For example "Back up Photos".
+  string title = 2;
 }
 
 message CancelRunRequest {
@@ -264,6 +271,9 @@ message Run {
   // Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
   // if nothing is kept, or not any more.
   google.protobuf.Timestamp kept_until = 22;
+  // Whether Nodekeep takes back what the run has done if a step fails. Only StreamRun and WatchEvents
+  // set it, until the run has ended.
+  bool takes_back = 23;
 }
 
 // RunSubject is one thing that a run is about, so that its page finds the run.

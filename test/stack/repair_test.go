@@ -138,7 +138,7 @@ func (b *browser) between(change *nodekeepv1.Change) (plan *nodekeepv1.Plan, run
 			b.Fatal(err)
 		}
 		plan = planned.Msg.GetPlan()
-		applied, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId(), Agreed: plan.GetFinal()}))
+		applied, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
 		if err == nil {
 			run, _ = b.follow(applied.Msg.GetRun().GetId())
 		} else if connect.CodeOf(err) != connect.CodeAborted {

@@ -55,7 +55,7 @@ var (
 	ErrStopped  = fault.Of(connect.CodeAborted, "Nodekeep is about to restart; try again in a minute")
 	errMoved    = fault.Of(connect.CodeAborted, "the repair has gone on meanwhile; try again")
 	errEnding   = fault.Of(connect.CodeAborted, "the run that asks for this is ending")
-	errFinal    = fault.New("Nothing can take this back, so somebody has to agree to it. Load the page again.")
+	errFinal    = fault.New("nothing can take this back, so a playbook may not do it; do it yourself in Nodekeep")
 	errOnlyLook = fault.New("a check only looks at things, and changes nothing")
 )
 
@@ -93,8 +93,11 @@ type Plan struct {
 	// Agreed tells that an administrator has agreed to the change before, so that a job may
 	// make it.
 	Agreed bool
-	// Final tells that nothing can take the change back, so that the user is asked before.
+	// Final tells that nothing can take the change back. Somebody has to do it, because a playbook
+	// may run while nobody is there.
 	Final bool
+	// Stays tells that a part of what the plan does stays if a later step fails.
+	Stays bool
 	// Undo is the change that takes everything back later, or nil. It is stored, so
 	// it must not contain a secret.
 	Undo *nodekeepv1.Change
@@ -151,6 +154,11 @@ func (p *Plan) Expect(check func(context.Context) error) {
 		}
 		return check(ctx)
 	}
+}
+
+// takesBack reports whether the run takes back what it has done if a step fails.
+func (p *Plan) takesBack() bool {
+	return !p.ReadOnly && !p.Final && !p.Stays && slices.ContainsFunc(p.Steps, func(step Step) bool { return step.Undo != nil })
 }
 
 // Step is one part of a plan.
@@ -210,11 +218,6 @@ type Trial struct {
 	// Otherwise goes on with the run if nobody has agreed in time. Without it, the run
 	// fails, and all of it goes back.
 	Otherwise func(run *Run)
-}
-
-// Warning says what happens without an answer, such as "The rules go back by themselves".
-func (t *Trial) Warning(what string) string {
-	return what + " unless you press Keep within " + text.Count(int(t.Lifetime.Minutes()), "minute", "minutes") + "."
 }
 
 // Planner says what a change will do, without changing anything.
@@ -434,8 +437,8 @@ func (e *Engine) plan(ctx context.Context, user store.User, change *nodekeepv1.C
 
 // Apply starts a run for a plan of user, who can apply it once. parent is the run that asks
 // for this one, or nil.
-func (e *Engine) Apply(ctx context.Context, user store.User, id string, agreed bool, parent *Run) (store.Run, error) {
-	run, err := e.take(user, id, agreed, parent)
+func (e *Engine) Apply(ctx context.Context, user store.User, id string, parent *Run) (store.Run, error) {
+	run, err := e.take(user, id, parent)
 	if err != nil {
 		return store.Run{}, err
 	}
@@ -443,7 +446,7 @@ func (e *Engine) Apply(ctx context.Context, user store.User, id string, agreed b
 }
 
 // take makes the run for a plan, which does not wait any more then.
-func (e *Engine) take(user store.User, id string, agreed bool, parent *Run) (*Run, error) {
+func (e *Engine) take(user store.User, id string, parent *Run) (*Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	item := e.plans[id]
@@ -453,7 +456,7 @@ func (e *Engine) take(user store.User, id string, agreed bool, parent *Run) (*Ru
 	if parent != nil && parent.plan.ReadOnly && !item.plan.ReadOnly {
 		return nil, errOnlyLook
 	}
-	if item.plan.Final && !agreed {
+	if parent != nil && item.plan.Final {
 		return nil, errFinal
 	}
 	run, err := e.reserve(user, item.change, item.plan, item.change.GetUndoRun().GetRunId(), parent, false)
@@ -564,6 +567,13 @@ func (e *Engine) newRun(ctx context.Context, plan *Plan, state store.Run) *Run {
 	return &Run{engine: e, plan: plan, locks: plan.Locks, state: state, ctx: ctx, cancel: cancel, changed: make(chan struct{}), watched: make(chan struct{})}
 }
 
+// inTheWay returns why a change has to wait, and for which run.
+func inTheWay(run *Run, cause error) error {
+	state := run.State()
+	text := "“" + state.Title + "” is still in progress. Wait until it has ended."
+	return fault.With(connect.CodeAborted, text, cause, &nodekeepv1.InTheWay{RunId: state.ID, Title: state.Title})
+}
+
 // reserve makes the run and takes its locks. The caller holds e.mu.
 func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan, undoes string, parent *Run, late bool) (*Run, error) {
 	ctx := e.ctx
@@ -582,10 +592,10 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 	}
 	for _, other := range e.running {
 		if slices.ContainsFunc(plan.Locks, func(lock string) bool { return slices.Contains(other.locks, lock) }) {
-			return nil, ErrBusy
+			return nil, inTheWay(other, ErrBusy)
 		}
 		if other.plan.Exclusive || plan.Exclusive && len(other.locks) > 0 {
-			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
+			return nil, inTheWay(other, nil)
 		}
 	}
 	run := e.newRun(ctx, plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, About: plan.About, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
@@ -859,7 +869,7 @@ func Merge(plans ...*Plan) *Plan {
 		}
 		merged.Differences = append(merged.Differences, plan.Differences...)
 		merged.Lines = append(merged.Lines, plan.Lines...)
-		merged.Final = merged.Final || plan.Final
+		merged.Final, merged.Stays = merged.Final || plan.Final, merged.Stays || plan.Stays
 		merged.ReadOnly = merged.ReadOnly && plan.ReadOnly
 		merged.Sensitive = merged.Sensitive || plan.Sensitive
 		merged.Replaces, merged.Spares, merged.Whole = merged.Replaces && plan.Replaces, merged.Spares && plan.Spares, merged.Whole && plan.Whole

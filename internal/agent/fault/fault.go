@@ -8,12 +8,16 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 )
 
 // Error is why something cannot be done, in words for the user.
 type Error struct {
 	// Code tells a program what kind of problem it is.
 	Code connect.Code
+
+	// Detail tells a program more about the problem. It may be nil.
+	Detail proto.Message
 
 	text  string
 	cause error
@@ -26,6 +30,11 @@ func (e *Error) Unwrap() error { return e.cause }
 
 // Of returns an error with a code.
 func Of(code connect.Code, text string) error { return &Error{Code: code, text: text} }
+
+// With returns an error with a code and a detail. errors.Is finds the cause, which may be nil.
+func With(code connect.Code, text string, cause error, detail proto.Message) error {
+	return &Error{Code: code, Detail: detail, text: text, cause: cause}
+}
 
 // New returns an error for a wish that does not fit the state of things.
 func New(text string) error { return Of(connect.CodeFailedPrecondition, text) }

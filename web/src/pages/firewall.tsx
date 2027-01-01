@@ -1,12 +1,15 @@
 import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
-import { Link, useSearch } from '@tanstack/react-router'
+import { Link, Outlet, useSearch } from '@tanstack/react-router'
 import { AttackKind, type Attacker, type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { InPanel, PanelForm } from '../ui/panel-form'
+import { Empty, Load, Note, Section, Status, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
+import { useLeave } from '../ui/way-back'
 import { NetworkFrame } from './network'
 import { useFirewall } from './use-firewall'
 
@@ -31,7 +34,7 @@ export function FirewallPage() {
       actions={
         <>
           {on && <ChangeButton word="Turn off" subject="the firewall" change={{ case: 'setFirewall', value: { on: false } }} />}
-          <ButtonLink word="Add rule" to="/network/firewall/rule" />
+          <ButtonLink word="Add rule" to="/network/firewall/rule" resetScroll={false} />
         </>
       }
     >
@@ -50,6 +53,7 @@ export function FirewallPage() {
           </>
         )}
       </Load>
+      <Outlet />
     </NetworkFrame>
   )
 }
@@ -70,7 +74,7 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
                 {rule.own ? (
                   rule.title
                 ) : (
-                  <Link to="/network/firewall/rule" search={{ id: rule.id }} className="link">
+                  <Link to="/network/firewall/rule" search={{ id: rule.id }} resetScroll={false} className="link">
                     {rule.title}
                   </Link>
                 )}
@@ -88,8 +92,8 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
               rule.own ? (
                 <span className="text-bone-3 flex min-h-7 items-center">Nodekeep needs it</span>
               ) : (
-                <Actions>
-                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/network/firewall/rule" search={{ id: rule.id }} />
+                <Actions about={{ kind: SubjectKind.FIREWALL_RULE, name: rule.id }}>
+                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/network/firewall/rule" search={{ id: rule.id }} resetScroll={false} />
                   <ChangeButton compact word="Remove" subject={rule.title} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />
                 </Actions>
               ),
@@ -131,7 +135,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
             cell: (open) =>
               open.allowedBy.length === 0 && (
                 <Actions>
-                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/network/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} />
+                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/network/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} resetScroll={false} />
                 </Actions>
               ),
           },
@@ -203,8 +207,9 @@ function ClosedPorts({ data }: { data: GetFirewallResponse }) {
                   aria-label={`Allow ${address} at port ${port}`}
                   to="/network/firewall/rule"
                   search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
+                  resetScroll={false}
                 />
-                <ButtonLink word="Block" aria-label={`Block ${address}`} to="/network/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
+                <ButtonLink word="Block" aria-label={`Block ${address}`} to="/network/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} resetScroll={false} />
               </Actions>
             ),
           },
@@ -215,20 +220,18 @@ function ClosedPorts({ data }: { data: GetFirewallResponse }) {
 }
 
 /** Adds a rule, or changes one. */
-export function FirewallRulePage() {
-  const { id, ...suggested } = useSearch({ from: '/network/firewall/rule' })
+export function RulePanel() {
+  const { id, title, ports, protocol, address, block } = useSearch({ from: '/network/firewall/rule' })
+  const suggested = { title, ports, protocol, address, block, source: address ? FirewallSource.ADDRESS : FirewallSource.HOME }
   const firewall = useFirewall(Boolean(id))
   const rule = firewall.data?.rules.find((rule) => rule.id === id && !rule.own)
+  const leave = useLeave({ to: '/network/firewall' })
+  if (!id) return <RuleForm key={JSON.stringify(suggested)} suggested={suggested} />
+  if (rule) return <RuleForm key={contentOf(rule)} id={id} suggested={rule} />
   return (
-    <Page title={id ? `Change ${rule?.title ?? 'rule'}` : 'Add rule'} path={[{ title: 'Network', link: { to: '/network' } }, { title: 'Firewall', link: { to: '/network/firewall' } }]}>
-      {id ? (
-        <Load from={firewall}>
-          {() => (rule ? <RuleForm key={contentOf(rule)} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/network/firewall" />} />)}
-        </Load>
-      ) : (
-        <RuleForm key={JSON.stringify(suggested)} suggested={{ ...suggested, source: suggested.address ? FirewallSource.ADDRESS : FirewallSource.HOME }} />
-      )}
-    </Page>
+    <InPanel title="Change rule" leave={leave}>
+      <Load from={firewall}>{() => <Empty>There is no such rule of yours.</Empty>}</Load>
+    </InPanel>
   )
 }
 
@@ -247,7 +250,7 @@ const lifetimes: [string, string][] = [
 
 function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallRule> & Pick<FirewallRule, 'source'> }) {
   const { endTime } = suggested
-  const { draft, change, savedBy } = useDraft('rule', {
+  const { draft, change, savedBy, failed } = useDraft('rule', {
     title: suggested.title ?? '',
     ports: suggested.ports ?? '',
     protocol: suggested.protocol ?? PortProtocol.UNSPECIFIED,
@@ -258,15 +261,15 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
     lifetime: endTime ? ends : stays,
   })
   const { title, ports, protocol, source, address, block, limited, lifetime } = draft
-  const { propose, cancel } = useForm({ to: '/network/firewall' }, savedBy)
+  const form = useForm({ to: '/network/firewall' }, { savedBy, failed }, id ? 'Save' : 'Add rule')
   const single = source === FirewallSource.ADDRESS
   return (
-    <form
-      className="flex flex-col gap-10"
-      onSubmit={(event) => {
-        event.preventDefault()
+    <PanelForm
+      title={id ? `Change ${suggested.title}` : 'Add rule'}
+      form={form}
+      onSubmit={() => {
         const rule = { id, title, ports, protocol, source, address: single ? address : '', block, limited: limited && !block, endTime: endOf(lifetime, endTime) }
-        propose.mutate({ case: 'saveFirewallRule', value: { rule } })
+        form.propose.mutate({ case: 'saveFirewallRule', value: { rule } })
       }}
     >
       <Choice
@@ -297,8 +300,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
       {!block && (
         <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={(limited) => change({ limited })} />
       )}
-      <SaveOrCancel cancel={cancel} pending={propose.isPending} />
-    </form>
+    </PanelForm>
   )
 }
 

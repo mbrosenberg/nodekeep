@@ -3,6 +3,7 @@ package stack
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -102,11 +103,30 @@ func (b *browser) apply(change *nodekeepv1.Change) (*nodekeepv1.Run, []string) {
 // begin applies a plan, and returns the ID of its run.
 func (b *browser) begin(plan *nodekeepv1.Plan) string {
 	b.Helper()
-	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId(), Agreed: plan.GetFinal()}))
+	response, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
 	if err != nil {
 		b.Fatal(err)
 	}
 	return response.Msg.GetRun().GetId()
+}
+
+// inTheWay returns for which run a plan has to wait.
+func (b *browser) inTheWay(plan *nodekeepv1.Plan) *nodekeepv1.InTheWay {
+	b.Helper()
+	_, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
+	var refused *connect.Error
+	if !errors.As(err, &refused) || refused.Code() != connect.CodeAborted {
+		b.Fatalf("%s does not have to wait: %v", plan.GetTitle(), err)
+	}
+	for _, detail := range refused.Details() {
+		if value, err := detail.Value(); err == nil {
+			if run, ok := value.(*nodekeepv1.InTheWay); ok {
+				return run
+			}
+		}
+	}
+	b.Fatalf("nobody knows for what %s waits: %v", plan.GetTitle(), err)
+	return nil
 }
 
 // asked waits until a run asks whether everything still works.

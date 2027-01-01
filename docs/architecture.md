@@ -30,13 +30,28 @@ The menu has eleven entries, and each page belongs to one of them, see [`section
 
 The bar shows which runs are in progress, whoever has started them. Somebody who is no administrator only gets the page with the apps that they can open, whatever the address is. The server decides that on its own for every call, so the menu hides nothing that somebody could still reach.
 
+### A run in place
+
+A click performs an action at once. No page asks first, and none goes away: the run shows where somebody has started it.
+
+- **A quick change**, such as a restart or a removal, says at its button how it goes on. Afterwards, there is a receipt for 8 seconds, such as "Restarted", with `Undo`, and until when something removed can come back. If the button is gone, the receipt is at the row of what has changed, or else in the header of the page. If the plan has something that the user should know, and comes from a form or cannot be undone, the panel opens with that instead. See [`changes.ts`](../web/src/changes.ts) and [`receipts.ts`](../web/src/ui/receipts.ts).
+- **A change that takes longer**, such as an update or a backup, opens the panel at the right. It has the steps, what the user should know, what is different, the log, and `Cancel` or `Undo`. On a phone it is a sheet. The page next to it can still be used, and the run goes on without the panel.
+- **The page of what changes** shows the run too: in the header of an app, and in the row of a list. It finds the run by what that is about, whoever has started it.
+- **The address names the run**, as `?run=` and its ID. So it can be loaded again, and sent to somebody. `/runs/` and an ID, as in the messages, leads to the history with the panel. See [`panel.tsx`](../web/src/ui/panel.tsx).
+- **Two changes of the same thing** come one after the other. The agent refuses the second one and names the run that is in the way. The page then waits for the end of that run, and plans anew, because the plan from before may be wrong by then. It says for what it waits. This lasts only as long as the page is open.
+- **Short forms**, such as the one for a rule of the firewall, are in the panel as well. They have an address of their own below their page.
+
+A page that makes no sense after a change, such as the one of an app that was removed, leads back to where the user has opened it, with the same filter and at the same height. That is why filters are part of the address, see [`way-back.ts`](../web/src/ui/way-back.ts). Nobody is led away from a page that they have opened in the meantime.
+
+If a run has failed, the form still has everything that the user has entered, to try again, and a form in the panel says why it failed. A page that nobody has saved has it too after the back button of the browser. The page keeps this in memory only, because forms hold passwords and tokens. It forgets it when a run has saved the form or the session has ended, and a form that is opened anew begins with what is saved. So does a field for which something else has been saved in the meantime, see [`draft.ts`](../web/src/ui/draft.ts).
+
+After an update of Nodekeep, an open page loads itself again. It waits while somebody has entered something, uploads files, or looks at a run, while a change that they have started there goes on or waits for another one, and while a receipt is there. The panel offers `Reload`, see [`newer.ts`](../web/src/newer.ts).
+
 ## Every change is a plan
 
-`PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once. Only before the few changes that nothing can take back, such as a disk that gets erased, it asks once more, with a click. What somebody removes stays for a while, see [Removed things](#removed-things).
+`PlanChange` takes one change, checks whether it is possible, and answers with a plan: the steps, what will be different, and what the user should know. Nothing has changed yet. The web interface applies the plan at once, and shows what the plan says together with the run. What somebody removes stays for a while, see [Removed things](#removed-things).
 
-The page of a run leads back with `OK` to where the user has started it, with the same filter and at the same height. After a form, that is the page that has led to it. After a removal, it is the list. That is why filters are part of the address, see [`way-back.ts`](../web/src/ui/way-back.ts).
-
-If a run has failed, `OK` leads to the form, with everything that the user has entered, to try again. The back button of the browser does the same for a form that nobody has saved. The page keeps this in memory only, because forms hold passwords and tokens. It forgets it when a run has saved the form or the session has ended, and a form that is opened anew begins with what is saved. So does a field for which something else has been saved in the meantime, see [`draft.ts`](../web/src/ui/draft.ts).
+A change that could cut the user off, such as one of the firewall, the network, or the VPN, is on trial. The panel then asks whether everything still works, with `Keep` and `Undo`, on each page that the user opens and also after a new sign-in. The question stays at the bottom of the panel while it shows something else. Without an answer, it goes back by itself.
 
 `ApplyPlan` starts a run. Its log begins with what the plan says. The run performs the steps, and takes back what it has done if one fails. If a new app does not work, the run also deletes its volumes, unless the app had data on the node before. Random secrets stay if data stays that may need them. Before a run takes back what it has done, it asks Docker for at most 10 seconds why containers did not start, and keeps their last lines without the secrets, see [`crash.go`](../internal/agent/crash.go). The run, its log, and who started it stay in the history, which is a chain of hashes: a changed entry breaks it.
 
@@ -62,7 +77,7 @@ The power can fail in the middle of a run, and the agent can end. Before each st
 - **What was finished stays.** In a run for several apps, such as `Update all`, only the one that was not finished goes back. A run that was complete except for its last look around counts as succeeded. If an app has run with the data of a restoration for more than 15 minutes, it stays as it is, because its data is newer than the backup.
 - **The repair waits** for what it needs, such as Docker, OpenBao, or the disk with the backups, and tries again after a pause that grows up to an hour. Nothing else waits for it: the agent starts, and other apps can change. `Update all` leaves out what waits, and says so.
 - **The app says** that it waits, and why, and offers `Try again`. A message tells it too. If there are data, secrets, or other settings to bring back, no other change of the app comes before that, also not another backup. An app with half of its data stays stopped until then.
-- **If a repair can never work**, for example because the backup is lost, `Start` starts the app with the data as it is, and `Restart` keeps other settings as they are. Nodekeep asks before, because it forgets the repair then.
+- **If a repair can never work**, for example because the backup is lost, `Start` starts the app with the data as it is, and `Restart` keeps other settings as they are. Nodekeep forgets the repair then.
 - **A repair that is interrupted** goes on at the next start. It does not bring back the data a second time after it has started the app. If two runs about the same service were interrupted, the repair of the older one comes first.
 
 A run that fails takes back its steps itself. If that is not possible for an app, for example because the disk with the backups is gone, the same repair does it later.
@@ -85,7 +100,7 @@ An app, a volume, files, a secret, a person, a group, a place for backups, and a
 - **A service of the node** is not in this list. It stays for 30 days, see [Services that nobody needs](#services-that-nobody-needs).
 - **Uploads** also keep the file that they replace. For the text of a file, there is a copy for 30 days.
 
-A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their plans are `final`. An image comes from its registry again.
+A few things cannot stay: a disk that gets erased, a container that Nodekeep does not manage, a passkey, the VPN, a volume whose files another driver has, and files on a file system of their own on which Nodekeep has no folder, such as a subvolume of Btrfs. Their runs have no `Undo`, and a playbook cannot make them. An image comes from its registry again.
 
 ## Platform
 
@@ -244,7 +259,7 @@ Tailscale connects the devices of the user with the node, wherever they are. The
 - **Two settings are at Tailscale.** Only the user can allow the route, and tell the devices to ask the node for names. Nodekeep has no access to the account. It sees on the node whether both are done, and shows what is missing.
 - **The firewall and Traefik count these devices as home.** The same rules apply to them, and so do the sign-in and the groups of each app. Tailscale hides their addresses from containers, so the agent keeps them for the ports of Traefik with a small table in nftables. The history and the list of devices then show which one it was.
 - **Tailscale does nothing else.** It does not change the DNS of the node, because CoreDNS would otherwise ask itself. It does not update itself either: its patches are among those of the node.
-- **Turning it off is on trial**, and so is removing it while it is on, because the user may have come over the VPN. It goes back unless they press `Keep`. Nothing takes back the removal of one that is off, so Nodekeep asks before.
+- **Turning it off is on trial**, and so is removing it while it is on, because the user may have come over the VPN. It goes back unless they press `Keep`. Nothing takes back the removal of one that is off.
 
 ## Hardening
 

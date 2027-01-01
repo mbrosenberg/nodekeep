@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, scan, signIn } from './node'
+import { ended, ok, scan, signIn, undo } from './node'
 
 test('leads from a tag without a version to one with a version', async ({ page }) => {
   await signIn(page, '/add-app')
@@ -26,15 +26,15 @@ test('leads from a tag without a version to one with a version', async ({ page }
   await expect(versions).toHaveCount(2)
   await versions.first().check()
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Update Journal')
+  await ended(page, 'Update Journal to 3.2.1')
 
   const run = page.url()
   // It leads back to the list, which knows about the new version at once.
   await ok(page)
   await expect(row).toContainText('journal:3.2.1')
   await page.goto(run)
-  await page.getByRole('button', { name: 'Undo' }).click()
-  await ended(page, 'Undo: Update Journal')
+  await undo(page)
+  await ended(page, 'Undo: Update Journal to 3.2.1')
   await page.goto('/apps')
   await expect(row).toContainText('journal:nightly')
 
@@ -54,8 +54,8 @@ test('says since when nobody knows the versions of an image, and leads to the to
   await ended(page, 'Add Poster')
   await page.goto('/apps')
   await page.getByRole('button', { name: 'Check for new versions' }).click()
-  await ended(page, 'Look for new versions')
-  await expect(page.getByRole('main')).toContainText('Nodekeep could not check Poster')
+  const panel = await ended(page, 'Look for new versions')
+  await expect(panel).toContainText('Nodekeep could not check Poster')
   await ok(page)
   const row = page.getByRole('row', { name: /^Poster/ })
   await expect(row).toContainText(/Not checked since today \d\d:\d\d/)

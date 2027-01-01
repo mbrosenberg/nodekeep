@@ -28,8 +28,8 @@ message ListKeptResponse {
 //
 // A removed service of the node is not among these things. It stays for 30 days, see RemoveService.
 //
-// All other changes that remove something either have an exact undo without a time, or the plan is
-// final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
+// All other changes that remove something either have an exact undo without a time, or nothing takes
+// them back: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
 // come back either, because the registry still has them.
 message Kept {
   // For RestoreKept and RemoveKept.
@@ -83,8 +83,7 @@ message RestoreKept {
 }
 
 // RemoveKept deletes something for good that was removed, for example because its disk is full.
-// Nothing can take that back. The plan is not final, because removing it was the first step. Of a
-// secret, the older versions of its path that have the value go too, with the other values in them.
+// Nothing can take that back. Of a secret, the older versions of its path that have the value go too, with the other values in them.
 message RemoveKept {
   // From Kept.
   string id = 1;

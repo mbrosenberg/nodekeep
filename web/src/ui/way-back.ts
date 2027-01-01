@@ -1,34 +1,33 @@
-import { type AnyRouter, type LinkProps, type RouterHistory, useNavigate, useRouter } from '@tanstack/react-router'
+import { type AnyRouter, deepEqual, defaultParseSearch, type LinkProps, type RouterHistory, useNavigate, useRouter } from '@tanstack/react-router'
 import { forgetEntries } from './draft'
-
-declare module '@tanstack/react-router' {
-  interface HistoryState {
-    /** Where OK leads if the run has succeeded, instead of back. */
-    way?: Way
-  }
-}
+import { showInPanel } from './panel-state'
 
 /**
- * Where a run leads that has succeeded: to where the page of the change was opened from, or to
- * another page. Without a place before, leave leads to its page too.
+ * Where a change leads once it is done, if its page makes no sense any more: to where the page was
+ * opened from, or to another page. Without a place before, leave leads to its page too.
  */
 export type Then = { leave: LinkProps } | { to: LinkProps }
 
-/** An entry of the history of this tab, or a page that is not there. */
-export type Way = number | LinkProps
+interface Visited {
+  pathname: string
+  search: Record<string, unknown>
+}
 
-/** The addresses in the history of this tab, by their index. Loading the page again forgets them. */
-const visited: (string | undefined)[] = []
+/** The pages in the history of this tab, by their index. Loading the page again forgets them. */
+const visited: (Visited | undefined)[] = []
 
 /** Remembers where the user has been, and what they have changed in the forms there. */
 export function rememberPages(history: RouterHistory) {
-  const remember = () => (visited[history.location.state.__TSR_index] = history.location.href)
+  const remember = () => {
+    const { pathname, search, state } = history.location
+    visited[state.__TSR_index] = { pathname, search: defaultParseSearch(search) }
+  }
   remember()
   history.subscribe(({ location: { pathname, state }, action: { type } }) => {
     const here = state.__TSR_index
     // A new page takes the place of all that came after the one before. A filter only changes the address.
     if (type === 'PUSH') forgetEntries((index) => index >= here)
-    else if (type === 'REPLACE' && visited[here]?.split(/[?#]/)[0] !== pathname) forgetEntries((index) => index === here)
+    else if (type === 'REPLACE' && visited[here]?.pathname !== pathname) forgetEntries((index) => index === here)
     remember()
   })
 }
@@ -42,26 +41,32 @@ export function useLeave(parent: LinkProps) {
   }
 }
 
-/** Finds the way at the start of a change, because the history can look different at its end. */
-export function wayTo(router: AnyRouter, then: Then): Way {
-  const here = router.history.location.state.__TSR_index
-  if ('leave' in then) return here > 0 ? here - 1 : then.leave
-  // The page that the user has seen before still has its filter.
-  const { href } = router.buildLocation(then.to)
-  const index = visited.findLastIndex((page, index) => index <= here && (page === href || page?.startsWith(`${href}?`)))
-  return index < 0 ? then.to : index
+/** Goes one step back, or some, and waits until the page is there. */
+function goBack(router: AnyRouter, steps: number) {
+  return new Promise<void>((resolve) => {
+    const stop = router.subscribe('onResolved', () => {
+      stop()
+      resolve()
+    })
+    router.history.go(steps)
+  })
 }
 
-/** Returns a function that leaves the page of a run, to where it was started. */
-export function useWayBack() {
-  const router = useRouter()
-  const back = useLeave({ to: '/history' })
-  return (succeeded: boolean) => {
-    const { way, __TSR_index: here } = router.history.location.state
-    if (!succeeded || way === undefined) back()
-    else if (typeof way === 'number') router.history.go(way - here)
-    else void router.navigate({ ...way, replace: true })
-  }
+/** Leads to the page for after a change. shown is the run that the panel goes on to show there. */
+export async function goOn(router: AnyRouter, then: Then, shown: string | undefined) {
+  const here = router.history.location.state.__TSR_index
+  const to = 'leave' in then ? then.leave : then.to
+  const { pathname, search } = router.buildLocation(to)
+  const wanted = Object.entries(search).filter(([name]) => name !== 'run')
+  // A page that the user has seen before still has its filter.
+  const isIt = (page: Visited | undefined) => page?.pathname === pathname && wanted.every(([name, value]) => deepEqual(page.search[name], value))
+  // The open page is left because of what it shows, such as an older version.
+  const isOther = (page: Visited | undefined) => Object.keys(page?.search ?? {}).some((name) => name !== 'run' && !(name in search))
+  const index = 'leave' in then ? (router.history.canGoBack() ? here - 1 : -1) : visited.findLastIndex((page, index) => index <= here && isIt(page) && !(index === here && isOther(page)))
+  if (index < 0) return router.navigate({ ...to, search: { ...Object.fromEntries(wanted), run: shown }, replace: true } as never)
+  if (index < here) await goBack(router, index - here)
+  // Without a run of its own, the panel has again what it had there, such as the run that has asked for this.
+  if (shown) await showInPanel(router, shown)
 }
 
 /** Returns a function that changes a part of what a page shows. It stays in the address, so that the way back leads to the same. */

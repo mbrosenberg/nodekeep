@@ -490,7 +490,6 @@ func (s *service) planFix(asked []hardening.Rule, draft fix) *change.Plan {
 	if len(draft.access) > 0 {
 		access := step("Change how people sign in, and wait for you", draft.access)
 		access.Trial = &change.Trial{Question: "Can you still sign in? Open a new SSH connection to the node, and try sudo there.", Lifetime: s.Trial}
-		plan.Warnings = append(plan.Warnings, access.Trial.Warning("How people sign in to the console changes on trial. It goes back by itself"))
 		if len(draft.settings) > 0 {
 			access.Trial.Otherwise = func(run *change.Run) {
 				run.SetUndo(undoSettings)
@@ -590,7 +589,7 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		what, plan.Subject = ": "+rules[0].Title, rules[0].ID
 	}
 	if after.Accepted {
-		plan.Title, plan.Warnings = "Accept"+what, []string{"Nothing is fixed. It only does not count any more."}
+		plan.Title = "Accept" + what
 	} else {
 		plan.Title = "End the acceptance of" + what
 	}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { agree, ended, ok, signIn } from './node'
+import { ended, ok, signIn } from './node'
 
 test('uses a disk with what is on it, for backups too, and removes it', async ({ page }) => {
   await signIn(page, '/storage')
@@ -31,7 +31,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
   await expect(films.getByRole('link', { name: 'Use disk Example Films' })).toBeVisible()
 })
 
-test('erases a disk only after a question, and keeps the form until it has a good name', async ({ page }) => {
+test('erases a disk, and keeps the form until it has a good name', async ({ page }) => {
   await signIn(page, '/storage')
   await page.getByRole('row', { name: /SD card/ }).getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
   const form = page.getByRole('form', { name: 'Use SD card, 30 GB' })
@@ -39,18 +39,13 @@ test('erases a disk only after a question, and keeps the form until it has a goo
   await expect(form.getByRole('radio', { name: /^Erase it/ })).toBeChecked()
   await form.getByRole('textbox', { name: 'Name' }).fill('my archive')
   await form.getByRole('button', { name: 'Use disk' }).click()
-  await expect(page.getByRole('alert')).toContainText('name')
+  await expect(page.getByRole('alert').filter({ hasText: 'name' })).toBeVisible()
   await form.getByRole('textbox', { name: 'Name' }).fill('archive')
   await form.getByRole('combobox', { name: 'File system' }).selectOption('btrfs')
   await form.getByRole('button', { name: 'Use disk' }).click()
-  const question = page.getByRole('dialog', { name: 'Erase the SD card, and use it as archive?' })
-  await expect(question).toContainText('This is the SD card, 30 GB, with the serial number 0x1f2e3d4c.')
-  await question.getByRole('button', { name: 'Cancel' }).click()
-  await expect(form.getByRole('textbox', { name: 'Name' })).toHaveValue('archive')
-  await form.getByRole('button', { name: 'Use disk' }).click()
-  await agree(page, 'Erase the SD card, and use it as archive?')
-  await ended(page, 'Erase the SD card, and use it as archive')
-  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  const panel = await ended(page, 'Erase the SD card, and use it as archive')
+  await expect(panel).toContainText('This is the SD card, 30 GB, with the serial number 0x1f2e3d4c.')
+  await expect(panel.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
   await ok(page)
   await page.getByRole('button', { name: 'Remove Archive' }).click()
   await ended(page, 'Remove the disk archive')

@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
-
-export const resultKey = (run?: string) => ['run-result', run]
+import { resultKey } from '../watch-run'
 
 /** What a run has made for the user who started it. The node forgets it soon, so whoever works on it asks only once. */
 export const useRunResult = (run?: string, once?: boolean) =>

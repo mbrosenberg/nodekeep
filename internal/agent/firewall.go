@@ -546,7 +546,6 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 	}
 	if trial {
 		save.Title = "Keep the rules"
-		trial := &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: s.Trial / shortTrials}
 		var asking []string
 		if !before.On {
 			var err error
@@ -572,9 +571,8 @@ func (s *service) planFirewall(ctx context.Context, user store.User, plan *chang
 			Undo: func(ctx context.Context, _ *change.Run) error {
 				return errors.Join(s.Firewall.Reset(ctx), s.HoldFirewall(ctx))
 			},
-			Trial: trial,
+			Trial: &change.Trial{Question: "Do this page, your apps, and SSH still work?", Lifetime: s.Trial / shortTrials},
 		})
-		plan.Warnings = append(plan.Warnings, trial.Warning("Everything goes back by itself"))
 	}
 	plan.Steps = append(plan.Steps, save)
 	plan.Expect(s.sameFirewall(before))

@@ -53,7 +53,7 @@ func apply(t *testing.T, engine *Engine, change *nodekeepv1.Change) store.Run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil)
+	run, err := engine.Apply(t.Context(), alex, plan.GetId(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,13 +179,13 @@ func TestPlanCanBeAppliedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), store.User{Subject: "sam"}, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() by someone else = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); err != nil {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); err != nil {
 		t.Errorf("Apply() = %v", err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("second Apply() = %v", err)
 	}
 }
@@ -198,27 +198,8 @@ func TestPlanExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine.now = func() time.Time { return time.Now().Add(planLifetime + time.Second) }
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrNoPlan) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrNoPlan) {
 		t.Errorf("Apply() after the plan has expired = %v", err)
-	}
-}
-
-// TestFinalPlanNeedsAgreement checks that nothing happens that nobody can take back, unless
-// the user has agreed to it.
-func TestFinalPlanNeedsAgreement(t *testing.T) {
-	engine, _ := newEngine(t)
-	handle(engine, func() *Plan {
-		return &Plan{Final: true, Steps: []Step{{Title: "Remove", Do: func(context.Context, *Run) error { return nil }}}}
-	})
-	plan, err := engine.Plan(t.Context(), alex, restart("photos"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, errFinal) {
-		t.Errorf("Apply() without agreement = %v", err)
-	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), true, nil); err != nil {
-		t.Errorf("Apply() with agreement = %v", err)
 	}
 }
 
@@ -263,6 +244,16 @@ func TestPlansAreBounded(t *testing.T) {
 	}
 }
 
+// isInTheWay reports whether an error names the run that a change has to wait for.
+func isInTheWay(err error, run store.Run) bool {
+	var known *fault.Error
+	if !errors.As(err, &known) {
+		return false
+	}
+	detail, ok := known.Detail.(*nodekeepv1.InTheWay)
+	return ok && detail.GetRunId() == run.ID && detail.GetTitle() == run.Title && strings.Contains(err.Error(), run.Title)
+}
+
 func TestLocks(t *testing.T) {
 	engine, _ := newEngine(t)
 	release := make(chan struct{})
@@ -275,8 +266,10 @@ func TestLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil); !errors.Is(err, ErrBusy) {
+	if _, err := engine.Apply(t.Context(), alex, plan.GetId(), nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("Apply() during another run = %v", err)
+	} else if other := engine.Activity()[0]; !isInTheWay(err, other.Run) {
+		t.Errorf("Apply() during %q names another run: %v", other.Title, err)
 	}
 	if len(engine.plans) != 1 {
 		t.Error("the plan is not there any more for when the other run has ended")
@@ -507,7 +500,7 @@ func TestRestartOfTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := engine.Apply(t.Context(), alex, other.GetId(), false, nil); err == nil {
+	if _, err := engine.Apply(t.Context(), alex, other.GetId(), nil); err == nil {
 		t.Error("something changes while the node restarts")
 	}
 	engine.Close(t.Context()) // It must not wait for the timeout of the restart.
@@ -709,7 +702,7 @@ func TestChild(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		started, err := engine.Apply(t.Context(), alex, plan.GetId(), false, run)
+		started, err := engine.Apply(t.Context(), alex, plan.GetId(), run)
 		if err != nil {
 			return err
 		}
@@ -765,6 +758,60 @@ func TestChild(t *testing.T) {
 	}
 }
 
+// TestPlaybookCannotDoForGood checks that a run does not start another one that nobody can take back,
+// because it may go on while nobody is there. Somebody can do it at any time.
+func TestPlaybookCannotDoForGood(t *testing.T) {
+	engine, _ := newEngine(t)
+	done := 0
+	engine.Handle("stop", func(context.Context, store.User, *nodekeepv1.Change) (*Plan, error) {
+		one := &Plan{Title: "Look", Steps: []Step{{Title: "Look", Do: func(context.Context, *Run) error { return nil }}}}
+		return Merge(one, &Plan{Title: "Erase", Final: true, Steps: []Step{{Title: "Erase", Do: func(context.Context, *Run) error {
+			done++
+			return nil
+		}}}}), nil
+	})
+	handle(engine, func() *Plan {
+		return &Plan{Title: "Run", Steps: []Step{{Title: "Run", Do: func(ctx context.Context, run *Run) error {
+			plan, err := engine.Plan(ctx, alex, stop("photos"))
+			if err != nil {
+				return err
+			}
+			if !plan.GetFinal() {
+				t.Error("the plan does not say that nothing takes it back")
+			}
+			_, err = engine.Apply(ctx, alex, plan.GetId(), run)
+			return err
+		}}}}
+	})
+	if run := finish(t, engine, apply(t, engine, restart("photos")).ID); run.Status != store.RunFailed || !strings.Contains(run.Summary, "a playbook may not do it") || done != 0 {
+		t.Errorf("the run ends with %s: %s, and it has happened %d times", run.Status, run.Summary, done)
+	}
+	if run := finish(t, engine, apply(t, engine, stop("photos")).ID); run.Status != store.RunSucceeded || done != 1 {
+		t.Errorf("the run ends with %s: %s, and it has happened %d times", run.Status, run.Summary, done)
+	}
+}
+
+// TestTakesBack checks that Nodekeep only promises to take back what it does take back.
+func TestTakesBack(t *testing.T) {
+	nothing := func(context.Context, *Run) error { return nil }
+	back := []Step{{Title: "Do", Do: nothing, Undo: nothing}}
+	for name, test := range map[string]struct {
+		plan Plan
+		want bool
+	}{
+		"a step that goes back":     {Plan{Steps: back}, true},
+		"no way back":               {Plan{Steps: []Step{{Title: "Do", Do: nothing}}}, false},
+		"only a look":               {Plan{Steps: back, ReadOnly: true}, false},
+		"for good":                  {Plan{Steps: back, Final: true}, false},
+		"a part of it stays":        {Plan{Steps: back, Stays: true}, false},
+		"several, and one for good": {*Merge(&Plan{Steps: back}, &Plan{Steps: back, Final: true}), false},
+	} {
+		if got := test.plan.takesBack(); got != test.want {
+			t.Errorf("%s: takesBack() = %t", name, got)
+		}
+	}
+}
+
 // TestTakeBackWhileBusy checks that a run takes its children back also when another one is in
 // the way, and when the agent stops.
 func TestTakeBackWhileBusy(t *testing.T) {
@@ -794,7 +841,7 @@ func TestTakeBackWhileBusy(t *testing.T) {
 		plan, err := engine.Plan(t.Context(), alex, change)
 		if err == nil {
 			var started store.Run
-			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), false, run); err == nil {
+			if started, err = engine.Apply(t.Context(), alex, plan.GetId(), run); err == nil {
 				_, err = engine.Wait(t.Context(), started.ID)
 			}
 		}

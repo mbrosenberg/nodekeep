@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, keep, ok, signIn } from './node'
+import { ended, keep, ok, panelOf, receipt, signIn } from './node'
 
 test('turns the firewall on, opens a port for a while, and blocks somebody', async ({ page }) => {
   await signIn(page, '/network/firewall')
@@ -23,11 +23,12 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
 
   await page.getByRole('link', { name: 'Block 203.0.113.7' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
-  await page.getByRole('button', { name: 'Cancel' }).click()
-  await ended(page, 'Add the rule Block 203.0.113.7', { status: 'canceled' })
-  await ok(page)
-  await expect(page.getByRole('textbox', { name: 'Address' })).toHaveValue('203.0.113.7')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Undo Add the rule Block 203.0.113.7' }).click()
+  const panel = await ended(page, 'Add the rule Block 203.0.113.7', { status: 'canceled' })
+  // The form is behind the run, with what is in it.
+  await panel.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(panel.getByRole('textbox', { name: 'Address' })).toHaveValue('203.0.113.7')
+  await panel.getByRole('button', { name: 'Save' }).click()
   await keep(page, 'Add the rule Block 203.0.113.7')
   await ok(page)
   await expect(page.getByRole('table', { name: 'Closed ports' })).toBeVisible()
@@ -44,6 +45,40 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await page.getByRole('button', { name: 'Remove Block 203.0.113.7' }).click()
   await ended(page, 'Remove the rule Block 203.0.113.7')
   await page.goto('/network/firewall')
+  await page.getByRole('button', { name: 'Turn off the firewall' }).click()
+  await ended(page, 'Turn the firewall off')
+})
+
+test('lets a second change wait for the first one', async ({ page }) => {
+  await signIn(page, '/network/firewall')
+  const panel = panelOf(page)
+  await page.getByRole('button', { name: 'Turn on the firewall' }).click()
+  await expect(page.getByRole('button', { name: 'Keep', exact: true })).toBeVisible({ timeout: 20_000 })
+  // The panel covers a part of the page here.
+  await page.getByRole('button', { name: 'Close the panel' }).click()
+  await expect(panel).toHaveCount(0)
+  await page.getByRole('link', { name: 'Add rule' }).click()
+  await panel.getByRole('textbox', { name: 'Name' }).fill('Printer')
+  await panel.getByRole('textbox', { name: 'Ports' }).fill('9100')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Waits for Turn the firewall on')).toBeVisible()
+  await panel.getByRole('button', { name: 'Activity' }).click()
+  const waiting = panel.getByRole('region', { name: 'Waiting' }).getByRole('listitem')
+  await expect(waiting).toHaveText(/^Add the rule Printer/)
+  // The form is behind the list. Somebody who does not want to wait has it as before.
+  await waiting.getByRole('button', { name: /^Cancel/ }).click()
+  await expect(waiting).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Close the panel' }).click()
+  await expect(panel.getByRole('textbox', { name: 'Ports' })).toHaveValue('9100')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  await panel.getByRole('button', { name: 'Activity' }).click()
+  await panel.getByRole('region', { name: 'Running' }).getByRole('button', { name: 'Turn the firewall on' }).click()
+  await keep(page, 'Turn the firewall on')
+  await receipt(page, 'Added')
+
+  await page.goto('/network/firewall')
+  await page.getByRole('button', { name: 'Remove Printer' }).click()
+  await receipt(page, 'Removed')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
   await ended(page, 'Turn the firewall off')
 })

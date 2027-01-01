@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, scan, signIn } from './node'
+import { ended, logOf, ok, scan, show, signIn, undo } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -73,8 +73,8 @@ test('says what is left to do in a known app', async ({ page }) => {
   // Until somebody has set it up, everyone who reaches it could.
   await expect(page.getByRole('checkbox', { name: /^Only the app asks for the sign-in/ })).not.toBeChecked()
   await page.getByRole('button', { name: 'Save' }).click()
-  await ended(page, 'Add Audiobookshelf')
-  await expect(page.getByText('makes the account of the administrator')).toBeVisible()
+  const panel = await ended(page, 'Add Audiobookshelf')
+  await expect(panel.getByText('makes the account of the administrator')).toBeVisible()
 
   await page.goto('/apps/audiobookshelf/configuration')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('turn on OpenID Connect')
@@ -112,7 +112,8 @@ test('keeps all that somebody has entered if a new app does not work', async ({ 
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Our board', level: 1 })).toBeVisible()
 
-  await page.goBack()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Apps', exact: true }).click()
+  await page.getByRole('link', { name: 'Add app' }).click()
   await expect(page.getByRole('heading', { name: 'Add app' })).toBeVisible()
   await page.getByRole('radio', { name: /^A Compose file/ }).check()
   await expect(file).toHaveValue('')
@@ -215,7 +216,7 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await page.getByRole('radio', { name: /^example\/budget/ }).check()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Set up Budget' })).toBeVisible()
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await ended(page, 'Add Budget')
   await page.goto('/apps/budget')
   await expect(page.getByText('GitHub, example/budget')).toBeVisible()
@@ -306,7 +307,8 @@ test('shows the saved file after a change that works', async ({ page }) => {
   await file.fill(`${before}\nx-note: saved\n\n\n`)
   await save.click()
   await ended(page, 'Edit Recipes')
-  await page.goBack()
+  await ok(page)
+  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
   // Nodekeep leaves out the empty lines at the end.
   await expect(file).toHaveValue(/x-note: saved\n$/)
   await expect(save).toBeDisabled()
@@ -337,7 +339,7 @@ test('keeps what is written in a file, and does not overwrite a newer one with i
   await expect(page.getByText('The app has changed in the meantime.')).toBeVisible()
   await expect(file).toHaveValue(/from this tab/)
 
-  await other.getByRole('button', { name: 'Undo' }).click()
+  await undo(other)
   await ended(other, 'Undo: Edit Recipes')
 })
 
@@ -347,11 +349,9 @@ test('changes the address of an app, and comes back to the app', async ({ page }
   await page.getByRole('checkbox', { name: /^Reachable from the internet/ }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change recipes.home.example.dev')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Change recipes.home.example.dev')
   await ok(page)
-  await expect(page.getByRole('heading', { name: 'Change recipes.home.example.dev' })).toBeVisible()
-  await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('heading', { name: 'Recipes', level: 1 })).toBeVisible()
 })
 
@@ -393,10 +393,9 @@ test('shows the logs of a container, and opens a terminal', async ({ page }) => 
   await page.keyboard.type('echo hello from the shell\n')
   await expect(page.locator('.xterm-rows')).toContainText(/hello from the shell[\s\S]*hello from the shell/)
   await page.keyboard.type('exit\n')
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Log' })).toContainText('hello from the shell')
-  await ok(page)
   await expect(page.getByRole('button', { name: 'Open terminal' })).toBeVisible()
+  await show(page, 'Open a terminal in photos-web')
+  await expect(await logOf(page)).toContainText('hello from the shell')
 })
 
 test('updates an app from the list of apps', async ({ page }) => {
@@ -411,15 +410,15 @@ test('updates an app from the list of apps', async ({ page }) => {
 
   // Other tests need the older version.
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Update Photos')
 })
 
 test('looks for newer versions of one app, and of all', async ({ page }) => {
   await signIn(page, '/apps/recipes')
   await page.getByRole('button', { name: 'Check for new versions' }).click()
-  await ended(page, 'Look for new versions')
-  await expect(page.getByText('There is nothing newer.')).toBeVisible()
+  const panel = await ended(page, 'Look for new versions')
+  await expect(panel.getByText('There is nothing newer.')).toBeVisible()
   await page.goto('/apps')
   await page.getByRole('button', { name: 'Check for new versions' }).click()
   await ended(page, 'Look for new versions')
@@ -440,7 +439,7 @@ test('updates all services at once, and leads to the release notes', async ({ pa
 
   // Other tests need the older versions.
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, /^Undo: Update/)
 })
 
@@ -459,7 +458,7 @@ test('takes over what is new in the Compose file of a repository', async ({ page
 
   // Other tests need the older file.
   await page.goBack()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Edit Photos')
   await page.goto('/apps/photos')
   await expect(page.getByText('compose.yaml has changed in example/photos')).toBeVisible()

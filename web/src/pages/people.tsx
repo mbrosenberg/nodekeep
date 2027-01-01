@@ -1,12 +1,14 @@
-import { Link, useParams } from '@tanstack/react-router'
-import type { FormEvent, ReactNode } from 'react'
+import { Link, Outlet, useParams } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
 import { nearDay } from '../ui/format'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
+import { PanelForm } from '../ui/panel-form'
 import { EntryPage, Load, Note, Page, Section, Status, Table } from '../ui/parts'
-import { useForm, usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { GroupChoice } from './group-choice'
 import { PasskeyLink, PersonAccess } from './person-access'
 import { titlesOf } from './routes'
@@ -19,13 +21,14 @@ function PeopleFrame({ tab, text, actions, children }: { tab: string; text: stri
   return (
     <EntryPage entry="people" tab={tab} text={text} actions={actions} counts={{ People: people.data?.people.filter(({ keptUntil }) => !keptUntil).length, Groups: people.data?.groups.length }}>
       <Load from={people}>{children}</Load>
+      <Outlet />
     </EntryPage>
   )
 }
 
 export function PeoplePage() {
   return (
-    <PeopleFrame tab="People" text="One sign-in for all apps, with a passkey." actions={<ButtonLink word="Add person" to="/add-person" />}>
+    <PeopleFrame tab="People" text="One sign-in for all apps, with a passkey." actions={<ButtonLink word="Add person" to="/people/add" resetScroll={false} />}>
       {(data) => <Persons data={data} />}
     </PeopleFrame>
   )
@@ -33,7 +36,7 @@ export function PeoplePage() {
 
 export function GroupsPage() {
   return (
-    <PeopleFrame tab="Groups" text="Who may open what. Each address says which groups can open it.">
+    <PeopleFrame tab="Groups" text="Who may open what. Each address says which groups can open it." actions={<ButtonLink word="Add group" to="/people/groups/add" resetScroll={false} />}>
       {(data) => <Groups data={data} />}
     </PeopleFrame>
   )
@@ -75,9 +78,9 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
           title: '',
           cell: (person) =>
             person.keptUntil ? (
-              <Actions><ChangeButton compact word="Undo" subject={person.name} change={{ case: 'restoreKept', value: { id: person.keptId } }} /></Actions>
+              <Actions about={{ kind: SubjectKind.PERSON, name: person.id }}><ChangeButton compact word="Undo" subject={person.name} change={{ case: 'restoreKept', value: { id: person.keptId } }} /></Actions>
             ) : (
-              person.passkeys.length === 0 && <Actions><PasskeyLink person={person} /></Actions>
+              person.passkeys.length === 0 && <Actions about={{ kind: SubjectKind.PERSON, name: person.id }}><PasskeyLink person={person} /></Actions>
             ),
         },
       ]}
@@ -92,42 +95,35 @@ const opens = ({ admins, hosts }: Group) => {
 }
 
 function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
-  const { draft: { title }, change, savedBy } = useDraft('group', { title: '' })
-  const propose = usePropose(undefined, savedBy)
-  const add = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'addGroup', value: { title } })
-  }
   return (
-    <>
-      <Table
-        label="Groups"
-        rows={groups}
-        rowKey={(group) => group.name}
-        empty="There is none."
-        columns={[
-          { title: 'Group', cell: (group) => group.title },
-          { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-bone-3">nobody</span> },
-          { title: 'What it allows', wide: true, cell: (group) => <span className="break-words">{opens(group)}</span> },
-          { title: '', cell: (group) => !group.admins && <Actions><ChangeButton compact word="Remove" subject={group.title} change={{ case: 'removeGroup', value: { name: group.name } }} /></Actions> },
-        ]}
-      />
-      <form aria-label="Add group" onSubmit={add} className="flex flex-wrap items-end gap-3">
-        <div className="w-full max-w-xs">
-          <TextField title="Name of a new group" value={title} onChange={(title) => change({ title })} placeholder="Friends" required />
-        </div>
-        <Button word="Add group" submit disabled={propose.isPending} />
-      </form>
-    </>
+    <Table
+      label="Groups"
+      rows={groups}
+      rowKey={(group) => group.name}
+      empty="There is none."
+      columns={[
+        { title: 'Group', cell: (group) => group.title },
+        { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-bone-3">nobody</span> },
+        { title: 'What it allows', wide: true, cell: (group) => <span className="break-words">{opens(group)}</span> },
+        { title: '', cell: (group) => !group.admins && <Actions about={{ kind: SubjectKind.GROUP, name: group.name }}><ChangeButton compact word="Remove" subject={group.title} change={{ case: 'removeGroup', value: { name: group.name } }} /></Actions> },
+      ]}
+    />
   )
 }
 
-export function AddPersonPage() {
+export function AddGroup() {
+  const { draft, change, savedBy, failed } = useDraft('group', { title: '' })
+  const form = useForm({ to: '/people/groups' }, { savedBy, failed }, 'Add group')
   return (
-    <Page title="Add person" path={path}>
-      <Load from={usePeople()}>{({ groups }) => <PersonForm groups={groups} />}</Load>
-    </Page>
+    <PanelForm title="Add group" form={form} onSubmit={() => form.propose.mutate({ case: 'addGroup', value: { title: draft.title } })}>
+      <TextField title="Name" value={draft.title} onChange={(title) => change({ title })} placeholder="Friends" required />
+    </PanelForm>
   )
+}
+
+export function AddPerson() {
+  const people = usePeople().data
+  return people && <PersonForm groups={people.groups} />
 }
 
 export function PersonPage() {
@@ -139,6 +135,7 @@ export function PersonPage() {
       title={person?.name ?? 'Person'}
       text={people.data?.groups.some(({ admins, name }) => admins && person?.groups.includes(name)) ? 'Administrator' : undefined}
       path={path}
+      about={{ kind: SubjectKind.PERSON, name: id }}
       status={person && <StateOf person={person} />}
       actions={person && <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} then={{ leave: { to: '/people' } }} />}
     >
@@ -159,16 +156,13 @@ export function PersonPage() {
 }
 
 function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
-  const { draft, change, savedBy } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
-  const { propose, cancel } = useForm({ to: '/people' }, savedBy)
+  const { draft, change, savedBy, failed } = useDraft('person', { name: person?.name ?? '', email: person?.email ?? '', username: '', groups: person?.groups ?? [], blocked: person?.blocked ?? false })
+  const form = useForm({ to: '/people' }, { savedBy, failed }, person ? 'Save' : 'Add person')
   // Somebody may have removed a group.
   const chosen = draft.groups.filter((name) => groups.some((group) => group.name === name))
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })
-  }
-  return (
-    <form onSubmit={save} className="flex flex-col gap-10">
+  const save = () => form.propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })
+  const fields = (
+    <>
       <Section title="Person" note={person && `User name ${person.username}`}>
         <Fields>
           <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} required />
@@ -182,7 +176,25 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
       {person && (
         <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={draft.blocked} onChange={(blocked) => change({ blocked })} />
       )}
-      <SaveOrCancel cancel={cancel} pending={propose.isPending} />
+    </>
+  )
+  if (!person) {
+    return (
+      <PanelForm title="Add person" form={form} onSubmit={save}>
+        {fields}
+      </PanelForm>
+    )
+  }
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+      className="flex flex-col gap-10"
+    >
+      {fields}
+      <SaveOrCancel cancel={form.cancel} pending={form.propose.isPending} />
     </form>
   )
 }

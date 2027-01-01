@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
+import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
 import { CheckBox } from '../ui/form'
@@ -267,7 +268,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
             {
               title: '',
               cell: ({ id, patches }) => (
-                <Actions>{patches.length > 0 ? <PatchAll subject={id} patches={patches} /> : <AcceptLink id={id} />}</Actions>
+                <Actions about={{ kind: SubjectKind.VULNERABILITY, name: id }}>{patches.length > 0 ? <PatchAll subject={id} patches={patches} /> : <AcceptLink id={id} />}</Actions>
               ),
             },
           ]}

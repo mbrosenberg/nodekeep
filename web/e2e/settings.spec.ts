@@ -16,8 +16,7 @@ test('sends messages', async ({ page }) => {
   await expect(messages).toContainText('Failed jobs')
   await expect(messages).not.toContainText('Storage')
   await messages.getByRole('button', { name: 'Test messages' }).click()
-  await expect(page.getByRole('heading', { name: 'Send the message A test' })).toBeVisible()
-  await expect(page.getByRole('main').getByText('succeeded', { exact: true })).toBeVisible()
+  await ended(page, /Send the message A test/)
 
   await page.goto('/settings/messages')
   await page.getByRole('button', { name: 'Turn off messages' }).click()
@@ -134,5 +133,7 @@ test('offers a new version of Nodekeep', async ({ page }) => {
   await expect(page.getByText('Nodekeep 1.1.0 is there')).toBeVisible()
   await expect(page.getByRole('link', { name: 'What is new' })).toHaveAttribute('href', /\/releases\/tag\/v1\.1\.0$/)
   await page.getByRole('button', { name: 'Update Nodekeep' }).click()
-  await expect(page.getByRole('heading', { name: 'Update Nodekeep to 1.1.0', level: 1 })).toBeVisible()
+  // There are no releases here, so the next step is not reached.
+  const panel = await ended(page, 'Update Nodekeep to 1.1.0', { status: 'failed' })
+  await expect(panel).toContainText('From 1.0.0 to 1.1.0.')
 })

@@ -129,6 +129,8 @@ function Connect({ needs, open = false }: { needs: TokenKind[]; open?: boolean }
       aria-label="Connect GitHub"
       onSubmit={(event) => {
         event.preventDefault()
+        // What is typed in keeps the form open until it is saved.
+        setAsked(false)
         propose.mutate({ case: 'setSecrets', value: { path: 'platform/github', values } })
       }}
       className="flex flex-col gap-4"

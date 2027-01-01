@@ -1,5 +1,5 @@
 import { RunStatus } from '../gen/nodekeep/v1/change_pb'
-import type { MarkKind } from '../ui/mark'
+import type { MarkKind } from './mark'
 
 export const runStatuses: Record<RunStatus, { mark: MarkKind; text: string }> = {
   [RunStatus.UNSPECIFIED]: { mark: 'none', text: 'unknown' },

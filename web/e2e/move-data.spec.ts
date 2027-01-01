@@ -36,8 +36,7 @@ test('moves the data of an app to another disk, and back', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click()
 
   await page.goto('/history')
-  await page.getByRole('link', { name: /Move the data of Photos to Media/ }).first().click()
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo Move the data of Photos to Media' }).first().click()
   await ended(page, 'Undo: Move the data of Photos to Media')
   await page.goto('/storage')
   await page.getByRole('button', { name: 'Remove Media' }).click()

@@ -623,7 +623,6 @@ func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1
 		Differences: []*nodekeepv1.Difference{
 			{Label: "Where", After: strings.Join(places, ", ")}, {Label: "Reason", After: reason}, {Label: "Until", After: text.Day(until)},
 		},
-		Warnings: []string{"Nothing is repaired. It only leaves the list until then, or until it turns out to be worse."},
 		Steps: []change.Step{{Title: "Accept " + request.GetId(), Do: func(ctx context.Context, _ *change.Run) error {
 			for _, risk := range risks {
 				if err := store.Save(ctx, s.Store, user.Actor(), kindAccepted, acceptedName(risk.ID, risk.Target), risk); err != nil {

@@ -3,7 +3,7 @@ import { Link, useSearch } from '@tanstack/react-router'
 import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { api, messageOf } from '../api'
 import { type FileApp, type FileEntry, FileKind, type ListFilePlacesResponse, type Upload } from '../gen/nodekeep/v1/file_pb'
-import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
+import { Actions, Button, ButtonLink, ChangeButton, Slot } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../ui/form'
 import { bytes, count, dayInText, sum, when } from '../ui/format'
@@ -161,7 +161,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
   const show = useShow<{ order: Order }>()
   // Whoever comes back after a run that has failed finds what they have chosen.
   const { draft, change, savedBy } = useDraft('files', { chosen: [] as string[], form: undefined as 'folder' | 'name' | undefined, name: '' })
-  const propose = usePropose(undefined, savedBy)
+  const propose = usePropose(undefined, savedBy, draft.form === 'folder' ? 'Add folder' : 'Rename')
   const { title = '', total = 0, locked = '', users = [], uploads: begun = [], database } = files.data ?? {}
   const rows = files.data?.files ?? []
   const chosen = draft.chosen.filter((name) => rows.some((file) => file.name === name))
@@ -238,10 +238,11 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                 </form>
               ) : (
                 (total > 0 || typed) && (
-                  <div className={`flex min-h-[46px] flex-wrap items-center gap-x-4 gap-y-3 ${chosen.length > 0 ? 'raised px-3 py-1.5' : ''}`}>
+                  <Slot beside className={`flex min-h-[46px] flex-wrap items-center gap-x-4 gap-y-3 ${chosen.length > 0 ? 'raised px-3 py-1.5' : ''}`}>
                     <CheckBox label="Choose all" checked={chosen.length > 0 && chosen.length === rows.length} some={chosen.length > 0 && chosen.length < rows.length} onChange={(all) => change({ chosen: all ? rows.map(({ name }) => name) : [] })} />
                     {chosen.length > 0 ? (
                       <Chosen
+                        savedBy={savedBy}
                         names={chosen}
                         free={free}
                         at={at}
@@ -250,8 +251,6 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                           setMoving({ from: at, title: where, names: chosen })
                           change({ chosen: [] })
                         }}
-                        onRemove={() => propose.mutate({ case: 'removeFiles', value: { from: toPath(at), names: chosen } })}
-                        pending={propose.isPending}
                       />
                     ) : (
                       <div className="flex min-w-0 flex-1 gap-3 md:ml-auto md:max-w-md">
@@ -259,7 +258,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
                         <ChoiceField title="Order" none="By name" value={order} onChange={(order) => show({ order: order as Order | undefined })} groups={[['', Object.entries(orders).map(([key, { title }]) => [key, title])]]} />
                       </div>
                     )}
-                  </div>
+                  </Slot>
                 )
               )}
               <FileTable at={at} files={rows} chosen={chosen} onChoose={choose} empty={text ? 'Nothing in this folder has this name.' : 'It is empty.'} more={total > rows.length && limit < maxShown ? () => setLimit(limit * 4) : undefined} />
@@ -287,14 +286,14 @@ interface ChosenProps {
   names: string[]
   at: At
   free: boolean
-  pending: boolean
   onRename: () => void
   onMove: () => void
-  onRemove: () => void
+  savedBy: (run: string) => void
 }
 
 /** What somebody can do with the files that they have chosen. */
-function Chosen({ names, at, free, pending, onRename, onMove, onRemove }: ChosenProps) {
+function Chosen({ names, at, free, onRename, onMove, savedBy }: ChosenProps) {
+  const remove = usePropose(undefined, savedBy, 'Remove')
   const notice = useNotice()
   const download = useMutation({
     mutationFn: () => api.prepareDownload({ folder: toPath(at), names }),
@@ -310,7 +309,7 @@ function Chosen({ names, at, free, pending, onRename, onMove, onRemove }: Chosen
           <>
             <Button word="Rename" disabled={names.length > 1} onClick={onRename} />
             <Button word="Move" onClick={onMove} />
-            <Button word="Remove" disabled={pending} onClick={onRemove} />
+            <Button word="Remove" disabled={remove.isPending} onClick={() => remove.mutate({ case: 'removeFiles', value: { from: toPath(at), names } })} />
           </>
         )}
       </div>
@@ -321,7 +320,7 @@ function Chosen({ names, at, free, pending, onRename, onMove, onRemove }: Chosen
 /** The files that somebody moves, until they open the folder where these belong. */
 function MoveHere({ at, free }: { at: At; free: boolean }) {
   const moving = useMoving()
-  const propose = usePropose(undefined, () => setMoving(undefined))
+  const propose = usePropose(undefined, () => setMoving(undefined), 'Move')
   if (!moving) return null
   const move = ({ from, names }: Moving) => propose.mutate({ case: 'moveFiles', value: { from: toPath(from), names, to: toPath(at) } })
   return (

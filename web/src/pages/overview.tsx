@@ -12,6 +12,7 @@ import { stateOf } from './container-state'
 import { FirstSteps } from './first-steps'
 import { hardware } from './health'
 import { HealthNotes } from './health-notes'
+import { keyOf } from './entry-key'
 import { Entry } from './history'
 import { MovedNote } from './moved-note'
 import { NewerNote } from './release'
@@ -135,7 +136,7 @@ function Changes() {
   const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
   return (
     <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
-      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <Rows label="What changed">{entries.map((entry, index) => <Entry key={index} entry={entry} dated />)}</Rows>)}</Load>
+      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <Rows label="What changed">{entries.map((entry) => <Entry key={keyOf(entry)} entry={entry} dated />)}</Rows>)}</Load>
     </Section>
   )
 }

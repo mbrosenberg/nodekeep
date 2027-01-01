@@ -92,7 +92,8 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 	case *nodekeepv1.Change_RemoveName:
 		add(aboutName, item.RemoveName.GetName())
 	case *nodekeepv1.Change_SaveFirewallRule:
-		add(aboutFirewallRule, item.SaveFirewallRule.GetRule().GetId())
+		// A new rule has its ID from the plan, whose way back names it.
+		add(aboutFirewallRule, item.SaveFirewallRule.GetRule().GetId(), plan.Undo.GetRemoveFirewallRule().GetId())
 	case *nodekeepv1.Change_RemoveFirewallRule:
 		add(aboutFirewallRule, item.RemoveFirewallRule.GetId())
 	case *nodekeepv1.Change_SavePerson:
@@ -171,7 +172,7 @@ func (s *service) liveRun(ctx context.Context, run store.Run, running *change.Ru
 	if running == nil {
 		return view
 	}
-	view.Terminal, view.CanCancel = s.terminals.has(run.ID), running.CanCancel()
+	view.Terminal, view.CanCancel, view.TakesBack = s.terminals.has(run.ID), running.CanCancel(), running.TakesBack()
 	if trial := running.Question(); trial != nil {
 		view.Trial = &nodekeepv1.Trial{Question: trial.Text, EndTime: timestamppb.New(trial.Until)}
 	}

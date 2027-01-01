@@ -1,12 +1,14 @@
-import { useSearch } from '@tanstack/react-router'
+import { Outlet, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useId, useState } from 'react'
 import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
-import { Button, ButtonLink, ChangeButton, Filters, Fold } from '../ui/action'
+import { ButtonLink, ChangeButton, Filters, Fold } from '../ui/action'
+import { useDraft } from '../ui/draft'
 import { CheckBox, SearchField, TextField } from '../ui/form'
 import { count, when } from '../ui/format'
+import { PanelForm } from '../ui/panel-form'
 import { Difference, Empty, Line, Load, Rows, Status } from '../ui/parts'
 import type { MarkKind } from '../ui/mark'
-import { usePropose } from '../ui/propose'
+import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isOpen, isSearch, isUnfolded, rulesIn, stateFilters } from './hardening-filter'
 import { RestartNote } from './restart-note'
@@ -33,6 +35,7 @@ export function HardeningPage() {
       actions={<ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} />}
     >
       <Load from={hardening}>{(data) => (data.checkTime ? <Rules data={data} /> : <Empty>Start a check to see how well this node is protected.</Empty>)}</Load>
+      <Outlet />
     </SecurityFrame>
   )
 }
@@ -213,9 +216,14 @@ function Effects({ rules }: { rules: HardeningRule[] }) {
   )
 }
 
+/** Opens the panel that asks for a reason. What the page shows stays. */
+function AcceptLink({ word, label, rules }: { word: 'Accept' | 'Accept selected'; label?: string; rules: HardeningRule[] }) {
+  const filter = useSearch({ from: '/security/hardening' })
+  return <ButtonLink word={word} label={label} to="/security/hardening/accept" search={{ ...filter, rules: idsOf(rules) }} resetScroll={false} />
+}
+
 /** What can be done with all rules that somebody has chosen. */
 function Selected({ rules }: { rules: HardeningRule[] }) {
-  const [asking, setAsking] = useState(false)
   const fixable = rules.filter(canFix)
   return (
     <div className="raised sticky top-3 z-10 flex flex-col gap-3 py-2 pr-2 pl-4">
@@ -223,11 +231,10 @@ function Selected({ rules }: { rules: HardeningRule[] }) {
         <p className="flex-1 max-md:basis-full">
           {rules.length} chosen{fixable.length < rules.length && (fixable.length > 0 ? `. Nodekeep can fix ${fixable.length} of them.` : '. Nodekeep cannot fix that.')}
         </p>
-        <Button word="Accept selected" pressed={asking} onClick={() => setAsking(!asking)} />
+        <AcceptLink word="Accept selected" rules={rules} />
         {fixable.length > 0 && <ChangeButton word="Fix selected" subject="rules" change={{ case: 'fixHardening', value: { ruleIds: idsOf(fixable) } }} />}
       </div>
       <Effects rules={fixable} />
-      {asking && <Reason rules={rules} />}
     </div>
   )
 }
@@ -273,7 +280,6 @@ function textOf({ state, reason, problems, why }: HardeningRule) {
 
 /** What a rule needs, and what can be done with it. */
 function Details({ id, rule }: { id: string; rule: HardeningRule }) {
-  const [asking, setAsking] = useState(false)
   return (
     <div id={id} className="flex flex-col gap-3 pt-1 pb-4 pl-9">
       {rule.problems.map((problem) => (
@@ -286,29 +292,31 @@ function Details({ id, rule }: { id: string; rule: HardeningRule }) {
       <div className="flex gap-2">
         {rule.canFix && <ChangeButton word="Fix" subject={rule.title} change={{ case: 'fixHardening', value: { ruleIds: [rule.id] } }} />}
         {rule.terminal && <ButtonLink word="Open terminal" to="/nodes/terminal" />}
-        <Button word="Accept" label={`Accept ${rule.title}`} pressed={asking} onClick={() => setAsking(!asking)} />
+        <AcceptLink word="Accept" label={`Accept ${rule.title}`} rules={[rule]} />
       </div>
-      {asking && <Reason rules={[rule]} />}
     </div>
   )
 }
 
 /** Asks why rules may stay open. */
-function Reason({ rules }: { rules: HardeningRule[] }) {
-  const [reason, setReason] = useState('')
-  const propose = usePropose()
+export function AcceptHardening() {
+  const { rules: ids } = useSearch({ from: '/security/hardening/accept' })
+  const rules = useHardening().data?.rules.filter((rule) => ids.includes(rule.id)) ?? []
+  const { draft, change, savedBy, failed } = useDraft('accept', { reason: '' })
+  const form = useForm({ to: '/security/hardening' }, { savedBy, failed }, 'Accept')
+  const [only, ...others] = rules
+  if (!only) return null
   return (
-    <form
-      className="flex flex-wrap items-end gap-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        propose.mutate({ case: 'acceptHardening', value: { ruleIds: idsOf(rules), accepted: true, reason } })
-      }}
-    >
-      <div className="min-w-0 flex-1 basis-60">
-        <TextField title="Reason" required value={reason} onChange={setReason} placeholder={rules.length > 1 ? 'Why they can stay open' : 'Why it can stay open'} />
-      </div>
-      <Button submit word="Accept" disabled={propose.isPending} />
-    </form>
+    <PanelForm title={others.length > 0 ? `Accept ${count(rules.length, 'rule')}` : `Accept ${only.title}`} word="Accept" form={form} onSubmit={() => form.propose.mutate({ case: 'acceptHardening', value: { ruleIds: idsOf(rules), accepted: true, reason: draft.reason } })}>
+      {others.length > 0 && (
+        <ul className="text-bone-2 flex flex-col gap-1">
+          {rules.map(({ id, title }) => (
+            <li key={id}>{title}</li>
+          ))}
+        </ul>
+      )}
+      <p className="type-sentence text-bone-2">Nothing is fixed. It only does not count any more.</p>
+      <TextField title="Reason" required value={draft.reason} onChange={(reason) => change({ reason })} placeholder={others.length > 0 ? 'Why they can stay open' : 'Why it can stay open'} />
+    </PanelForm>
   )
 }

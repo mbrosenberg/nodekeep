@@ -1,11 +1,16 @@
 import { Link, useParams } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
+import { type Run, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { EnvironmentOrigin, type GetContainerResponse, ProblemSolution } from '../gen/nodekeep/v1/container_pb'
-import { ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count, when } from '../ui/format'
+import type { Container } from '../gen/nodekeep/v1/workload_pb'
+import { terminalIn, useActivity } from '../runs'
+import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import { bytes, count, nameOf, when } from '../ui/format'
+import { LazyTerminal } from '../ui/lazy-terminal'
 import { LiveLog } from '../ui/live-log'
-import { Facts, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
+import { Facts, Item, Line, Load, LongName, Note, Page, Rows, Section, Status, Table, Tabs } from '../ui/parts'
+import { useRunControl } from '../ui/run-control'
 import { pathOf } from './container-path'
 import { runs, stateOf } from './container-state'
 import { OpenBao } from './openbao'
@@ -13,6 +18,7 @@ import { Power } from './power'
 import { PlaceRisk } from './severity'
 import { ChangeVersion, NewestVersion, UpdateButton } from './update'
 import { Usage } from './usage'
+import { useSession } from './use-session'
 
 type Shown = GetContainerResponse & { container: NonNullable<GetContainerResponse['container']> }
 
@@ -37,6 +43,7 @@ function ContainerPage({ children }: { children: (shown: Shown) => ReactNode }) 
           <Page
             title={name}
             path={pathOf(shown)}
+            about={{ kind: SubjectKind.CONTAINER, name, workload }}
             status={<Status mark={state.mark}>{state.text}</Status>}
             text={container.image}
             actions={
@@ -205,18 +212,32 @@ export function ContainerLogsPage() {
 }
 
 export function ContainerTerminalPage() {
+  return <ContainerPage>{({ container }) => <ContainerTerminal container={container} />}</ContainerPage>
+}
+
+function ContainerTerminal({ container }: { container: Container }) {
+  const { running } = useActivity()
+  const user = useSession().data?.user?.name
+  const { cancel } = useRunControl()
+  // Nobody else may see what somebody does there.
+  const isOf = (run: Run) => nameOf(run.actor) === user
+  const open = terminalIn(running, container.name, isOf)
+  const isOwn = open && isOf(open)
   return (
-    <ContainerPage>
-      {({ container }) => (
-        <div className="type-sentence text-bone-2 flex flex-col items-start gap-4">
-          <p>A terminal ends after 15 minutes at the latest. Everything it shows is kept in the history.</p>
-          {runs(container) ? (
-            <ChangeButton word="Open terminal" subject={`in ${container.name}`} change={{ case: 'openTerminal', value: { container: container.name } }} />
+    <>
+      <Item
+        title={isOwn ? 'The terminal is open' : open ? `${nameOf(open.actor)} has a terminal open` : 'No terminal is open'}
+        action={
+          isOwn ? (
+            <Button word="End" label="End the terminal" onClick={() => cancel(open.id)} />
           ) : (
-            <p className="text-bone-3">The container has to run first.</p>
-          )}
-        </div>
-      )}
-    </ContainerPage>
+            runs(container) && <ChangeButton word="Open terminal" subject={`in ${container.name}`} change={{ case: 'openTerminal', value: { container: container.name } }} />
+          )
+        }
+      >
+        {runs(container) ? 'It ends after 15 minutes at the latest. Everything it shows is kept in the history.' : 'The container has to run first.'}
+      </Item>
+      {isOwn && <LazyTerminal key={open.id} run={open.id} />}
+    </>
   )
 }

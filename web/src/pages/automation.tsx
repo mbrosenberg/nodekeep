@@ -1,11 +1,12 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link } from '@tanstack/react-router'
 import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automation_pb'
-import type { Run } from '../gen/nodekeep/v1/change_pb'
+import { type Run, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
+import { LiveState, RunLink } from '../ui/live'
 import { Empty, EntryPage, Item, Line, Load, Section, Status, Table } from '../ui/parts'
-import { runStatuses } from './run-status'
+import { runStatuses } from '../ui/run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
 
@@ -115,9 +116,9 @@ function JobTable({ jobs }: { jobs: Job[] }) {
           },
           { title: 'Starts', cell: (job) => (job.settings?.on ? job.scheduleText : <Status mark="off">Off</Status>) },
           { title: 'Does', wide: true, cell: (job) => <span>{job.does}</span> },
-          { title: 'Last run', cell: (job) => <LastRun run={job.lastRun} /> },
-          { title: 'Took', wide: true, cell: (job) => job.lastRun && <Took run={job.lastRun} /> },
-          { title: '', cell: (job) => <Actions><ChangeButton word="Run" subject={job.settings?.title ?? job.name} change={{ case: 'runJob', value: { name: job.name } }} /></Actions> },
+          { title: 'Last run', cell: (job) => <LiveState about={{ kind: SubjectKind.JOB, name: job.name }}><LastRun run={job.lastRun} /></LiveState> },
+          { title: 'Took', wide: true, cell: (job) => job.lastRun && <Took from={job.lastRun.startTime} to={job.lastRun.endTime} /> },
+          { title: '', cell: (job) => <Actions about={{ kind: SubjectKind.JOB, name: job.name }}><ChangeButton word="Run" subject={job.settings?.title ?? job.name} change={{ case: 'runJob', value: { name: job.name } }} /></Actions> },
         ]}
       />
     </Section>
@@ -128,9 +129,9 @@ export function LastRun({ run }: { run: Run | undefined }) {
   if (!run?.startTime) return <span className="text-bone-3">Never</span>
   const status = runStatuses[run.status]
   return (
-    <Link to="/runs/$id" params={{ id: run.id }} className="hover:underline">
+    <RunLink id={run.id} className="hover:underline">
       <Status mark={status.mark}>{`${status.text} ${when(run.startTime)}`}</Status>
-    </Link>
+    </RunLink>
   )
 }
 
@@ -170,12 +171,12 @@ function PlaybookTable({ playbooks }: { playbooks: Playbook[] }) {
         },
         { title: 'From', wide: true, cell: (playbook) => (playbook.source ? `${playbook.source.repository} ${playbook.source.ref}` : 'Written here') },
         { title: 'Runs with', wide: true, cell: (playbook) => playbook.jobs.join(', ') || <span className="text-bone-3">No job</span> },
-        { title: 'State', cell: (playbook) => <PlaybookState playbook={playbook} /> },
+        { title: 'State', cell: (playbook) => <LiveState about={{ kind: SubjectKind.PLAYBOOK, name: playbook.name }}><PlaybookState playbook={playbook} /></LiveState> },
         { title: 'Last run', wide: true, cell: (playbook) => <LastRun run={playbook.lastRun} /> },
         {
           title: '',
           cell: ({ name, check }) => (
-            <Actions>
+            <Actions about={{ kind: SubjectKind.PLAYBOOK, name: name }}>
               <ChangeButton word="Check" subject={name} change={{ case: 'checkPlaybook', value: { name } }} />
               {check && <ChangeButton word="Run" subject={name} change={{ case: 'runPlaybook', value: { name } }} />}
             </Actions>

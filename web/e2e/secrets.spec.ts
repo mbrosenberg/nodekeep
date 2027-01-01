@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { ended, logOf, ok, signIn, undo } from './node'
 
 test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await signIn(page, '/secrets/add')
@@ -19,7 +19,7 @@ test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await page.getByRole('button', { name: 'Show value' }).click()
   await ended(page, 'Show MAPS_KEY of Recipes')
   await expect(page.getByText('fake-maps-key')).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Log' })).not.toContainText('fake-maps-key')
+  await expect(await logOf(page)).not.toContainText('fake-maps-key')
 
   await page.goto('/history?show=secrets')
   await expect(page.getByRole('row').filter({ hasText: 'MAPS_KEY' }).first()).toContainText('Alex Example')
@@ -33,7 +33,7 @@ test('gives an app an access of its own', async ({ page }) => {
   await page.getByRole('region', { name: 'Access to OpenBao' }).getByRole('checkbox', { name: /^web asks/ }).check()
   await page.getByRole('button', { name: 'Save the access of Photos' }).click()
   await ended(page, 'Let Photos read OpenBao')
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await undo(page)
   await ended(page, 'Undo: Let Photos read OpenBao')
 })
 
@@ -71,10 +71,9 @@ test('leaves nothing on the screen that is gone', async ({ page }) => {
   await page.getByRole('link', { name: 'OLD_KEY' }).click()
   await page.getByRole('button', { name: 'Remove OLD_KEY' }).click()
   await ended(page, 'Remove OLD_KEY of Recipes')
-  await page.goBack()
-  await expect(page.getByText('There is no such secret.')).toBeVisible()
-  await page.goForward()
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'OLD_KEY' })).toHaveCount(0)
+  await page.goForward()
+  await expect(page.getByText('There is no such secret.')).toBeVisible()
 })
