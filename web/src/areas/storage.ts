@@ -41,9 +41,9 @@ export const storage: Area = {
       sentence: [...diskOf(path), ` is ${percentOf(storage)} % full.`],
       more: fileSystems > 1 ? [`It is the fullest of ${fileSystems}.`] : [],
       states: problems.map((problem): State => {
-        const { kind, title, subjects } = problem
+        const { kind, title, text, subjects } = problem
         if (kind === Kind.DISK_FULL) return subjects.includes(path) ? full(storage) : { level: 'look', alone: true, sentence: [strong(title), '.'], action: show }
-        const state = { level: kind === Kind.DISK_WEAK ? 'look' : 'wrong', alone: true, sentence: [strong(title), '.'] } as const
+        const state = { level: kind === Kind.DISK_WEAK ? 'look' : 'wrong', alone: true, sentence: [strong(title), `. ${text}`] } as const
         const [disk] = subjects
         if (kind === Kind.DISK_MISSING) return { ...state, action: show }
         if (disk) return { ...state, action: { word: 'Move data', subject: `away from ${disk}`, link: { to: '/storage/move', search: { disk } } } }

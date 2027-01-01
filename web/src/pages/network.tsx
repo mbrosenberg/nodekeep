@@ -1,11 +1,11 @@
-import { useLocation } from '@tanstack/react-router'
+import { type LinkProps, useLocation } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import type { GetFirewallResponse } from '../gen/nodekeep/v1/firewall_pb'
 import type { GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import type { GetVpnResponse } from '../gen/nodekeep/v1/vpn_pb'
 import { ButtonLink } from '../ui/action'
 import { count, onDay } from '../ui/format'
-import { Ledger, type LedgerLine } from '../ui/ledger'
+import { Ledger, LedgerLine } from '../ui/ledger'
 import { Literals } from '../ui/literals'
 import { EntryPage, Facts, Line, Load, Section } from '../ui/parts'
 import type { Word } from '../ui/words'
@@ -70,29 +70,32 @@ export function NetworkPage() {
   )
 }
 
+interface StateLineProps {
+  title: string
+  link: LinkProps
+  from: { error: unknown }
+  state?: State
+}
+
+const StateLine = ({ title, link, from, state }: StateLineProps) => (
+  <LedgerLine title={title} link={link} mark={state?.mark ?? 'none'} action={state?.action && <StateButton {...state.action} />}>
+    {state ? <Literals>{state.text}</Literals> : from.error ? 'Nobody knows, because the node does not answer.' : '…'}
+  </LedgerLine>
+)
+
 /** How each part of the network is, and the one thing to do if it is not well. */
 function States() {
   const network = useNetwork()
   const workloads = useWorkloads()
   const firewall = useFirewall()
   const vpn = useVpn(60)
-  const lineOf = (title: string, link: LedgerLine['link'], from: { data?: unknown; error: unknown }, state?: State): LedgerLine => ({
-    title,
-    link,
-    mark: state?.mark ?? 'none',
-    text: state ? <Literals>{state.text}</Literals> : from.error ? 'Nobody knows, because the node does not answer.' : '…',
-    action: state?.action && <StateButton {...state.action} />,
-  })
   return (
-    <Ledger
-      label="State of the network"
-      lines={[
-        lineOf('Addresses', { to: '/network/addresses' }, network.error ? network : workloads, network.data && workloads.data && stateOfAddresses(network.data.addresses, [...workloads.data.apps, ...workloads.data.platform])),
-        lineOf('Names', { to: '/network/names' }, network, network.data && stateOfNames(network.data)),
-        lineOf('Firewall', { to: '/network/firewall' }, firewall, firewall.data && stateOfFirewall(firewall.data)),
-        lineOf('VPN', { to: '/network/vpn' }, vpn, vpn.data && stateOfVpn(vpn.data)),
-      ]}
-    />
+    <Ledger label="State of the network">
+      <StateLine title="Addresses" link={{ to: '/network/addresses' }} from={network.error ? network : workloads} state={network.data && workloads.data && stateOfAddresses(network.data.addresses, [...workloads.data.apps, ...workloads.data.platform])} />
+      <StateLine title="Names" link={{ to: '/network/names' }} from={network} state={network.data && stateOfNames(network.data)} />
+      <StateLine title="Firewall" link={{ to: '/network/firewall' }} from={firewall} state={firewall.data && stateOfFirewall(firewall.data)} />
+      <StateLine title="VPN" link={{ to: '/network/vpn' }} from={vpn} state={vpn.data && stateOfVpn(vpn.data)} />
+    </Ledger>
   )
 }
 

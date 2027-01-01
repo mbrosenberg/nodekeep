@@ -13,7 +13,9 @@ const today = new Date()
 today.setHours(0, 5, 0, 0)
 const time = timestampFromDate(today)
 
-const fine: MessageInitShape<typeof GetOverviewResponseSchema> = {
+type Facts = Exclude<MessageInitShape<typeof GetOverviewResponseSchema>, { $typeName: string }>
+
+const fine: Facts = {
   apps: {
     apps: [
       { name: 'links', title: 'Links', stopped: true, stoppedBy: 'Alex Example (1)', stoppedByUser: true },
@@ -31,9 +33,9 @@ const fine: MessageInitShape<typeof GetOverviewResponseSchema> = {
   node: { hostName: 'pi5', bootTime: timestampFromDate(new Date(Date.now() - 41.5 * 86_400_000)) },
 }
 
-const overview = (different: MessageInitShape<typeof GetOverviewResponseSchema> = {}) => create(GetOverviewResponseSchema, { ...fine, ...different })
+const overview = (different: Facts = {}) => create(GetOverviewResponseSchema, { ...fine, ...different })
 
-function says(name: AreaName, different: MessageInitShape<typeof GetOverviewResponseSchema> = {}) {
+function says(name: AreaName, different: Facts = {}) {
   const { mark, sentence, action } = lineOf(areas[name], overview(different))
   return [mark, plain(sentence), action?.word].filter(Boolean).join(' | ')
 }
@@ -104,7 +106,7 @@ test('a line names the worst state, with what ends it', () => {
 test('a run takes the place of what it ends, and hides nothing else that is wrong', () => {
   const updates = [{ workload: 'photos', patch }]
   const run = create(RunSchema, { title: 'Update Photos', change: 'set_app_version', subjects: [{ kind: SubjectKind.WORKLOAD, name: 'photos' }], differences: [{ before: '2.4.0', after: '2.4.1' }] })
-  const line = (different: MessageInitShape<typeof GetOverviewResponseSchema>, name: AreaName = 'apps') => {
+  const line = (different: Facts, name: AreaName = 'apps') => {
     const { mark, sentence, action } = lineOf(areas[name], overview(different), [run])
     return [mark, plain(sentence), action?.word].filter(Boolean).join(' | ')
   }
@@ -112,7 +114,7 @@ test('a run takes the place of what it ends, and hides nothing else that is wron
   expect(line({ apps: { apps: [{ name: 'recipes', title: 'Recipes', problem: 'It does not answer.' }, { name: 'photos', title: 'Photos', runs: true }] } })).toBe('wrong | Recipes does not work. It does not answer. | Restart')
   expect(line({}, 'people')).toBe('good | 3 people in 3 groups. Everyone has a passkey.')
   // A service of the platform belongs to the node.
-  run.subjects = [{ ...run.subjects[0]!, name: 'traefik' }]
+  for (const subject of run.subjects) subject.name = 'traefik'
   expect(line({})).toBe('good | 2 run, Links is stopped by you.')
   expect(line({}, 'nodes')).toBe('running | pi5 is up for 41 days. Update Photos is running.')
 })
@@ -146,7 +148,7 @@ test('each state has an action and belongs to a tab that there is', () => {
 test('each change that takes a while belongs to at most one area', () => {
   // These show themselves somewhere else, such as in the form that they come from.
   const elsewhere = ['undoRun', 'several', 'openTerminal']
-  for (const { localName } of ChangeSchema.oneofs[0]!.fields) {
+  for (const { localName } of ChangeSchema.oneofs.flatMap(({ fields }) => fields)) {
     const change = localName as NonNullable<Parameters<(typeof areas)['apps']['owns']>[0]>
     const run = create(RunSchema, { change })
     const owners = areaNames.filter((name) => areas[name].owns(change, run, overview()))

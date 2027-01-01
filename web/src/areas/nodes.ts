@@ -22,7 +22,8 @@ function waiting({ restartFor, restartForRules }: NodeOverview): Sentence {
 
 function illness({ kind, title, subjects }: HealthProblem): State {
   const state = { level: 'look', sentence: [strong(title), '.'] } as const
-  if (kind !== Kind.SERVICES) return { ...state, action: kind === Kind.POWER ? { word: 'Show', subject: 'the node', link: { to: '/nodes' } } : { word: 'Show', subject: 'the apps', link: { to: '/apps' } } }
+  // Its page says what helps.
+  if (kind !== Kind.SERVICES) return { ...state, action: { word: 'Show', subject: 'the node', link: { to: '/nodes' } } }
   const [only, ...others] = subjects
   return {
     ...state,

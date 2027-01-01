@@ -6,7 +6,7 @@ import type { GetOverviewResponse } from '../gen/nodekeep/v1/overview_pb'
 import { type About, doingOf, isAbout } from '../runs'
 import { count, listOf } from '../ui/format'
 import type { IconName } from '../ui/icons'
-import type { MarkKind } from '../ui/mark'
+import type { MarkKind, Warning } from '../ui/mark'
 import type { Word } from '../ui/words'
 
 /** A piece of a sentence. Names and numbers that matter stand out, and a color is that of a state. */
@@ -88,7 +88,7 @@ const order: State['level'][] = ['wrong', 'look', 'better']
 export const statesOf = (area: Area, all: GetOverviewResponse) => (area.look(all)?.states ?? []).toSorted((a, b) => order.indexOf(a.level) - order.indexOf(b.level))
 
 /** The mark of an area in the menu, or of one of its tabs. What could only be better has none. */
-export function markOf(area: Area, all: GetOverviewResponse, tab?: string): 'wrong' | 'look' | undefined {
+export function markOf(area: Area, all: GetOverviewResponse, tab?: string): Warning | undefined {
   const [first] = area.tabs ?? []
   const worst = statesOf(area, all).find((state) => tab === undefined || (state.tab ?? first?.title) === tab)
   return worst?.level === 'better' ? undefined : worst?.level
@@ -99,6 +99,7 @@ export interface AreaLine {
   mark: MarkKind
   sentence: Sentence
   action?: Action
+  about?: About
   meter?: Level
 }
 
@@ -117,7 +118,7 @@ export function lineOf(area: Area, all: GetOverviewResponse, running: readonly R
   // Something else that is wrong does not wait for the end of a run.
   if (run && (!worst || worst.level === 'better')) return { mark: 'running', sentence: join(look.sentence, area.doing?.(run, all) ?? [strong(run.title), ' is running.']) }
   if (!worst) return { mark: 'good', sentence: join(look.sentence, look.more) }
-  return { mark: worst.level, sentence: join(worst.alone ? undefined : look.sentence, worst.sentence), action: worst.action, meter: worst.meter }
+  return { mark: worst.level, sentence: join(worst.alone ? undefined : look.sentence, worst.sentence), action: worst.action, about: worst.about, meter: worst.meter }
 }
 
 /** What a run does, in the middle of a sentence, such as "updating to 2.4.1". */
