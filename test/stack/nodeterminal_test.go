@@ -455,7 +455,8 @@ func TestShellHidesItself(t *testing.T) {
 	s := start(t)
 	b := signInFrom(t, s, fake.Alex, atHome, firefox)
 	harmless := b.openShell()
-	b.enters(harmless, "exit")
+	// Two shells in which the same happens at the same time have the same recording.
+	b.enters(harmless, "echo nothing to see here", "exit")
 	b.follow(harmless)
 	clean, err := os.ReadFile(s.recordingOf(harmless))
 	if err != nil {
