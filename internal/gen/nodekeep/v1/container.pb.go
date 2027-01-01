@@ -728,10 +728,12 @@ type Sample struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Time  *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
 	// Of one core for a container, and of all cores for the node.
-	CpuPercent    float32 `protobuf:"fixed32,2,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
-	MemoryBytes   uint64  `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CpuPercent  float32 `protobuf:"fixed32,2,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
+	MemoryBytes uint64  `protobuf:"varint,3,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	// Of the processor of the node, in degrees Celsius. Absent for containers, and without a sensor.
+	TemperatureCelsius *float32 `protobuf:"fixed32,4,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Sample) Reset() {
@@ -781,6 +783,13 @@ func (x *Sample) GetCpuPercent() float32 {
 func (x *Sample) GetMemoryBytes() uint64 {
 	if x != nil {
 		return x.MemoryBytes
+	}
+	return 0
+}
+
+func (x *Sample) GetTemperatureCelsius() float32 {
+	if x != nil && x.TemperatureCelsius != nil {
+		return *x.TemperatureCelsius
 	}
 	return 0
 }
@@ -1113,12 +1122,14 @@ const file_nodekeep_v1_container_proto_rawDesc = "" +
 	"containers\x18\x03 \x03(\tR\n" +
 	"containersJ\x04\b\x01\x10\x02\"D\n" +
 	"\x13ListSamplesResponse\x12-\n" +
-	"\asamples\x18\x01 \x03(\v2\x13.nodekeep.v1.SampleR\asamples\"|\n" +
+	"\asamples\x18\x01 \x03(\v2\x13.nodekeep.v1.SampleR\asamples\"\xca\x01\n" +
 	"\x06Sample\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x12\x1f\n" +
 	"\vcpu_percent\x18\x02 \x01(\x02R\n" +
 	"cpuPercent\x12!\n" +
-	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\"\xbb\x01\n" +
+	"\fmemory_bytes\x18\x03 \x01(\x04R\vmemoryBytes\x124\n" +
+	"\x13temperature_celsius\x18\x04 \x01(\x02H\x00R\x12temperatureCelsius\x88\x01\x01B\x16\n" +
+	"\x14_temperature_celsius\"\xbb\x01\n" +
 	"\x11StreamLogsRequest\x12\x1e\n" +
 	"\n" +
 	"containers\x18\x01 \x03(\tR\n" +
@@ -1215,6 +1226,7 @@ func file_nodekeep_v1_container_proto_init() {
 		return
 	}
 	file_nodekeep_v1_workload_proto_init()
+	file_nodekeep_v1_container_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

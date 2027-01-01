@@ -13,6 +13,22 @@ A container that runs already can become an app too: **Apps → Not managed → 
 
 `Save` starts the app. If the app does not get healthy, Nodekeep removes it again, and the page says why. See [When an app does not start](#when-an-app-does-not-start).
 
+## The page of an app
+
+Everything about an app is on its page. The line at the top says whether it runs, where people open it, how safe it is, and where its data is. A tab with a mark has something to look at.
+
+| Tab | What is there |
+| --- | --- |
+| **Overview** | Its containers, and its load with the updates, backups, and failures of that time |
+| **Security** | What is open to attacks in its containers, and what a patch or an update closes |
+| **Network** | Its addresses, the [single sign-on](#single-sign-on), [what it connects to](#what-it-may-connect-to), and its [emails](#emails) |
+| **Data** | Its volumes and folders, its database, and its backups |
+| **Settings** | Where its Compose file comes from, the values of its containers, its [secrets](#secrets), and how to [remove it](#remove-an-app) |
+| **Logs** | What its containers write |
+| **History** | What has changed, by whom, and each version of its Compose file |
+
+A container has a page of its own too, with its logs, a terminal, and its settings.
+
 ## An example
 
 ```yaml
@@ -56,7 +72,7 @@ Nodekeep knows how to run these apps. Choose one, look at the address and at who
 | App | Sign-in |
 | --- | --- |
 | Actual Budget, Forgejo, Homebox, Mealie, Nextcloud, Paperless-ngx, Vaultwarden | Single sign-on, from the start |
-| Audiobookshelf, Immich | Nodekeep asks for the sign-in in front of the app. For a single sign-on, and for the app on a phone, enter its values in the app. Its page under **Configuration** has them, and says where they belong |
+| Audiobookshelf, Immich | Nodekeep asks for the sign-in in front of the app. For a single sign-on, and for the app on a phone, enter its values in the app. Its page under **Network** has them, and says where they belong |
 | FreshRSS, Jellyfin, Uptime Kuma | Nodekeep asks for the sign-in in front of the app |
 
 - **The version** is the newest one with the first number that the Compose file was made for. A database stays with the version that the app supports.
@@ -71,7 +87,7 @@ Many apps need to know their own address. Write `${NODEKEEP_HOST}` for it, such 
 
 Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**. The app then starts again with the new value. The Compose file, the history, and the logs of Nodekeep never contain it.
 
-An app can also read its secrets from OpenBao itself. Allow it under **Configuration** of the app, at **Access to OpenBao**. Its container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
+An app can also read its secrets from OpenBao itself. Turn it on at **Apps → the app → Settings → Secrets**, for each container that needs it. That container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
 
 | Variable | Content |
 | --- | --- |
@@ -140,7 +156,7 @@ Under **Network → Addresses**, `Add address` also leads to a NAS, a printer, a
 
 ## Single sign-on
 
-Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Configuration → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
+Many apps have users of their own, and can let another service sign them in with OpenID Connect. Turn it on under **Apps → the app → Network → Single sign-on**. People then use the passkey that they have for Nodekeep, and only those who can open the app can sign in to it.
 
 Pocket ID asks once in each browser whether you want to stay signed in. If you do not, each app asks for the passkey again.
 
@@ -172,7 +188,7 @@ Some apps only take them in their own settings. Copy the values from the page of
 
 Enter your mail server once under **Settings → Email**. Nodekeep sends its messages with it, and each app that you turn on there. Any account that can send emails with a program works, such as the one of your email address. Many providers want a password for this that you make in your account there, and not the one with which you sign in.
 
-- **Known apps** need nothing else. `Turn on` gives Forgejo, Mealie, Nextcloud, Paperless-ngx, and Vaultwarden what they need, and starts them again. In Audiobookshelf, Immich, and Uptime Kuma, you enter the values yourself, because they take them only there. The page of the app under **Settings → Email** shows them.
+- **Known apps** need nothing else. `Turn on` gives Forgejo, Mealie, Nextcloud, Paperless-ngx, and Vaultwarden what they need, and starts them again. In Audiobookshelf, Immich, and Uptime Kuma, you enter the values yourself, because they take them only there. The page of the app under **Network** shows them.
 - **For another app**, Nodekeep looks for the usual variables in its Compose file, such as `SMTP_HOST` or `MAIL_SERVER`, and proposes values. Compare them with the documentation of the app before you turn it on. The Compose file itself stays as it is.
 - **`Test`** sends an email to you in the name of the app. If the app gets its values as variables, it also finds out whether the app has started with those of today. Nodekeep does not see what you have entered in an app yourself, so send an email from there too.
 - **`Turn off`** takes the variables out again. The app starts without them, and its password does not work any more. If you give a service another name in the Compose file, enter its variables again for the new one.
@@ -196,7 +212,7 @@ The app never sees the password of the mail server. It hands its emails to Nodek
 
 ## What it may connect to
 
-**Apps → the app → Connections** shows where the app has connected to outside of its own containers in the last 30 days, also to devices at home. Decide there what it may do:
+**Apps → the app → Network** shows where the app has connected to outside of its own containers in the last 30 days, also to devices at home. Decide there what it may do:
 
 | Choice | What the app reaches |
 | --- | --- |
@@ -230,7 +246,7 @@ The limit makes it harder for an app that somebody has broken into to send data 
 
 ## Update an app
 
-Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The column **Newest version** says what they answer and when, and `Update` installs what is new. `Check` looks at once. The same goes for the services under Nodes, Platform.
+Every hour, the job "New versions" under Automation asks the registries whether there is a newer image. The list of containers on the page of an app says what they answer, and `Update` installs what is new. `Check` looks at once. Under Nodes, Platform, the column **Version** says the same about the services.
 
 - **An image with a version**, such as `ghcr.io/example/photos:2.4.1`, gets the newest one with the same first number. If there is none, Nodekeep offers the next first number too, and says that you should read its notes before. It never does that for a database, and never together with a smaller update of another container.
 - **An image with a name that moves**, such as `latest`, gets what this name stands for now.
@@ -245,7 +261,7 @@ Nodekeep links the release notes of a new version if the image says where its co
 
 Many images carry a signature of [Sigstore](https://www.sigstore.dev), which says from which repository they come. Nodekeep checks it, and Security names who has signed the image that runs. If nobody of them has signed a new version, it may be from somebody who has broken into the registry. Nodekeep then warns you, and neither `Update`, `Update all`, nor a job installs it. `Show` says who has signed what, and you can still install the version there. The first signature that Nodekeep sees for an image counts as the right one, so it cannot notice what was wrong before.
 
-If the new version does not work, the old one comes back. `Undo` and the page Versions of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
+If the new version does not work, the old one comes back. `Undo` and the versions under **History** of the app bring it back later, but not the data that the new version has changed. If the power fails during an update, the app starts with the old version again, together with the node.
 
 ### Old images
 
@@ -267,7 +283,7 @@ PostgreSQL 18 cannot read the files of PostgreSQL 17. Nodekeep therefore moves t
 
 If a step fails, or the power, the app runs with the old version and the old data again.
 
-**The old data stays** in its volume, such as `shop_db` next to the new `shop_db_18`. `Undo` goes back to it. What the app has saved since the update is not in it, and stays for 7 days in case you need it. When you are sure that all works, press `Remove` on the page of the app. After 7 days, only a backup goes back.
+**The old data stays** in its volume, such as `shop_db` next to the new `shop_db_18`. `Undo` goes back to it. What the app has saved since the update is not in it, and stays for 7 days in case you need it. When you are sure that all works, press `Remove` under **Data** of the app. After 7 days, only a backup goes back.
 
 What to know:
 
@@ -307,6 +323,10 @@ An app from GitHub has a copy of the Compose file in its repository. Once a day,
 - If your app opens no ports of the node, it stays like that. Nodekeep shows new ports beside the file too.
 - Nothing changes before you press `Save`. You can also save your file as it was, and then the app does not mention this change again.
 
+### Another repository
+
+If an app has moved to another repository, or if you have written its Compose file yourself, press `Change` at **Settings → Source** of the app, and enter the repository. Nodekeep looks there for new versions and for changes of the Compose file from then on. The app itself stays as it is, and does not start again.
+
 ## Use another disk
 
 Files that are too large for the disk of the system can be on [a disk that Nodekeep has put into use](install.md#add-a-disk). An app that you have already gets there with [`Move data`](install.md#move-data-to-another-disk), without a change of `compose.yaml`. For a new app, name a folder of the disk:
@@ -340,7 +360,7 @@ The history says who has added, changed, moved, removed, and downloaded what. If
 
 ## Remove an app
 
-`Remove` on the page **Configuration** of an app takes away its containers and its addresses. Its volumes and secrets stay, and an app with the same name uses them again. With **Remove its data and secrets too**, they go as well.
+`Remove` under **Settings** of an app takes away its containers and its addresses. Its volumes and secrets stay, and an app with the same name uses them again. With **Also remove its data and secrets**, they go as well.
 
 In both cases, `Undo` brings the app back, with all that has gone. You find it right after the removal, and later under **History**. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups. If you need the space earlier, the page Storage lists all that waits, with its size and with `Remove now`.
 

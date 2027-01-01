@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,8 +23,10 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/github"
+	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/postgres"
+	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/templates"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -68,6 +72,9 @@ func (s *service) composition(ctx context.Context, name, content string, values 
 		for _, setting := range file.Settings(service.Name) {
 			item.Settings = append(item.Settings, &nodekeepv1.Setting{Name: setting.Name, Value: setting.Value})
 		}
+		for _, use := range file.VariableUses(service.Name) {
+			item.VariableUses = append(item.VariableUses, &nodekeepv1.VariableUse{Name: use.Name, Text: use.Text, Variables: use.Variables})
+		}
 		result.Services = append(result.Services, item)
 	}
 	for _, item := range file.References() {
@@ -91,9 +98,17 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 		Name: name, Title: a.app.Title, Compose: a.app.Compose, Version: int32(a.version), Composition: composition, //nolint:gosec // It counts up from one.
 		Source: sourceToProto(a.app.Source), SignOn: a.toProto(),
 	}
-	if item, err := s.sourceChange(ctx, name, a.app); err != nil {
+	if err := s.addVersions(ctx, result); err != nil {
 		return nil, err
-	} else if item != nil {
+	}
+	upstream, err := s.upstreamOf(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if result.GetSource() != nil && upstream.From.Repository == a.app.Source.Repository {
+		result.Source.File, result.Source.Releases = upstream.File, upstream.Releases
+	}
+	if item := upstream.Change(a.app); item != nil {
 		result.SourceChange = &nodekeepv1.SourceChange{
 			Id: item.ID, Ref: item.Source.Ref, Changes: item.Changes[:min(len(item.Changes), maxLines)], Compose: item.Compose, Conflicts: item.Conflicts[:min(len(item.Conflicts), maxLines)],
 		}
@@ -101,13 +116,56 @@ func (s *service) GetApp(ctx context.Context, req *connect.Request[nodekeepv1.Ge
 	for _, route := range a.routes {
 		result.Routes = append(result.Routes, routeToProto(route))
 	}
-	// The composition says what is wrong with a file that cannot be read.
-	if _, definition, err := s.Apps.Define(ctx, name, a.app.Compose, a.values); err == nil {
+	// The composition says what is wrong with a file. One that Nodekeep only refuses still has data.
+	if definition, err := s.Apps.Definition(ctx, name, a.app); err == nil {
 		if result.Databases, err = s.databases(ctx, name, a.app, definition); err != nil {
+			return nil, err
+		}
+		if result.Volumes, err = s.dataOf(ctx, name, definition); err != nil {
 			return nil, err
 		}
 	}
 	return connect.NewResponse(&nodekeepv1.GetAppResponse{App: result}), nil
+}
+
+// addVersions says since when an app is as it is, and since when it has each of its images.
+func (s *service) addVersions(ctx context.Context, app *nodekeepv1.App) error {
+	documents, err := s.Store.Versions(ctx, platform.KindApp, app.GetName(), maxVersions+1)
+	if err != nil || len(documents) == 0 {
+		return err
+	}
+	app.VersionTime, app.VersionActor = timestamppb.New(documents[0].CreatedAt), documents[0].Actor
+	versionOf := func(image string) string {
+		r, err := registry.Parse(image)
+		if err != nil {
+			return image
+		}
+		return r.With(r.Version())
+	}
+	same := slices.Clone(app.GetComposition().GetServices())
+	for _, document := range documents {
+		if len(same) == 0 {
+			break
+		}
+		saved, err := store.Decode[apps.App](document)
+		if err != nil {
+			return err
+		}
+		images := map[string]bool{}
+		if file, err := apps.Parse(saved.Compose); err == nil {
+			for _, image := range file.Images() {
+				images[versionOf(image)] = true
+			}
+		}
+		same = slices.DeleteFunc(same, func(service *nodekeepv1.AppService) bool {
+			if !images[versionOf(service.GetImage())] {
+				return true
+			}
+			service.SinceTime = timestamppb.New(document.CreatedAt)
+			return false
+		})
+	}
+	return nil
 }
 
 func sourceToProto(source apps.Source) *nodekeepv1.AppSource {
@@ -115,6 +173,52 @@ func sourceToProto(source apps.Source) *nodekeepv1.AppSource {
 		return nil
 	}
 	return &nodekeepv1.AppSource{Repository: source.Repository, Ref: source.Ref}
+}
+
+// dataOf returns where an app keeps its data: what its backups can have, and then the folders in
+// the one of the app itself, which all of them have. The page of the app works also while Docker does
+// not answer, and says then that nobody can look at the volumes.
+func (s *service) dataOf(ctx context.Context, name string, definition apps.Definition) ([]*nodekeepv1.AppVolume, error) {
+	parts, err := s.Backups.Parts(ctx, name, definition)
+	if errors.Is(err, docker.ErrUnavailable) && ctx.Err() == nil {
+		slog.WarnContext(ctx, "cannot look at the volumes of an app", "app", name, "error", err)
+	} else if err != nil {
+		return nil, err
+	}
+	uses := func(key, folder string) []*nodekeepv1.AppVolumeUse {
+		var list []*nodekeepv1.AppVolumeUse
+		for _, service := range definition.Services {
+			for _, mount := range service.Mounts {
+				if key != "" && mount.Volume == key || folder != "" && mount.Folder == folder {
+					list = append(list, &nodekeepv1.AppVolumeUse{Container: service.Container, Target: mount.Target, ReadOnly: mount.ReadOnly})
+				}
+			}
+		}
+		return list
+	}
+	var result []*nodekeepv1.AppVolume
+	for _, part := range parts {
+		volume := &nodekeepv1.AppVolume{Name: part.Name, Folder: part.Key == "" && filepath.IsAbs(part.Name), Skipped: part.Skipped, Problem: part.Problem}
+		switch {
+		case part.Container != "":
+			volume.Unnamed, volume.Uses = true, []*nodekeepv1.AppVolumeUse{{Container: part.Container}}
+		case volume.GetFolder():
+			volume.Uses = uses("", part.Name)
+		default:
+			volume.Uses = uses(part.Key, "")
+		}
+		result = append(result, volume)
+	}
+	own := map[string]bool{}
+	for _, service := range definition.Services {
+		for _, mount := range service.Mounts {
+			if !own[mount.Folder] && host.Within(mount.Folder, s.Platform.Compose.Path(name)) {
+				own[mount.Folder] = true
+				result = append(result, &nodekeepv1.AppVolume{Name: mount.Folder, Folder: true, Uses: uses("", mount.Folder), AlwaysSaved: true})
+			}
+		}
+	}
+	return result, nil
 }
 
 func (s *service) CheckCompose(ctx context.Context, req *connect.Request[nodekeepv1.CheckComposeRequest]) (*connect.Response[nodekeepv1.CheckComposeResponse], error) {
@@ -145,7 +249,11 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 		if newer != nil {
 			lines := text.Diff(app.Compose, newerText)
 			if app.Source != newerSource {
-				lines = append([]string{"+# Compared with " + newerSource.Repository + " " + newerSource.Ref}, lines...)
+				about := "+# Compared with " + newerSource.Repository + " " + newerSource.Ref
+				if newerSource.Repository == "" {
+					about = "+# Compared with no repository"
+				}
+				lines = append([]string{about}, lines...)
 			}
 			newer.Changes = lines[:min(len(lines), maxLines)]
 		}
@@ -309,6 +417,31 @@ func (s *service) registerApps() {
 			return nil
 		})
 	})
+	s.Changes.Handle("set_app_source", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+		request := c.GetSetAppSource()
+		plan, err := s.planAppVersion(ctx, user, "Change the source of", request.GetName(), 0, func(app *apps.App) error {
+			if strings.TrimSpace(request.GetRepository()) == "" {
+				app.Source = apps.Source{}
+				return nil
+			}
+			source, err := s.Apps.SourceIn(ctx, request.GetRepository())
+			if err != nil {
+				return err
+			}
+			if source.Repository == app.Source.Repository {
+				return change.ErrNothing
+			}
+			// The file of the app is the one that the user knows, so all that differs there is new.
+			source.Compose = app.Compose
+			app.Source = source
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		plan.Steps = append(plan.Steps, s.rememberUpstream(request.GetName(), false))
+		return plan, nil
+	})
 	s.Changes.Handle("configure_app", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetConfigureApp()
 		return s.planAppVersion(ctx, user, "Configure", request.GetName(), request.GetVersion(), func(app *apps.App) error {
@@ -337,7 +470,7 @@ func (s *service) registerApps() {
 	s.Changes.Handle("restore_app_version", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 		request := c.GetRestoreAppVersion()
 		var before, after apps.App
-		plan, err := s.planAppVersion(ctx, user, "Go back to version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
+		plan, err := s.planAppVersion(ctx, user, "Restore version "+fmt.Sprint(request.GetVersion())+" of", request.GetName(), 0, func(app *apps.App) error {
 			before = *app
 			old, err := s.Apps.Version(ctx, request.GetName(), int(request.GetVersion()))
 			if errors.Is(err, store.ErrNotFound) {
@@ -351,6 +484,9 @@ func (s *service) registerApps() {
 		})
 		if err != nil {
 			return nil, err
+		}
+		if before.Source.Repository != after.Source.Repository {
+			plan.Steps = append(plan.Steps, s.rememberUpstream(request.GetName(), false))
 		}
 		return plan, s.planOldDatabase(ctx, request.GetName(), before, after, plan)
 	})
@@ -867,7 +1003,7 @@ func (s *service) planAddApp(ctx context.Context, user store.User, c *nodekeepv1
 	plan.Steps = append(plan.Steps, steps...)
 	guardNew(plan.Steps, name, half, replaced)
 	if app.Source.Repository != "" {
-		plan.Steps = append(plan.Steps, s.rememberUpstream(name))
+		plan.Steps = append(plan.Steps, s.rememberUpstream(name, true))
 	}
 	plan.Expect(func(ctx context.Context) error {
 		return errors.Join(s.freeName(ctx, name), sameNetwork(ctx), s.sameSecrets(ctx, vault.App(name), kept))

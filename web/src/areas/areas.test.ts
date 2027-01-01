@@ -170,6 +170,25 @@ test('only what is wrong or hurts has a mark, at the tab that shows it', () => {
   expect(markOf(areas.nodes, all)).toBeUndefined()
 })
 
+test('a service that nobody needs is only advice', () => {
+  const known = (...unneeded: string[]) => ({ services: { unneeded } })
+  expect(says('nodes', known('rpcbind'))).toBe('better | pi5 is up for 41 days. Nothing here needs the service rpcbind. | Remove')
+  expect(says('nodes', known('rpcbind', 'bluetooth'))).toMatch(/^better \| pi5 is up for 41 days\. .* are not needed here\. \| Show$/)
+  expect([undefined, 'Services'].map((tab) => markOf(areas.nodes, overview(known('rpcbind')), tab))).toEqual([undefined, undefined])
+})
+
+test('a service that has failed is wrong, and whether somebody needs it decides what helps', () => {
+  const failed = (...subjects: string[]) => ({ node: { hostName: 'pi5', problems: [{ kind: HealthProblemKind.SERVICES, title: 'The service smbd has failed', subjects }] } })
+  expect(says('nodes', failed('smbd'))).toBe('wrong | pi5 is up. The service smbd has failed. | Restart')
+  expect(['Overview', 'Services'].map((tab) => markOf(areas.nodes, overview(failed('smbd')), tab))).toEqual([undefined, 'wrong'])
+  const both = { ...failed('smbd'), services: { unneeded: ['smbd'] } }
+  expect(says('nodes', both)).toBe('wrong | pi5 is up. The service smbd has failed. Nothing here needs it. | Remove')
+  // It has one state, and another one that nobody needs has its own.
+  expect(areas.nodes.look(overview(both))?.states).toHaveLength(1)
+  expect(areas.nodes.look(overview({ ...both, services: { unneeded: ['smbd', 'rpcbind'] } }))?.states.map(({ action }) => action?.subject)).toEqual(['smbd', 'rpcbind'])
+  expect(says('nodes', { ...failed('smbd', 'cron'), services: { unneeded: ['smbd'] } })).toMatch(/^wrong .* \| Show$/)
+})
+
 test('each state has an action and belongs to a tab that there is', () => {
   const all = overview({
     network: { overdueCertificates: ['a'], otherCertificates: ['b'], silentDevices: ['c'], vpn: VpnState.BROKEN, vpnEndTime: time, vpnMisled: true, refusingAddresses: ['d'] },
@@ -179,6 +198,7 @@ test('each state has an action and belongs to a tab that there is', () => {
     automation: { failed: [{ name: 'a' }], stuck: [{ name: 'b' }] },
     storage: { problems: Object.values(HealthProblemKind).filter((kind) => typeof kind === 'number').map((kind) => ({ kind })) },
     node: { withoutDocker: true, brokenServices: [{ problem: 'No.' }], restartFor: ['a'], newVersion: '2', problems: [{ kind: HealthProblemKind.SERVICES, subjects: ['a', 'b'] }, { kind: HealthProblemKind.HEAT }] },
+    services: { unneeded: ['a'] },
   })
   for (const name of areaNames) {
     const { look, tabs } = areas[name]

@@ -40,7 +40,7 @@ func (s *service) registerServices() {
 
 var serviceVerdicts = map[daemons.Verdict]nodekeepv1.ServiceVerdict{
 	daemons.NotNeeded: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_NOT_NEEDED, daemons.Unknown: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_UNKNOWN,
-	daemons.InUse: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_IN_USE, daemons.Needed: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_NEEDED,
+	daemons.Unchecked: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_UNCHECKED, daemons.InUse: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_IN_USE, daemons.Needed: nodekeepv1.ServiceVerdict_SERVICE_VERDICT_NEEDED,
 }
 
 // listDaemons returns the services of the node, and who needs them.
@@ -118,8 +118,11 @@ func (s *service) LearnServices(ctx context.Context) error {
 		return err
 	}
 	s.packagesLearned = stamp
-	_, err = s.daemons.List(ctx, around)
-	return err
+	if _, err = s.daemons.List(ctx, around); err != nil {
+		return err
+	}
+	s.Events.Publish(nodekeepv1.Topic_TOPIC_NODE) // The overview did not wait for it.
+	return nil
 }
 
 func (s *service) ListServices(ctx context.Context, _ *connect.Request[nodekeepv1.ListServicesRequest]) (*connect.Response[nodekeepv1.ListServicesResponse], error) {
@@ -168,6 +171,7 @@ func serviceToProto(daemon daemons.Daemon, state firewallState, report scan.Repo
 		CanRestart: daemon.CanRestart(), CanStop: daemon.CanStop(), StartsWithNode: daemon.StartsWithNode,
 		Purpose: daemon.Purpose, About: daemon.About, Package: daemon.Package.Name, PackageVersion: daemon.Package.Version,
 		Verdict: serviceVerdicts[daemon.Verdict], Reason: daemon.Reason, NeededBy: daemon.Users,
+		PortsUnknown: daemon.PortsUnknown, PackageUnknown: daemon.PackageUnknown,
 	}
 	if !daemon.Since.IsZero() {
 		item.Since = timestamppb.New(daemon.Since)
@@ -332,7 +336,7 @@ func (s *service) planRestoreService(_ context.Context, _ store.User, c *nodekee
 	if kept.Back || !kept.Begun && owed == nil {
 		return nil, change.Nothing(kept.Name + " is there again already.")
 	}
-	plan := s.servicePlan("Bring back "+kept.Name, kept.Name, kept.Services)
+	plan := s.servicePlan("Restore "+kept.Name, kept.Name, kept.Services)
 	plan.Summary = kept.Name + " is there again, as before."
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveService{RemoveService: &nodekeepv1.RemoveService{Name: kept.Name}}}
 	plan.Differences = []*nodekeepv1.Difference{packageDifference(kept.Packages[0].Name, "", kept.Packages[0].Version)}

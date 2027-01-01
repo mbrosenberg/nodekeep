@@ -22,7 +22,7 @@ test('says by whom an app is stopped, and tells it from one that is broken', () 
   expect(line(app('links', EXITED, { stopTime: at, stoppedBy: 'Alex Example', stoppedByUser: true }))).toEqual({ mark: 'good', text: '1 answers. Links is stopped by you, so `links.home.example.dev` is off.' })
   expect(line(app('links', EXITED, { stopTime: at, stoppedBy: 'Sam Example (user-sam)' })).text).toContain('Links is stopped by Sam Example,')
   // It has ended by itself, or is gone.
-  expect(line(app('links', EXITED))).toMatchObject({ mark: 'wrong', text: '1 answers. Links does not run.', action: { word: 'Open logs' } })
+  expect(line(app('links', EXITED))).toMatchObject({ mark: 'wrong', text: '1 answers. Links does not run.', action: { word: 'Show log' } })
   expect(line(create(WorkloadSchema, { name: 'links' }))).toMatchObject({ mark: 'wrong', text: '1 answers. Links does not run.', action: { word: 'Show' } })
   expect(line(app('links', PAUSED))).toEqual({ mark: 'good', text: '1 answers. Links is paused.' })
   expect(stateOfAddress(address('Links', { running: false }), [app('links', PAUSED)]).action).toBeUndefined()

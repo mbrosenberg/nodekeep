@@ -18,20 +18,6 @@ export function OutgoingConnections({ app }: { app: App }) {
     <Load from={outgoing}>
       {(data) => (
         <>
-          {!data.firewallOn && (
-            <Note title="The firewall is off" action={<ChangeButton word="Turn on" subject="the firewall" change={{ case: 'setFirewall', value: { on: true } }} />}>
-              Without it, {app.title} connects to everything, and Nodekeep does not notice where.
-            </Note>
-          )}
-          {data.freeContainers.length > 0 && (
-            <Note
-              mark="look"
-              title={`No limit holds for ${data.freeContainers.join(', ')}`}
-              action={<ButtonLink word="Edit compose.yaml" to="/apps/$name/compose" params={{ name: app.name }} />}
-            >
-              It has no network of its own. Without network_mode, it gets one.
-            </Note>
-          )}
           {/* After a change, the form begins with what is saved. */}
           <Limit key={JSON.stringify([app.name, data.outgoing?.mode, linesOf(data.outgoing?.destinations ?? [])])} app={app} data={data} />
           {(data.firewallOn || data.connections.length > 0) && <Connections app={app} data={data} />}
@@ -41,13 +27,36 @@ export function OutgoingConnections({ app }: { app: App }) {
   )
 }
 
+/** Says why a limit does not hold. */
+function WithoutLimit({ app, data }: { app: App; data: GetOutgoingResponse }) {
+  return (
+    <>
+      {!data.firewallOn && (
+        <Note title="The firewall is off" action={<ChangeButton word="Turn on" subject="the firewall" change={{ case: 'setFirewall', value: { on: true } }} />}>
+          Without it, {app.title} connects to everything, and Nodekeep does not notice where.
+        </Note>
+      )}
+      {data.freeContainers.length > 0 && (
+        <Note
+          mark="look"
+          title={`No limit holds for ${data.freeContainers.join(', ')}`}
+          action={<ButtonLink word="Change" label={`Change the compose.yaml of ${app.title}`} to="/apps/$name/compose" params={{ name: app.name }} />}
+        >
+          It has no network of its own. Without network_mode, it gets one.
+        </Note>
+      )}
+    </>
+  )
+}
+
 const modes = [
   { value: String(OutgoingMode.EVERYTHING), title: 'Everything', text: 'No limit.' },
   { value: String(OutgoingMode.ONLY), title: 'Only these', text: 'What you enter below. Nodekeep refuses everything else.' },
   { value: String(OutgoingMode.NOTHING), title: 'Nothing outside', text: 'For apps that need neither the internet nor other devices.' },
 ]
 
-function Limit({ app, data: { outgoing, connections } }: { app: App; data: GetOutgoingResponse }) {
+function Limit({ app, data }: { app: App; data: GetOutgoingResponse }) {
+  const { outgoing, connections } = data
   const saved = outgoing?.mode ?? OutgoingMode.EVERYTHING
   const start = { mode: saved, text: linesOf(outgoing?.destinations ?? []) }
   const { draft, change, savedBy } = useDraft('outgoing', start)
@@ -64,6 +73,7 @@ function Limit({ app, data: { outgoing, connections } }: { app: App; data: GetOu
   }
   return (
     <Section title="May connect to" note="Its own containers, its address and its sign-in always work">
+      <WithoutLimit app={app} data={data} />
       <form onSubmit={save} className="flex flex-col gap-3">
         <Choice label="May connect to" options={modes} value={String(draft.mode)} onChange={(mode) => choose(Number(mode))} />
         {only && (

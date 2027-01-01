@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/secret.proto.
  */
 export const file_nodekeep_v1_secret: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCKTAQoTTGlzdFNlY3JldHNSZXNwb25zZRIkCgdzZWNyZXRzGAEgAygLMhMubm9kZWtlZXAudjEuU2VjcmV0EigKBm93bmVycxgCIAMoCzIYLm5vZGVrZWVwLnYxLlNlY3JldE93bmVyEhoKDXJlZnVzZWRfcmVhZHMYAyABKAVIAIgBAUIQCg5fcmVmdXNlZF9yZWFkcyI4CgtTZWNyZXRPd25lchIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBG9ubHkYAyABKAki/AEKBlNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFb3duZXIYAyABKAkSEgoKY29udGFpbmVycxgEIAMoCRIbChNvdXRkYXRlZF9jb250YWluZXJzGAUgAygJEi8KC2NoYW5nZV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtkZXNjcmlwdGlvbhgHIAEoCRIQCghlZGl0YWJsZRgIIAEoCBItCglyZWFkX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3JlYWRfYnkYCiABKAkiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAki9QEKEUdldFNlY3JldFJlc3BvbnNlEiMKBnNlY3JldBgBIAEoCzITLm5vZGVrZWVwLnYxLlNlY3JldBIsCgh2ZXJzaW9ucxgCIAMoCzIaLm5vZGVrZWVwLnYxLlNlY3JldFZlcnNpb24SDAoEYXNrcxgDIAEoCBINCgVyZWFkcxgEIAEoBRIVCg1yZWZ1c2VkX3JlYWRzGAUgASgFEjMKD3JlYWRfc3RhcnRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJAoEdXNlcxgHIAMoCzIWLm5vZGVrZWVwLnYxLlNlY3JldFVzZSIxCglTZWNyZXRVc2USEQoJY29udGFpbmVyGAEgASgJEhEKCXZhcmlhYmxlcxgCIAMoCSJgCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAMgASgJIiUKFkdldFNlY3JldEFjY2Vzc1JlcXVlc3QSCwoDYXBwGAEgASgJIkQKF0dldFNlY3JldEFjY2Vzc1Jlc3BvbnNlEikKBmFjY2VzcxgBIAEoCzIZLm5vZGVrZWVwLnYxLlNlY3JldEFjY2VzcyKwAQoMU2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhAKCHNlcnZpY2VzGAQgAygJEhEKCWNhbl93cml0ZRgFIAEoCBIyCg5sYXN0X3JlYWRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSYXZhaWxhYmxlX3NlcnZpY2VzGAcgAygJIhgKFkxpc3RTZWNyZXRSZWFkc1JlcXVlc3QiQQoXTGlzdFNlY3JldFJlYWRzUmVzcG9uc2USJgoFcmVhZHMYASADKAsyFy5ub2Rla2VlcC52MS5TZWNyZXRSZWFkIocBCgpTZWNyZXRSZWFkEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZ0YXJnZXQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIPCgdyZWZ1c2VkGAYgASgIIhEKD0dldFZhdWx0UmVxdWVzdCJYChBHZXRWYXVsdFJlc3BvbnNlEgwKBG9wZW4YASABKAgSDwoHdmVyc2lvbhgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhQKDHJlYWNoYWJsZV9ieRgEIAMoCSJECgpTZXRTZWNyZXRzEgwKBHBhdGgYASABKAkSKAoGdmFsdWVzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUiKgoMUmVtb3ZlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSI8Cg1SZXN0b3JlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFIigKClNob3dTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIkMKD1NldFNlY3JldEFjY2VzcxILCgNhcHAYASABKAkSEAoIc2VydmljZXMYAiADKAkSEQoJY2FuX3dyaXRlGAMgASgIIhoKC1JlbmV3QWNjZXNzEgsKA2FwcBgBIAEoCSIRCg9TaG93UmVjb3ZlcnlLZXlCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
+  fileDesc("Chhub2Rla2VlcC92MS9zZWNyZXQucHJvdG8SC25vZGVrZWVwLnYxIhQKEkxpc3RTZWNyZXRzUmVxdWVzdCKTAQoTTGlzdFNlY3JldHNSZXNwb25zZRIkCgdzZWNyZXRzGAEgAygLMhMubm9kZWtlZXAudjEuU2VjcmV0EigKBm93bmVycxgCIAMoCzIYLm5vZGVrZWVwLnYxLlNlY3JldE93bmVyEhoKDXJlZnVzZWRfcmVhZHMYAyABKAVIAIgBAUIQCg5fcmVmdXNlZF9yZWFkcyI4CgtTZWNyZXRPd25lchIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBG9ubHkYAyABKAki/AEKBlNlY3JldBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFb3duZXIYAyABKAkSEgoKY29udGFpbmVycxgEIAMoCRIbChNvdXRkYXRlZF9jb250YWluZXJzGAUgAygJEi8KC2NoYW5nZV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtkZXNjcmlwdGlvbhgHIAEoCRIQCghlZGl0YWJsZRgIIAEoCBItCglyZWFkX3RpbWUYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3JlYWRfYnkYCiABKAkiLgoQR2V0U2VjcmV0UmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBG5hbWUYAiABKAki9QEKEUdldFNlY3JldFJlc3BvbnNlEiMKBnNlY3JldBgBIAEoCzITLm5vZGVrZWVwLnYxLlNlY3JldBIsCgh2ZXJzaW9ucxgCIAMoCzIaLm5vZGVrZWVwLnYxLlNlY3JldFZlcnNpb24SDAoEYXNrcxgDIAEoCBINCgVyZWFkcxgEIAEoBRIVCg1yZWZ1c2VkX3JlYWRzGAUgASgFEjMKD3JlYWRfc3RhcnRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASJAoEdXNlcxgHIAMoCzIWLm5vZGVrZWVwLnYxLlNlY3JldFVzZSIxCglTZWNyZXRVc2USEQoJY29udGFpbmVyGAEgASgJEhEKCXZhcmlhYmxlcxgCIAMoCSJgCg1TZWNyZXRWZXJzaW9uEg8KB3ZlcnNpb24YASABKAUSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAMgASgJIiUKFkdldFNlY3JldEFjY2Vzc1JlcXVlc3QSCwoDYXBwGAEgASgJIkQKF0dldFNlY3JldEFjY2Vzc1Jlc3BvbnNlEikKBmFjY2VzcxgBIAEoCzIZLm5vZGVrZWVwLnYxLlNlY3JldEFjY2VzcyKwAQoMU2VjcmV0QWNjZXNzEgsKA2FwcBgBIAEoCRINCgV0aXRsZRgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhAKCHNlcnZpY2VzGAQgAygJEhEKCWNhbl93cml0ZRgFIAEoCBIyCg5sYXN0X3JlYWRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGgoSYXZhaWxhYmxlX3NlcnZpY2VzGAcgAygJIhgKFkxpc3RTZWNyZXRSZWFkc1JlcXVlc3QiQQoXTGlzdFNlY3JldFJlYWRzUmVzcG9uc2USJgoFcmVhZHMYASADKAsyFy5ub2Rla2VlcC52MS5TZWNyZXRSZWFkIocBCgpTZWNyZXRSZWFkEigKBHRpbWUYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWFjdG9yGAIgASgJEg4KBmFjdGlvbhgDIAEoCRIOCgZ0YXJnZXQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIPCgdyZWZ1c2VkGAYgASgIIhEKD0dldFZhdWx0UmVxdWVzdCJYChBHZXRWYXVsdFJlc3BvbnNlEgwKBG9wZW4YASABKAgSDwoHdmVyc2lvbhgCIAEoCRIPCgdzZWNyZXRzGAMgASgFEhQKDHJlYWNoYWJsZV9ieRgEIAMoCSJECgpTZXRTZWNyZXRzEgwKBHBhdGgYASABKAkSKAoGdmFsdWVzGAIgAygLMhgubm9kZWtlZXAudjEuU2VjcmV0VmFsdWUiKgoMUmVtb3ZlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCSI8Cg1SZXN0b3JlU2VjcmV0EgwKBHBhdGgYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgFIigKClNob3dTZWNyZXQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJIosBCg9TZXRTZWNyZXRBY2Nlc3MSCwoDYXBwGAEgASgJEhAKCHNlcnZpY2VzGAIgAygJEhEKCWNhbl93cml0ZRgDIAEoCBItCgdzZXJ2aWNlGAQgASgLMhoubm9kZWtlZXAudjEuU2VydmljZUFjY2Vzc0gAEg8KBXdyaXRlGAUgASgISABCBgoEb25seSIpCg1TZXJ2aWNlQWNjZXNzEgwKBG5hbWUYASABKAkSCgoCb24YAiABKAgiGgoLUmVuZXdBY2Nlc3MSCwoDYXBwGAEgASgJIhEKD1Nob3dSZWNvdmVyeUtleUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_nodekeep_v1_app]);
 
 /**
  * @generated from message nodekeep.v1.ListSecretsRequest
@@ -640,7 +640,7 @@ export type SetSecretAccess = Message<"nodekeep.v1.SetSecretAccess"> & {
   app: string;
 
   /**
-   * Empty to let Nodekeep hand the secrets over.
+   * All of them. Empty to let Nodekeep hand the secrets over.
    *
    * @generated from field: repeated string services = 2;
    */
@@ -650,6 +650,27 @@ export type SetSecretAccess = Message<"nodekeep.v1.SetSecretAccess"> & {
    * @generated from field: bool can_write = 3;
    */
   canWrite: boolean;
+
+  /**
+   * Turns only one thing on or off, whatever the others are by then. services is not used.
+   *
+   * @generated from oneof nodekeep.v1.SetSecretAccess.only
+   */
+  only: {
+    /**
+     * can_write gives a service that is turned on also the right to change secrets.
+     *
+     * @generated from field: nodekeep.v1.ServiceAccess service = 4;
+     */
+    value: ServiceAccess;
+    case: "service";
+  } | {
+    /**
+     * @generated from field: bool write = 5;
+     */
+    value: boolean;
+    case: "write";
+  } | { case: undefined; value?: undefined };
 };
 
 /**
@@ -658,6 +679,30 @@ export type SetSecretAccess = Message<"nodekeep.v1.SetSecretAccess"> & {
  */
 export const SetSecretAccessSchema: GenMessage<SetSecretAccess> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_secret, 20);
+
+/**
+ * ServiceAccess says whether a service asks OpenBao itself.
+ *
+ * @generated from message nodekeep.v1.ServiceAccess
+ */
+export type ServiceAccess = Message<"nodekeep.v1.ServiceAccess"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.ServiceAccess.
+ * Use `create(ServiceAccessSchema)` to create a new message.
+ */
+export const ServiceAccessSchema: GenMessage<ServiceAccess> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_secret, 21);
 
 /**
  * RenewAccess replaces the credentials with which an app or Nodekeep signs in to OpenBao.
@@ -678,7 +723,7 @@ export type RenewAccess = Message<"nodekeep.v1.RenewAccess"> & {
  * Use `create(RenewAccessSchema)` to create a new message.
  */
 export const RenewAccessSchema: GenMessage<RenewAccess> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 21);
+  messageDesc(file_nodekeep_v1_secret, 22);
 
 /**
  * ShowRecoveryKey shows the key that opens the backups and OpenBao on a new server.
@@ -693,5 +738,5 @@ export type ShowRecoveryKey = Message<"nodekeep.v1.ShowRecoveryKey"> & {
  * Use `create(ShowRecoveryKeySchema)` to create a new message.
  */
 export const ShowRecoveryKeySchema: GenMessage<ShowRecoveryKey> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_secret, 22);
+  messageDesc(file_nodekeep_v1_secret, 23);
 

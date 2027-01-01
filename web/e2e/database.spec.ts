@@ -33,8 +33,8 @@ async function check(page: Page) {
 }
 
 async function remove(page: Page, title: string) {
-  await page.goto(`/apps/${title.toLowerCase()}/configuration`)
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto(`/apps/${title.toLowerCase()}/settings`)
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: `Remove ${title}` }).click()
   await ended(page, `Remove ${title}`)
 }
@@ -44,14 +44,15 @@ test('moves a database to a newer version, and back', async ({ page }) => {
   await add(page, 'Ledger', '14.20')
   await page.goto('/apps/ledger/database?container=ledger-db')
   await expect(page.getByText('Nodekeep has not looked for a newer version yet')).toBeVisible()
-  await page.goto('/apps/ledger')
+  await page.goto('/apps/ledger/data')
   await expect(page.getByText('Nodekeep has not looked for a newer version yet.')).toBeVisible()
   await check(page)
-  await expect(page.getByText('Nodekeep can move the data of ledger-db to PostgreSQL 19.')).toBeVisible()
+  await expect(page.getByText('PostgreSQL 19 is there. Its data does not fit, so Nodekeep moves it over.')).toBeVisible()
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toBeVisible()
-  // The note has the button, so the list of containers has none.
+  // On the other tabs, a note at the top says so. It has the button, so the list of containers has none.
+  await page.goto('/apps/ledger')
   await page.getByRole('link', { name: 'Update the database ledger-db' }).click()
-  await expect(page.getByRole('heading', { name: 'Update the database', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Update the database of Ledger', level: 1 })).toBeVisible()
   const main = page.getByRole('main')
   await expect(main).toContainText('Its last version came on 12 November')
   await expect(main).toContainText('postgres:14.20, volume ledger_db')
@@ -71,9 +72,10 @@ test('moves a database to a newer version, and back', async ({ page }) => {
   const run = page.url()
   // It leads back to the app.
   await ok(page)
-  await expect(page.getByText('The data of PostgreSQL 14.20 is still there')).toBeVisible()
   await expect(page.getByText('PostgreSQL 14 gets no more security fixes')).toHaveCount(0)
-  await expect(page.getByRole('row', { name: /ledger-db/ })).toContainText('postgres:19.0')
+  await expect(page.getByRole('row', { name: /ledger-db/ })).toContainText('19.0')
+  await page.goto('/apps/ledger/data')
+  await expect(page.getByText('PostgreSQL 14.20 has left the volume ledger_db.')).toBeVisible()
 
   await page.goto(run)
   await undo(page)
@@ -101,10 +103,13 @@ test('leads from the line about a newer version to the update', async ({ page })
   await expect(page.getByText('Nodekeep cannot move the data')).toBeVisible()
   await page.getByRole('link', { name: 'Change the compose.yaml of Ledger' }).click()
   await expect(page.getByRole('textbox', { name: 'compose.yaml' })).toHaveValue(/postgres:18.2/)
-  await page.goto('/apps/photos')
+  await page.goto('/apps/ledger')
+  await expect(page.getByRole('row', { name: /ledger-db/ })).toContainText('PostgreSQL 19 is there')
+  await page.goto('/apps/photos/data')
   // Update means the smaller version there, so nothing with the same name leads to the other one.
-  const smaller = page.getByRole('row', { name: /photos-db/ })
-  await expect(smaller).toContainText('PostgreSQL 19 is there. Its data does not fit.')
-  await expect(smaller.getByRole('link', { name: 'Update the database photos-db' })).toHaveCount(0)
+  const own = page.getByRole('region', { name: 'Database' })
+  await expect(own).toContainText('PostgreSQL 19 is there. Its data does not fit')
+  await expect(own.getByRole('button', { name: 'Update photos-db' })).toBeVisible()
+  await expect(own.getByRole('link', { name: 'Change photos-db to PostgreSQL 19' })).toBeVisible()
   await remove(page, 'Ledger')
 })

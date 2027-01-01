@@ -1,12 +1,11 @@
 import { useParams, useSearch } from '@tanstack/react-router'
 import { api, Topic, useCall } from '../api'
-import type { App } from '../gen/nodekeep/v1/app_pb'
 import type { GetContainerResponse } from '../gen/nodekeep/v1/container_pb'
-import { type AppDatabase, type DatabaseCheck, DatabaseCheckState, DatabaseProblemPlace, type DatabaseTest, type DatabaseVersion, type GetDatabaseUpgradeResponse } from '../gen/nodekeep/v1/database_pb'
+import { type DatabaseCheck, DatabaseCheckState, DatabaseProblemPlace, type DatabaseTest, type DatabaseVersion, type GetDatabaseUpgradeResponse } from '../gen/nodekeep/v1/database_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, dayInText, duration, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Item, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Empty, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { pathOf } from './container-path'
@@ -26,7 +25,7 @@ function Found({ app, details, container }: { app: string; details: GetContainer
   const upgrade = useCall(['database', app, service], (signal) => api.getDatabaseUpgrade({ app, service }, { signal }), { topics: [Topic.WORKLOADS, Topic.BACKUPS, Topic.DOCKER, Topic.SECURITY] })
   const size = upgrade.data?.sizeBytes
   return (
-    <Page title="Update the database" path={pathOf(details)} text={size ? `${container}, ${bytes(size)}` : container}>
+    <Page title={`Update the database of ${details.workloadTitle}`} path={pathOf(details)} text={size ? `${container}, ${bytes(size)}` : container}>
       <Load from={upgrade}>{(upgrade) => <Upgrade app={app} upgrade={upgrade} container={container} />}</Load>
     </Page>
   )
@@ -35,7 +34,7 @@ function Found({ app, details, container }: { app: string; details: GetContainer
 function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabaseUpgradeResponse; container: string }) {
   const { appTitle, database, now, newer, problem, backup, test } = upgrade
   // It keeps nothing: the page has no fields.
-  const { propose, cancel } = useForm({ to: '/apps/$name', params: { name: app } }, { savedBy: () => undefined })
+  const { propose, cancel } = useForm({ to: '/apps/$name/data', params: { name: app } }, { savedBy: () => undefined })
   const change = { app, service: database?.service, image: newer?.image }
   const moves = 'Another major version cannot read its files, so Nodekeep moves the data.'
   if (!newer && !database?.looked) return <NotLooked container={container} />
@@ -175,33 +174,5 @@ function WhatHappens({ upgrade }: { upgrade: GetDatabaseUpgradeResponse }) {
         ]}
       />
     </Section>
-  )
-}
-
-/** The databases of an app that get no more fixes, or whose old data is still there. */
-export function DatabaseNotes({ app }: { app: App }) {
-  return app.databases.map((database) => (
-    <DatabaseNote key={database.service} app={app} database={database} />
-  ))
-}
-
-function DatabaseNote({ app, database: { container, title, newer, looked, lastFixTime, old } }: { app: App; database: AppDatabase }) {
-  return (
-    <>
-      {lastFixTime && (
-        <Note
-          mark="look"
-          title={`${title} gets no more security fixes`}
-          action={newer ? <ButtonLink word="Update" label={`Update the database ${container}`} to="/apps/$name/database" params={{ name: app.name }} search={{ container }} /> : !looked && <CheckVersions containers={[container]} />}
-        >
-          Its last version came on {dayInText(lastFixTime)}. {newer ? `Nodekeep can move the data of ${container} to ${newer}.` : looked ? `Nodekeep knows no newer version that ${app.title} supports.` : 'Nodekeep has not looked for a newer version yet.'}
-        </Note>
-      )}
-      {old && (
-        <Item title={`The data of ${old.title} is still there`} action={<ChangeButton word="Remove" subject={`the volume ${old.volume}`} change={{ case: 'removeVolume', value: { name: old.volume } }} />}>
-          The volume {old.volume} is from before the update. Without it, you cannot go back to {old.title}.
-        </Item>
-      )}
-    </>
   )
 }

@@ -29,11 +29,13 @@ const (
 	ServiceVerdict_SERVICE_VERDICT_UNSPECIFIED ServiceVerdict = 0
 	// Nobody uses it, and Nodekeep has checked that.
 	ServiceVerdict_SERVICE_VERDICT_NOT_NEEDED ServiceVerdict = 1
-	// Nodekeep cannot find out whether somebody uses it.
+	// Nodekeep does not know whether somebody uses it.
 	ServiceVerdict_SERVICE_VERDICT_UNKNOWN ServiceVerdict = 2
 	ServiceVerdict_SERVICE_VERDICT_IN_USE  ServiceVerdict = 3
 	// The node, Nodekeep, or all apps do not work without it.
 	ServiceVerdict_SERVICE_VERDICT_NEEDED ServiceVerdict = 4
+	// A check has failed, for example because Docker does not answer. The next one can have an answer.
+	ServiceVerdict_SERVICE_VERDICT_UNCHECKED ServiceVerdict = 5
 )
 
 // Enum value maps for ServiceVerdict.
@@ -44,6 +46,7 @@ var (
 		2: "SERVICE_VERDICT_UNKNOWN",
 		3: "SERVICE_VERDICT_IN_USE",
 		4: "SERVICE_VERDICT_NEEDED",
+		5: "SERVICE_VERDICT_UNCHECKED",
 	}
 	ServiceVerdict_value = map[string]int32{
 		"SERVICE_VERDICT_UNSPECIFIED": 0,
@@ -51,6 +54,7 @@ var (
 		"SERVICE_VERDICT_UNKNOWN":     2,
 		"SERVICE_VERDICT_IN_USE":      3,
 		"SERVICE_VERDICT_NEEDED":      4,
+		"SERVICE_VERDICT_UNCHECKED":   5,
 	}
 )
 
@@ -437,10 +441,10 @@ type GetNodeResponse struct {
 	Network *NodeNetwork `protobuf:"bytes,12,opt,name=network,proto3" json:"network,omitempty"`
 	// Those who could sign in at the node itself, over SSH.
 	Users []*NodeUser `protobuf:"bytes,13,rep,name=users,proto3" json:"users,omitempty"`
-	// Of the processor. Absent if it has no sensor.
-	TemperatureCelsius *float64 `protobuf:"fixed64,14,opt,name=temperature_celsius,json=temperatureCelsius,proto3,oneof" json:"temperature_celsius,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Whether the computer says when its power supply is too weak, as a Raspberry Pi does.
+	WatchesPower  bool `protobuf:"varint,15,opt,name=watches_power,json=watchesPower,proto3" json:"watches_power,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetNodeResponse) Reset() {
@@ -564,11 +568,11 @@ func (x *GetNodeResponse) GetUsers() []*NodeUser {
 	return nil
 }
 
-func (x *GetNodeResponse) GetTemperatureCelsius() float64 {
-	if x != nil && x.TemperatureCelsius != nil {
-		return *x.TemperatureCelsius
+func (x *GetNodeResponse) GetWatchesPower() bool {
+	if x != nil {
+		return x.WatchesPower
 	}
-	return 0
+	return false
 }
 
 // NodeNetwork is how the node is reached at home.
@@ -965,9 +969,13 @@ type NodeService struct {
 	// /mnt/films of another computer".
 	NeededBy []string `protobuf:"bytes,18,rep,name=needed_by,json=neededBy,proto3" json:"needed_by,omitempty"`
 	// What RemoveService would do. Only services that nobody needs have it.
-	Removal       *ServiceRemoval `protobuf:"bytes,19,opt,name=removal,proto3" json:"removal,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Removal *ServiceRemoval `protobuf:"bytes,19,opt,name=removal,proto3" json:"removal,omitempty"`
+	// Whether nobody could find out all of its ports, so that there can be more.
+	PortsUnknown bool `protobuf:"varint,20,opt,name=ports_unknown,json=portsUnknown,proto3" json:"ports_unknown,omitempty"`
+	// Whether nobody could find out its package. It can have one all the same.
+	PackageUnknown bool `protobuf:"varint,21,opt,name=package_unknown,json=packageUnknown,proto3" json:"package_unknown,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NodeService) Reset() {
@@ -1131,6 +1139,20 @@ func (x *NodeService) GetRemoval() *ServiceRemoval {
 		return x.Removal
 	}
 	return nil
+}
+
+func (x *NodeService) GetPortsUnknown() bool {
+	if x != nil {
+		return x.PortsUnknown
+	}
+	return false
+}
+
+func (x *NodeService) GetPackageUnknown() bool {
+	if x != nil {
+		return x.PackageUnknown
+	}
+	return false
 }
 
 // ServicePort is where a service waits for others.
@@ -3729,7 +3751,7 @@ var File_nodekeep_v1_node_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"\x16nodekeep/v1/node.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1anodekeep/v1/firewall.proto\x1a\x1anodekeep/v1/security.proto\"\x10\n" +
-	"\x0eGetNodeRequest\"\xbd\x04\n" +
+	"\x0eGetNodeRequest\"\x9a\x04\n" +
 	"\x0fGetNodeResponse\x12\x1b\n" +
 	"\thost_name\x18\x01 \x01(\tR\bhostName\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12)\n" +
@@ -3745,9 +3767,8 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"restartFor\x12*\n" +
 	"\x11restart_for_rules\x18\v \x03(\tR\x0frestartForRules\x122\n" +
 	"\anetwork\x18\f \x01(\v2\x18.nodekeep.v1.NodeNetworkR\anetwork\x12+\n" +
-	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\x124\n" +
-	"\x13temperature_celsius\x18\x0e \x01(\x01H\x00R\x12temperatureCelsius\x88\x01\x01B\x16\n" +
-	"\x14_temperature_celsius\"\xa5\x01\n" +
+	"\x05users\x18\r \x03(\v2\x15.nodekeep.v1.NodeUserR\x05users\x12#\n" +
+	"\rwatches_power\x18\x0f \x01(\bR\fwatchesPowerJ\x04\b\x0e\x10\x0f\"\xa5\x01\n" +
 	"\vNodeNetwork\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12-\n" +
 	"\x03now\x18\x02 \x01(\v2\x1b.nodekeep.v1.NodeAddressingR\x03now\x12/\n" +
@@ -3771,7 +3792,7 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x13ListServicesRequest\"\x83\x01\n" +
 	"\x14ListServicesResponse\x124\n" +
 	"\bservices\x18\x01 \x03(\v2\x18.nodekeep.v1.NodeServiceR\bservices\x125\n" +
-	"\aremoved\x18\x02 \x03(\v2\x1b.nodekeep.v1.RemovedServiceR\aremoved\"\xfb\x05\n" +
+	"\aremoved\x18\x02 \x03(\v2\x1b.nodekeep.v1.RemovedServiceR\aremoved\"\xc9\x06\n" +
 	"\vNodeService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12/\n" +
@@ -3793,7 +3814,9 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\averdict\x18\x10 \x01(\x0e2\x1b.nodekeep.v1.ServiceVerdictR\averdict\x12\x16\n" +
 	"\x06reason\x18\x11 \x01(\tR\x06reason\x12\x1b\n" +
 	"\tneeded_by\x18\x12 \x03(\tR\bneededBy\x125\n" +
-	"\aremoval\x18\x13 \x01(\v2\x1b.nodekeep.v1.ServiceRemovalR\aremovalB\x12\n" +
+	"\aremoval\x18\x13 \x01(\v2\x1b.nodekeep.v1.ServiceRemovalR\aremoval\x12#\n" +
+	"\rports_unknown\x18\x14 \x01(\bR\fportsUnknown\x12'\n" +
+	"\x0fpackage_unknown\x18\x15 \x01(\bR\x0epackageUnknownB\x12\n" +
 	"\x10_vulnerabilities\"\x82\x01\n" +
 	"\vServicePort\x12\x12\n" +
 	"\x04port\x18\x01 \x01(\rR\x04port\x125\n" +
@@ -3994,13 +4017,14 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"fileSystem\" \n" +
 	"\n" +
 	"RemoveDisk\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name*\xa6\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name*\xc5\x01\n" +
 	"\x0eServiceVerdict\x12\x1f\n" +
 	"\x1bSERVICE_VERDICT_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aSERVICE_VERDICT_NOT_NEEDED\x10\x01\x12\x1b\n" +
 	"\x17SERVICE_VERDICT_UNKNOWN\x10\x02\x12\x1a\n" +
 	"\x16SERVICE_VERDICT_IN_USE\x10\x03\x12\x1a\n" +
-	"\x16SERVICE_VERDICT_NEEDED\x10\x04*\x99\x01\n" +
+	"\x16SERVICE_VERDICT_NEEDED\x10\x04\x12\x1d\n" +
+	"\x19SERVICE_VERDICT_UNCHECKED\x10\x05*\x99\x01\n" +
 	"\fServiceState\x12\x1d\n" +
 	"\x19SERVICE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SERVICE_STATE_RUNNING\x10\x01\x12\x19\n" +
@@ -4172,7 +4196,6 @@ func file_nodekeep_v1_node_proto_init() {
 	}
 	file_nodekeep_v1_firewall_proto_init()
 	file_nodekeep_v1_security_proto_init()
-	file_nodekeep_v1_node_proto_msgTypes[1].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[8].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[18].OneofWrappers = []any{}
 	file_nodekeep_v1_node_proto_msgTypes[20].OneofWrappers = []any{}

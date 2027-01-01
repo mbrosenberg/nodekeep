@@ -9,7 +9,7 @@ import { Empty, Item, Load, Waiting, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
 import { withScreenFont } from '../ui/screen-font'
 import { useNow } from '../ui/use-now'
-import { NodeFrame } from './node'
+import { NodeFrame } from './node-frame'
 import { Length } from './recording-length'
 import { type Switch, useNodeTerminal, useTerminalSwitch } from './use-node-terminal'
 
@@ -70,9 +70,10 @@ function Left({ end }: { end: number }) {
 
 function Recordings({ recordings }: { recordings: Recording[] }) {
   return (
-    <Section title="Recordings" note="kept for one year, also in the history">
+    <Section title="Recordings" note="Kept for one year">
       <Table
         label="Recordings"
+        compact
         rows={recordings}
         rowKey={({ runId }) => runId}
         empty="Nobody has opened the terminal yet."

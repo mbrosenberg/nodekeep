@@ -18,6 +18,10 @@ message GetSecuritySummaryResponse {
   // Absent if nobody has looked yet.
   google.protobuf.Timestamp scan_time = 6;
   SecurityTotals totals = 7;
+  // The harmless patches for the node.
+  int32 node_closing_patches = 8;
+  // How many of the vulnerabilities of the node these close.
+  int32 node_closed = 9;
 }
 
 // SecurityTotals sum up all targets, without accepted vulnerabilities.

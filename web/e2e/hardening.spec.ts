@@ -270,6 +270,11 @@ test('fixes everything at once', async ({ page }) => {
   await check(page)
   await page.getByRole('button', { name: 'Fix all' }).click()
   await keep(page, /^Fix \d+ rules$/)
+  const run = page.url()
   await page.goto('/security/hardening')
   await expect(page.getByRole('button', { name: 'Fix all' })).toHaveCount(0)
+  // The fix turns services off that the tests of the node look at.
+  await page.goto(run)
+  await undo(page)
+  await ended(page, /^Undo: Fix \d+ rules$/)
 })

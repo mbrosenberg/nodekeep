@@ -1,68 +1,65 @@
-import { Link, useParams } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import type { FormEvent, ReactNode } from 'react'
 import type { EmailApp, GetEmailResponse } from '../gen/nodekeep/v1/email_pb'
 import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, LinesField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Facts, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Facts, Load, LongName, Note, Section } from '../ui/parts'
 import { Table } from '../ui/table'
 import { usePropose } from '../ui/propose'
 import { EmailOutcome } from './email-outcome'
 import { linesOfService, variablesOfService } from './email-variables'
 import { useEmail, useEmails } from './use-email'
 
-/** How an app sends emails, and what it has sent. */
-export function AppEmailPage() {
-  const { app: name } = useParams({ from: '/settings/email/$app' })
+/** How an app sends emails, and what it has sent. It is not there for an app that cannot send any. */
+export function AppEmail({ name }: { name: string }) {
+  const email = useEmail().data
+  const app = email?.apps.find(({ app }) => app === name)
+  if (!email || !app) return null
+  const { title, on, about } = app
+  const { server } = email
   return (
-    <Load from={useEmail()}>
-      {(email) => {
-        const app = email.apps.find(({ app }) => app === name)
-        const title = app?.title ?? name
-        const path = [
-          { title: 'Settings', link: { to: '/settings' as const } },
-          { title: 'Email', link: { to: '/settings/email' as const } },
-        ]
-        if (!app) {
-          return (
-            <Page title={`Emails of ${title}`} name={title} path={path}>
-              <Note mark="none" title="This app cannot send emails" />
-            </Page>
-          )
-        }
-        return (
-          <Page
-            title={`Emails of ${title}`}
-            name={title}
-            text={app.about}
-            path={path}
-            status={app.on ? <Status mark="good">may send</Status> : <Status mark="off">sends nothing</Status>}
-            actions={
-              app.on && (
-                <>
-                  <ChangeButton word="Test" subject={`the emails of ${title}`} change={{ case: 'testAppEmail', value: { app: name } }} />
-                  <ChangeButton word="Turn off" subject={`the emails of ${title}`} change={{ case: 'setAppEmail', value: { part: { case: 'app', value: { app: name } } } }} />
-                </>
-              )
-            }
-          >
-            {email.server ? (
-              <>
-                {/* After a change, the form begins with what is saved. */}
-                <Variables key={JSON.stringify([app.on, app.variables])} app={app} />
-                <Values email={email} app={app} />
-              </>
-            ) : (
-              <Note mark="look" title="There is no mail server" action={<ButtonLink word="Add mail server" to="/settings/mail-server" />}>
-                Without one, no app can send emails.
-              </Note>
-            )}
-            <Emails app={app} />
-          </Page>
+    <Section
+      id="email"
+      title="Email"
+      note={on ? 'It may send' : 'It sends nothing'}
+      actions={
+        on ? (
+          <>
+            <ChangeButton word="Test" subject={`the emails of ${title}`} change={{ case: 'testAppEmail', value: { app: name } }} />
+            <ChangeButton word="Turn off" subject={`the emails of ${title}`} change={{ case: 'setAppEmail', value: { part: { case: 'app', value: { app: name } } } }} />
+          </>
+        ) : (
+          !server && <ButtonLink word="Add mail server" to="/settings/mail-server" />
         )
-      }}
-    </Load>
+      }
+    >
+      {about && <p className="type-sentence text-bone-2">{about}</p>}
+      {server ? (
+        <>
+          {/* After a change, the form begins with what is saved. */}
+          <Variables key={JSON.stringify([on, app.variables])} app={app} />
+          <Values email={email} app={app} />
+        </>
+      ) : (
+        <p className="type-sentence text-bone-2">There is no mail server. Without one, no app can send emails.</p>
+      )}
+      <Emails app={app} />
+    </Section>
+  )
+}
+
+/** A part of the section about emails. */
+function Part({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="mt-2 flex min-w-0 flex-col gap-2">
+      <h3 className="type-small text-bone-3">
+        <span className="text-bone-2 font-semibold">{title}</span>
+        {note && <span className="ml-2">{note}</span>}
+      </h3>
+      {children}
+    </section>
   )
 }
 
@@ -87,7 +84,7 @@ function Variables({ app }: { app: EmailApp }) {
   const gone = [...new Set(variables.map(({ service }) => service))].filter((service) => !services.includes(service))
   const changed = gone.length > 0 || services.some((service) => draft[service] !== start[service])
   return (
-    <Section title={where ? 'In the app' : 'Variables'} note={!where && 'the app gets them when it starts'}>
+    <Part title={where ? 'In the app' : 'Variables'} note={!where && 'the app gets them when it starts'}>
       <form onSubmit={save} className="flex flex-col gap-3">
         {gone.length > 0 && (
           <Note mark="look" title={`${title} has no service ${gone.join(', ')} any more`}>
@@ -104,7 +101,7 @@ function Variables({ app }: { app: EmailApp }) {
         )}
         {on ? changed && <Button word="Save" submit className="self-start" disabled={propose.isPending} /> : <Button word="Turn on" submit label={`Turn on the emails of ${title}`} className="self-start" disabled={propose.isPending} />}
       </form>
-    </Section>
+    </Part>
   )
 }
 
@@ -128,7 +125,7 @@ function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where
     ['Sender', '${EMAIL_FROM}', <LongName key="sender">{sender}</LongName>],
   ]
   return (
-    <Section title="Values" note={!where && 'in a variable, the name stands for the value'}>
+    <Part title="Values" note={!where && 'in a variable, the name stands for the value'}>
       <Facts
         facts={values.map(([title, name, value]) => [
           title,
@@ -138,13 +135,13 @@ function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where
           </span>,
         ])}
       />
-    </Section>
+    </Part>
   )
 }
 
 function Emails({ app: { app, title } }: { app: EmailApp }) {
   return (
-    <Section title="Emails" note="within the last 30 days">
+    <Part title="Emails" note="within the last 30 days">
       <Load from={useEmails(app)}>
         {({ emails }) => (
           <Table
@@ -160,6 +157,6 @@ function Emails({ app: { app, title } }: { app: EmailApp }) {
           />
         )}
       </Load>
-    </Section>
+    </Part>
   )
 }

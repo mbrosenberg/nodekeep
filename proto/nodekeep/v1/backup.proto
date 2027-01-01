@@ -90,6 +90,9 @@ message BackupItem {
   google.protobuf.Timestamp problem_time = 6;
   // Whether the newest backup is older than it should be.
   bool overdue = 7;
+  // How many of the planned backups of the last two weeks are missing. Absent if the job for the
+  // backups is off.
+  optional int32 missed = 8;
 }
 
 message Backup {
@@ -119,26 +122,6 @@ message BackupDisk {
   // Such as "USB disk Example Portable".
   string title = 2;
   uint64 size_bytes = 3;
-}
-
-message GetBackupPartsRequest {
-  string app = 1;
-}
-
-message GetBackupPartsResponse {
-  repeated BackupPart parts = 1;
-}
-
-// BackupPart is a volume or a folder of an app. Its secrets and its compose.yaml are always
-// in the backup.
-message BackupPart {
-  // Name of the volume, or path of the folder.
-  string name = 1;
-  bool folder = 2;
-  // Whether the user wants no backup of it.
-  bool skipped = 3;
-  // Why Nodekeep cannot back it up. Empty if it can.
-  string problem = 4;
 }
 
 // BackupPath is something in a backup of an app.
@@ -205,10 +188,13 @@ message SetBackupTarget {
 // broken. The other place gets the copies then.
 message SwapBackupTargets {}
 
-// SkipBackupParts chooses what the backups of an app leave out.
+// SkipBackupParts chooses whether the backups of an app leave a part out.
 message SkipBackupParts {
+  reserved 2;
   string app = 1;
-  repeated string parts = 2;
+  // Name of a volume, or path of a folder.
+  string part = 3;
+  bool skip = 4;
 }
 
 // BackUp makes backups.

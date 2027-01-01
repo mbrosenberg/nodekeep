@@ -16,6 +16,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -567,6 +568,61 @@ func TestDirectAccess(t *testing.T) {
 	}
 }
 
+// TestSwitchAccess turns the access of services on and off one by one, as two people could do at the
+// same time. No change brings back what another one has ended.
+func TestSwitchAccess(t *testing.T) {
+	s, b := admin(t)
+	service := func(name string, on bool) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Only: &nodekeepv1.SetSecretAccess_Service{Service: &nodekeepv1.ServiceAccess{Name: name, On: on}}}}}
+	}
+	write := func(on bool) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: "photos", Only: &nodekeepv1.SetSecretAccess_Write{Write: on}}}}
+	}
+	want := func(canWrite bool, services ...string) {
+		t.Helper()
+		response, err := b.api.GetSecretAccess(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretAccessRequest{App: "photos"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := response.Msg.GetAccess(); !slices.Equal(got.GetServices(), services) || got.GetCanWrite() != canWrite {
+			t.Errorf("access = %v, want %v of %q", got, canWrite, services)
+		}
+	}
+	b.refused(write(true)) // Nobody has access.
+	b.refused(service("cache", true))
+	b.must(service("web", true))
+	b.must(service("db", true))
+	b.must(write(true))
+	want(true, "db", "web")
+
+	first := b.must(service("web", false))
+	second := b.must(service("db", false))
+	want(false)
+	if roles := s.Vault.Roles("app-photos"); len(roles) != 0 {
+		t.Errorf("roles = %q", roles)
+	}
+	b.undo(first)
+	want(false, "web")
+	b.undo(second)
+	want(true, "db", "web")
+
+	// A service leaves the file, and its access can still end.
+	app := b.app("photos")
+	b.must(service("db", false))
+	compose := strings.ReplaceAll(app.GetCompose(), "  web:\n", "  site:\n    container_name: photos-web\n")
+	if compose == app.GetCompose() {
+		t.Fatalf("the file is\n%s", compose)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}})
+	want(true, "web")
+	b.must(service("site", true))
+	want(true, "site", "web")
+	b.must(write(false))
+	b.must(service("web", false))
+	want(false, "site")
+	b.refused(service("web", true))
+}
+
 func TestRenewAccess(t *testing.T) {
 	s, b := admin(t)
 	renew := func(app string) *nodekeepv1.Change {
@@ -1019,6 +1075,69 @@ func TestFollowTheRepository(t *testing.T) {
 	}
 }
 
+// TestChangeTheSource lets an app that the user has written follow a repository, and no other one again.
+func TestChangeTheSource(t *testing.T) {
+	_, b := admin(t)
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	b.must(addApp(&nodekeepv1.AddApp{Name: "budget", Title: "Budget", Compose: "services:\n  web:\n    image: ghcr.io/example/budget:1.2.0\n"}))
+	source := func(repository string) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppSource{SetAppSource: &nodekeepv1.SetAppSource{Name: "budget", Repository: repository}}}
+	}
+	if got := b.refused(source("example/missing")); got == "" {
+		t.Error("a repository that does not exist works")
+	}
+	before := b.app("budget")
+	run := b.must(source("https://github.com/example/budget"))
+	app := b.app("budget")
+	if got := app.GetSource(); got.GetRepository() != "example/budget" || got.GetFile() != "compose.yaml" || !got.GetReleases() {
+		t.Errorf("source = %v", got)
+	}
+	if app.GetCompose() != before.GetCompose() || len(app.GetSourceChange().GetChanges()) == 0 || !strings.Contains(app.GetSourceChange().GetCompose(), "DATABASE_URL") {
+		t.Errorf("app = %v", app)
+	}
+	b.undo(run)
+	if got := b.app("budget"); got.GetSource() != nil || got.GetSourceChange() != nil {
+		t.Errorf("after the undo, the app is %v", got)
+	}
+	b.must(source("example/budget"))
+	b.must(source(""))
+	if got := b.app("budget"); got.GetSource() != nil || got.GetSourceChange() != nil {
+		t.Errorf("without a source, the app is %v", got)
+	}
+}
+
+// TestChangeTheSourceBack checks that a change in the repository which nobody has looked at is still
+// there after the app has followed another one, or none.
+func TestChangeTheSourceBack(t *testing.T) {
+	const file = "example/budget/compose.yaml"
+	s, b := admin(t)
+	delete(s.Internet.Releases, "example/budget") // It follows the branch main then.
+	b.must(setSecret("platform/github", "TOKEN", fake.Token))
+	draft, err := b.api.DraftApp(t.Context(), connect.NewRequest(&nodekeepv1.DraftAppRequest{Source: &nodekeepv1.DraftAppRequest_Repository{Repository: "example/budget"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := draft.Msg.GetApp()
+	b.must(addApp(&nodekeepv1.AddApp{Name: "budget", Source: app.GetSource(), Compose: app.GetCompose(), Values: []*nodekeepv1.SecretValue{{Name: "DB_PASSWORD"}}}))
+	s.Internet.Files[file] = strings.Replace(s.Internet.Files[file], "      DATABASE_URL", "      CURRENCY: CHF\n      DATABASE_URL", 1)
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	want := b.app("budget").GetSourceChange().GetId()
+	if want == "" {
+		t.Fatal("nothing has changed in the repository")
+	}
+	for _, repository := range []string{"example/ops", ""} {
+		run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetAppSource{SetAppSource: &nodekeepv1.SetAppSource{Name: "budget", Repository: repository}}})
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+		if got := b.app("budget"); got.GetSource().GetRepository() != repository || got.GetSourceChange().GetId() == want {
+			t.Errorf("with the source %q, the app is %v", repository, got)
+		}
+		b.undo(run)
+		if got := b.app("budget").GetSourceChange().GetId(); got != want {
+			t.Errorf("after the undo of %q, the change is %q, want %q", repository, got, want)
+		}
+	}
+}
+
 // TestFollowTheRepositoryAgain checks an app that has the name of one that was there before,
 // and one whose repository nobody may see any more.
 func TestFollowTheRepositoryAgain(t *testing.T) {
@@ -1069,5 +1188,78 @@ func TestFollowTheRepositoryAgain(t *testing.T) {
 
 	if got := b.refused(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: ghcr.io/example/links:1.0.0}}", Source: &nodekeepv1.AppSource{Repository: "../user"}})); !strings.Contains(got, "not a repository") {
 		t.Errorf("a wrong repository: %s", got)
+	}
+}
+
+// TestDataOfApp lists the volumes and folders of an app, with who uses them and how large they are.
+func TestDataOfApp(t *testing.T) {
+	_, b := admin(t)
+	app := b.app("photos")
+	compose := strings.Replace(app.GetCompose(), "data:/var/lib/postgresql", "data:/var/lib/postgresql, ./settings:/settings, /srv/albums:/albums:ro", 1)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}})
+	sizes, err := b.api.GetVolumeSizes(t.Context(), connect.NewRequest(&nodekeepv1.GetVolumeSizesRequest{App: "photos"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	volumes := b.app("photos").GetVolumes()
+	if len(volumes) != 3 || volumes[0].GetName() != "photos_data" || volumes[1].GetName() != "/srv/albums" || !strings.HasSuffix(volumes[2].GetName(), "/photos/settings") {
+		t.Fatalf("volumes = %v", volumes)
+	}
+	if use := volumes[1].GetUses()[0]; use.GetContainer() != "photos-db" || use.GetTarget() != "/albums" || !use.GetReadOnly() || volumes[1].GetProblem() == "" {
+		t.Errorf("the folder is %v", volumes[1])
+	}
+	if !volumes[2].GetAlwaysSaved() || !volumes[2].GetFolder() || volumes[2].GetProblem() != "" {
+		t.Errorf("the own folder is %v", volumes[2])
+	}
+	for _, volume := range volumes {
+		if sizes.Msg.GetSizes()[volume.GetName()] == 0 {
+			t.Errorf("%s has no size in %v", volume.GetName(), sizes.Msg.GetSizes())
+		}
+	}
+	if len(sizes.Msg.GetSizes()) != len(volumes) {
+		t.Errorf("sizes = %v", sizes.Msg.GetSizes())
+	}
+}
+
+// TestAppWithRefusedFile checks that the page of an app still says where its data is if Nodekeep does not
+// accept its file any more.
+func TestAppWithRefusedFile(t *testing.T) {
+	s, b := admin(t)
+	app, _, err := store.Load[apps.App](t.Context(), s.Store, platform.KindApp, "photos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Compose = strings.Replace(app.Compose, "  web:\n", "  web:\n    security_opt: [\"seccomp=profile.json\"]\n", 1)
+	if err := store.Save(t.Context(), s.Store, "Alex", platform.KindApp, "photos", app); err != nil {
+		t.Fatal(err)
+	}
+	got := b.app("photos")
+	if !strings.Contains(got.GetComposition().GetError(), "seccomp") {
+		t.Errorf("composition = %v", got.GetComposition())
+	}
+	if len(got.GetVolumes()) != 1 || got.GetVolumes()[0].GetName() != "photos_data" || got.GetVolumes()[0].GetProblem() != "" {
+		t.Errorf("volumes = %v", got.GetVolumes())
+	}
+}
+
+// TestVersionOfApp says since when an app has its version, and each of its images.
+func TestVersionOfApp(t *testing.T) {
+	_, b := admin(t)
+	before := b.app("photos")
+	compose := strings.Replace(before.GetCompose(), "postgres:18.1", "postgres:18.2", 1)
+	if compose == before.GetCompose() {
+		t.Fatalf("the file is\n%s", compose)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: before.GetVersion(), Compose: compose}}})
+	app := b.app("photos")
+	if !app.GetVersionTime().AsTime().After(before.GetVersionTime().AsTime()) || !strings.HasPrefix(app.GetVersionActor(), fake.Alex.Name) {
+		t.Errorf("the version is from %v by %q", app.GetVersionTime(), app.GetVersionActor())
+	}
+	since := map[string]time.Time{}
+	for _, service := range app.GetComposition().GetServices() {
+		since[service.GetName()] = service.GetSinceTime().AsTime()
+	}
+	if !since["db"].Equal(app.GetVersionTime().AsTime()) || !since["web"].Equal(before.GetVersionTime().AsTime()) {
+		t.Errorf("since = %v", since)
 	}
 }

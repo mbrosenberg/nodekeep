@@ -2,13 +2,13 @@ import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, Outlet, useSearch } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api, Topic, useCall } from '../api'
-import type { GetSecretResponse, ListSecretsResponse, Secret, SecretUse, SecretVersion } from '../gen/nodekeep/v1/secret_pb'
+import type { GetSecretResponse, ListSecretsResponse, Secret, SecretOwner, SecretUse, SecretVersion } from '../gen/nodekeep/v1/secret_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters, Slot } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { count, dayInText, lately, nameOf } from '../ui/format'
 import { Facts, Line, Load, Note, Page, Status } from '../ui/parts'
 import { RowContext } from '../ui/row-context'
-import { type Column, Table } from '../ui/table'
+import { type Column, type Rows, Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
 import { finds, nothing, wordsOf } from './security-filter'
@@ -19,7 +19,7 @@ import { useSecrets } from './use-secrets'
 const subjectOf = ({ name, owner }: Secret) => `${name} of ${owner}`
 
 /** Apps whose containers still run with an older value, each with what helps. */
-function Outdated({ secrets }: { secrets: Secret[] }) {
+export function Outdated({ secrets }: { secrets: Secret[] }) {
   const old = secrets.filter((secret) => secret.outdatedContainers.length > 0)
   const paths = [...new Set(old.map((secret) => secret.path))]
   return paths.map((path) => ({ path, secrets: old.filter((secret) => secret.path === path) })).map(({ path, secrets }) => (
@@ -47,7 +47,16 @@ function UsedBy({ secret: { path, containers, outdatedContainers } }: { secret: 
 /** What has no time comes before everything else. */
 const msOf = (time?: Timestamp) => (time ? timestampMs(time) : 0)
 
-const columns = (apps: Set<string>): Column<Secret>[] => [
+/** Where somebody changes a secret: next to the list that the button is in. */
+function ChangeLink({ secret, app }: { secret: Secret; app?: string }) {
+  const label = `Change ${subjectOf(secret)}`
+  const { path, name } = secret
+  if (app) return <ButtonLink word="Change" label={label} to="/apps/$name/settings/change-secret" params={{ name: app }} search={({ open }: { open?: string }) => ({ open, name })} resetScroll={false} />
+  return <ButtonLink word="Change" label={label} to="/secrets/change" search={({ open, text, of }: { open?: string; text?: string; of?: 'apps' | 'platform' }) => ({ open, text, of, path, name })} resetScroll={false} />
+}
+
+/** The columns of a list with the secrets of all of some owners, or of one app. */
+const columnsFor = (apps: Set<string>, app?: string): Column<Secret>[] => [
   {
     title: 'Secret',
     order: (a, b) => a.name.localeCompare(b.name),
@@ -59,20 +68,24 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
       </>
     ),
   },
-  {
-    title: 'Belongs to',
-    order: (a, b) => a.owner.localeCompare(b.owner),
-    stack: 'side',
-    width: 140,
-    cell: ({ path, owner }) =>
-      apps.has(path) && isOfApp({ path }) ? (
-        <Link to="/apps/$name" params={{ name: appOf(path) }} className="hover:underline">
-          {owner}
-        </Link>
-      ) : (
-        owner
-      ),
-  },
+  ...(app
+    ? []
+    : [
+        {
+          title: 'Belongs to',
+          order: (a, b) => a.owner.localeCompare(b.owner),
+          stack: 'side',
+          width: 140,
+          cell: ({ path, owner }) =>
+            apps.has(path) && isOfApp({ path }) ? (
+              <Link to="/apps/$name/settings" params={{ name: appOf(path) }} hash="secrets" className="hover:underline">
+                {owner}
+              </Link>
+            ) : (
+              owner
+            ),
+        } satisfies Column<Secret>,
+      ]),
   { title: 'Used by', rank: 2, width: 240, cell: (secret) => <UsedBy secret={secret} /> },
   { title: 'Last read', rank: 2, width: 240, order: (a, b) => msOf(a.readTime) - msOf(b.readTime), cell: (secret) => <span className="text-bone-2">{lastRead(secret)}</span> },
   { title: 'Changed', rank: 3, width: 130, order: (a, b) => msOf(a.changeTime) - msOf(b.changeTime), cell: ({ changeTime }) => changeTime && <span className="text-bone-2">{lately(changeTime)}</span> },
@@ -82,13 +95,7 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
     cell: (secret) =>
       secret.editable && (
         <Actions>
-          <ButtonLink
-            word="Change"
-            label={`Change ${subjectOf(secret)}`}
-            to="/secrets/change"
-            search={({ open, text, of }: { open?: string; text?: string; of?: 'apps' | 'platform' }) => ({ open, text, of, path: secret.path, name: secret.name })}
-            resetScroll={false}
-          />
+          <ChangeLink secret={secret} app={app} />
         </Actions>
       ),
   },
@@ -153,14 +160,22 @@ function versionFact(secret: Secret, { version, createTime, actor }: SecretVersi
   ]
 }
 
-function Opened({ data, secret }: { data: GetSecretResponse; secret: Secret }) {
+function Opened({ data, secret, app }: { data: GetSecretResponse; secret: Secret; app?: string }) {
   const value = useValueFact(secret, data.versions[0]?.version)
   return (
     <>
       <Facts
         facts={[
           value,
-          ['Path', <span key="path" className="type-mono break-all">{keyOfSecret(secret)}</span>],
+          [
+            'Path',
+            <span key="path" className="type-mono break-all">{keyOfSecret(secret)}</span>,
+            app && (
+              <Link key="list" to="/secrets" search={{ open: keyOfSecret(secret) }} className="link">
+                Show in Secrets
+              </Link>
+            ),
+          ],
           ['Used as', <UsedAs key="use" secret={secret} uses={data.uses} />],
           ...data.versions.map((version, index) => versionFact(secret, version, index)),
           [
@@ -183,9 +198,21 @@ function Opened({ data, secret }: { data: GetSecretResponse; secret: Secret }) {
   )
 }
 
-function Detail({ secret: { path, name } }: { secret: Secret }) {
+function Detail({ secret: { path, name }, app }: { secret: Secret; app?: string }) {
   const loaded = useCall(['secret', path, name], (signal) => api.getSecret({ path, name }, { signal }), { topics: [Topic.SECRETS, Topic.WORKLOADS] })
-  return <Load from={loaded}>{(data) => data.secret && <Opened data={data} secret={data.secret} />}</Load>
+  return <Load from={loaded}>{(data) => data.secret && <Opened data={data} secret={data.secret} app={app} />}</Load>
+}
+
+type SecretTableProps = Rows<Secret> & {
+  owners: SecretOwner[]
+  /** Only of this app, on its page. */
+  app?: string
+  empty: string
+}
+
+/** Secrets without their values. Each of them opens in place. */
+export function SecretTable({ owners, app, empty, ...rows }: SecretTableProps) {
+  return <Table label="Secrets" {...rows} rowKey={keyOfSecret} columns={columnsFor(new Set(owners.map(({ path }) => path)), app)} detail={{ of: (secret) => <Detail secret={secret} app={app} />, label: (secret) => subjectOf(secret) }} empty={empty} />
 }
 
 const parts = [
@@ -212,14 +239,7 @@ function Secrets({ data: { secrets, owners } }: { data: ListSecretsResponse }) {
           <SearchField title="Find a secret" value={text} onChange={(text) => show({ text: text || undefined })} />
           <Filters label="Show" filters={parts.map(({ title, of }) => ({ title, count: groups.reduce((sum, { key, rows }) => sum + (of === undefined || of === key ? rows.length : 0), 0) }))} chosen={parts.findIndex((part) => part.of === of)} onChoose={(index) => show({ of: parts[index]?.of })} />
         </FilterRow>
-        <Table
-          label="Secrets"
-          groups={shown.map((group) => ({ ...group, note: group.rows.length }))}
-          rowKey={keyOfSecret}
-          columns={columns(new Set(owners.map(({ path }) => path)))}
-          detail={{ of: (secret) => <Detail secret={secret} />, label: (secret) => subjectOf(secret) }}
-          empty={text || of ? nothing : 'There are no secrets here yet.'}
-        />
+        <SecretTable owners={owners} groups={shown.map((group) => ({ ...group, note: group.rows.length }))} empty={text || of ? nothing : 'There are no secrets here yet.'} />
       </div>
     </>
   )

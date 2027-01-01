@@ -30,8 +30,9 @@ message GetNodeResponse {
   NodeNetwork network = 12;
   // Those who could sign in at the node itself, over SSH.
   repeated NodeUser users = 13;
-  // Of the processor. Absent if it has no sensor.
-  optional double temperature_celsius = 14;
+  reserved 14;
+  // Whether the computer says when its power supply is too weak, as a Raspberry Pi does.
+  bool watches_power = 15;
 }
 
 // NodeNetwork is how the node is reached at home.
@@ -117,6 +118,10 @@ message NodeService {
   repeated string needed_by = 18;
   // What RemoveService would do. Only services that nobody needs have it.
   ServiceRemoval removal = 19;
+  // Whether nobody could find out all of its ports, so that there can be more.
+  bool ports_unknown = 20;
+  // Whether nobody could find out its package. It can have one all the same.
+  bool package_unknown = 21;
 }
 
 // ServicePort is where a service waits for others.
@@ -133,11 +138,13 @@ enum ServiceVerdict {
   SERVICE_VERDICT_UNSPECIFIED = 0;
   // Nobody uses it, and Nodekeep has checked that.
   SERVICE_VERDICT_NOT_NEEDED = 1;
-  // Nodekeep cannot find out whether somebody uses it.
+  // Nodekeep does not know whether somebody uses it.
   SERVICE_VERDICT_UNKNOWN = 2;
   SERVICE_VERDICT_IN_USE = 3;
   // The node, Nodekeep, or all apps do not work without it.
   SERVICE_VERDICT_NEEDED = 4;
+  // A check has failed, for example because Docker does not answer. The next one can have an answer.
+  SERVICE_VERDICT_UNCHECKED = 5;
 }
 
 // ServiceRemoval is what goes away together with a service.

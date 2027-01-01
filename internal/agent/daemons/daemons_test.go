@@ -163,7 +163,7 @@ func TestVerdicts(t *testing.T) {
 		{title: "a share of a user", service: "nmbd", pkg: "samba", files: map[string]string{"/var/lib/samba/usershares/music": ""}, answers: map[string]string{"testparm": samba}, want: InUse, user: "The shared folder music"},
 		{title: "a user of Samba", service: "smbd", pkg: "samba", files: map[string]string{"/var/lib/samba/private/passdb.tdb": ""}, answers: map[string]string{"testparm": samba, "pdbedit": "alex:1000:\n"}, want: InUse, user: "The files of alex"},
 		{title: "accounts of Samba in another place", service: "smbd", pkg: "samba", answers: map[string]string{"testparm": "[global]\n\tpassdb backend = smbpasswd:/etc/samba/smbpasswd\n\n[homes]\n", "pdbedit": "alex:1000:\n"}, want: InUse, user: "The files of alex"},
-		{title: "accounts of Samba that do not answer", service: "smbd", pkg: "samba", answers: map[string]string{"testparm": "[global]\n\tprivate dir = /srv/Samba\n\n[homes]\n"}, fails: "pdbedit", want: Unknown, reason: notChecked},
+		{title: "accounts of Samba that do not answer", service: "smbd", pkg: "samba", answers: map[string]string{"testparm": "[global]\n\tprivate dir = /srv/Samba\n\n[homes]\n"}, fails: "pdbedit", want: Unchecked},
 		{title: "shares of users in another folder", service: "smbd", pkg: "samba", files: map[string]string{"/srv/Shares/music": ""}, answers: map[string]string{"testparm": "[global]\n\tusershare path = /srv/Shares\n"}, want: InUse, user: "The shared folder music"},
 		{title: "settings for each visitor", service: "smbd", pkg: "samba", answers: map[string]string{"testparm": "[global]\n\tinclude = /etc/samba/%U.conf\n"}, want: Unknown},
 		{title: "winbind that finds names", service: "winbind", pkg: "winbind", files: map[string]string{"/etc/nsswitch.conf": "hosts: files wins dns\n"}, answers: map[string]string{"testparm": samba}, want: InUse},
@@ -171,7 +171,7 @@ func TestVerdicts(t *testing.T) {
 		{title: "winbind that nobody asks", service: "winbind", pkg: "winbind", files: map[string]string{"/etc/nsswitch.conf": "# wins\nhosts: files dns\n"}, answers: map[string]string{"testparm": samba}, want: NotNeeded},
 		{title: "a domain", service: "winbind", pkg: "winbind", answers: map[string]string{"testparm": "[global]\n\tsecurity = ADS\n"}, want: InUse},
 		{title: "settings in the registry", service: "smbd", pkg: "samba", answers: map[string]string{"testparm": "[global]\n\tinclude = registry\n"}, want: Unknown},
-		{title: "broken settings", service: "smbd", pkg: "samba", fails: "testparm", want: Unknown, reason: notChecked},
+		{title: "broken settings", service: "smbd", pkg: "samba", fails: "testparm", want: Unchecked},
 		{title: "no NFS", service: "rpcbind", pkg: "rpcbind", answers: map[string]string{"rpcinfo": "   program vers proto   port  service\n    100000    4   tcp    111  portmapper\n    100024    1   udp  55555  status\n"}, want: NotNeeded, reason: "Without NFS, nothing asks it"},
 		{title: "a program that rpcbind knows", service: "rpcbind", pkg: "rpcbind", answers: map[string]string{"rpcinfo": "    100005    1   udp  20048  mountd\n"}, want: InUse, user: "The program mountd on port 20048"},
 		{title: "a folder of another computer", service: "rpcbind", pkg: "rpcbind", files: map[string]string{"/etc/fstab": "nas:/films /mnt/films nfs defaults,noauto 0 0\n"}, want: InUse, user: "The folder /mnt/films of another computer"},
@@ -213,8 +213,13 @@ func TestVerdicts(t *testing.T) {
 		{title: "a service without a package", service: "smbd", answers: map[string]string{"testparm": samba}, want: Unknown, reason: "Somebody has added it by hand"},
 		{title: "SSH", service: "ssh", pkg: "openssh-server", want: Needed, reason: "For emergencies"},
 		{title: "Docker", service: "docker", pkg: "docker-ce", want: Needed, reason: "Every app"},
-		{title: "a node of which Docker says nothing", service: "cups", pkg: "cups-daemon", around: Around{Problem: errors.New("no answer")}, want: Unknown, reason: notChecked},
-		{title: "dpkg does not answer", service: "cups", pkg: "cups-daemon", fails: "dpkg-query", want: Unknown, reason: notChecked},
+		{title: "a node of which Docker says nothing", service: "cups", pkg: "cups-daemon", around: Around{Problem: errors.New("no answer")}, want: Unchecked},
+		{title: "dpkg does not answer", service: "cups", pkg: "cups-daemon", fails: "dpkg-query", want: Unchecked},
+		{title: "ss does not answer", service: "cups", pkg: "cups-daemon", fails: "ss", want: Unchecked},
+		{title: "a guard against attackers without Docker", service: "fail2ban", pkg: "fail2ban", around: Around{Problem: errors.New("no answer")}, want: InUse, reason: "It keeps attackers out"},
+		{title: "a guard against attackers without dpkg", service: "crowdsec-firewall-bouncer", pkg: "crowdsec-firewall-bouncer", fails: "dpkg-query", want: InUse},
+		{title: "the audit without Docker", service: "auditd", pkg: "auditd", around: Around{Problem: errors.New("no answer")}, want: InUse},
+		{title: "a guard against malware", service: "clamav-daemon", pkg: "clamav-daemon", want: InUse},
 		{title: "dpkg does not answer about SSH", service: "ssh", pkg: "openssh-server", fails: "dpkg-query", want: Needed},
 	} {
 		t.Run(test.title, func(t *testing.T) {
@@ -241,6 +246,22 @@ func TestVerdicts(t *testing.T) {
 				t.Errorf("removal = %v", got.Removal)
 			}
 		})
+	}
+}
+
+// TestMissingFacts checks that nobody takes what Nodekeep could not find out for an answer.
+func TestMissingFacts(t *testing.T) {
+	const open = `tcp LISTEN 0 64 0.0.0.0:631 0.0.0.0:* users:(("cupsd",pid=702,fd=7))` + "\n"
+	for fails, want := range map[string]struct {
+		ports                        int
+		portsUnknown, packageUnknown bool
+	}{"": {1, false, false}, "ss": {0, true, false}, "dpkg-query": {1, false, true}} {
+		n, d := newNode(t, "cups", "cups-daemon")
+		n.write(d, "/proc/702/cgroup", "0::/system.slice/cups.service\n")
+		n.answers["ss"], n.fails[fails] = open, true
+		if got := one(t, d, Around{}, "cups"); len(got.Ports) != want.ports || got.PortsUnknown != want.portsUnknown || got.PackageUnknown != want.packageUnknown {
+			t.Errorf("without %q: ports = %v, unknown = %v, package unknown = %v", fails, got.Ports, got.PortsUnknown, got.PackageUnknown)
+		}
 	}
 }
 
@@ -321,7 +342,7 @@ func TestOutsiders(t *testing.T) {
 	t.Run("systemd does not say who needs it", func(t *testing.T) {
 		n, d := newNode(t, "cups", "cups-daemon")
 		n.fails["dpkg-query --listfiles"] = true
-		if got := one(t, d, Around{}, "cups"); got.Verdict != Unknown || got.Removal != nil {
+		if got := one(t, d, Around{}, "cups"); got.Verdict != Unchecked || got.Removal != nil {
 			t.Errorf("verdict = %v, %q", got.Verdict, got.Reason)
 		}
 	})
@@ -437,7 +458,7 @@ func TestTooManyFiles(t *testing.T) {
 		fmt.Fprintf(&text, "/srv/%d\n", i)
 	}
 	n.write(d, "/etc/cron.daily/copy", text.String())
-	if got := one(t, d, Around{}, "rpcbind"); got.Verdict != Unknown || got.Reason != notChecked {
+	if got := one(t, d, Around{}, "rpcbind"); got.Verdict != Unchecked {
 		t.Errorf("verdict = %v, %q", got.Verdict, got.Reason)
 	}
 }
@@ -522,7 +543,7 @@ func TestPrograms(t *testing.T) {
 	for _, item := range programs {
 		names := strings.Trim(item.services.String(), "^()$")
 		for name := range strings.SplitSeq(names, "|") {
-			if item.judge == nil && system.NeededBySystem(name) == "" {
+			if item.judge == nil && item.fixed.Verdict == 0 && system.NeededBySystem(name) == "" {
 				t.Errorf("nobody knows who needs %s", name)
 			}
 		}

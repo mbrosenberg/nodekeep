@@ -331,7 +331,7 @@ function UseActions({ of: { app: name, title, link }, from }: { of: Use; from?: 
   return (
     <span className="flex items-center justify-end gap-3">
       {from !== undefined && <ButtonLink word="Move data" label={`Move data of ${title}`} to="/storage/move" search={{ disk: from || undefined, app: name }} />}
-      {app && <ButtonLink word="Show files" kind="link" label={`Show files of ${title}`} to="/storage/files" search={placeOfApp(app)} />}
+      {app && <ButtonLink word="Show files" label={`Show files of ${title}`} to="/storage/files" search={placeOfApp(app)} />}
       {link && <ButtonLink word="Show" label={`Show ${title}`} {...link} />}
     </span>
   )

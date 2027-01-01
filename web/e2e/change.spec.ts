@@ -25,7 +25,7 @@ test('asks nothing before it shuts the node down', async ({ page }) => {
   // Without an answer, the stand-in of the node goes on.
   const planned = page.waitForRequest('**/PlanChange')
   await page.route('**/ApplyPlan', (route) => route.fulfill({ status: 409, json: { code: 'aborted', message: 'This node stays on.' } }))
-  await page.getByRole('button', { name: 'Shut down the node' }).click()
+  await choose(page, 'nodekeep', 'Shut down the node')
   expect((await planned).postDataJSON()).toMatchObject({ change: { shutDownNode: {} } })
   await expect(page.getByRole('alert').filter({ hasText: 'This node stays on.' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)

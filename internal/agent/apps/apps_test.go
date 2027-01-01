@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -852,5 +853,17 @@ func TestFolderWithVolumesOfOthers(t *testing.T) {
 		if err != nil || d.refused == nil || !strings.Contains(d.refused.Error(), "the data of an app that was removed") {
 			t.Errorf("%s: refused with %v, %v", name, d.refused, err)
 		}
+	}
+}
+
+func TestVariableUses(t *testing.T) {
+	file := parse(t, `{"services": {"web": {"image": "a:1", "environment": {"TITLE": "Photos", "DATABASE_URL": "postgres://${DB_USER:-photos}:${DB_PASSWORD}@${DB_USER}", "PASSWORD": "$DB_PASSWORD"}}}}`)
+	got := file.VariableUses("web")
+	want := []VariableUse{
+		{Name: "DATABASE_URL", Text: "postgres://${DB_USER:-photos}:${DB_PASSWORD}@${DB_USER}", Variables: []string{"DB_USER", "DB_PASSWORD"}},
+		{Name: "PASSWORD", Text: "$DB_PASSWORD", Variables: []string{"DB_PASSWORD"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("uses = %+v, want %+v", got, want)
 	}
 }

@@ -21,8 +21,8 @@ async function addAndTryAgain(page: Page, owner: string, title: string) {
 }
 
 test('says why a new version did not start, and tries it again', async ({ page }) => {
-  await signIn(page, '/apps/photos/configuration')
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await signIn(page, '/apps/photos/settings')
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos:2.6.0'))
   await page.getByRole('button', { name: 'Save' }).click()
@@ -43,14 +43,14 @@ test('says why a new version did not start, and tries it again', async ({ page }
 
   await addAndTryAgain(page, 'Photos', 'Edit Photos')
   await ok(page)
-  await expect(page).toHaveURL(/\/apps\/photos\/configuration$/)
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await expect(page).toHaveURL(/\/apps\/photos\/settings$/)
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   await expect(file).toHaveValue(/PHOTOS_SECRET_KEY: \$\{PHOTOS_SECRET_KEY\}/)
 
   // Other tests need the older version.
-  await page.goto('/apps/photos/versions')
-  await page.getByRole('button', { name: 'Go back to version', exact: false }).first().click()
-  await ended(page, /^Go back to version/)
+  await page.goto('/apps/photos/history')
+  await page.getByRole('button', { name: /^Restore version/ }).first().click()
+  await ended(page, /^Restore version/)
 })
 
 test('says why a new app did not start, on a phone', async ({ page }) => {
@@ -67,8 +67,8 @@ test('says why a new app did not start, on a phone', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
   await addAndTryAgain(page, 'Gallery', 'Add Gallery')
-  await page.goto('/apps/gallery/configuration')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/gallery/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Gallery' }).click()
   await receipt(page, 'Removed')
 })

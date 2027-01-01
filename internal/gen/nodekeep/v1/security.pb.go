@@ -352,8 +352,12 @@ type GetSecuritySummaryResponse struct {
 	NodePatches      int32         `protobuf:"varint,4,opt,name=node_patches,json=nodePatches,proto3" json:"node_patches,omitempty"`
 	ContainerPatches int32         `protobuf:"varint,5,opt,name=container_patches,json=containerPatches,proto3" json:"container_patches,omitempty"`
 	// Absent if nobody has looked yet.
-	ScanTime      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
-	Totals        *SecurityTotals        `protobuf:"bytes,7,opt,name=totals,proto3" json:"totals,omitempty"`
+	ScanTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=scan_time,json=scanTime,proto3" json:"scan_time,omitempty"`
+	Totals   *SecurityTotals        `protobuf:"bytes,7,opt,name=totals,proto3" json:"totals,omitempty"`
+	// The harmless patches for the node.
+	NodeClosingPatches int32 `protobuf:"varint,8,opt,name=node_closing_patches,json=nodeClosingPatches,proto3" json:"node_closing_patches,omitempty"`
+	// How many of the vulnerabilities of the node these close.
+	NodeClosed    int32 `protobuf:"varint,9,opt,name=node_closed,json=nodeClosed,proto3" json:"node_closed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -421,6 +425,20 @@ func (x *GetSecuritySummaryResponse) GetTotals() *SecurityTotals {
 		return x.Totals
 	}
 	return nil
+}
+
+func (x *GetSecuritySummaryResponse) GetNodeClosingPatches() int32 {
+	if x != nil {
+		return x.NodeClosingPatches
+	}
+	return 0
+}
+
+func (x *GetSecuritySummaryResponse) GetNodeClosed() int32 {
+	if x != nil {
+		return x.NodeClosed
+	}
+	return 0
 }
 
 // SecurityTotals sum up all targets, without accepted vulnerabilities.
@@ -2148,13 +2166,16 @@ var File_nodekeep_v1_security_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_security_proto_rawDesc = "" +
 	"\n" +
 	"\x1anodekeep/v1/security.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x1b\n" +
-	"\x19GetSecuritySummaryRequest\"\x99\x02\n" +
+	"\x19GetSecuritySummaryRequest\"\xec\x02\n" +
 	"\x1aGetSecuritySummaryResponse\x121\n" +
 	"\atargets\x18\x01 \x03(\v2\x17.nodekeep.v1.ScanTargetR\atargets\x12!\n" +
 	"\fnode_patches\x18\x04 \x01(\x05R\vnodePatches\x12+\n" +
 	"\x11container_patches\x18\x05 \x01(\x05R\x10containerPatches\x127\n" +
 	"\tscan_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\bscanTime\x123\n" +
-	"\x06totals\x18\a \x01(\v2\x1b.nodekeep.v1.SecurityTotalsR\x06totalsJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x8b\x01\n" +
+	"\x06totals\x18\a \x01(\v2\x1b.nodekeep.v1.SecurityTotalsR\x06totals\x120\n" +
+	"\x14node_closing_patches\x18\b \x01(\x05R\x12nodeClosingPatches\x12\x1f\n" +
+	"\vnode_closed\x18\t \x01(\x05R\n" +
+	"nodeClosedJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"\x8b\x01\n" +
 	"\x0eSecurityTotals\x12\x12\n" +
 	"\x04risk\x18\x01 \x01(\x05R\x04risk\x12!\n" +
 	"\fpatched_risk\x18\x02 \x01(\x05R\vpatchedRisk\x12(\n" +

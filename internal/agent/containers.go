@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -161,15 +162,28 @@ func isolation(confinement docker.Confinement) []*nodekeepv1.IsolationCheck {
 // maxSamples is about how many samples a chart can show.
 const maxSamples = 300
 
-func (s *service) ListSamples(_ context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
+func (s *service) ListSamples(ctx context.Context, req *connect.Request[nodekeepv1.ListSamplesRequest]) (*connect.Response[nodekeepv1.ListSamplesResponse], error) {
 	last := time.Duration(min(max(1, req.Msg.GetDays()), 30)) * metrics.Day
 	samples := s.Metrics.Of(last, req.Msg.GetContainers()...)
+	if len(req.Msg.GetContainers()) == 0 {
+		// Measuring the node alone costs nothing, so whoever looks at it sees how it is at this moment.
+		now := time.Now()
+		if status, err := s.Host.Collect(ctx); err != nil {
+			slog.Warn("cannot measure the node", "error", err)
+		} else {
+			samples = append(slices.Clone(samples), metrics.SampleOf(now, status, s.System.Temperature()))
+		}
+	}
 	if len(samples) > maxSamples {
 		samples = metrics.Merge(samples, last/maxSamples)
 	}
 	response := &nodekeepv1.ListSamplesResponse{}
 	for _, sample := range samples {
-		response.Samples = append(response.Samples, &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory})
+		item := &nodekeepv1.Sample{Time: timestamppb.New(sample.Time), CpuPercent: sample.CPU, MemoryBytes: sample.Memory}
+		if sample.Temperature > 0 {
+			item.TemperatureCelsius = &sample.Temperature
+		}
+		response.Samples = append(response.Samples, item)
 	}
 	return connect.NewResponse(response), nil
 }

@@ -1,75 +1,83 @@
+import { useSearch } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
-import type { GetNodeResponse } from '../gen/nodekeep/v1/node_pb'
-import { ChangeButton } from '../ui/action'
+import { useOverview } from '../areas/use-overview'
+import { type GetNodeResponse, HealthProblemKind } from '../gen/nodekeep/v1/node_pb'
+import { ButtonLink } from '../ui/action'
 import { bytes, count, when } from '../ui/format'
 import { LiveLog } from '../ui/live-log'
-import { EntryPage, Facts, Load } from '../ui/parts'
-import { HealthNotes } from './health-notes'
-import { MovedNote } from './moved-note'
-import { RestartNode, RestartNote } from './restart-note'
-import { PlaceRisk } from './severity'
-import { Usage } from './usage'
+import { Facts, Line, Load, Section, Status } from '../ui/parts'
+import { FilterRow } from '../ui/table-parts'
+import type { NodeLogFilter } from './log-filter'
+import { bitsOf, builtIn, hardwareOf, systemOf } from './node-facts'
+import { NodeFrame } from './node-frame'
+import { NodeLoad } from './node-load'
+import { useMessages } from './use-messages'
 import { useNode } from './use-node'
-
-/** What all pages about the node have in common. */
-export function NodeFrame({ tab, actions, children }: { tab: string; actions?: ReactNode; children: ReactNode }) {
-  const { data: node } = useNode()
-  return (
-    <EntryPage entry="nodes" tab={tab} title={node?.hostName ?? 'Node'} text={node && [node.model, node.operatingSystem].filter(Boolean).join(', ')} actions={actions} about={{ kind: SubjectKind.NODE, name: '' }}>
-      {children}
-    </EntryPage>
-  )
-}
 
 export function NodePage() {
   return (
-    <NodeFrame
-      tab="Overview"
-      actions={
-        <>
-          <RestartNode />
-          <ChangeButton word="Shut down" subject="the node" change={{ case: 'shutDownNode', value: {} }} />
-        </>
-      }
-    >
-      {/* Nobody tells when the temperature changes. */}
-      <Load from={useNode(30)}>{(node) => <Overview node={node} />}</Load>
+    <NodeFrame tab="Overview">
+      <Load from={useNode()}>
+        {(node) => (
+          <>
+            <NodeLoad node={node} />
+            <Machine node={node} />
+          </>
+        )}
+      </Load>
     </NodeFrame>
   )
 }
 
-function Overview({ node }: { node: GetNodeResponse }) {
-  const celsius = node.temperatureCelsius
-  // Not every node has a sensor.
-  const temperature: [string, ReactNode][] = celsius === undefined ? [] : [['Temperature', `${Math.round(celsius)} °C`]]
+function Machine({ node }: { node: GetNodeResponse }) {
+  const { model, cpuCount, memoryBytes, operatingSystem, architecture, kernel, bootTime, watchesPower } = node
+  const facts: [string, ReactNode, ReactNode?][] = [
+    ['Hardware', [hardwareOf(model), count(cpuCount, 'core'), memoryBytes > 0n && bytes(builtIn(memoryBytes))].filter(Boolean).join(', ')],
+    ['System', [systemOf(operatingSystem), bitsOf(architecture)].filter(Boolean).join(', ')],
+    ['Kernel', <span className="type-mono wrap-anywhere">{kernel}</span>],
+    ['Runs since', bootTime ? when(bootTime) : 'Unknown'],
+  ]
+  // Only some computers notice that.
+  if (watchesPower) facts.push(['Power', <Power />])
+  facts.push(['Sign of life', <SignOfLife />, <ButtonLink word="Show" label="Show the sign of life in the settings" to="/settings/messages" />])
   return (
-    <>
-      <MovedNote />
-      <HealthNotes />
-      <RestartNote />
-      <Usage limit={node.memoryBytes} />
-      <Facts
-        facts={[
-          ['Hardware', [node.architecture, count(node.cpuCount, 'core'), node.memoryBytes > 0n && bytes(node.memoryBytes)].filter(Boolean).join(', ')],
-          ['Kernel', node.kernel],
-          ...temperature,
-          ['Address', node.network?.now ? `${node.network.now.address}, over ${node.network.interface}` : 'None'],
-          ['Runs since', node.bootTime ? when(node.bootTime) : 'Unknown'],
-          [
-            'Vulnerabilities',
-            <PlaceRisk key="vulnerabilities" name="the node" where="node" />,
-          ],
-        ]}
-      />
-    </>
+    <Section title="Machine">
+      <Facts facts={facts} />
+    </Section>
   )
 }
 
+function Power() {
+  const problems = useOverview().data?.node?.problems
+  if (!problems) return '…'
+  return problems.some(({ kind }) => kind === HealthProblemKind.POWER) ? <Line mark="look">The power supply is too weak</Line> : 'The power supply is strong enough'
+}
+
+/** Whether somebody hears of it if the whole node is down. */
+function SignOfLife() {
+  const { data } = useMessages()
+  if (!data) return '…'
+  if (!data.settings?.signOfLifeAddress) return <span className="text-bone-2">Off. Nobody tells you if the node is down.</span>
+  if (data.signOfLifeProblem) return <Status mark="look">Does not work</Status>
+  return 'Calls an address every 5 minutes'
+}
+
 export function NodeLogPage() {
+  const { service }: NodeLogFilter = useSearch({ from: '/nodes/log' })
   return (
     <NodeFrame tab="Log">
-      <LiveLog name="node" from={{ node: true }} />
+      {service && (
+        <FilterRow
+          text={
+            <>
+              Only what <span className="type-mono text-bone-1">{service}</span> writes.
+            </>
+          }
+        >
+          <ButtonLink word="Show all" label="Show the log of the whole node" to="/nodes/log" />
+        </FilterRow>
+      )}
+      <LiveLog key={service} name={service ?? 'node'} from={{ node: true, service }} />
     </NodeFrame>
   )
 }

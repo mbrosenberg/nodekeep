@@ -2,17 +2,18 @@ import { Link } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { useActivity } from '../runs'
-import { Actions, ButtonLink, ChangeButton, ServerLink } from '../ui/action'
+import { Actions, ButtonLink, ServerLink } from '../ui/action'
 import { bytes, sum } from '../ui/format'
 import { LiveState, RunLink } from '../ui/live'
 import { Line, Load, LongName, Page, Status } from '../ui/parts'
 import { Spark } from '../ui/spark'
 import { type Column, Table } from '../ui/table'
 import { NameLink } from '../ui/table-parts'
+import { AppMenu } from './app-menu'
 import { failedUpdateOf, mainOf, stateOfApp, summaryOf } from './app-row'
-import { isBroken, runs } from './container-state'
+import { runs } from './container-state'
 import { NotManaged } from './not-managed'
-import { neededOf } from './offers'
+import { neededOf, powerOfApp } from './offers'
 import { newVersionOf, targetsOf } from './patches'
 import { Power } from './power'
 import { addressOf } from './routes'
@@ -114,27 +115,22 @@ function AppActions({ app }: { app: Workload }) {
   const names = namesOf(app)
   const targets = useTargetsOf(names)
   const main = mainOf(app)?.name
-  const power = { subject: app.title, workload: app.name, containers: app.containers, canStop: app.canStop, broken: isBroken(app) }
+  const power = powerOfApp(app)
   // What gets it to work comes first, and a newer version can wait.
   const needed = neededOf(power)
-  const update = <UpdateButton subject={app.title} workload={app.name} containers={names} />
   return (
     <Actions
       about={aboutOf(app)}
       of={app.title}
       more={
         <>
-          {needed && update}
-          <Power part="menu" {...power} />
-          <CheckVersions containers={names} of={app.title} />
-          {targets.length > 0 && <ChangeButton word="Scan" subject={app.title} change={{ case: 'scan', value: { targets: targets.map(({ id }) => id) } }} />}
-          <ChangeButton word="Back up" subject={app.title} change={{ case: 'backUp', value: { items: [app.name] } }} />
+          <AppMenu app={app} />
           {app.routes[0] && <ServerLink word="Open" href={addressOf(app.routes[0].host)} label={`Open ${app.title}`} away />}
         </>
       }
     >
-      <Power part="row" {...power} />
-      {!needed && (targets.some((target) => target.update) ? update : main && <ChangeVersion workload={app.name} container={main} />)}
+      <Power part="row" subject={app.title} {...power} />
+      {!needed && (targets.some((target) => target.update) ? <UpdateButton subject={app.title} workload={app.name} containers={names} /> : main && <ChangeVersion workload={app.name} container={main} />)}
     </Actions>
   )
 }

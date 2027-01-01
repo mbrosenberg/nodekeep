@@ -162,6 +162,9 @@ func TestStrained(t *testing.T) {
 		if dips, heat, err := s.Strained(t.Context(), time.Now()); len(dips) > 0 != test.power || heat != test.heat || err != nil {
 			t.Errorf("%s: power %v, heat %t, %v", name, dips, heat, err)
 		}
+		if got, want := s.WatchesPower(), name != "another computer" && name != "another sensor"; got != want {
+			t.Errorf("%s: the computer watches its power = %t", name, got)
+		}
 	}
 	s, runner := newSystem(t, sensor("rpi_volt", "0"), map[string]string{"journalctl": "1789000000.5 nodekeep kernel: hwmon hwmon2: Undervoltage detected!\n1789000300.25 nodekeep kernel: Under-voltage detected! (0x00050005)\n"})
 	dips, _, err := s.Strained(t.Context(), time.Unix(1788999999, 0))

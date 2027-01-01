@@ -418,6 +418,32 @@ func TestRelease(t *testing.T) {
 	}
 }
 
+// TestCheckFindsRelease looks for new versions of everything, and Nodekeep is a part of that.
+func TestCheckFindsRelease(t *testing.T) {
+	s, b := admin(t)
+	release := func() *nodekeepv1.GetReleaseResponse {
+		t.Helper()
+		response, err := b.api.GetRelease(t.Context(), connect.NewRequest(&nodekeepv1.GetReleaseRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg
+	}
+	s.Internet.Troubles["github.com"] = fake.NoAnswer
+	if run := b.scan(&nodekeepv1.Scan{VersionsOnly: true}); !strings.Contains(run.GetSummary(), "Nodekeep could not check Nodekeep itself. The log says why.") || release().GetCheckTime() != nil {
+		t.Errorf("without GitHub: %q, %v", run.GetSummary(), release())
+	}
+	delete(s.Internet.Troubles, "github.com")
+	// A look at one image is not about Nodekeep.
+	b.scan(&nodekeepv1.Scan{Targets: []string{b.photos()}, VersionsOnly: true})
+	if got := release(); got.GetCheckTime() != nil {
+		t.Errorf("release = %v", got)
+	}
+	if run := b.scan(&nodekeepv1.Scan{VersionsOnly: true}); !strings.Contains(run.GetSummary(), "Nodekeep 1.1.0") || release().GetNewer() != "1.1.0" {
+		t.Errorf("summary = %q, %v", run.GetSummary(), release())
+	}
+}
+
 func TestExportSettings(t *testing.T) {
 	s, b := admin(t)
 	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic, Muted: []string{"disk"}, SignOfLifeAddress: "https://signs.example.com/home"}, "secret-token"))

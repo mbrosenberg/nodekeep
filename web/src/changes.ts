@@ -26,11 +26,12 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
 
   addApp: { doing: 'Adding' },
   removeApp: quick,
+  setAppSource: quick,
   setAppVersion: { doing: 'Updating' },
   updateWorkloads: { doing: 'Updating' },
   applyPatches: { doing: 'Updating' },
   upgradeDatabase: { doing: 'Updating' },
-  restoreAppVersion: { doing: 'Going back' },
+  restoreAppVersion: { doing: 'Restoring' },
   moveData: { doing: 'Moving data' },
   setOutgoing: quick,
   setAppEmail: quick,
@@ -47,6 +48,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   addSshKey: quick,
   removeSshKey: quick,
   setNodeTerminal: quick,
+  restoreService: { doing: 'Restoring' },
 
   removeImage: quick,
   removeVolume: quick,
@@ -110,7 +112,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   removePlaybook: quick,
   checkPlaybook: { doing: 'Checking' },
   runPlaybook: { doing: 'Running' },
-  undoRun: { doing: 'Going back' },
+  undoRun: { doing: 'Undoing' },
   setMessages: quick,
 }
 

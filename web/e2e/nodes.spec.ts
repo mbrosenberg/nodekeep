@@ -1,32 +1,35 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, panelOf, signIn, undo } from './node'
+import { choose, ended, ok, panelOf, receipt, signIn, undo } from './node'
 
 test('changes the name of the node, and takes it back', async ({ page }) => {
   await signIn(page, '/nodes/system')
-  const name = page.getByRole('textbox', { name: 'Name', exact: true })
-  await expect(name).toHaveValue('nodekeep')
-  await name.fill('cellar')
-  await page.getByRole('button', { name: 'Save name and time' }).click()
+  const known = page.getByRole('region', { name: 'Name and time' })
+  await expect(known).toContainText('nodekeep')
+  await known.getByRole('link', { name: 'Change the name and the time zone' }).click()
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('cellar')
+  await panelOf(page).getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the node')
   await undo(page)
   await ended(page, 'Undo: Change the node')
   await ok(page)
-  await expect(name).toHaveValue('nodekeep')
+  await expect(known).toContainText('nodekeep')
 })
 
 test('gives the node a fixed address, and goes back before it restarts', async ({ page }) => {
   await signIn(page, '/nodes/system')
+  await page.getByRole('link', { name: 'Change the address of the node' }).click()
   await page.getByRole('combobox', { name: 'Address' }).selectOption('Fixed')
   await page.getByRole('textbox', { name: 'IPv4 address' }).fill('192.168.1.25/24')
-  await page.getByRole('button', { name: 'Save network' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('it has to tell all devices the DNS server 192.168.1.25')).toBeVisible()
   await ended(page, 'Change the address of the node')
   await page.goto('/nodes/system')
   await expect(page.getByText('The address after the next restart is 192.168.1.25/24')).toBeVisible()
-  await page.getByRole('button', { name: 'Go back' }).click()
+  await page.getByRole('button', { name: /^Go back/ }).click()
   await ended(page, 'Keep the address of the node')
   await page.goto('/nodes/system')
-  await expect(page.getByText('192.168.1.20/24 today, over end0')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Address at home' })).toContainText(/192\.168\.1\.20\/24.*The router.*end0/)
+  await expect(page.getByRole('link', { name: 'Change the address of the node' })).toBeVisible()
 })
 
 test('adds a key for SSH, and removes it', async ({ page }) => {
@@ -45,19 +48,23 @@ test('adds a key for SSH, and removes it', async ({ page }) => {
 test('looks why a service has failed, and restarts it', async ({ page }) => {
   await signIn(page)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Nodes' }).click()
-  await expect(page.getByRole('navigation', { name: 'Nodes' }).getByRole('link', { name: 'Services (have a look)' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Nodes' }).getByRole('link', { name: 'Services (something is wrong)' })).toBeVisible()
   await page.goto('/nodes/services')
-  await expect(page.getByRole('menuitem', { name: 'Stop docker', includeHidden: true })).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Find a service' }).fill('fan speed')
-  await page.getByRole('link', { name: 'fancontrol' }).click()
+  // What somebody types is looked for a moment later, and the new list would close the row again.
+  await expect(page).toHaveURL(/text=fan/)
+  await page.getByRole('button', { name: 'fancontrol', exact: true }).click()
+  await expect(page).toHaveURL(/open=fancontrol/)
   await expect(page.getByText('There is no fan.')).toBeVisible()
+  await page.getByRole('link', { name: 'Show the log of fancontrol' }).click()
+  await expect(page).toHaveURL('/nodes/log?service=fancontrol')
+  await expect(page.getByRole('list', { name: 'Log' })).toContainText('There is no fan.')
   await page.goBack()
-  // Its row has the button that helps, and not only its menu.
   await page.getByRole('button', { name: 'Restart fancontrol' }).click()
   await ended(page, 'Restart fancontrol')
   await ok(page)
   await expect(page.getByRole('searchbox', { name: 'Find a service' })).toHaveValue('fan speed')
-  await expect(page.getByRole('row', { name: /fancontrol/ })).toContainText('Runs')
+  await expect(page.getByRole('row').filter({ has: page.getByRole('button', { name: 'fancontrol', exact: true }) })).toContainText('Runs')
 })
 
 test('restarts a service that has failed on the overview', async ({ page }) => {
@@ -87,6 +94,75 @@ test('shows the disks, and cleans up', async ({ page }) => {
 
 test('scans only the node', async ({ page }) => {
   await signIn(page, '/nodes/security')
-  await page.getByRole('button', { name: 'Scan the node' }).click()
+  await choose(page, 'nodekeep', 'Scan the node')
   await ended(page, /^Scan /)
+})
+
+test('says what each service is for, and removes one that nobody needs', async ({ page }) => {
+  await signIn(page, '/nodes/services')
+  const services = page.getByRole('table', { name: 'Services', exact: true })
+  const row = (name: string) => services.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) })
+  // Nobody can stop what everything here needs, and Remove is only where nothing needs it.
+  await services.getByRole('button', { name: 'docker', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Stop docker' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remove docker' })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Not needed here/ }).click()
+  await expect(page).toHaveURL(/only=unneeded/)
+  await expect(row('docker')).toHaveCount(0)
+  await services.getByRole('button', { name: 'rpcbind', exact: true }).click()
+  await expect(services).toContainText('Its settings and data stay. Nodekeep keeps the packages for 30 days, and Undo installs them again.')
+  await row('rpcbind').getByRole('button', { name: 'Remove rpcbind' }).click()
+  await ended(page, 'Remove rpcbind')
+  const removed = page.getByRole('table', { name: 'Removed services' })
+  await expect(removed).toContainText('rpcbind')
+  await expect(row('rpcbind')).toHaveCount(0)
+  await undo(page)
+  await ended(page, 'Undo: Remove rpcbind')
+  await ok(page)
+  await expect(row('rpcbind')).toContainText('Runs')
+  await expect(removed).not.toContainText('rpcbind')
+})
+
+test('installs a removed service again, also later', async ({ page }) => {
+  await signIn(page, '/nodes/services')
+  await page.getByRole('button', { name: 'Remove bluetooth' }).click()
+  await ended(page, 'Remove bluetooth')
+  await page.goto('/nodes/services')
+  await page.getByRole('button', { name: 'Restore bluetooth' }).click()
+  await ended(page, 'Restore bluetooth')
+  await ok(page)
+  await expect(page.getByRole('button', { name: 'Remove bluetooth' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restore bluetooth' })).toHaveCount(0)
+})
+
+test('has each service of the platform with what it can do', async ({ page }) => {
+  await signIn(page, '/nodes/platform')
+  const row = (name: string) => page.getByRole('table', { name: 'Platform' }).getByRole('row', { name: new RegExp(`^${name}`) })
+  // The first row below the head is Nodekeep itself.
+  await expect(page.getByRole('table', { name: 'Platform' }).getByRole('row').nth(1)).toContainText('This interface and its agent')
+  await page.getByRole('button', { name: 'More for CoreDNS', exact: true }).click()
+  await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Restart', 'Stop', 'Scan', 'Check', 'Show log'])
+  await page.getByRole('menuitem', { name: 'Show the log of CoreDNS' }).click()
+  await expect(page).toHaveURL('/containers/coredns/logs')
+  await page.goBack()
+  // The page of a service has the name from the list, also if its container is called something else.
+  await row('Nodekeep').getByRole('link', { name: 'Nodekeep', exact: true }).click()
+  await expect(page).toHaveURL('/containers/nodekeep-server')
+  await expect(page.getByRole('heading', { name: 'Nodekeep', level: 1 })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Runtime' })).toContainText('Memory limit')
+  await expect(page.getByText('Newest version')).toHaveCount(0)
+  await page.goBack()
+  await choose(page, 'CoreDNS', 'Restart CoreDNS')
+  await receipt(page, 'Restarted')
+  await expect(row('CoreDNS')).toContainText('Runs')
+  // What somebody has stopped is no alarm.
+  await choose(page, 'CoreDNS', 'Stop CoreDNS')
+  const facts = page.getByLabel('About nodekeep')
+  await expect(facts).toContainText('4 of 5 run')
+  await expect(facts).toContainText('CoreDNS is stopped')
+  await row('CoreDNS').getByRole('button', { name: 'Start CoreDNS' }).click()
+  await expect(facts).toContainText('5 services run')
+  // Nodekeep has versions too, and they come from another place.
+  await page.getByRole('button', { name: 'Check for new versions' }).click()
+  await expect(row('Nodekeep')).toContainText('1.1.0 is there.', { timeout: 30_000 })
 })

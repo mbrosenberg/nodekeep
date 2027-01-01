@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { ended, keep, ok, signIn } from './node'
 
 test('limits what an app connects to', async ({ page }) => {
-  await signIn(page, '/apps/photos/connections')
+  await signIn(page, '/apps/photos/network')
   await page.getByRole('button', { name: 'Turn on the firewall' }).click()
   await keep(page, 'Turn the firewall on')
   await ok(page)

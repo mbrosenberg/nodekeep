@@ -1,157 +1,137 @@
 import { Link, Navigate, useSearch } from '@tanstack/react-router'
-import { type ComponentProps, type ReactNode, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { type ListVulnerabilitiesResponse, type Patch, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
-import { count, when } from '../ui/format'
-import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { count, listOf, sum, when } from '../ui/format'
+import { Columns, Empty, Facts, Load, Note, Rows, Section, Status } from '../ui/parts'
 import { Strong } from '../ui/strip'
 import { type Column, Table } from '../ui/table'
-import { NodeFrame } from './node'
-import { PatchButton, PlaceAction, ScanButton } from './patch-button'
-import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
+import { PatchButton } from './patch-button'
+import { likelihood, newest, newVersionOf, reaches, reasonOf, versionsOf } from './patches'
 import { VersionNote } from './release-notes'
-import { nodeTarget } from './place-link'
+import { linkToTarget } from './place-link'
 import { RiskMark, RiskPlate } from './risk'
 import { type Package, packagesOf } from './security-groups'
 import { AcceptLink, CveLink } from './security-links'
 import { SeverityBar, SeverityLegend, SeverityMark } from './severity'
 import { totalOf } from './severity-names'
-import { useSecurity } from './vulnerabilities'
+import { tagOf } from './versions'
+import { useScanTargets } from './vulnerabilities'
 
-const path: ComponentProps<typeof Page>['path'] = [{ title: 'Security', link: { to: '/security' } }]
-
-/** The node or one image, with all that a scan has found in it. */
+/** Leads from the address of an image to the page that has what a scan has found in it: that of its app, or of its container. */
 export function PlacePage() {
   const { id } = useSearch({ from: '/security/place' })
-  const security = useSecurity()
-  const target = security.data?.targets.find((target) => target.id === id)
+  const security = useScanTargets()
   return (
-    <Page
-      title={target?.title ?? 'Security'}
-      text={target?.image}
-      path={path}
-      actions={
-        target && (
-          <>
-            <ScanButton target={target} />
-            <MainAction target={target} data={security.data} />
-          </>
+    <Load from={security}>
+      {({ targets }) => {
+        const target = targets.find((target) => target.id === id)
+        // After an update, nothing runs with this image any more.
+        return <Navigate {...(target ? linkToTarget(target) : { to: '/security' })} replace />
+      }}
+    </Load>
+  )
+}
+
+interface PlaceProps {
+  data: ListVulnerabilitiesResponse
+  /** The images of an app or of a container. */
+  targets: ScanTarget[]
+  /** What to show besides the packages, if that is not what there is to say about a single one. */
+  more?: ReactNode
+}
+
+/** What a scan has found, and what to do about it. */
+export function Place({ data, targets, more }: PlaceProps) {
+  const ids = new Set(targets.map(({ id }) => id))
+  const patches = data.patches.filter((patch) => ids.has(patch.target))
+  const scanned = targets.filter(({ scanTime }) => scanTime).toSorted((a, b) => b.risk - a.risk)
+  const items = data.vulnerabilities.filter((item) => ids.has(item.target))
+  const [target, ...others] = scanned
+  const worst = items.find((item) => item.target === target?.id)
+  const cves = new Set(items.map(({ id }) => id)).size
+  const packages = new Set(items.map((item) => `${item.target} ${item.package}`))
+  // The button at the top installs the newer versions of all images, so the only one needs no button of its own.
+  const updates = newest(targets.flatMap(({ update, workloads }) => (update && workloads.length > 0 ? [update] : [])))
+  const isOffered = (patch: Patch) => updates.length === 1 && updates[0]?.id === patch.id
+  return (
+    <>
+      {targets.map(({ id, title, problem }) => problem && <Note key={id} mark="look" title={targets.length > 1 ? `${title} could not be scanned` : 'It could not be scanned'}>{problem}</Note>)}
+      {target ? (
+        <RiskPlate
+          of={{ targets: scanned, vulnerabilities: items, patches }}
+          risk={target.risk}
+          patched={Math.max(...scanned.map(({ patchedRisk }) => patchedRisk))}
+          facts={
+            worst
+              ? [
+                  <>
+                    <Strong>{cves}</Strong> {cves === 1 ? 'CVE' : 'CVEs'} in {count(packages.size, 'package')}
+                  </>,
+                ]
+              : ['No vulnerability is known.']
+          }
+          note={
+            worst && (
+              <span className="line-clamp-2">
+                <CveLink id={worst.id} /> in {worst.package}: {reasonOf(worst, target)}
+              </span>
+            )
+          }
+        />
+      ) : (
+        // Nobody knows what it has, so a risk of zero would be wrong.
+        targets.every(({ problem }) => !problem) && (
+          <Empty action={ids.size > 0 && <ChangeButton word="Scan" subject={listOf(targets.map(nameOf))} change={{ case: 'scan', value: { targets: [...ids] } }} />}>Start a scan to see what it has.</Empty>
         )
-      }
-    >
-      {/* After an update, nothing runs with this image any more. */}
-      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Navigate to="/security" replace />)}</Load>
-    </Page>
+      )}
+      {targets.map((target) => target.update && (target.scanTime || target.update.doubt) && <Newer key={target.id} target={target} update={target.update} isOffered={isOffered(target.update)} />)}
+      {target &&
+        (more === undefined && others.length === 0 ? (
+          <Columns
+            side={
+              <Section title="About it">
+                <Facts facts={factsOf(target)} />
+              </Section>
+            }
+          >
+            <Found items={items} patches={patches} targets={scanned} />
+          </Columns>
+        ) : (
+          <Found items={items} patches={patches} targets={scanned} />
+        ))}
+      {more}
+    </>
   )
 }
 
-/** What a scan has found in the packages of the node. */
-export function NodeSecurityPage() {
-  const security = useSecurity()
-  const target = security.data?.targets.find(({ id }) => id === nodeTarget)
+/** What people know an image by: its containers, if any run with it. */
+const nameOf = ({ title, containers }: ScanTarget) => (containers.length > 0 ? listOf(containers) : title)
+
+function Newer({ target, update, isOffered }: { target: ScanTarget; update: Patch; isOffered: boolean }) {
   return (
-    <NodeFrame
-      tab="Security"
-      actions={
-        <>
-          <ChangeButton word="Scan" subject="the node" change={{ case: 'scan', value: { targets: [nodeTarget] } }} />
-          {target && <MainAction target={target} data={security.data} />}
-        </>
-      }
-    >
-      <Load from={security}>{(data) => (target ? <Place data={data} target={target} /> : <Empty>Start a scan to see what it has.</Empty>)}</Load>
-    </NodeFrame>
-  )
-}
-
-/** Whether the button that helps a place is there, because the page does not have to say what to think of before. */
-function hasAction(target: ScanTarget, patches: Patch[]) {
-  const { kind, patches: all } = stepFor(target, patches)
-  return kind === 'take over' || Boolean(all[0]?.harmless)
-}
-
-function MainAction({ target, data }: { target: ScanTarget; data?: ListVulnerabilitiesResponse }) {
-  const patches = data?.patches.filter((patch) => patch.target === target.id) ?? []
-  return (
-    hasAction(target, patches) && (
-      <span data-takes className="contents">
-        <PlaceAction target={target} patches={patches} />
-      </span>
-    )
-  )
-}
-
-function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: ScanTarget }) {
-  const patches = data.patches.filter((patch) => patch.target === target.id)
-  const items = data.vulnerabilities.filter((item) => item.target === target.id)
-  const ids = new Set(items.map(({ id }) => id))
-  const packages = packagesOf(items, indexOf(data).patches)
-  const step = stepFor(target, patches)
-  const { update } = target
-  const [only, ...others] = step.patches
-  const button = hasAction(target, patches)
-  const [worst] = items
-  const problem = target.problem && (
-    <Note mark="look" title="It could not be scanned">
-      {target.problem}
-    </Note>
-  )
-  const newer = update && (
-    <Note
-      mark={update.doubt ? 'wrong' : 'better'}
-      title={`${target.title} ${newVersionOf(update)}`}
-      // The button above does the same if there is nothing else.
-      action={!(button && others.length === 0 && only?.id === update.id) && <PatchButton explained patch={update} />}
-    >
+    <Note mark={update.doubt ? 'wrong' : 'better'} title={`${nameOf(target)}: ${newVersionOf(update)}`} action={!isOffered && <PatchButton explained patch={update} />}>
       {totalOf(update) > 0 ? `It closes ${totalOf(update)} of ${count(totalOf(target), 'CVE')}.` : 'It closes nothing, and is only newer.'} {update.doubt || <VersionNote patch={update} />}
     </Note>
   )
-  // Nobody knows what it has, so a risk of zero would be wrong.
-  if (!target.scanTime) {
-    return (
-      <>
-        {problem || <Empty>Start a scan to see what it has.</Empty>}
-        {update?.doubt && newer}
-      </>
-    )
-  }
+}
+
+/** The packages with a vulnerability. Those of several images are in groups. */
+function Found({ items, patches, targets }: { items: Vulnerability[]; patches: Patch[]; targets: ScanTarget[] }) {
+  const index = new Map(patches.map((patch) => [patch.id, patch]))
+  const parts = targets.map((target) => ({ key: target.id, title: nameOf(target), note: tagOf(target.image), rows: packagesOf(items.filter((item) => item.target === target.id), index) })).filter(({ rows }) => rows.length > 0)
+  const total = sum(parts.map(({ rows }) => rows.length))
   return (
-    <>
-      {problem}
-      <RiskPlate
-        of={{ targets: [target], vulnerabilities: items, patches }}
-        risk={target.risk}
-        patched={target.patchedRisk}
-        facts={
-          worst
-            ? [
-                <>
-                  <Strong>{ids.size}</Strong> {ids.size === 1 ? 'CVE' : 'CVEs'} in {count(packages.length, 'package')}
-                </>,
-              ]
-            : ['No vulnerability is known.']
-        }
-        note={
-          worst && (
-            <span className="line-clamp-2">
-              <CveLink id={worst.id} /> in {worst.package}: {reasonOf(worst, target)}
-            </span>
-          )
-        }
+    <Section title="Packages" note={total > 0 && `${count(items.length, 'CVE')} in ${count(total, 'package')}`} actions={<SeverityLegend />}>
+      <Table
+        label="Packages"
+        columns={columns}
+        {...(parts.length > 1 ? { groups: parts } : { rows: parts[0]?.rows ?? [] })}
+        rowKey={({ name, worst }) => (targets.length > 1 ? `${targets.find(({ id }) => id === worst.target)?.containers[0]}/${name}` : name)}
+        empty="No vulnerability."
+        detail={{ of: (entry) => <Cves entry={entry} />, label: ({ name, patch }) => patch?.title ?? name }}
       />
-      {newer}
-      <Columns
-        side={
-          <Section title="About it">
-            <Facts facts={factsOf(target)} />
-          </Section>
-        }
-      >
-        <Section title="Packages" note={packages.length > 0 && `${count(items.length, 'CVE')} in ${count(packages.length, 'package')}`} actions={<SeverityLegend />}>
-          <Packages key={target.id} packages={packages} />
-        </Section>
-      </Columns>
-    </>
+    </Section>
   )
 }
 
@@ -195,10 +175,6 @@ const columns: Column<Package>[] = [
     cell: ({ patch, update, items }) => <Actions>{patch ? <PatchButton patch={patch} /> : <span className="type-small text-bone-3 md:leading-7">{update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}</span>}</Actions>,
   },
 ]
-
-function Packages({ packages }: { packages: Package[] }) {
-  return <Table label="Packages" columns={columns} rows={packages} rowKey={({ name }) => name} empty="No vulnerability." detail={{ of: (entry) => <Cves entry={entry} />, label: ({ name, patch }) => patch?.title ?? name }} />
-}
 
 function Cves({ entry: { name, items } }: { entry: Package }) {
   const [length, setLength] = useState(5)

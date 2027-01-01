@@ -34,6 +34,12 @@ export function stateOfApp(workload: Workload): { mark: MarkKind; text: string; 
 /** The container that people open, or else the first one. Its version is that of the app. */
 export const mainOf = ({ containers, routes }: Workload) => containers.find(({ name }) => name === routes[0]?.container) ?? containers[0]
 
+/** What is about the containers of an app, in the order of its page: what the app itself is stands before what it needs. */
+export const mainFirst = <T>(rows: readonly T[], app: Workload | undefined, containerOf: (row: T) => string) => {
+  const main = app && mainOf(app)?.name
+  return rows.toSorted((a, b) => Number(containerOf(b) === main) - Number(containerOf(a) === main))
+}
+
 /** The last update of an app, if nothing is left of it. */
 export function failedUpdateOf(ended: readonly Run[], app: string) {
   const last = ended.find((run) => doingOf(run).startsWith('Updating') && isAbout(run, { kind: SubjectKind.WORKLOAD, name: app }))

@@ -31,7 +31,8 @@ export async function show(page: Page, title: string | RegExp, timeout = 20_000)
     await expect(page.locator('[data-busy]')).toHaveCount(0, { timeout: 100 })
     // One that takes longer opens the panel by itself.
     if (await heading.waitFor({ timeout: 500 }).then(() => true, () => false)) return
-    await page.getByRole('button', { name: /^Activity/ }).last().click({ timeout: 500 })
+    // The list of all runs may be open from the last try, and then there is no button for it.
+    if (!(await panel.getByRole('heading', { name: 'Activity', exact: true, level: 2 }).isVisible())) await page.getByRole('button', { name: /^Activity/ }).last().click({ timeout: 500 })
     await panel.getByRole('button', { name: title, exact }).first().click({ timeout: 500 })
     await expect(heading).toBeVisible({ timeout: 500 })
   }).toPass({ timeout })

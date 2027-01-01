@@ -33,6 +33,8 @@ const moved: Record<string, Place> = {
   '/nodes/storage/move': { to: '/storage/move' },
 }
 
+const partsOfApp: Record<string, string> = { configuration: 'settings', connections: 'network', versions: 'history' }
+
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 
 /** Returns where an address leads that no page has any more. What it asks for stays. */
@@ -52,6 +54,12 @@ export function newPlaceOf(pathname: string, search: Record<string, unknown>): P
   // A run is in the panel, over the history that has it too. Messages have such links.
   const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
   if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }
+  // What an app had on other pages is on its own one.
+  const [, app = '', part = ''] = /^\/apps\/([^/]+)\/(configuration|connections|versions)\/?$/.exec(pathname) ?? /^\/settings\/email\/([^/]+)()\/?$/.exec(pathname) ?? []
+  if (app) return { to: `/apps/${app}/${partsOfApp[part] ?? 'network'}`, search, ...(part ? {} : { hash: 'email' }) }
+  // A service opens in the list of all of them.
+  const [, service] = /^\/nodes\/services\/([^/]+)\/?$/.exec(pathname) ?? []
+  if (service) return { to: '/nodes/services', search: { open: decodeURIComponent(service) } }
   const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
   const place = Object.hasOwn(moved, path) ? moved[path] : undefined
   return place && { ...place, search: { ...search, ...place.search } }

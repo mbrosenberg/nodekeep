@@ -225,9 +225,8 @@ func TestRestoreLeavesDataOfOthers(t *testing.T) {
 func TestUnnamedVolume(t *testing.T) {
 	s, b, _ := withBackups(t)
 	s.Engine.Attach("photos-db", strings.Repeat("4f", 32))
-	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
-	if err != nil || len(parts.Msg.GetParts()) != 2 || parts.Msg.GetParts()[1].GetProblem() == "" {
-		t.Errorf("parts = %v, %v", parts, err)
+	if volumes := b.app("photos").GetVolumes(); len(volumes) != 2 || volumes[1].GetProblem() == "" || volumes[1].GetFolder() || !volumes[1].GetUnnamed() || volumes[1].GetUses()[0].GetContainer() != "photos-db" {
+		t.Errorf("volumes = %v", volumes)
 	}
 	b.must(backUp("photos"))
 	plan := b.plan(restoreApp(b.saved("photos")[0].GetId(), false))
@@ -240,12 +239,11 @@ func TestUnnamedVolume(t *testing.T) {
 func TestForgetRemovedApp(t *testing.T) {
 	_, b, _ := withBackups(t)
 	b.must(backUp("photos"))
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Part: "photos_data", Skip: true}}})
 	b.must(removeApp("photos", true))
 	b.must(restoreApp(b.saved("photos")[0].GetId(), false))
-	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
-	if err != nil || len(parts.Msg.GetParts()) != 1 || parts.Msg.GetParts()[0].GetSkipped() {
-		t.Errorf("parts = %v, %v", parts, err)
+	if volumes := b.app("photos").GetVolumes(); len(volumes) != 1 || volumes[0].GetSkipped() {
+		t.Errorf("volumes = %v", volumes)
 	}
 }
 
@@ -309,10 +307,9 @@ func TestRestoreRemovedApp(t *testing.T) {
 
 func TestBackupLeavesOutParts(t *testing.T) {
 	_, b, photo := withBackups(t)
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
-	parts, err := b.api.GetBackupParts(t.Context(), connect.NewRequest(&nodekeepv1.GetBackupPartsRequest{App: "photos"}))
-	if err != nil || len(parts.Msg.GetParts()) != 1 || !parts.Msg.GetParts()[0].GetSkipped() {
-		t.Errorf("parts = %v, %v", parts, err)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Part: "photos_data", Skip: true}}})
+	if volumes := b.app("photos").GetVolumes(); len(volumes) != 1 || !volumes[0].GetSkipped() || volumes[0].GetUses()[0].GetContainer() != "photos-db" {
+		t.Errorf("volumes = %v", volumes)
 	}
 	b.must(backUp("photos"))
 	write(t, photo, "today")
@@ -326,12 +323,61 @@ func TestBackupLeavesOutParts(t *testing.T) {
 	}
 }
 
+// TestSwitchParts leaves out one part after the other, and takes back only one of the changes.
+func TestSwitchParts(t *testing.T) {
+	_, b, _ := withBackups(t)
+	app := b.app("photos")
+	compose := strings.Replace(app.GetCompose(), "data:/var/lib/postgresql", "data:/var/lib/postgresql, /srv/albums:/albums", 1)
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_EditApp{EditApp: &nodekeepv1.EditApp{Name: "photos", Version: app.GetVersion(), Compose: compose}}})
+	skip := func(part string, skip bool) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Part: part, Skip: skip}}}
+	}
+	want := func(skipped ...string) {
+		t.Helper()
+		var got []string
+		for _, volume := range b.app("photos").GetVolumes() {
+			if volume.GetSkipped() {
+				got = append(got, volume.GetName())
+			}
+		}
+		if !slices.Equal(got, skipped) {
+			t.Errorf("skipped = %q, want %q", got, skipped)
+		}
+	}
+	first := b.must(skip("photos_data", true))
+	b.must(skip("/srv/albums", true))
+	want("photos_data", "/srv/albums")
+	b.undo(first)
+	want("/srv/albums")
+	b.must(skip("/srv/albums", false))
+	want()
+	b.refused(skip("photos_cache", true))
+	b.refused(skip("photos_data", false))
+}
+
+// TestMissedBackups checks that the page of an app says nothing about missed backups if the job is off.
+func TestMissedBackups(t *testing.T) {
+	_, b, _ := withBackups(t)
+	b.must(backUp("photos"))
+	photos := func() *nodekeepv1.BackupItem {
+		items := b.backups().GetItems()
+		return items[slices.IndexFunc(items, func(item *nodekeepv1.BackupItem) bool { return item.GetName() == "photos" })]
+	}
+	if item := photos(); item.Missed == nil || item.GetMissed() != 0 {
+		t.Errorf("item = %v", item)
+	}
+	b.must(saveJob("backup", &nodekeepv1.JobSettings{On: false, Schedule: daily("03:00")}))
+	if item := photos(); item.Missed != nil {
+		t.Errorf("while the job is off, item = %v", item)
+	}
+}
+
 // TestRestoreReplacesLeftOutPart brings back a volume that the user does not back up any more.
 func TestRestoreReplacesLeftOutPart(t *testing.T) {
 	_, b, photo := withBackups(t)
 	b.must(backUp("photos"))
 	id := b.saved("photos")[0].GetId()
-	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Parts: []string{"photos_data"}}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SkipBackupParts{SkipBackupParts: &nodekeepv1.SkipBackupParts{App: "photos", Part: "photos_data", Skip: true}}})
 	write(t, photo, "today")
 	run := b.must(restoreApp(id, false))
 	if read(photo) != "12 pictures\n" {

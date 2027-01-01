@@ -142,6 +142,7 @@ message Change {
     SaveGroup save_group = 116;
     BlockAttacker block_attacker = 117;
     AcceptVulnerabilities accept_vulnerabilities = 120;
+    SetAppSource set_app_source = 123;
   }
 }
 

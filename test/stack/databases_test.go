@@ -467,6 +467,9 @@ func TestAppWithOldDatabaseWithoutDocker(t *testing.T) {
 	if got := b.app("photos").GetDatabases(); len(got) != 1 || got[0].GetTitle() != "PostgreSQL 19" || got[0].GetOld() != nil {
 		t.Errorf("without Docker, databases = %v", got)
 	}
+	if got := b.app("photos").GetVolumes(); len(got) != 1 || got[0].GetProblem() == "" || len(got[0].GetUses()) != 1 {
+		t.Errorf("without Docker, volumes = %v", got)
+	}
 	s.life.onEvent(nil)
 	if got := b.app("photos").GetDatabases(); got[0].GetOld().GetVolume() != oldData {
 		t.Errorf("databases = %v", got)

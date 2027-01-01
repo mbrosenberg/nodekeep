@@ -40,7 +40,7 @@ export const changeOf = (route: Route): StateAction => ({
   link: isAdded(route) ? { to: '/network/address', search: { host: route.host } } : { to: '/network/domain' },
 })
 
-const logsOf = (container: string): StateAction => ({ word: 'Open logs', subject: `of ${container}`, link: { to: '/containers/$name/logs', params: { name: container } } })
+const logsOf = (container: string): StateAction => ({ word: 'Show log', subject: `of ${container}`, link: { to: '/containers/$name/logs', params: { name: container } } })
 
 /** What people read about a container that does not do its work. */
 const troubles: Record<string, string> = { restarting: 'keeps restarting', unhealthy: 'does not pass its health check' }

@@ -20,22 +20,22 @@ test('has one row of buttons for an app, with the others behind one more', async
   await scan(page)
   await page.goto('/apps/photos')
   const header = page.getByRole('main').locator('header')
-  const [more, stop] = [header.getByRole('button', { name: 'More for Photos' }), header.getByRole('button', { name: 'Stop Photos' })]
-  const tops = async () => new Set(await header.locator('button:visible, a:visible').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top)))
+  const more = header.getByRole('button', { name: 'More for Photos' })
+  const stop = header.getByRole('menuitem', { name: 'Stop Photos' })
+  const tops = async () => new Set(await header.locator('button:visible, a:visible').evaluateAll((buttons) => buttons.filter((button) => !button.closest('[data-notices]')).map((button) => button.getBoundingClientRect().top)))
   await expect(header.getByRole('button', { name: 'Update Photos' })).toBeVisible()
   expect((await tops()).size).toBe(1)
   await expect(stop).toBeHidden()
 
   await more.press('Enter')
   await expect(more).toHaveAttribute('aria-expanded', 'true')
-  await page.keyboard.press('Tab')
-  await expect(header.getByRole('button', { name: 'Check for new versions' })).toBeFocused()
+  await expect(header.getByRole('menuitem', { name: 'Restart Photos' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(more).toBeFocused()
   await expect(stop).toBeHidden()
   await more.tap()
   await expect(stop).toBeInViewport({ ratio: 1 })
-  await page.getByRole('heading', { name: 'Containers' }).tap()
+  await page.getByRole('heading', { name: 'Photos', level: 1 }).tap()
   await expect(stop).toBeHidden()
 })
 
@@ -75,9 +75,9 @@ test('the form for a disk opens where a thumb can reach it', async ({ page }) =>
 test('no page is wider than a phone', async ({ page }) => {
   await scan(page)
   for (const path of [
-    '/', '/apps', '/apps/photos', '/apps/photos/configuration', '/apps/photos/connections', '/apps/photos/compose', '/apps/photos/versions', '/apps/photos/database?container=photos-db', '/add-app',
+    '/', '/apps', '/apps/photos', '/apps/photos/security', '/apps/photos/network', '/apps/photos/data', '/apps/photos/settings', '/apps/photos/settings/values', '/apps/photos/settings/source', '/apps/photos/settings/add-secret', '/apps/photos/settings/change-secret?name=DB_PASSWORD', '/apps/photos/logs', '/apps/photos/history', '/containers/photos-web/version', '/apps/photos/compose', '/apps/photos/database?container=photos-db', '/add-app',
     '/containers/photos-web', '/containers/photos-web/logs', '/containers/photos-web/terminal', '/nodes/platform', '/storage/images', '/storage/volumes', '/storage/files', '/storage/files?folder=/srv&path=library/films', '/storage/files?app=photos', '/storage/files?volume=photos_data', '/storage/files/text?volume=recipes_data', '/add-app?container=wiki',
-    '/secrets', '/containers/openbao', '/secrets/add', '/secrets?open=apps/photos/DB_PASSWORD', '/secrets/change?path=apps/photos&name=DB_PASSWORD', '/people/groups/add', '/people/groups/change?group=family', '/people', '/people/groups', '/people/user-sam', '/people/add', '/start', '/network', '/network/addresses', '/network/address', '/network/address?host=photos.home.example.dev', '/network/address?host=doorbell.home.example.dev', '/network/domain', '/network/names', '/network/firewall', '/network/firewall/rule', '/network/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=photos', '/nodes/security', '/security/cves', '/security/cves?open=CVE-2099-0101', '/security/patches?open=node/openssl', '/security/cves/accept?ids=["CVE-2099-0101","CVE-2099-0801"]', '/security/cves?only=accepted', '/security/hardening', '/security/hardening?state=all&unfolded=["SSH and logins","Docker"]&open=docker-power', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/add-job', '/automation/add-job?template=update-app', '/automation/job?name=release-recipes', '/automation/job/change?name=release-recipes', '/automation/playbooks', '/automation/add-playbook', '/automation/add-playbook?from=here', '/automation/playbook?name=release-recipes', '/automation/playbook/values?name=release-recipes', '/nodes', '/nodes/system', '/nodes/add-key', '/nodes/services', '/nodes/services/ssh', '/storage', '/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/history?show=secrets', '/settings', '/settings/messages', '/settings/email', '/settings/email/photos', '/settings/mail-server',
+    '/secrets', '/containers/openbao', '/secrets/add', '/secrets?open=apps/photos/DB_PASSWORD', '/secrets/change?path=apps/photos&name=DB_PASSWORD', '/people/groups/add', '/people/groups/change?group=family', '/people', '/people/groups', '/people/user-sam', '/people/add', '/start', '/network', '/network/addresses', '/network/address', '/network/address?host=photos.home.example.dev', '/network/address?host=doorbell.home.example.dev', '/network/domain', '/network/names', '/network/firewall', '/network/firewall/rule', '/network/vpn', '/security', '/security?map=true', '/security/patches', '/security/place?id=photos', '/nodes/security', '/security/cves', '/security/cves?open=CVE-2099-0101', '/security/patches?open=node/openssl', '/security/cves/accept?ids=["CVE-2099-0101","CVE-2099-0801"]', '/security/cves?only=accepted', '/security/hardening', '/security/hardening?state=all&unfolded=["SSH and logins","Docker"]&open=docker-power', '/security/hardening?state=accepted', '/backups', '/backups/target', '/backups/photos', '/backups/photos/files', '/backups/photos/files?part=photos_data&path=albums', '/automation', '/automation/add-job', '/automation/add-job?template=update-app', '/automation/job?name=release-recipes', '/automation/job/change?name=release-recipes', '/automation/playbooks', '/automation/add-playbook', '/automation/add-playbook?from=here', '/automation/playbook?name=release-recipes', '/automation/playbook/values?name=release-recipes', '/nodes', '/nodes/system', '/nodes/system/name', '/nodes/system/address', '/nodes/system/add-key', '/nodes?days=30', '/nodes/services', '/nodes/services?open=smbd', '/storage', '/storage/move', '/nodes/terminal', '/nodes/log', '/history', '/history?show=secrets', '/settings', '/settings/messages', '/settings/email', '/settings/mail-server',
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

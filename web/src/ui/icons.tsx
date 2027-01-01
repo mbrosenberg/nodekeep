@@ -24,6 +24,12 @@ const paths = {
   check: <path d="M3 8.5l3.25 3.25L13 5" />,
   chevron: <path d="M6 3.5L10.5 8 6 12.5" />,
   close: <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />,
+  cog: (
+    <>
+      <circle cx="8" cy="8" r="3" />
+      <path d="M8 2v3M8 11v3M2 8h3M11 8h3" />
+    </>
+  ),
   drum: (
     <>
       <ellipse cx="8" cy="4.25" rx="5.25" ry="1.75" />

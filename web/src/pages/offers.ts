@@ -3,7 +3,7 @@ import { type NodeService, ServiceAction, ServiceState } from '../gen/nodekeep/v
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import type { Word } from '../ui/words'
-import { runs, stateOf } from './container-state'
+import { isBroken, runs, stateOf } from './container-state'
 
 /** What a button can do now. */
 export interface Offer {
@@ -23,19 +23,15 @@ export interface Powered {
   broken?: boolean
 }
 
-/**
- * Which buttons a place shows, or all. A page has the one that comes first at its top, and the others in
- * its menu. A row has only the one that its state calls for, if there is one, and the others in its menu.
- */
-export type Part = 'first' | 'others' | 'row' | 'menu'
+/** Which buttons a place shows, or all. A page and a row have the one that the state calls for, if there is one, and the others in their menu. */
+export type Part = 'row' | 'menu'
+
+/** What the buttons need to know about a whole app. */
+export const powerOfApp = (app: Workload): Powered => ({ workload: app.name, containers: app.containers, canStop: app.canStop, broken: isBroken(app), gone: app.interruption?.incomplete })
 
 /** The offers for a part of a page or a row. needed is what the state calls for. */
 export function partOf(offers: Offer[], part?: Part, needed?: Word) {
   switch (part) {
-    case 'first':
-      return offers.slice(0, 1)
-    case 'others':
-      return offers.slice(1)
     case 'row':
       return offers.filter(({ word }) => word === needed)
     case 'menu':
@@ -46,8 +42,8 @@ export function partOf(offers: Offer[], part?: Part, needed?: Word) {
 }
 
 /** What gets containers to work again that do not. */
-export function neededOf({ containers, broken }: Powered): Word | undefined {
-  if (!containers.every(runs)) return 'Start'
+export function neededOf({ containers, broken, gone }: Powered): Word | undefined {
+  if (!containers.every(runs) || (gone && containers.length === 0)) return 'Start'
   return broken || containers.some((container) => stateOf(container).mark === 'wrong') ? 'Restart' : undefined
 }
 
@@ -65,11 +61,6 @@ export function powerOf({ workload, containers, single, canStop, gone }: Powered
     else offers.push(start)
   }
   return offers
-}
-
-/** What gets a service of the node to work again that does not. */
-export function neededOfService({ state }: NodeService): Word | undefined {
-  return state === ServiceState.STOPPED ? 'Start' : state === ServiceState.FAILED ? 'Restart' : undefined
 }
 
 /** What starts, restarts, and stops a service of the node. */

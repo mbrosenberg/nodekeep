@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, logOf, ok, scan, show, signIn, undo, panelOf } from './node'
+import { choose, ended, logOf, ok, panelOf, receipt, scan, show, signIn, undo } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -14,8 +14,8 @@ test('adds an app from an image, and removes it', async ({ page }) => {
 
   await ok(page)
   await expect(page.getByRole('heading', { name: 'Links', level: 1 })).toBeVisible()
-  await page.getByRole('link', { name: 'Configuration' }).click()
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.getByRole('navigation', { name: 'Links', exact: true }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Links' }).click()
   await ended(page, 'Remove Links')
   await ok(page)
@@ -41,9 +41,10 @@ test('adds a known app, and asks for nothing', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Homebox')
 
-  await page.goto('/apps/homebox/configuration')
+  await page.goto('/apps/homebox/network')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-homebox')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/homebox/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Homebox' }).click()
   await ended(page, 'Remove Homebox')
 })
@@ -76,9 +77,10 @@ test('says what is left to do in a known app', async ({ page }) => {
   const panel = await ended(page, 'Add Audiobookshelf')
   await expect(panel.getByText('makes the account of the administrator')).toBeVisible()
 
-  await page.goto('/apps/audiobookshelf/configuration')
+  await page.goto('/apps/audiobookshelf/network')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('turn on OpenID Connect')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/audiobookshelf/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Audiobookshelf' }).click()
   await ended(page, 'Remove Audiobookshelf')
 })
@@ -118,8 +120,8 @@ test('keeps all that somebody has entered if a new app does not work', async ({ 
   await page.getByRole('radio', { name: /^A Compose file/ }).check()
   await expect(file).toHaveValue('')
 
-  await page.goto('/apps/board/configuration')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/board/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Our board' }).click()
   await ended(page, 'Remove Our board')
 })
@@ -140,7 +142,7 @@ test('gives an address to an app whose file names no port', async ({ page }) => 
 })
 
 test('lets an app sign people in, renews its secret, and turns it off again', async ({ page }) => {
-  await signIn(page, '/apps/photos/configuration')
+  await signIn(page, '/apps/photos/network')
   const signOn = page.getByRole('region', { name: 'Single sign-on' })
   await signOn.getByRole('textbox', { name: 'Callbacks' }).fill('https://photos.example.org/callback')
   await signOn.getByRole('button', { name: 'Turn on the single sign-on' }).click()
@@ -149,7 +151,7 @@ test('lets an app sign people in, renews its secret, and turns it off again', as
   await signOn.getByRole('button', { name: 'Turn on the single sign-on' }).click()
   await ended(page, 'Turn on the single sign-on of Photos')
 
-  await page.goto('/apps/photos/configuration')
+  await page.goto('/apps/photos/network')
   await expect(signOn).toContainText('https://id.home.example.dev')
   await expect(signOn).toContainText('app-photos')
   await expect(signOn.getByRole('button', { name: 'Save the callbacks' })).toHaveCount(0)
@@ -162,10 +164,10 @@ test('lets an app sign people in, renews its secret, and turns it off again', as
   await expect(secret).toBeVisible()
   await expect(secret.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
 
-  await page.goto('/apps/photos/configuration')
+  await page.goto('/apps/photos/network')
   await signOn.getByRole('button', { name: 'Turn off the single sign-on of Photos' }).click()
   await ended(page, 'Turn off the single sign-on of Photos')
-  await page.goto('/apps/photos/configuration')
+  await page.goto('/apps/photos/network')
   await expect(signOn.getByRole('button', { name: 'Turn on the single sign-on' })).toBeVisible()
 })
 
@@ -186,9 +188,10 @@ test('adds an app with a single sign-on', async ({ page }) => {
   await expect(page.getByLabel('OIDC_ISSUER')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Shop')
-  await page.goto('/apps/shop/configuration')
+  await page.goto('/apps/shop/network')
   await expect(page.getByRole('region', { name: 'Single sign-on' })).toContainText('app-shop')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/shop/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: 'Remove Shop' }).click()
   await ended(page, 'Remove Shop')
 })
@@ -218,8 +221,8 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await expect(page.getByRole('heading', { name: 'Set up Budget' })).toBeVisible()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await ended(page, 'Add Budget')
-  await page.goto('/apps/budget')
-  await expect(page.getByText('GitHub, example/budget')).toBeVisible()
+  await page.goto('/apps/budget/settings')
+  await expect(page.getByRole('region', { name: 'Source' })).toContainText('example/budget')
 
   // A token can miss a repository.
   await page.goto('/add-app')
@@ -233,35 +236,98 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await ended(page, 'Remove TOKEN of GitHub')
 })
 
-test('shows how busy an app was, and whether its last backup works', async ({ page }) => {
+test('shows how busy an app was, and whether its backups work', async ({ page }) => {
   await signIn(page, '/apps/photos')
   const load = page.getByRole('region', { name: 'Load' })
   await load.getByRole('button', { name: '7 days' }).click()
   await expect(page).toHaveURL('/apps/photos?days=7')
-  await expect(load.getByRole('img', { name: /^CPU, of one core: now .*, highest [1-9].* %$/ })).toBeVisible()
+  await expect(load.getByRole('img', { name: /^CPU: now .*, highest [1-9].* %$/ })).toBeVisible()
   await expect(load.getByRole('img', { name: /^Memory: now / })).toBeVisible()
 
-  const backup = page.getByRole('region', { name: 'Last backup' })
+  await page.goto('/apps/photos/data')
+  const backup = page.getByRole('region', { name: 'Backups' })
   const item = { name: 'photos', title: 'Photos', present: true }
-  const time = '2026-01-02T03:04:05Z'
+  const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000 - 60_000).toISOString()
   let backups: object = { items: [item] }
   await page.route('**/GetBackups', (route) => route.fulfill({ json: backups }))
   await page.reload()
   await expect(backup.getByRole('link', { name: 'Add a place for backups' })).toBeVisible()
   await expect(backup.getByRole('button')).toHaveCount(0)
 
-  backups = { target: { title: 'a disk' }, items: [{ ...item, problem: 'The disk is not there.', problemTime: time, backups: [{ id: 'one', createTime: time, testTime: time }] }] }
+  const list = [0, 1, 2, 4, 5, 6].map((day) => ({ id: `day ${day}`, createTime: at(day), sizeBytes: '2048', ...(day === 1 && { testTime: at(0) }) }))
+  backups = { target: { title: 'a disk' }, items: [{ ...item, problem: 'The disk is not there.', problemTime: at(0), missed: 1, backups: list }] }
   await page.reload()
-  await expect(backup).toContainText(/Failed.*The disk is not there\./)
-  await expect(backup).toContainText('Restored and compared')
+  await expect(backup).toContainText(/The last backup failed .*The disk is not there\./)
+  await expect(backup.getByRole('img', { name: '6 backups, 1 tested' })).toBeVisible()
+  await expect(backup).toContainText('6 backups, 1 missed')
   await expect(backup.getByRole('button', { name: 'Back up Photos' })).toBeVisible()
-
-  backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, backups: [{ id: 'one', createTime: time, testTime: time, testProblem: 'A file is missing.' }] }] }
+  const rows = backup.getByRole('row').filter({ has: page.getByRole('link', { name: /^Restore Photos from/ }) })
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(1)).toContainText('Tested')
+  await backup.getByRole('button', { name: 'Show all 6' }).click()
+  await expect(rows).toHaveCount(6)
+  // While the job is off, nobody waits for a backup.
+  backups = { target: { title: 'a disk' }, items: [{ ...item, backups: list }] }
   await page.reload()
-  await expect(backup).toContainText('Too old')
+  await expect(backup).toContainText('6 backups')
+  await expect(backup).not.toContainText('missed')
+
+  backups = { target: { title: 'a disk' }, items: [{ ...item, overdue: true, backups: [{ id: 'one', createTime: at(9), testTime: at(9), testProblem: 'A file is missing.' }] }] }
+  await page.reload()
+  await expect(backup).toContainText('There is no backup since')
+  await expect(backup).toContainText('Test failed')
+  await rows.getByRole('button', { name: /^The backup from/ }).click()
   await expect(backup).toContainText('Failed: A file is missing.')
-  await backup.getByRole('link', { name: 'Restore Photos' }).click()
-  await expect(page).toHaveURL('/backups/photos')
+  await backup.getByRole('link', { name: /^Restore Photos from/ }).click()
+  await expect(page).toHaveURL('/backups/photos?backup=one')
+})
+
+test('has all that belongs to an app in seven tabs, where the addresses of before lead too', async ({ page }) => {
+  await scan(page)
+  await page.goto('/apps/photos')
+  const tabs = page.getByRole('navigation', { name: 'Photos' })
+  await expect(tabs.getByRole('link')).toHaveText([/^Overview/, /^Security/, /^Network/, /^Data/, /^Settings/, /^Logs/, /^History/])
+  const facts = page.getByLabel('About Photos')
+  await expect(facts).toContainText('photos.home.example.dev')
+  await expect(facts).toContainText('Risk 78, 3 CVEs')
+  await expect(facts).toContainText('2.4.1 closes 2 of them')
+  await facts.getByRole('link', { name: 'Risk 78, 3 CVEs' }).click()
+  await expect(page).toHaveURL('/apps/photos/security')
+  await expect(page.getByRole('table', { name: 'Images' }).getByRole('row', { name: /^photos-web/ })).toContainText('release@example.com')
+  for (const [before, after] of [
+    ['/apps/photos/configuration', '/apps/photos/settings'],
+    ['/apps/photos/connections', '/apps/photos/network'],
+    ['/apps/photos/versions', '/apps/photos/history'],
+    ['/settings/email/photos', '/apps/photos/network#email'],
+    ['/security/place?id=ghcr.io%2Fexample%2Fphotos%3A2.4.0', '/apps/photos/security'],
+  ] as const) {
+    await page.goto(before)
+    await expect(page).toHaveURL(after)
+    await expect(page.getByRole('heading', { name: 'Photos', level: 1 })).toBeVisible()
+  }
+})
+
+test('shows only the log of one container of an app', async ({ page }) => {
+  await signIn(page, '/apps/photos/logs')
+  const log = page.getByRole('list', { name: 'Log' })
+  await expect(log).toContainText('photos-db')
+  await page.getByRole('combobox', { name: 'Container' }).selectOption('photos-web')
+  await expect(page).toHaveURL('/apps/photos/logs?container=photos-web')
+  await expect(log).toContainText('GET /albums')
+  await expect(log).not.toContainText('photos-db')
+})
+
+test('gives an app another repository, and takes that back', async ({ page }) => {
+  await signIn(page, '/apps/photos/settings')
+  const source = page.getByRole('region', { name: 'Source' })
+  await expect(source).toContainText('example/photos')
+  await source.getByRole('link', { name: 'Change the source of Photos' }).click()
+  await panelOf(page).getByRole('radio', { name: /^None/ }).check()
+  await panelOf(page).getByRole('button', { name: 'Save' }).click()
+  await receipt(page, 'Saved')
+  await expect(source).toContainText('None. Somebody has written its compose.yaml here.')
+  await page.locator('[data-receipt]').getByRole('button', { name: /^Undo/ }).click()
+  await expect(source).toContainText('example/photos')
 })
 
 test('says what is wrong with a Compose file', async ({ page }) => {
@@ -275,18 +341,20 @@ test('says what is wrong with a Compose file', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos')
 
-  await page.goto('/apps/photos/versions')
+  await page.goto('/apps/photos/history')
+  await page.getByRole('button', { name: /^What version \d+ changed$/ }).first().click()
   await expect(page.getByLabel('Lines that differ')).toContainText('photos:2.4.1')
   // The long name of the image leaves space for the button.
-  const back = page.getByRole('button', { name: 'Go back to version 1' })
+  const back = page.getByRole('button', { name: 'Restore version 1 of Photos' })
+  await back.scrollIntoViewIfNeeded()
   await expect(back).toBeInViewport({ ratio: 1 })
   await back.click()
-  await ended(page, 'Go back to version 1 of Photos')
+  await ended(page, 'Restore version 1 of Photos')
 })
 
 test('goes back to the file if a change does not work', async ({ page }) => {
-  await signIn(page, '/apps/photos/configuration')
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await signIn(page, '/apps/photos/settings')
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await file.fill((await file.inputValue()).replace(/photos:[\d.]+/, 'photos-broken:1'))
   await page.getByRole('button', { name: 'Save' }).click()
@@ -296,13 +364,13 @@ test('goes back to the file if a change does not work', async ({ page }) => {
 
   // Whoever opens the file again wants the one that is saved.
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   await expect(file).toHaveValue(/example\/photos:/)
 })
 
 test('shows the saved file after a change that works', async ({ page }) => {
-  await signIn(page, '/apps/recipes/configuration')
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await signIn(page, '/apps/recipes/settings')
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   const save = page.getByRole('button', { name: 'Save' })
   const before = await file.inputValue()
@@ -310,7 +378,7 @@ test('shows the saved file after a change that works', async ({ page }) => {
   await save.click()
   await ended(page, 'Edit Recipes')
   await ok(page)
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   // Nodekeep leaves out the empty lines at the end.
   await expect(file).toHaveValue(/x-note: saved\n$/)
   await expect(save).toBeDisabled()
@@ -347,7 +415,8 @@ test('keeps what is written in a file, and does not overwrite a newer one with i
 
 test('changes the address of an app, and comes back to the app', async ({ page }) => {
   await signIn(page, '/apps/recipes')
-  await page.getByRole('link', { name: 'recipes.home.example.dev' }).click()
+  await page.getByRole('navigation', { name: 'Recipes' }).getByRole('link', { name: 'Network' }).click()
+  await choose(page, 'recipes.home.example.dev', 'Change recipes.home.example.dev')
   await page.getByRole('checkbox', { name: /^Reachable from the internet/ }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change recipes.home.example.dev')
@@ -358,8 +427,8 @@ test('changes the address of an app, and comes back to the app', async ({ page }
 })
 
 test('edits the newest compose.yaml, also if another tab has changed it', async ({ page, context }) => {
-  await signIn(page, '/apps/recipes/configuration')
-  const edit = page.getByRole('link', { name: 'Edit compose.yaml' })
+  await signIn(page, '/apps/recipes/settings')
+  const edit = page.getByRole('link', { name: /^Change the compose\.yaml/ })
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await edit.click()
   await expect(file).toHaveValue(/recipes:1\.9\.2/)
@@ -377,13 +446,54 @@ test('edits the newest compose.yaml, also if another tab has changed it', async 
 })
 
 test('changes a setting', async ({ page }) => {
-  await signIn(page, '/apps/recipes/configuration')
-  await page.getByRole('textbox', { name: 'Memory limit in MB' }).fill('384')
-  await expect(page.getByText('1 change', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Save' }).click()
+  await signIn(page, '/apps/recipes/settings')
+  const values = page.getByRole('table', { name: 'Values' })
+  await page.getByRole('link', { name: 'Change the values of Recipes' }).click()
+  const save = panelOf(page).getByRole('button', { name: 'Save' })
+  await expect(save).toBeDisabled()
+  await panelOf(page).getByRole('textbox', { name: 'Memory limit in MB' }).fill('384')
+  await save.click()
   await ended(page, 'Configure Recipes')
-  await page.goto('/apps/recipes/configuration')
-  await expect(page.getByRole('textbox', { name: 'Memory limit in MB' })).toHaveValue('384')
+  await expect(values.getByRole('row', { name: /^Memory limit/ })).toContainText('384 MB')
+  // A secret says only which one it is.
+  await page.goto('/apps/photos/settings')
+  await expect(values.getByRole('row', { name: /^POSTGRES_PASSWORD/ })).toContainText('The secret DB_PASSWORD')
+})
+
+test('says what it knows about an app whose compose.yaml is not as it should be', async ({ page }) => {
+  await signIn(page, '/apps/photos/settings')
+  let change: (app: { composition: { services?: { variableUses?: object[] }[]; error?: string }; volumes: object[] }) => void = ({ composition }) => {
+    for (const service of composition.services ?? []) service.variableUses = []
+    const [first] = composition.services ?? []
+    if (first) first.variableUses = [{ name: 'DATABASE_URL', text: 'postgres://${DB_USER:-photos}:${DB_PASSWORD}@db', variables: ['DB_USER', 'DB_PASSWORD'] }]
+  }
+  await page.route('**/GetApp', async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    change(answer.app)
+    await route.fulfill({ response, json: answer })
+  })
+  await page.reload()
+  const value = page.getByRole('table', { name: 'Values' }).getByRole('row', { name: /^DATABASE_URL/ })
+  await expect(value).toHaveCount(1)
+  await expect(value).toContainText('postgres://${DB_USER:-photos}:${DB_PASSWORD}@db')
+  await expect(value.getByRole('link')).toHaveText(['DB_PASSWORD'])
+
+  change = (app) => {
+    app.volumes = [{ name: 'Unnamed volume of photos-db', unnamed: true, problem: 'It has no name.', uses: [{ container: 'photos-db' }] }]
+  }
+  await page.goto('/apps/photos/data')
+  const volumes = page.getByRole('table', { name: 'Volumes and folders' })
+  await expect(volumes).toContainText('In a place that only its image names')
+  await expect(volumes.getByRole('link')).toHaveText(['Change'])
+
+  change = (app) => {
+    app.composition = { error: 'It has a tab.' }
+    app.volumes = []
+  }
+  await page.reload()
+  await expect(page.getByText('Nodekeep cannot read its compose.yaml, so it does not know where the data is.')).toBeVisible()
+  await expect(page.getByLabel('About Photos')).toContainText('Unknown')
 })
 
 test('shows the logs of a container, and opens a terminal', async ({ page }) => {
@@ -407,7 +517,7 @@ test('updates an app from the list of apps', async ({ page }) => {
   await page.getByRole('button', { name: 'Update Photos' }).click()
   await ended(page, 'Update Photos')
   await page.goto('/apps/photos')
-  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('photos:2.4.1')
+  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('2.4.1')
   await expect(page.getByRole('row', { name: /photos-web/ })).toContainText(/3\.0\.0 is there.*A new first number/)
 
   // Other tests need the older version.
@@ -418,14 +528,14 @@ test('updates an app from the list of apps', async ({ page }) => {
 
 test('looks for newer versions of one app, and of all', async ({ page }) => {
   await signIn(page, '/apps/recipes')
-  await page.getByRole('button', { name: 'Check for new versions' }).click()
+  await choose(page, 'Recipes', 'Check Recipes for new versions')
   const panel = await ended(page, 'Look for new versions')
   await expect(panel.getByText('There is nothing newer.')).toBeVisible()
   await page.goto('/apps')
   await page.getByRole('button', { name: 'Check for new versions' }).click()
   await ended(page, 'Look for new versions')
   await page.goto('/apps/photos')
-  await expect(page.getByRole('button', { name: 'Update Photos' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Update Photos', exact: true })).toBeVisible()
 })
 
 test('updates all services at once, and leads to the release notes', async ({ page }) => {
@@ -458,14 +568,15 @@ test('takes over what is new in the Compose file of a repository', async ({ page
   // It leads back by itself.
   await expect(page).toHaveURL(/\/apps\?/)
   await page.goto('/apps/photos')
-  await expect(page.getByText('compose.yaml has changed in example/photos')).toBeHidden()
+  await expect(page.getByRole('table', { name: 'Containers' })).toBeVisible()
+  await expect(page.getByText('compose.yaml has changed')).toBeHidden()
 
   // Other tests need the older file.
   await page.goBack()
   await undo(page)
   await ended(page, 'Undo: Edit Photos')
   await page.goto('/apps/photos')
-  await expect(page.getByText('compose.yaml has changed in example/photos')).toBeVisible()
+  await expect(page.getByText('compose.yaml has changed in example/photos: ')).toBeVisible()
 })
 
 test('shows an app that waits for its repair after an interruption', async ({ page }) => {

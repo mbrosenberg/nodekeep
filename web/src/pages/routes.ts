@@ -21,12 +21,6 @@ const titles = (names: string[], groups: Group[] = []) => names.map((name) => gr
 /** The titles of groups, one after the other. */
 export const titlesOf = (names: string[], groups?: Group[]) => titles(names, groups).join(', ')
 
-/** Who can open an address, in words. */
-export function accessOf(route: Route, groups?: Group[]): string {
-  const who = route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? titlesOf(route.groups, groups) : accesses[route.access]
-  return route.appSignsIn ? `${who}. The app asks for the sign-in` : who
-}
-
 /** Who can open one of some addresses, in as few words as possible. */
 export function openTo(routes: Route[], groups?: Group[]): string {
   if (routes.some(({ access }) => access === Access.PUBLIC)) return 'Everyone'

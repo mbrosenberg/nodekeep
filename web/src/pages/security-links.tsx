@@ -1,7 +1,7 @@
 import { Link, useSearch } from '@tanstack/react-router'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink } from '../ui/action'
-import { linkToPlace } from './place-link'
+import { linkToTarget } from './place-link'
 
 /** Leads to the row of a vulnerability in the list, and opens it. */
 export function CveLink({ id }: { id: string }) {
@@ -14,7 +14,7 @@ export function CveLink({ id }: { id: string }) {
 
 export function PlaceLink({ target }: { target: ScanTarget }) {
   return (
-    <Link {...linkToPlace(target.id)} className="decoration-bone-3 font-medium wrap-anywhere underline-offset-3 hover:underline">
+    <Link {...linkToTarget(target)} className="decoration-bone-3 font-medium wrap-anywhere underline-offset-3 hover:underline">
       {target.title}
     </Link>
   )

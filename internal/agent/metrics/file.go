@@ -22,6 +22,8 @@ type record struct {
 type measured struct {
 	CPU    float32 `json:"cpu"`
 	Memory uint64  `json:"memory"`
+	// Temperature is absent for containers, and without a sensor.
+	Temperature float32 `json:"temperature,omitempty"`
 }
 
 // trimAfter is how much longer than a month an average stays in the file. Until then, saving

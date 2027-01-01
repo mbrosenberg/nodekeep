@@ -197,7 +197,7 @@ export function findsIn(pages: Place[], known: Known): Find[] {
     ...(people?.people ?? []).filter((person) => !person.keptUntil).map(({ id, name, username, email }) => place({ title: name, kind: 'Person', detail: email || username, link: { to: '/people/$id', params: { id } } }, username)),
     ...(jobs?.jobs ?? []).map(({ name, settings }) => place({ title: settings?.title || name, kind: 'Job', link: { to: '/automation/job', search: { name } } })),
     ...(playbooks?.playbooks ?? []).map((playbook) => place({ title: nameOfPlaybook(playbook), kind: 'Playbook', detail: playbook.description && playbook.name, link: { to: '/automation/playbook', search: { name: playbook.name } } })),
-    ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'System service', detail: description, link: { to: '/nodes/services/$name', params: { name } } })),
+    ...(services?.services ?? []).map(({ name, description }) => place({ title: name, kind: 'System service', detail: description, link: { to: '/nodes/services', search: { open: name } } })),
     ...(volumes?.volumes ?? []).map(({ name, app, hasFiles }) =>
       place({ title: shortName(name), kind: 'Volume', detail: app, link: hasFiles ? { to: '/storage/files', search: { volume: name } } : { to: '/storage/volumes' } }, name),
     ),

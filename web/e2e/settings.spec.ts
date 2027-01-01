@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { choose, ended, ok, signIn } from './node'
 
 test('sends messages', async ({ page }) => {
   await signIn(page, '/settings')
@@ -127,9 +127,10 @@ test('downloads all settings without a secret', async ({ page }) => {
 
 test('offers a new version of Nodekeep', async ({ page }) => {
   await signIn(page, '/nodes/platform')
-  await page.getByRole('button', { name: 'Check for a new version' }).click()
-  await expect(page.getByText('Version 1.1.0 is there.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'What is new' })).toHaveAttribute('href', /\/releases\/tag\/v1\.1\.0$/)
+  await choose(page, 'Nodekeep', 'Check Nodekeep for new versions')
+  const row = page.getByRole('row', { name: /^Nodekeep/ })
+  await expect(row).toContainText('1.1.0 is there.')
+  await expect(row.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', /\/releases\/tag\/v1\.1\.0$/)
   await page.getByRole('button', { name: 'Update Nodekeep' }).click()
   // There are no releases here, so the next step is not reached.
   const panel = await ended(page, 'Update Nodekeep to 1.1.0', { status: 'failed' })

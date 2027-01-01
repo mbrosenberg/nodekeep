@@ -8,6 +8,7 @@ export function MovedNote() {
   if (!settings) return null
   return (
     <Note
+      inline
       title={`The node has the address ${settings.address} now`}
       action={<ChangeButton word="Fix" subject="the address of the node" change={{ case: 'changeSettings', value: { settings } }} />}
     >

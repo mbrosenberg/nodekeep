@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, logOf, ok, show, signIn, undo } from './node'
+import { ended, logOf, ok, panelOf, show, signIn, undo } from './node'
 
 test('adds a secret, shows it once, and removes it', async ({ page }) => {
   await signIn(page, '/secrets/add')
@@ -57,12 +57,50 @@ test('adds a secret, shows it once, and removes it', async ({ page }) => {
 })
 
 test('gives an app an access of its own', async ({ page }) => {
-  await signIn(page, '/apps/photos/configuration')
-  await page.getByRole('region', { name: 'Access to OpenBao' }).getByRole('checkbox', { name: /^web asks/ }).check()
-  await page.getByRole('button', { name: 'Save the access of Photos' }).click()
+  await signIn(page, '/apps/photos/settings')
+  const access = page.getByRole('switch', { name: 'photos-web reads OpenBao itself' })
+  await access.click()
   await ended(page, 'Let Photos read OpenBao')
+  await expect(access).toBeChecked()
   await undo(page)
   await ended(page, 'Undo: Let Photos read OpenBao')
+  await expect(access).not.toBeChecked()
+})
+
+test('switches the access of two containers right after each other', async ({ page }) => {
+  await signIn(page, '/apps/photos/settings')
+  const switches = ['photos-web', 'photos-db'].map((name) => page.getByRole('switch', { name: `${name} reads OpenBao itself` }))
+  for (const on of [true, false]) {
+    for (const access of switches) await access.click()
+    for (const access of switches) await expect(access).toBeChecked({ checked: on })
+    // The switches show at once what somebody wants. After this, they show what is saved.
+    await expect(async () => {
+      await page.reload()
+      for (const access of switches) await expect(access).toBeChecked({ checked: on, timeout: 2000 })
+    }).toPass()
+  }
+})
+
+test('ends the access of a container that is not in the file any more', async ({ page }) => {
+  await signIn(page, '/apps/photos/settings')
+  await page.route('**/GetSecretAccess', (route) => route.fulfill({ json: { access: { app: 'photos', availableServices: ['web', 'db'], services: ['worker'] } } }))
+  await page.reload()
+  const access = page.getByRole('switch', { name: 'worker reads OpenBao itself' })
+  await expect(access).toBeChecked()
+  await expect(page.getByText('It is not in the compose.yaml any more.')).toBeVisible()
+  const asked = page.waitForRequest('**/PlanChange')
+  await access.click()
+  expect((await asked).postDataJSON()).toMatchObject({ change: { setSecretAccess: { app: 'photos', service: { name: 'worker' } } } })
+})
+
+test('changes only a secret of the app on the page of an app', async ({ page }) => {
+  await signIn(page, '/apps/photos/settings/change-secret?path=platform%2Ftraefik&name=DB_PASSWORD')
+  await expect(panelOf(page).getByRole('heading', { name: 'Change DB_PASSWORD of Photos' })).toBeVisible()
+  await panelOf(page).getByLabel('New value', { exact: true }).last().fill('fake-password')
+  const asked = page.waitForRequest('**/PlanChange')
+  await page.route('**/PlanChange', (route) => route.abort())
+  await panelOf(page).getByRole('button', { name: 'Save' }).click()
+  expect((await asked).postDataJSON()).toMatchObject({ change: { setSecrets: { path: 'apps/photos' } } })
 })
 
 test('shows the recovery key', async ({ page }) => {
@@ -81,8 +119,8 @@ test('renews the access of Nodekeep to OpenBao', async ({ page }) => {
 })
 
 test('leads back to the file that a new secret is for', async ({ page }) => {
-  await signIn(page, '/apps/recipes/configuration')
-  await page.getByRole('link', { name: 'Edit compose.yaml' }).click()
+  await signIn(page, '/apps/recipes/settings')
+  await page.getByRole('link', { name: /^Change the compose\.yaml/ }).click()
   const file = page.getByRole('textbox', { name: 'compose.yaml' })
   await file.fill((await file.inputValue()).replace(/^( +)image: .*$/m, '$&\n$1labels:\n$1  note: ${NOTE_KEY}'))
   await page.getByRole('link', { name: 'Add it' }).click()

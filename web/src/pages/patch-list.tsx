@@ -62,11 +62,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
     {
       title: 'Patch',
       width: 400,
-      cell: (patch) => (
-        <>
-          <span className="type-name wrap-anywhere">{patch.title}</span> <span className="type-mono text-bone-3 ml-1.5 wrap-anywhere">{versionsOf(patch)}</span>
-        </>
-      ),
+      cell: (patch) => <PatchTitle patch={patch} />,
     },
     {
       title: 'Where',
@@ -77,7 +73,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
         return target && <PlaceLink target={target} />
       },
     },
-    { title: 'Risk before and after', width: 190, cell: (patch) => <Effect patch={patch} /> },
+    { title: 'Risk before and after', width: 190, cell: (patch) => <PatchEffect patch={patch} /> },
     { title: 'Closes', rank: 3, width: 130, cell: (patch) => <SeverityBar numbers={patch} /> },
     {
       title: '',
@@ -103,7 +99,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
             ].filter(({ rows }) => rows.length > 0)}
             // Whoever applies one that is in doubt has to read why first.
             choice={{ ...choice, label: ({ title }) => title, can: (patch) => !patch.doubt }}
-            detail={{ of: (patch) => <Detail patch={patch} data={data} />, label: ({ title }) => title }}
+            detail={{ of: (patch) => <PatchDetail patch={patch} data={data} />, label: ({ title }) => title }}
             rowKey={keyOf}
             empty={data.patches.length > 0 ? nothing : 'Everything is up to date.'}
             columns={columns}
@@ -114,8 +110,15 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
+/** What it changes, from which version to which one. */
+export const PatchTitle = ({ patch }: { patch: Patch }) => (
+  <>
+    <span className="type-name wrap-anywhere">{patch.title}</span> <span className="type-mono text-bone-3 ml-1.5 wrap-anywhere">{versionsOf(patch)}</span>
+  </>
+)
+
 /** What a patch does to the risk of what it changes. */
-function Effect({ patch }: { patch: Patch }) {
+export function PatchEffect({ patch }: { patch: Patch }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-3">
       {totalOf(patch) > 0 && (
@@ -131,7 +134,7 @@ function Effect({ patch }: { patch: Patch }) {
 }
 
 /** What belongs together for a patch: what it closes, and what to think of. */
-function Detail({ patch, data }: { patch: Patch; data: ListVulnerabilitiesResponse }) {
+export function PatchDetail({ patch, data }: { patch: Patch; data: ListVulnerabilitiesResponse }) {
   const closes = new Map(data.vulnerabilities.filter((item) => item.patchId === patch.id).map(({ id, title }) => [id, title]))
   const facts: [string, ReactNode][] = [
     [

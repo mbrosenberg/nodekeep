@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { choose, ended, ok, signIn } from './node'
+import { choose, ended, ok, receipt, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -30,8 +30,8 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await ok(page)
   await expect(page.getByRole('row', { name: /^Photos/ })).toHaveCount(2)
 
-  await page.goto('/apps/photos-restored/configuration')
-  await page.getByRole('checkbox', { name: /^Remove its data/ }).check()
+  await page.goto('/apps/photos-restored/settings')
+  await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()
   await page.getByRole('button', { name: /^Remove Photos/ }).click()
   await ended(page, /^Remove Photos/)
 })
@@ -83,12 +83,12 @@ test('copies the backups to a second place, and swaps both', async ({ page }) =>
 })
 
 test('leaves a volume out of the backups of an app', async ({ page }) => {
-  await signIn(page, '/backups/photos')
-  await page.getByRole('checkbox', { name: /^photos_data/ }).uncheck()
-  await page.getByRole('button', { name: 'Save what the backups contain' }).click()
-  await ended(page, 'Choose what the backups of Photos contain')
-  await page.goto('/backups/photos')
-  await expect(page.getByRole('checkbox', { name: /^photos_data/ })).not.toBeChecked()
+  await signIn(page, '/apps/photos/data')
+  const kept = page.getByRole('switch', { name: 'photos_data in the backups' })
+  await kept.click()
+  await receipt(page, 'Turned off')
+  await page.reload()
+  await expect(kept).not.toBeChecked()
 })
 
 test('needs no secret for a folder of the node', async ({ page }) => {

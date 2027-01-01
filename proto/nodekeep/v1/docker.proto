@@ -92,10 +92,13 @@ message Volume {
   bool has_files = 4;
 }
 
-message GetVolumeSizesRequest {}
+message GetVolumeSizesRequest {
+  // Name of an app, to get only its volumes, and its folders too. Empty for all volumes.
+  string app = 1;
+}
 
 message GetVolumeSizesResponse {
-  // By the name of the volume, in bytes.
+  // By the name of the volume or the path of the folder, in bytes.
   map<string, uint64> sizes = 1;
 }
 

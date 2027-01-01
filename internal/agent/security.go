@@ -714,6 +714,10 @@ func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nod
 	for _, patch := range view.patches {
 		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
 			response.NodePatches++
+			if patch.harmless() {
+				response.NodeClosingPatches++
+				response.NodeClosed += int32(len(patch.closes)) //nolint:gosec // A report has far fewer.
+			}
 		} else {
 			response.ContainerPatches++
 		}

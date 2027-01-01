@@ -488,31 +488,35 @@ type Part struct {
 	Volume
 	// Problem is why a backup cannot have it.
 	Problem string
-	Skipped bool
+	// Container has it if it is a volume without a name. It is empty for all others.
+	Container string
+	Skipped   bool
 }
 
-// Parts returns the volumes and folders of an app. Folders have no key.
-func (b *Backups) Parts(ctx context.Context, name string, app apps.App) ([]Part, error) {
-	definition, err := b.Apps.Definition(ctx, name, app)
-	if err != nil {
-		return nil, err
-	}
-	return b.parts(ctx, name, definition)
-}
+// unknownPart is the problem of a volume for which nobody could ask Docker.
+const unknownPart = "Nodekeep cannot look at it now."
 
-func (b *Backups) parts(ctx context.Context, name string, definition apps.Definition) ([]Part, error) {
+// Parts returns the volumes and folders of an app. Folders have no key. If Docker does not answer, it
+// returns the error, and also what it knows without Docker.
+func (b *Backups) Parts(ctx context.Context, name string, definition apps.Definition) ([]Part, error) {
 	left, err := b.Skipped(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	var parts []Part
+	var failed error
 	for _, volume := range definition.Volumes {
 		part := Part{Volume: Volume{Key: volume.Key, Name: volume.Name}, Skipped: slices.Contains(left, volume.Name)}
+		if failed != nil { // Docker would let each volume wait again.
+			part.Problem = unknownPart
+			parts = append(parts, part)
+			continue
+		}
 		switch found, err := b.Docker.Volume(ctx, volume.Name); {
 		case errors.Is(err, docker.ErrNotFound):
 			part.Problem = "It does not exist yet."
 		case err != nil:
-			return nil, err
+			part.Problem, failed = unknownPart, err
 		case found.Folder == "":
 			part.Problem = "Its files are not on this node."
 		default:
@@ -533,9 +537,12 @@ func (b *Backups) parts(ctx context.Context, name string, definition apps.Defini
 		}
 		parts = append(parts, part)
 	}
+	if failed != nil {
+		return parts, failed
+	}
 	unnamed, err := b.Unnamed(ctx, name)
 	for _, container := range unnamed {
-		parts = append(parts, Part{Volume: Volume{Name: "Unnamed volume of " + container}, Problem: "Give it a name in the compose.yaml, so that Nodekeep can find it again."})
+		parts = append(parts, Part{Volume: Volume{Name: "Unnamed volume of " + container}, Container: container, Problem: "Give it a name in the compose.yaml, so that Nodekeep can find it again."})
 	}
 	return parts, err
 }
@@ -593,7 +600,7 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 		return "", err
 	}
 	record := Record{Placement: definition.Placement, Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
-	parts, err := b.parts(ctx, name, definition)
+	parts, err := b.Parts(ctx, name, definition)
 	if err != nil {
 		return "", err
 	}

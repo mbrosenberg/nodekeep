@@ -37,13 +37,16 @@ function missingIn(past: LogPast | undefined, lines: number) {
 
 /** What containers or services write, as they write it. */
 export function LiveLog({ name, from }: { name: string; from: Source }) {
-  const { text = '', problems, hours } = readLogFilter(useSearch({ strict: false }))
+  const { text = '', problems, hours, container } = readLogFilter(useSearch({ strict: false }))
   const show = useShow<LogFilter>()
   const [state, setState] = useState<State>({ lines: [] })
   const wanted = useSettled(text.trim())
   const chosen = Boolean(wanted || problems || hours)
-  const request = JSON.stringify({ ...from, text: wanted, problems, hours, tail: chosen ? most : tail })
-  const named = (from.containers?.length ?? 0) > 1 || (from.node && !from.service)
+  const containers = from.containers ?? []
+  // The address can be from before a container was removed.
+  const only = container !== undefined && containers.includes(container) ? container : undefined
+  const request = JSON.stringify({ ...from, ...(only ? { containers: [only] } : {}), text: wanted, problems, hours, tail: chosen ? most : tail })
+  const named = (containers.length > 1 && !only) || (from.node && !from.service)
   useEffect(() => {
     const source = JSON.parse(request) as Source
     const abort = new AbortController()
@@ -91,6 +94,11 @@ export function LiveLog({ name, from }: { name: string; from: Source }) {
           <div className="min-w-56 flex-1 max-md:w-full max-md:flex-none">
             <SearchField title="Find in the log" value={text} onChange={(text) => show({ text: text || undefined })} />
           </div>
+          {containers.length > 1 && (
+            <div className="w-56 max-md:w-full">
+              <ChoiceField title="Container" none="All containers" value={only} onChange={(container) => show({ container: container || undefined })} groups={[['', containers.map((name) => [name, name])]]} />
+            </div>
+          )}
           <div className="w-56 max-md:w-full">
             <ChoiceField title="Time" none="All the time" value={hours?.toString()} onChange={(hours) => show({ hours: hours ? Number(hours) : undefined })} groups={[['', logTimes.map(([hours, title]) => [String(hours), title])]]} />
           </div>

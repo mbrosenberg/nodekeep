@@ -7,15 +7,15 @@ export function RestartNode() {
 }
 
 /** Says what waits for a restart of the node, if anything does. */
-export function RestartNote() {
+export function RestartNote({ inline }: { inline?: boolean }) {
   const node = useNode().data
   const versions = node?.restartFor ?? []
   const rules = node?.restartForRules ?? []
   if (versions.length === 0 && rules.length === 0) return null
   return (
-    <Note mark="look" title="The node has to restart" action={<RestartNode />}>
-      {versions.length > 0 && <p>It still uses older versions of {versions.join(', ')}. Until then, their vulnerabilities stay.</p>}
-      {rules.length > 0 && <p>These rules only hold afterwards: {rules.join(', ')}.</p>}
+    <Note inline={inline} mark="look" title="The node has to restart" action={<RestartNode />}>
+      {versions.length > 0 && `It still uses older versions of ${versions.join(', ')}. Until then, their vulnerabilities stay. `}
+      {rules.length > 0 && `These rules only hold afterwards: ${rules.join(', ')}.`}
     </Note>
   )
 }

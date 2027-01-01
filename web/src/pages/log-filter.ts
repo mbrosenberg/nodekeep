@@ -13,10 +13,20 @@ export interface LogFilter {
   text?: string
   problems?: true
   hours?: number
+  /** Only the lines of this container, if the page has several. */
+  container?: string
 }
 
-export const readLogFilter = ({ text, problems, hours }: Record<string, unknown>): LogFilter => ({
+/** The log of the node can show one of its services. */
+export interface NodeLogFilter extends LogFilter {
+  service?: string
+}
+
+export const readLogFilter = ({ text, problems, hours, container }: Record<string, unknown>): LogFilter => ({
   text: searchText(text),
   problems: problems === true || undefined,
+  container: searchText(container),
   hours: logTimes.find(([known]) => known === hours)?.[0],
 })
+
+export const readNodeLogFilter = (search: Record<string, unknown>): NodeLogFilter => ({ ...readLogFilter(search), service: searchText(search.service) })

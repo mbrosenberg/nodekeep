@@ -5,7 +5,8 @@ import { type Action, type Area, mono, type Sentence, type State, strong } from 
 const show: Action = { word: 'Show', subject: 'the disks', link: { to: '/storage' } }
 
 const partOf = ({ usedBytes, totalBytes }: DiskMount) => Number(usedBytes) / Number(totalBytes || 1n)
-const percentOf = (mount: DiskMount) => `${Math.round(partOf(mount) * 100)} %`
+/** Says how much of a disk is used. */
+export const percentOf = (mount: DiskMount) => `${Math.round(partOf(mount) * 100)} %`
 
 /** What a disk is called. That of Debian needs no name. */
 const diskOf = ({ path }: DiskMount): Sentence => (path === '/' ? ['The disk'] : ['The disk at ', mono(path)])

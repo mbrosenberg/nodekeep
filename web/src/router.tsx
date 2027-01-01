@@ -3,16 +3,22 @@ import { newPlaceOf } from './moved'
 import { AcceptVulnerabilities } from './pages/accept-cves'
 import { AcceptHardening } from './pages/accept-rules'
 import { AddAppPage } from './pages/add-app'
-import { AppEmailPage } from './pages/app-email'
-import { AppConfigurationPage, AppConnectionsPage, AppLogsPage, AppOverviewPage, AppVersionsPage } from './pages/app'
 import { AddJobPage } from './pages/add-job'
 import { AddPlaybookPage } from './pages/add-playbook'
+import { AppDataPage } from './pages/app-data'
+import { AppHistoryPage } from './pages/app-history'
+import { AppLogsPage } from './pages/app-logs'
+import { AppNetworkPage } from './pages/app-network'
+import { AppOverviewPage } from './pages/app-overview'
+import { AppSecurityPage } from './pages/app-security'
+import { AppSettingsPage } from './pages/app-settings'
+import { ChangeSource, ChangeValues } from './pages/app-settings-forms'
 import { JobsPage } from './pages/automation'
 import { BackupFilesPage } from './pages/backup-files'
 import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
-import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
+import { ContainerLogsPage, ContainerOverviewPage, ContainerSecurityPage, ContainerTerminalPage } from './pages/container'
 import { FirewallPage } from './pages/firewall'
 import { RulePanel } from './pages/firewall-rule'
 import { FilesPage } from './pages/files'
@@ -26,18 +32,19 @@ import { DnsPage, NamePanel, ResolverPanel } from './pages/dns'
 import { DomainPage } from './pages/domain'
 import { EmailPage } from './pages/email'
 import { ChangeJob, JobPage } from './pages/job'
-import { readLogFilter } from './pages/log-filter'
+import { readLogFilter, readNodeLogFilter } from './pages/log-filter'
 import { MailServerPage } from './pages/mail-server'
 import { MessagesPage } from './pages/messages'
 import { MoveDataPage } from './pages/move-data'
 import { NetworkPage } from './pages/network'
 import { NodeLogPage, NodePage } from './pages/node'
-import { ServicePage, ServicesPage } from './pages/node-services'
+import { ServicesPage } from './pages/node-services'
+import { readServiceFilter } from './pages/service-filter'
 import { StoragePage } from './pages/node-storage'
 import { isRole, type RoleName } from './pages/images'
 import { ImagesPage } from './pages/images-page'
 import { VolumesPage } from './pages/volumes'
-import { AddKey, SystemPage } from './pages/node-system'
+import { AddKey, AddressPanel, NamePanel as NodeNamePanel, SystemPage } from './pages/node-system'
 import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
 import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
@@ -51,13 +58,14 @@ import { AddSecret, ChangeSecret } from './pages/secret-forms'
 import { SecretsPage } from './pages/secrets'
 import { readFilter, searchText } from './pages/security-filter'
 import { SecurityOverviewPage } from './pages/security-overview'
-import { NodeSecurityPage, PlacePage } from './pages/security-place'
+import { NodeSecurityPage } from './pages/node-security'
+import { PlacePage } from './pages/security-place'
 import { SettingsPage } from './pages/settings'
 import { SignInPage } from './pages/sign-in'
 import { TextFilePage } from './pages/text-file'
 import { readSpan } from './pages/usage-span'
 import { type Order, orders } from './pages/use-files'
-import { VersionPage } from './pages/version'
+import { ChangeVersionOf } from './pages/version'
 import { VpnPage } from './pages/vpn'
 import { AppsPage } from './pages/apps'
 import { PlatformPage } from './pages/platform'
@@ -100,7 +108,19 @@ const playbook = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name), version: typeof search.version === 'number' ? search.version : undefined }),
 })
 
+const appSettings = createRoute({ getParentRoute: () => root, path: '/apps/$name/settings', component: AppSettingsPage })
+const container = createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan })
+
 const routes = root.addChildren([
+  appSettings.addChildren([
+    createRoute({ getParentRoute: () => appSettings, path: 'values', component: ChangeValues }),
+    createRoute({ getParentRoute: () => appSettings, path: 'source', component: ChangeSource }),
+    createRoute({ getParentRoute: () => appSettings, path: 'add-secret', component: AddSecret, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) }) }),
+    createRoute({ getParentRoute: () => appSettings, path: 'change-secret', component: ChangeSecret, validateSearch: (search: Record<string, unknown>) => ({ name: text(search.name) ?? '' }) }),
+  ]),
+  container.addChildren([
+    createRoute({ getParentRoute: () => container, path: 'version', component: ChangeVersionOf }),
+  ]),
   names.addChildren([
     createRoute({ getParentRoute: () => names, path: 'name', component: NamePanel, validateSearch: (search: Record<string, unknown>) => ({ old: text(search.old) }) }),
     createRoute({ getParentRoute: () => names, path: 'resolver', component: ResolverPanel }),
@@ -149,6 +169,8 @@ const routes = root.addChildren([
   ]),
   system.addChildren([
     createRoute({ getParentRoute: () => system, path: 'add-key', component: AddKey }),
+    createRoute({ getParentRoute: () => system, path: 'name', component: NodeNamePanel }),
+    createRoute({ getParentRoute: () => system, path: 'address', component: AddressPanel }),
   ]),
   job.addChildren([
     createRoute({ getParentRoute: () => job, path: 'change', component: ChangeJob, validateSearch: (search: Record<string, unknown>) => ({ part: search.part === 'when' || search.part === 'with' ? (search.part as 'when' | 'with') : undefined }) }),
@@ -160,14 +182,14 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/apps', component: AppsPage }),
   createRoute({ getParentRoute: () => root, path: '/add-app', component: AddAppPage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name', component: AppOverviewPage, validateSearch: readSpan }),
-  createRoute({ getParentRoute: () => root, path: '/apps/$name/configuration', component: AppConfigurationPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/security', component: AppSecurityPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/network', component: AppNetworkPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/data', component: AppDataPage }),
+  createRoute({ getParentRoute: () => root, path: '/apps/$name/history', component: AppHistoryPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/compose', component: ComposePage, validateSearch: (search: Record<string, unknown>) => ({ repository: flag(search.repository) }) }),
-  createRoute({ getParentRoute: () => root, path: '/apps/$name/connections', component: AppConnectionsPage }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/database', component: DatabasePage, validateSearch: (search: Record<string, unknown>) => ({ container: text(search.container) ?? '' }) }),
   createRoute({ getParentRoute: () => root, path: '/apps/$name/logs', component: AppLogsPage, validateSearch: readLogFilter }),
-  createRoute({ getParentRoute: () => root, path: '/apps/$name/versions', component: AppVersionsPage }),
-  createRoute({ getParentRoute: () => root, path: '/containers/$name', component: ContainerOverviewPage, validateSearch: readSpan }),
-  createRoute({ getParentRoute: () => root, path: '/containers/$name/version', component: VersionPage }),
+  createRoute({ getParentRoute: () => root, path: '/containers/$name/security', component: ContainerSecurityPage }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/platform', component: PlatformPage }),
@@ -211,19 +233,17 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/network/vpn', component: VpnPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes', component: NodePage, validateSearch: readSpan }),
   createRoute({ getParentRoute: () => root, path: '/nodes/security', component: NodeSecurityPage }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/services/$name', component: ServicePage, validateSearch: readLogFilter }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/services', component: ServicesPage, validateSearch: readServiceFilter }),
   createRoute({ getParentRoute: () => root, path: '/storage', component: StoragePage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal', component: NodeTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
   createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk), app: text(search.app) }) }),
-  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
+  createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readNodeLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: readHistoryFilter }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/email', component: EmailPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/mail-server', component: MailServerPage }),
-  createRoute({ getParentRoute: () => root, path: '/settings/email/$app', component: AppEmailPage }),
   createRoute({
     getParentRoute: () => root,
     path: '/sign-in',

@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime"
@@ -16,10 +17,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
+	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/events"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -48,6 +51,8 @@ var areas = []area{
 	{"automation", (*pass).lookAtAutomation, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_AUTOMATION, nodekeepv1.Topic_TOPIC_RUNS}, 5 * time.Minute},
 	{"storage", (*pass).lookAtStorage, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_DOCKER}, 5 * time.Minute},
 	{"node", (*pass).lookAtNode, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_HARDENING, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_SETTINGS}, overviewPeriod},
+	// What an app mounts, and what a playbook does, can need a service.
+	{"services", (*pass).lookAtServices, []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_NODE, nodekeepv1.Topic_TOPIC_WORKLOADS, nodekeepv1.Topic_TOPIC_AUTOMATION}, 5 * time.Minute},
 }
 
 const (
@@ -58,6 +63,9 @@ const (
 	// removableTimeout is how long it can take to find out what a clean-up frees. Docker can need much
 	// longer for that on an SD card, and the rest about the storage does not wait for it.
 	removableTimeout = 5 * time.Second
+	// servicesTimeout is how long it can take to find out which services nobody needs. Once the
+	// packages have changed, a small computer needs much longer, and LearnServices does that ahead.
+	servicesTimeout = 3 * time.Second
 )
 
 // pass is one look at the areas. What several of them need is found out at most once in it.
@@ -576,5 +584,42 @@ func (s *pass) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewResp
 		}
 	}
 	found.Node = node
+	return nil
+}
+
+func (s *pass) lookAtServices(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
+	ctx, cancel := context.WithTimeout(ctx, servicesTimeout)
+	defer cancel()
+	list, err := s.listDaemons(ctx)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	services := &nodekeepv1.ServicesOverview{}
+	for _, daemon := range list {
+		switch daemon.Verdict {
+		case daemons.NotNeeded:
+			if daemon.Removal.Blocked == "" {
+				services.Unneeded = append(services.Unneeded, daemon.Name)
+			} else {
+				services.UnneededStaying++
+			}
+		case daemons.Unknown, daemons.Unchecked:
+			services.Unknown++
+		}
+		switch daemon.State {
+		case system.Running:
+			services.Running++
+		case system.Failed:
+			services.Failed = append(services.Failed, daemon.Name)
+		}
+		if len(daemon.Ports) > 0 {
+			services.Listening++
+		}
+		services.PortsUnknown = services.PortsUnknown || daemon.PortsUnknown
+	}
+	found.Services = services
 	return nil
 }

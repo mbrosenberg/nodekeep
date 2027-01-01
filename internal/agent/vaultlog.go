@@ -211,6 +211,33 @@ func (s *service) GetSecretAccess(ctx context.Context, req *connect.Request[node
 	return connect.NewResponse(&nodekeepv1.GetSecretAccessResponse{Access: response}), nil
 }
 
+// accessAfter returns the access of an app after a change of it, and what takes that change back. Two
+// people can turn off something at the same time, so neither brings back what the other has ended.
+func accessAfter(before platform.Access, request *nodekeepv1.SetSecretAccess) (platform.Access, *nodekeepv1.SetSecretAccess) {
+	after := platform.Access{Services: request.GetServices(), Write: request.GetCanWrite()}
+	undo := &nodekeepv1.SetSecretAccess{App: request.GetApp(), Services: before.Services, CanWrite: before.Write}
+	switch only := request.GetOnly().(type) {
+	case *nodekeepv1.SetSecretAccess_Service:
+		name, on := only.Service.GetName(), only.Service.GetOn()
+		after.Services = slices.DeleteFunc(slices.Clone(before.Services), func(service string) bool { return service == name })
+		after.Write = before.Write
+		if on {
+			after.Services, after.Write = append(after.Services, name), before.Write || request.GetCanWrite()
+		}
+		// Without any service, the right to change secrets ends too.
+		undo = &nodekeepv1.SetSecretAccess{
+			App: request.GetApp(), Only: &nodekeepv1.SetSecretAccess_Service{Service: &nodekeepv1.ServiceAccess{Name: name, On: !on}},
+			CanWrite: !on && before.Write && len(after.Services) == 0,
+		}
+	case *nodekeepv1.SetSecretAccess_Write:
+		after = platform.Access{Services: before.Services, Write: only.Write}
+		undo = &nodekeepv1.SetSecretAccess{App: request.GetApp(), Only: &nodekeepv1.SetSecretAccess_Write{Write: !only.Write}}
+	}
+	after.Services = slices.Sorted(slices.Values(after.Services))
+	after.Write = after.Write && len(after.Services) > 0
+	return after, undo
+}
+
 // planSecretAccess plans how an app gets its secrets: from Nodekeep when it starts, or
 // from OpenBao itself.
 func (s *service) planSecretAccess(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
@@ -228,9 +255,10 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 	if err != nil {
 		return nil, err
 	}
-	after := platform.Access{Services: slices.Sorted(slices.Values(request.GetServices())), Write: request.GetCanWrite() && len(request.GetServices()) > 0}
+	after, undo := accessAfter(before, request)
 	for _, service := range after.Services {
-		if !slices.Contains(file.Services(), service) {
+		// A service that had access can have left the file, and its access ends only by itself.
+		if !slices.Contains(file.Services(), service) && !slices.Contains(before.Services, service) {
 			return nil, fault.Newf("%s has no service %s.", app.Title, service)
 		}
 	}
@@ -240,7 +268,7 @@ func (s *service) planSecretAccess(ctx context.Context, user store.User, c *node
 	plan := &change.Plan{
 		Title: "Let " + app.Title + " read OpenBao", Downtime: app.Title + " is not reachable for a few seconds.",
 		Locks: []string{workloadLock(name)}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS, nodekeepv1.Topic_TOPIC_WORKLOADS},
-		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: &nodekeepv1.SetSecretAccess{App: name, Services: before.Services, CanWrite: before.Write}}},
+		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecretAccess{SetSecretAccess: undo}},
 		Summary: app.Title + " asks OpenBao itself.",
 	}
 	if len(after.Services) == 0 {

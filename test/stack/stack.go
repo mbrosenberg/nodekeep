@@ -216,7 +216,7 @@ func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event str
 	messenger := messages.New(s.Store, services.Vault, services.FindName)
 	messenger.HTTP, messenger.Mail = internet, email.Sender{Dial: s.Mail.Dial, TLS: s.Mail.TLS}
 	collector := hostinfo.NewCollector()
-	recorder := &metrics.Recorder{Docker: engine, Host: collector, File: filepath.Join(dir, "load.jsonl")}
+	recorder := &metrics.Recorder{Docker: engine, Host: hostinfo.NewCollector(), Temperature: node.Temperature, File: filepath.Join(dir, "load.jsonl")}
 	life.loops.Go(func() { recorder.Run(alive) })
 	allowlist := agent.Allowlist{uint32(os.Geteuid())}
 	packages := debian.Packages{Runner: host}
@@ -488,8 +488,8 @@ func loadOfDays(days int) []byte {
 		at := time.Now().Add(-time.Duration(i) * 10 * time.Minute)
 		hour := float64(at.Hour()) + float64(at.Minute())/60
 		busy := 7 + math.Sin(hour*5) + peak(hour, 3.2, 48, 0.3) + peak(hour, 3.9, 74, 0.25) + peak(hour, 7.8, 11, 1) + peak(hour, 20.5, 38, 1.8)
-		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d},"photos-web":{"cpu":%.1f,"memory":%d},"photos-db":{"cpu":1,"memory":90000000}}}`+"\n",
-			at.Unix(), busy, 900_000_000+int(busy)*4_000_000, busy/2, 120_000_000+int(busy)*1_000_000)
+		fmt.Fprintf(&file, `{"at":%d,"use":{"":{"cpu":%.1f,"memory":%d,"temperature":%.1f},"photos-web":{"cpu":%.1f,"memory":%d},"photos-db":{"cpu":1,"memory":90000000}}}`+"\n",
+			at.Unix(), busy, 900_000_000+int(busy)*4_000_000, 44+busy/5, busy/2, 120_000_000+int(busy)*1_000_000)
 	}
 	return file.Bytes()
 }

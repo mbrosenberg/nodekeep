@@ -594,7 +594,9 @@ func (x *Volume) GetHasFiles() bool {
 }
 
 type GetVolumeSizesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Name of an app, to get only its volumes, and its folders too. Empty for all volumes.
+	App           string `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -629,9 +631,16 @@ func (*GetVolumeSizesRequest) Descriptor() ([]byte, []int) {
 	return file_nodekeep_v1_docker_proto_rawDescGZIP(), []int{7}
 }
 
+func (x *GetVolumeSizesRequest) GetApp() string {
+	if x != nil {
+		return x.App
+	}
+	return ""
+}
+
 type GetVolumeSizesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// By the name of the volume, in bytes.
+	// By the name of the volume or the path of the folder, in bytes.
 	Sizes         map[string]uint64 `protobuf:"bytes,1,rep,name=sizes,proto3" json:"sizes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -864,8 +873,9 @@ const file_nodekeep_v1_docker_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x03 \x03(\tR\n" +
 	"containers\x12\x1b\n" +
-	"\thas_files\x18\x04 \x01(\bR\bhasFiles\"\x17\n" +
-	"\x15GetVolumeSizesRequest\"\x98\x01\n" +
+	"\thas_files\x18\x04 \x01(\bR\bhasFiles\")\n" +
+	"\x15GetVolumeSizesRequest\x12\x10\n" +
+	"\x03app\x18\x01 \x01(\tR\x03app\"\x98\x01\n" +
 	"\x16GetVolumeSizesResponse\x12D\n" +
 	"\x05sizes\x18\x01 \x03(\v2..nodekeep.v1.GetVolumeSizesResponse.SizesEntryR\x05sizes\x1a8\n" +
 	"\n" +

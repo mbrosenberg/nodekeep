@@ -287,3 +287,40 @@ func TestNotes(t *testing.T) {
 		}
 	}
 }
+
+// TestLookUpstreamBack checks that a change which nobody has looked at is still there after the app has
+// followed another repository for a while.
+func TestLookUpstreamBack(t *testing.T) {
+	w, a := newWeb()
+	w.put("main", composeWith())
+	app := appFrom("main", composeWith())
+	known := look(t, a, app, Upstream{})
+	w.put("main", composeWith("      CURRENCY: CHF"))
+	known = look(t, a, app, known)
+
+	other := Upstream{From: Source{Repository: "example/wiki", Ref: "main"}, Base: "wiki", Left: known.in("example/wiki").Left}
+	if got := known.in("example/wiki"); got.Base != "" || got.Compose != "" {
+		t.Errorf("the other repository begins with %+v", got)
+	}
+	if other.Changed(app) {
+		t.Error("the file of the other repository counts for this one")
+	}
+	back := look(t, a, app, other)
+	if change := back.Change(app); change == nil || !slices.Equal(change.Changes, []string{"+      CURRENCY: CHF"}) {
+		t.Errorf("after the way back = %+v", change)
+	}
+	if len(back.Left) != 1 || back.Left["example/wiki"].Base != "wiki" {
+		t.Errorf("left = %+v", back.Left)
+	}
+}
+
+// TestLookUpstreamFile checks that the name of the file comes also for a release that is known without it.
+func TestLookUpstreamFile(t *testing.T) {
+	w, a := newWeb()
+	w.release("v1.0.0", composeWith())
+	app := appFrom("v1.0.0", composeWith())
+	known := look(t, a, app, Upstream{From: app.Source, Base: composeWith(), Ref: "v1.0.0", Compose: composeWith()})
+	if known.File != "compose.yaml" || known.Changed(app) {
+		t.Errorf("found = %+v", known)
+	}
+}

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { ListVulnerabilitiesResponse } from '../gen/nodekeep/v1/security_pb'
+import { count } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Mark } from '../ui/mark'
 import { Scale } from '../ui/scale'
@@ -17,6 +18,13 @@ export function RiskMark({ risk, large, bare }: { risk: number; large?: boolean;
     </span>
   )
 }
+
+/** Says in a few words how high the risk is, and how many vulnerabilities there are. */
+export const RiskFact = ({ risk, cves }: { risk: number; cves: number }) => (
+  <>
+    Risk <span className={lookOfRisk(risk).text}>{risk}</span>, {count(cves, 'CVE')}
+  </>
+)
 
 /** One large number of the risk, with its band. */
 function Figure({ title, risk, plain }: { title: string; risk: number; plain?: boolean }) {

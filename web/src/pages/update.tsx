@@ -8,13 +8,43 @@ import { VersionNote } from './release-notes'
 import { newestVersionOf } from './versions'
 import { useScanTargets, useTargetsOf } from './vulnerabilities'
 
+interface NewestVersionProps {
+  workload: string
+  container: string
+  /** Does not say when somebody has looked. */
+  brief?: boolean
+  /** The next version of a database, if its page says what to think of before. */
+  newer?: string
+}
+
 /** Says whether a container has the newest version, or why nobody knows that. */
-export function NewestVersion({ workload, container }: { workload: string; container: string }) {
+export function NewestVersion({ workload, container, brief, newer }: NewestVersionProps) {
   const [target] = useTargetsOf([container])
-  const known = target && newestVersionOf(target, workload)
+  const known = target && newestVersionOf(target, workload, { brief, newer })
   if (!known) return null
   const { update } = target
   const noted = update && (update.doubt || update.major || update.notesUrl)
+  if (brief) {
+    const { title, text, mark } = known
+    const note = noted && <VersionNote patch={update} />
+    return (
+      <>
+        {mark === 'good' || mark === 'none' ? (
+          title
+        ) : (
+          <Line mark={mark} className="text-bone-1 gap-1.5!">
+            {title}
+            {note && !text && <>. {note}</>}
+          </Line>
+        )}
+        {text && (
+          <span className="block">
+            {text} {note}
+          </span>
+        )}
+      </>
+    )
+  }
   return (
     <span className="block">
       <Line mark={known.mark}>{known.title}</Line>
