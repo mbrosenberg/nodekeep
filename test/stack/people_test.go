@@ -314,3 +314,33 @@ func TestLastAdministrator(t *testing.T) {
 		t.Errorf("the last passkey = %v", run)
 	}
 }
+
+// TestMyAppsSayWhatIsStopped checks that an app that does not run is still there, with the time.
+func TestMyAppsSayWhatIsStopped(t *testing.T) {
+	_, b := admin(t)
+	photos := func() *nodekeepv1.MyApp {
+		t.Helper()
+		response, err := b.api.ListMyApps(t.Context(), connect.NewRequest(&nodekeepv1.ListMyAppsRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, app := range response.Msg.GetApps() {
+			if app.GetHost() == "photos.home.example.dev" {
+				return app
+			}
+		}
+		t.Fatal("the app is not there")
+		return nil
+	}
+	if app := photos(); app.GetStopped() || app.GetStopTime() != nil {
+		t.Errorf("a running app = %v", app)
+	}
+	stop := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Stop{Stop: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	if app := photos(); !app.GetStopped() || app.GetStopTime() == nil {
+		t.Errorf("a stopped app = %v", app)
+	}
+	b.undo(stop)
+	if app := photos(); app.GetStopped() {
+		t.Errorf("after the undo = %v", app)
+	}
+}

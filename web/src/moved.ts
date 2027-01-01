@@ -1,0 +1,38 @@
+interface Place {
+  to: string
+  search?: Record<string, unknown>
+  hash?: string
+}
+
+/** Where a page is now whose address has changed. Bookmarks and old messages still have the other one. */
+const moved: Record<string, Place> = {
+  '/platform': { to: '/nodes/platform' },
+  '/docker': { to: '/storage/images' },
+  '/docker/volumes': { to: '/storage/volumes' },
+  '/docker/unmanaged': { to: '/apps', hash: 'not-managed' },
+  '/files': { to: '/storage/files' },
+  '/files/text': { to: '/storage/files/text' },
+  '/routing': { to: '/network/addresses' },
+  '/routing/address': { to: '/network/address' },
+  '/routing/domain': { to: '/network/domain' },
+  '/dns': { to: '/network/names' },
+  '/firewall': { to: '/network/firewall' },
+  '/firewall/blocked': { to: '/network/firewall', hash: 'blocked' },
+  '/firewall/rule': { to: '/network/firewall/rule' },
+  '/vpn': { to: '/network/vpn' },
+  '/secrets/access': { to: '/apps' },
+  '/secrets/reads': { to: '/history', search: { show: 'secrets' } },
+  '/secrets/vault': { to: '/containers/openbao' },
+  '/security/accepted': { to: '/security/cves', search: { only: 'accepted' } },
+  '/nodes/storage': { to: '/storage' },
+  '/nodes/storage/move': { to: '/storage/move' },
+}
+
+/** Returns where an address leads that no page has any more. What it asks for stays. */
+export function newPlaceOf(pathname: string, search: Record<string, unknown>): Place | undefined {
+  // The page of the node has what a scan has found in it.
+  if (pathname === '/security/place' && search.id === '@node') return { to: '/nodes/security', search: {} }
+  const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+  const place = Object.hasOwn(moved, path) ? moved[path] : undefined
+  return place && { ...place, search: { ...search, ...place.search } }
+}

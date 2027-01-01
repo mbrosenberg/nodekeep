@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
 
-const films = '/files?folder=/srv&path=library/films'
+const films = '/storage/files?folder=/srv&path=library/films'
 const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
 const path = (page: Page) => page.getByRole('navigation', { name: 'Path' })
 const text = (name: string, content: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) })
@@ -36,7 +36,7 @@ test('leads through the files of the disks and the apps', async ({ page }) => {
 })
 
 test('changes a file of a volume, and takes it back', async ({ page }) => {
-  await signIn(page, '/docker/volumes')
+  await signIn(page, '/storage/volumes')
   await page.getByRole('link', { name: 'recipes_data' }).click()
   await page.getByRole('link', { name: 'Write text' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('settings.json')
@@ -62,7 +62,7 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
 
 test('does not save a file over a newer version', async ({ page, context }) => {
   const open = async (page: Page, text: string) => {
-    await page.goto('/files?folder=/srv&path=library/films/Holidays 2026')
+    await page.goto('/storage/files?folder=/srv&path=library/films/Holidays 2026')
     await page.getByRole('button', { name: 'Show beach.txt' }).click()
     await ended(page, 'Show beach.txt of System/library/films/Holidays 2026')
     await page.getByRole('link', { name: 'Change' }).click()
@@ -225,7 +225,7 @@ test('goes on with a file after a break', async ({ page, context }) => {
 })
 
 test('takes files that somebody drops on the page', async ({ page }) => {
-  await signIn(page, '/files?volume=recipes_data')
+  await signIn(page, '/storage/files?volume=recipes_data')
   await expect(page.getByText('Drop files or whole folders here.', { exact: false })).toBeVisible()
   const files = await page.evaluateHandle(() => {
     const files = new DataTransfer()
@@ -259,7 +259,7 @@ test('downloads a file, and several as an archive', async ({ page }) => {
 })
 
 test('only shows the files of a database that runs', async ({ page }) => {
-  await signIn(page, '/files?volume=photos_data')
+  await signIn(page, '/storage/files?volume=photos_data')
   await expect(page.getByText('You can only look here, and download')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Stop photos-db' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
@@ -275,7 +275,7 @@ test('says why the files of a disk are not there', async ({ page }) => {
     places.disks?.unshift({ title: 'Archive', path: { folder: '/srv/archive' }, sizeBytes: '2000000000000', blocked: 'It is not connected.' })
     await route.fulfill({ response, json: places })
   })
-  await signIn(page, '/files?folder=/srv/archive&path=films')
+  await signIn(page, '/storage/files?folder=/srv/archive&path=films')
   await expect(page.getByText('Archive cannot be used right now')).toBeVisible()
   await expect(page.getByRole('main')).toContainText('It is not connected.')
   await expect(page.getByRole('button', { name: 'Add file' })).toHaveCount(0)
@@ -285,7 +285,7 @@ test('says why the files of a disk are not there', async ({ page }) => {
 
 test('shows the places first on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await signIn(page, '/files')
+  await signIn(page, '/storage/files')
   await expect(page.getByRole('table', { name: 'Files' })).toHaveCount(0)
   await page.getByRole('navigation', { name: 'Places' }).getByRole('link', { name: 'Recipes' }).click()
   await expect(page.getByRole('listitem').or(page.getByRole('row', { name: /recipes\.db/ })).first()).toBeVisible()

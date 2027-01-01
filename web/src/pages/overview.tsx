@@ -9,12 +9,12 @@ import { count, number, when } from '../ui/format'
 import { Empty, Load, Page, Rows, Section } from '../ui/parts'
 import { Mark, type MarkKind } from '../ui/mark'
 import { stateOf } from './container-state'
-import { Exposure } from './exposure'
 import { FirstSteps } from './first-steps'
 import { hardware } from './health'
 import { HealthNotes } from './health-notes'
 import { Entry } from './history'
 import { MovedNote } from './moved-note'
+import { NewerNote } from './release'
 import { RestartNote } from './restart-note'
 import { markOfRisk } from './risk-look'
 import { Usage } from './usage'
@@ -28,13 +28,13 @@ import { useSecuritySummary } from './vulnerabilities'
 export function OverviewPage() {
   const node = useNode().data
   return (
-    <Page title="Overview">
+    <Page title="Overview" text={node && `${window.location.hostname} on ${node.hostName}.`}>
+      <NewerNote />
       <MovedNote />
       <HealthNotes />
       <FirstSteps />
       <RestartNote />
       <Strip />
-      <Exposure />
       <Usage limit={node?.memoryBytes} />
       <Changes />
     </Page>
@@ -59,7 +59,7 @@ function Strip() {
       <Tile title="Containers" link={{ to: '/apps' }} fact={workloads && containers(workloads)} />
       <Tile title="Risk" link={{ to: '/security' }} fact={security && risk(security)} />
       <Tile title="Patches" link={{ to: '/security/patches' }} fact={security && patches(security)} />
-      <Tile title="Firewall" link={{ to: '/firewall' }} fact={firewall && wall(firewall)} />
+      <Tile title="Firewall" link={{ to: '/network/firewall' }} fact={firewall && wall(firewall)} />
       <Tile title="Last backup" link={{ to: '/backups' }} fact={backups && lastBackup(backups)} />
       <Tile title="Hardware" link={state?.link ?? { to: '/nodes' }} fact={state} />
     </div>

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { agree, ended, ok, signIn } from './node'
 
 test('uses a disk with what is on it, for backups too, and removes it', async ({ page }) => {
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   const films = page.getByRole('row', { name: /Example Films/ })
   await expect(films).toContainText('Nobody uses it')
   await films.getByRole('link', { name: 'Use disk Example Films' }).click()
@@ -24,7 +24,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
   await page.getByRole('radio', { name: /^A disk/ }).check()
   await expect(page.getByRole('combobox', { name: 'Disk' })).toContainText('Media, 2.0 TB')
 
-  await page.goto('/nodes/storage')
+  await page.goto('/storage')
   await films.getByRole('button', { name: 'Remove Media' }).click()
   await ended(page, 'Remove the disk media')
   await ok(page)
@@ -32,7 +32,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
 })
 
 test('erases a disk only after a question, and keeps the form until it has a good name', async ({ page }) => {
-  await signIn(page, '/nodes/storage')
+  await signIn(page, '/storage')
   await page.getByRole('row', { name: /SD card/ }).getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
   const form = page.getByRole('form', { name: 'Use SD card, 30 GB' })
   // There is nothing to keep, so there is no choice.
@@ -87,7 +87,7 @@ test('fixes a disk that the node cannot mount', async ({ page }) => {
     storage.disks.push({ title: 'USB disk', model: 'Example Films', sizeBytes: '2199023255552', displayName: 'Media', name: 'media', uses: ['Photos'], health: 'DISK_HEALTH_GOOD', blocked: 'The node cannot mount it. Its file system may be damaged.', repair: '5a1e0f6c-0000-4000-8000-0000000000bb' })
     await route.fulfill({ response, json: storage })
   })
-  await page.goto('/nodes/storage')
+  await page.goto('/storage')
   const media = page.getByRole('row', { name: /^Media/ })
   await expect(media).toContainText(/may be damaged.*Photos.*Does not work/)
   await expect(media).not.toContainText('Good')

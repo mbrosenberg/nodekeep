@@ -9,7 +9,7 @@ import { CheckBox, ChoiceField, SaveOrCancel, SearchField, TextField } from '../
 import { bytes, count, dayInText, sum, when } from '../ui/format'
 import { Icon, type IconName } from '../ui/icons'
 import { useNotice } from '../ui/notice-context'
-import { Empty, Rows, Load, Note, Page, Path, type Step, Table } from '../ui/parts'
+import { Empty, EntryPage, Rows, Load, Note, Path, type Step, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { openAddress } from '../ui/save-file'
 import { useSettled } from '../ui/use-settled'
@@ -26,7 +26,7 @@ import { type Order, orders, useFilePlaces, useFiles } from './use-files'
 
 /** All files of the disks and the apps. */
 export function FilesPage() {
-  const { app: name, volume, folder, path, order } = useSearch({ from: '/files' })
+  const { app: name, volume, folder, path, order } = useSearch({ from: '/storage/files' })
   const places = useFilePlaces()
   const wide = useWide()
   const app = places.data?.apps.find((app) => app.name === name)
@@ -52,7 +52,7 @@ interface FrameProps {
 
 function FilesFrame({ places, at, app, actions, children }: FrameProps) {
   return (
-    <Page title="Files" text="Every disk and every app, in one place." actions={actions}>
+    <EntryPage entry="storage" tab="Files" text="All files of your disks and your apps." actions={actions}>
       <div className="flex items-start gap-6">
         {places && (
           <div className={`w-full flex-none md:w-[215px] xl:w-[275px] ${at || app ? 'max-md:hidden' : ''}`}>
@@ -61,7 +61,7 @@ function FilesFrame({ places, at, app, actions, children }: FrameProps) {
         )}
         <div className={`flex min-w-0 flex-1 flex-col gap-3 ${at || app ? '' : places ? 'max-md:hidden' : ''}`}>{children}</div>
       </div>
-    </Page>
+    </EntryPage>
   )
 }
 
@@ -99,7 +99,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function PlaceLink({ icon, title, to, chosen, note }: { icon: IconName; title: string; to: At & { app?: string }; chosen: boolean; note: string }) {
   return (
     <Link
-      to="/files"
+      to="/storage/files"
       search={to}
       aria-current={chosen || undefined}
       // The router marks each link to this page, whatever place it shows.
@@ -114,7 +114,7 @@ function PlaceLink({ icon, title, to, chosen, note }: { icon: IconName; title: s
 }
 
 /** The way back to the places, which a phone does not show beside a folder. */
-const allPlaces = { title: 'All places', link: { to: '/files', search: {} } } as const
+const allPlaces = { title: 'All places', link: { to: '/storage/files', search: {} } } as const
 
 function PlacesOfApp({ app }: { app: FileApp }) {
   return (
@@ -126,7 +126,7 @@ function PlacesOfApp({ app }: { app: FileApp }) {
         {app.places.map(({ title, path }) => (
           <div key={title} className="flex items-center gap-3.5 py-2.5">
             <Icon name="folder" className="text-bone-3" />
-            <Link to="/files" search={path ? toAt(path) : {}} className="link min-w-0 break-all max-md:py-1.5">
+            <Link to="/storage/files" search={path ? toAt(path) : {}} className="link min-w-0 break-all max-md:py-1.5">
               {title}
             </Link>
           </div>
@@ -186,7 +186,7 @@ function Folder({ at, places, order }: { at: At; places?: ListFilePlacesResponse
     return (
       <FilesFrame places={places} at={at}>
         <Way steps={steps} />
-        <Note title={`${disk.title} cannot be used right now`} action={<ButtonLink word="Show" label="Show the disks" to="/nodes/storage" />}>
+        <Note title={`${disk.title} cannot be used right now`} action={<ButtonLink word="Show" label="Show the disks" to="/storage" />}>
           {disk.blocked}
         </Note>
       </FilesFrame>
@@ -368,7 +368,7 @@ function FileTable({ at, files, chosen, onChoose, empty, more }: FileTableProps)
               <Icon name={icons[file.kind] ?? 'page'} className="text-bone-3" />
               <span className="min-w-0">
                 {file.kind === FileKind.FOLDER ? (
-                  <Link to="/files" search={path(file)} className="link break-all max-md:py-1.5">
+                  <Link to="/storage/files" search={path(file)} className="link break-all max-md:py-1.5">
                     {file.name}
                   </Link>
                 ) : (
@@ -439,7 +439,7 @@ function DropHere({ at, onAdd }: { at: At; onAdd: (files: Chosen[]) => void }) {
       </p>
       <div className="flex gap-2">
         <Button word="Choose folder" onClick={() => void chooseFiles(true).then(onAdd)} />
-        <ButtonLink word="Write text" to="/files/text" search={{ ...at, path: at.path ? `${at.path}/` : undefined }} />
+        <ButtonLink word="Write text" to="/storage/files/text" search={{ ...at, path: at.path ? `${at.path}/` : undefined }} />
       </div>
     </div>
   )

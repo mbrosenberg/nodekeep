@@ -12,7 +12,7 @@ import { useNode } from './use-node'
 
 export function SystemPage() {
   return (
-    <NodeFrame>
+    <NodeFrame tab="System">
       <Load from={useNode()}>
         {(node) => (
           <>
@@ -143,7 +143,7 @@ function SignIns({ node }: { node: GetNodeResponse }) {
 
 export function AddKeyPage() {
   return (
-    <Page title="Add key" path={[{ title: 'Node', link: { to: '/nodes/system' } }]}>
+    <Page title="Add key" path={[{ title: 'Nodes', link: { to: '/nodes' } }, { title: 'System', link: { to: '/nodes/system' } }]}>
       <Load from={useNode()}>{(node) => <KeyForm node={node} />}</Load>
     </Page>
   )

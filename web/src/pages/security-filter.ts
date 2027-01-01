@@ -21,6 +21,7 @@ export const traits = {
   attacked: 'Attacks are known',
   internet: 'Reachable from the internet',
   newer: 'Only newer',
+  accepted: 'Accepted',
 } as const
 export type Trait = keyof typeof traits
 

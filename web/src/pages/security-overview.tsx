@@ -7,6 +7,7 @@ import { Empty, LongName, Rows, Section } from '../ui/parts'
 import { RowContext } from '../ui/row-context'
 import { TreeMap } from '../ui/tree-map'
 import { useShow } from '../ui/way-back'
+import { linkToPlace } from './place-link'
 import { PatchAll, PlaceAction } from './patch-button'
 import { harmless, newVersionOf, reaches, reasonOf, stepFor } from './patches'
 import { RiskBand, RiskMark } from './risk'
@@ -19,7 +20,7 @@ import { Legend, SeverityBar, SeverityLegend } from './severity'
 import { totalOf } from './severity-names'
 
 export function SecurityOverviewPage() {
-  return <SecurityPage>{(data) => (data.scanTime ? <Overview data={data} /> : <Empty>Start a scan to see what this node has.</Empty>)}</SecurityPage>
+  return <SecurityPage tab="Overview">{(data) => (data.scanTime ? <Overview data={data} /> : <Empty>Start a scan to see what this node has.</Empty>)}</SecurityPage>
 }
 
 function Overview({ data }: { data: ListVulnerabilitiesResponse }) {
@@ -206,7 +207,7 @@ function Chosen({ target, items, patches }: { target: ScanTarget; items: Vulnera
       <RowContext value>
         <div className="mt-auto flex flex-wrap items-center gap-2.5">
           <PlaceAction target={target} patches={patches.filter((patch) => patch.target === target.id)} />
-          <ButtonLink word="Show all" label={`Show all of ${target.title}`} to="/security/place" search={{ id: target.id }} />
+          <ButtonLink word="Show all" label={`Show all of ${target.title}`} {...linkToPlace(target.id)} />
         </div>
       </RowContext>
     </aside>

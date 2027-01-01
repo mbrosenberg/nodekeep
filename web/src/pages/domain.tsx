@@ -4,13 +4,14 @@ import type { GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
 import { CertificateSchema, type Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Button, ButtonLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Columns, Facts, Note, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { Columns, Facts, Load, Note, Page, Section } from '../ui/parts'
+import { useForm } from '../ui/propose'
 import { saveFile } from '../ui/save-file'
 import { isAdded } from './routes'
-import { Refusals, RoutingFrame } from './routing'
+import { Refusals } from './routing'
+import { useNetwork } from './use-network'
 
 const methods = [
   { value: 'dns', title: 'Let’s Encrypt, over your DNS provider', text: 'One certificate for all names below the domain. Nothing has to be reachable from the internet.' },
@@ -20,14 +21,14 @@ const methods = [
 
 export function DomainPage() {
   return (
-    <RoutingFrame>
-      {(network) => (
+    <Page title="Domain and certificate" text="The address of Nodekeep, and who vouches for it and for those of your apps." path={[{ title: 'Network', link: { to: '/network' } }]}>
+      <Load from={useNetwork()}>{(network) => (
         <>
           {network.addresses.filter(({ route }) => !isAdded(route)).map((address) => <Refusals key={address.route?.host} address={address} />)}
           {network.settings && <DomainForm key={JSON.stringify(network.settings)} network={network} settings={network.settings} />}
         </>
-      )}
-    </RoutingFrame>
+      )}</Load>
+    </Page>
   )
 }
 
@@ -42,7 +43,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
     record: settings.publicRecord,
   })
   const { domain, method, email, provider, token, internet, record } = draft
-  const propose = usePropose(undefined, savedBy)
+  const { propose, cancel } = useForm({ to: '/network' }, savedBy)
   const overDns = method === 'dns'
   const keeper = overDns ? network.dnsProviders.find(({ id, keepsRecord }) => keepsRecord && id === provider) : undefined
   // There is no token yet for a provider that the node does not use.
@@ -84,9 +85,7 @@ function DomainForm({ network, settings }: { network: GetNetworkResponse; settin
             <Toggle title={`Lead ${internet ? `${domain} and ` : ''}*.${domain} to your router`} text={`Nodekeep makes the records at ${keeper.title}, and changes them whenever your router gets another address.`} checked={record} onChange={(record) => change({ record })} />
           )}
         </Section>
-        <div className="flex gap-2">
-          <Button word="Save" submit disabled={propose.isPending} />
-        </div>
+        <SaveOrCancel cancel={cancel} pending={propose.isPending} />
       </form>
     </Columns>
   )

@@ -46,7 +46,7 @@ test('adds a group, and lets it open an address', async ({ page }) => {
   await page.getByRole('button', { name: 'Add group' }).click()
   await ended(page, 'Add the group Friends')
 
-  await page.goto('/routing/address?host=photos.home.example.dev')
+  await page.goto('/network/address?host=photos.home.example.dev')
   await page.getByRole('checkbox', { name: 'Friends' }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change photos.home.example.dev')
@@ -98,12 +98,12 @@ test('warns about a new device, and signs it out at once', async ({ page, browse
 })
 
 test('says that a tunnel leads to an address for home', async ({ page }) => {
-  await signIn(page, '/routing')
+  await signIn(page, '/network/addresses')
   await expect(page.getByRole('row').filter({ hasText: 'photos.home.example.dev' })).toContainText('Refused a tunnel')
   await page.getByRole('link', { name: 'Change photos.home.example.dev' }).click()
   await expect(page.getByText(/^Somebody came through a tunnel/)).toBeVisible()
   // Nodekeep itself has another page for that.
-  await page.goto('/routing')
+  await page.goto('/network/addresses')
   await page.getByRole('link', { name: 'Change id.home.example.dev' }).click()
   await expect(page.getByText(/^A container of this node asked for the address of Pocket ID/)).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Open Nodekeep from the internet' })).toBeVisible()

@@ -7,14 +7,15 @@ import type { Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
-import { Columns, Facts, Load, LongName, Note, Page, Section, Table } from '../ui/parts'
+import { Columns, Facts, Load, LongName, Note, Section, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
+import { NetworkFrame } from './network'
 import { useNetwork } from './use-network'
 
 export function DnsPage() {
   const network = useNetwork()
   return (
-    <Page title="DNS" text="Names for your apps and devices at home.">
+    <NetworkFrame tab="Names" text="Names for your apps and devices at home.">
       <Load from={network}>
         {(data) =>
           data.settings && (
@@ -27,7 +28,7 @@ export function DnsPage() {
           )
         }
       </Load>
-    </Page>
+    </NetworkFrame>
   )
 }
 

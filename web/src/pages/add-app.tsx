@@ -34,12 +34,12 @@ export function AddAppPage() {
 
 /** Makes an app of a container that nobody manages. */
 function TakeOver({ container }: { container: string }) {
-  const back = useLeave({ to: '/docker/unmanaged' })
+  const back = useLeave({ to: '/apps' })
   // The user edits the proposal, so it must not change on its own.
   const draft = useQuery({ queryKey: ['take-over', container], queryFn: ({ signal }) => api.draftApp({ source: { case: 'container', value: container } }, { signal }), staleTime: Infinity, gcTime: 0 })
   if (draft.data?.app) return <SetUpApp key={container} app={draft.data.app} draft={draft.data} takeOver={container} onBack={back} />
   return (
-    <Page title={`Take over ${container}`} path={[{ title: 'Docker', link: { to: '/docker/unmanaged' } }]}>
+    <Page title={`Take over ${container}`} path={[{ title: 'Apps', link: { to: '/apps' } }]}>
       <Load from={draft}>{() => null}</Load>
     </Page>
   )

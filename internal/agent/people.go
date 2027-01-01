@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
@@ -202,13 +204,39 @@ func (s *service) ListMyApps(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	containers, problem := s.Docker.List(ctx)
+	if problem != nil {
+		// The addresses are of use without it as well.
+		slog.Warn("cannot tell which apps run", "error", problem)
+	}
 	response := &nodekeepv1.ListMyAppsResponse{}
 	for _, route := range routes {
-		if route.Admits(callerFrom(ctx).Groups) {
-			response.Apps = append(response.Apps, &nodekeepv1.MyApp{Title: targetTitle(route, hosted), Host: route.Host})
+		if !route.Admits(callerFrom(ctx).Groups) {
+			continue
 		}
+		app := &nodekeepv1.MyApp{Title: targetTitle(route, hosted), Host: route.Host}
+		if problem == nil && route.Device == nil {
+			app.Stopped, app.StopTime = s.stopped(ctx, route.Container, containers)
+		}
+		response.Apps = append(response.Apps, app)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// stopped tells whether a container does not run, and since when if somebody knows.
+func (s *service) stopped(ctx context.Context, name string, containers []docker.Container) (bool, *timestamppb.Timestamp) {
+	i := slices.IndexFunc(containers, func(c docker.Container) bool { return c.Name == name })
+	if i < 0 {
+		return true, nil
+	}
+	if runs(containers[i]) {
+		return false, nil
+	}
+	ending, err := s.Docker.Ending(ctx, containers[i].ID)
+	if err != nil || ending.FinishedAt.IsZero() {
+		return true, nil
+	}
+	return true, timestamppb.New(ending.FinishedAt)
 }
 
 // peoplePlan returns the plan for a change of people. check has to succeed now, and again

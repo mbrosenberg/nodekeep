@@ -1,14 +1,13 @@
 import { type Timestamp, timestampFromDate, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
 import { AttackKind, type Attacker, type FirewallRule, FirewallSource, type GetFirewallResponse, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
-import { Load, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { Load, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
+import { NetworkFrame } from './network'
 import { useFirewall } from './use-firewall'
 
 const protocols: Record<PortProtocol, string> = { [PortProtocol.UNSPECIFIED]: 'TCP and UDP', [PortProtocol.TCP]: 'TCP', [PortProtocol.UDP]: 'UDP' }
@@ -22,22 +21,20 @@ const sources = {
 
 const whoOf = (rule: FirewallRule) => (rule.source === FirewallSource.ADDRESS || rule.source === FirewallSource.UNSPECIFIED ? rule.address : sources[rule.source])
 
-function FirewallFrame({ children }: { children: (data: GetFirewallResponse) => ReactNode }) {
+export function FirewallPage() {
   const firewall = useFirewall()
   const on = firewall.data?.on
   return (
-    <Page
-      title="Firewall"
-      text="Who reaches which port of this node."
-      status={on !== undefined && (on ? <Status mark="good">on</Status> : <Status mark="look">off</Status>)}
+    <NetworkFrame
+      tab="Firewall"
+      text={on !== undefined && `The firewall is ${on ? 'on' : 'off'}. It decides who reaches which port of this node.`}
       actions={
         <>
           {on && <ChangeButton word="Turn off" subject="the firewall" change={{ case: 'setFirewall', value: { on: false } }} />}
-          <ButtonLink word="Add rule" to="/firewall/rule" />
+          <ButtonLink word="Add rule" to="/network/firewall/rule" />
         </>
       }
     >
-      <Tabs label="Firewall" tabs={sections.firewall.tabs} />
       <Load from={firewall}>
         {(data) => (
           <>
@@ -46,24 +43,14 @@ function FirewallFrame({ children }: { children: (data: GetFirewallResponse) => 
                 With the firewall, only the ports below that a rule allows stay open.{data.others.length > 0 && ` Nodekeep turns ${data.others.join(' and ')} off then.`}
               </Note>
             )}
-            {children(data)}
+            <Rules rules={data.rules} />
+            <Ports ports={data.ports} on={data.on} />
+            <Attackers data={data} />
+            <ClosedPorts data={data} />
           </>
         )}
       </Load>
-    </Page>
-  )
-}
-
-export function FirewallPage() {
-  return (
-    <FirewallFrame>
-      {(data) => (
-        <>
-          <Rules rules={data.rules} />
-          <Ports ports={data.ports} on={data.on} />
-        </>
-      )}
-    </FirewallFrame>
+    </NetworkFrame>
   )
 }
 
@@ -83,7 +70,7 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
                 {rule.own ? (
                   rule.title
                 ) : (
-                  <Link to="/firewall/rule" search={{ id: rule.id }} className="link">
+                  <Link to="/network/firewall/rule" search={{ id: rule.id }} className="link">
                     {rule.title}
                   </Link>
                 )}
@@ -102,7 +89,7 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
                 <span className="text-bone-3 flex min-h-7 items-center">Nodekeep needs it</span>
               ) : (
                 <Actions>
-                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/firewall/rule" search={{ id: rule.id }} />
+                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/network/firewall/rule" search={{ id: rule.id }} />
                   <ChangeButton compact word="Remove" subject={rule.title} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />
                 </Actions>
               ),
@@ -144,7 +131,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
             cell: (open) =>
               open.allowedBy.length === 0 && (
                 <Actions>
-                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} />
+                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/network/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} />
                 </Actions>
               ),
           },
@@ -165,6 +152,7 @@ const attacks: Record<AttackKind, string> = {
 function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFirewallResponse }) {
   return (
     <Section
+      id="blocked"
       title="Attackers"
       note="Who attacks an app from the internet reaches nothing here for a day"
       actions={on && <ChangeButton word={blocksAttackers ? 'Turn off' : 'Turn on'} subject="the blocking of attackers" change={{ case: 'setAttackerBlocking', value: { on: !blocksAttackers } }} />}
@@ -193,56 +181,49 @@ function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFire
   )
 }
 
-export function BlockedPage() {
+function ClosedPorts({ data }: { data: GetFirewallResponse }) {
   return (
-    <FirewallFrame>
-      {(data) => (
-        <>
-          <Attackers data={data} />
-          <Section title="Closed ports" note="Who tried it within a day, and no rule allows it">
-            <Table<RefusedVisitor>
-              label="Closed ports"
-              rows={data.refused}
-              rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
-              empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
-              columns={[
-                { title: 'Address', cell: ({ address }) => <span className="type-mono break-all">{address}</span> },
-                { title: 'Port', cell: ({ port, protocol }) => <span className="type-mono">{`${port} ${protocols[protocol]}`}</span> },
-                { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
-                { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
-                {
-                  title: '',
-                  cell: ({ address, port, protocol }) => (
-                    <Actions>
-                      <ButtonLink
-                        word="Allow"
-                        aria-label={`Allow ${address} at port ${port}`}
-                        to="/firewall/rule"
-                        search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
-                      />
-                      <ButtonLink word="Block" aria-label={`Block ${address}`} to="/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
-                    </Actions>
-                  ),
-                },
-              ]}
-            />
-          </Section>
-        </>
-      )}
-    </FirewallFrame>
+    <Section title="Closed ports" note="Who tried it within a day, and no rule allows it">
+      <Table<RefusedVisitor>
+        label="Closed ports"
+        rows={data.refused}
+        rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
+        empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
+        columns={[
+          { title: 'Address', cell: ({ address }) => <span className="type-mono break-all">{address}</span> },
+          { title: 'Port', cell: ({ port, protocol }) => <span className="type-mono">{`${port} ${protocols[protocol]}`}</span> },
+          { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
+          { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
+          {
+            title: '',
+            cell: ({ address, port, protocol }) => (
+              <Actions>
+                <ButtonLink
+                  word="Allow"
+                  aria-label={`Allow ${address} at port ${port}`}
+                  to="/network/firewall/rule"
+                  search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
+                />
+                <ButtonLink word="Block" aria-label={`Block ${address}`} to="/network/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} />
+              </Actions>
+            ),
+          },
+        ]}
+      />
+    </Section>
   )
 }
 
 /** Adds a rule, or changes one. */
 export function FirewallRulePage() {
-  const { id, ...suggested } = useSearch({ from: '/firewall/rule' })
+  const { id, ...suggested } = useSearch({ from: '/network/firewall/rule' })
   const firewall = useFirewall(Boolean(id))
   const rule = firewall.data?.rules.find((rule) => rule.id === id && !rule.own)
   return (
-    <Page title={id ? `Change ${rule?.title ?? 'rule'}` : 'Add rule'} path={[{ title: 'Firewall', link: { to: '/firewall' } }]}>
+    <Page title={id ? `Change ${rule?.title ?? 'rule'}` : 'Add rule'} path={[{ title: 'Network', link: { to: '/network' } }, { title: 'Firewall', link: { to: '/network/firewall' } }]}>
       {id ? (
         <Load from={firewall}>
-          {() => (rule ? <RuleForm key={contentOf(rule)} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/firewall" />} />)}
+          {() => (rule ? <RuleForm key={contentOf(rule)} id={id} suggested={rule} /> : <Note title="There is no such rule of yours" action={<ButtonLink word="Back" to="/network/firewall" />} />)}
         </Load>
       ) : (
         <RuleForm key={JSON.stringify(suggested)} suggested={{ ...suggested, source: suggested.address ? FirewallSource.ADDRESS : FirewallSource.HOME }} />
@@ -277,7 +258,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
     lifetime: endTime ? ends : stays,
   })
   const { title, ports, protocol, source, address, block, limited, lifetime } = draft
-  const { propose, cancel } = useForm({ to: '/firewall' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/network/firewall' }, savedBy)
   const single = source === FirewallSource.ADDRESS
   return (
     <form

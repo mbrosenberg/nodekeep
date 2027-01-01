@@ -60,7 +60,7 @@ test('warns of a disk that is nearly full, and leads to what uses it', async ({ 
   await expect(main.getByRole('button', { name: 'Clean up the node' })).toBeVisible()
   await expect(bar.getByText('nearly full')).toHaveCount(1)
   await bar.getByRole('link', { name: 'DISK 95 % nearly full' }).click()
-  await expect(page).toHaveURL('/nodes/storage')
+  await expect(page).toHaveURL('/storage')
 
   used = 60
   await page.goto('/')
@@ -94,7 +94,7 @@ test('warns of a disk that is about to fail, and helps to save the data', async 
   await expect(hardware).toContainText('1 disk fails')
   await expect(hardware).toContainText('And 1 other problem')
   await main.getByRole('link', { name: 'Show: The disk “Media” is about to fail' }).click()
-  await expect(page).toHaveURL('/nodes/storage')
+  await expect(page).toHaveURL('/storage')
   const disk = page.getByRole('row', { name: /Example Red/ })
   await expect(disk).toContainText('Serial number EX4711')
   await expect(disk).toContainText('Failing, replace it')

@@ -4,8 +4,7 @@ import { Actions, Button, ChangeButton } from '../ui/action'
 import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Line, Load, Note, Page, Status, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { EntryPage, Line, Load, Note, Status, Table } from '../ui/parts'
 import { usePropose } from '../ui/propose'
 import { isOpen } from './hardening-filter'
 import { PatchAll, PatchButton, ScanButton } from './patch-button'
@@ -23,26 +22,25 @@ import { useSecurityFilter } from './use-security-filter'
 import { useHardening, useSecurity } from './vulnerabilities'
 
 /** What all pages about security have in common. */
-export function SecurityFrame({ text, actions, children }: { text?: string; actions: ReactNode; children: ReactNode }) {
+export function SecurityFrame({ tab, text, actions, children }: { tab: string; text?: string; actions: ReactNode; children: ReactNode }) {
   const { data } = useSecurity()
   const { where } = useSecurityFilter()
-  // The place stays the same from one list to the next.
-  const tabs = sections.security.tabs.map((tab) => ({ ...tab, link: { ...tab.link, search: { where } } }))
   const open = useHardening().data?.rules.filter(isOpen).length
   return (
-    <Page title="Security" text={text} actions={actions}>
-      <Tabs label="Security" tabs={tabs} counts={{ Patches: data?.patches.length, CVEs: data?.totals?.vulnerabilities, 'Accepted CVEs': data?.accepted.length, Hardening: open }} />
+    // The place stays the same from one list to the next.
+    <EntryPage entry="security" tab={tab} text={text} actions={actions} search={{ where }} counts={{ Patches: data?.patches.length, CVEs: data?.totals?.vulnerabilities, Hardening: open }}>
       {children}
-    </Page>
+    </EntryPage>
   )
 }
 
-export function SecurityPage({ children }: { children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
+export function SecurityPage({ tab, children }: { tab: string; children: (data: ListVulnerabilitiesResponse) => ReactNode }) {
   const security = useSecurity()
   const { data } = security
   const failed = data?.targets.filter((target) => target.problem) ?? []
   return (
     <SecurityFrame
+      tab={tab}
       text={data && (data.scanTime ? `Scanned ${when(data.scanTime)}, ${count(data.targets.length - 1, 'image')} and the node.` : 'Nobody has looked for vulnerabilities yet.')}
       actions={<ChangeButton word="Scan" subject="everything" change={{ case: 'scan', value: {} }} />}
     >
@@ -61,7 +59,7 @@ export function SecurityPage({ children }: { children: (data: ListVulnerabilitie
 const filterSeverity = (severity: Severity) => severity || Severity.LOW
 
 export function PatchesPage() {
-  return <SecurityPage>{(data) => <Patches data={data} />}</SecurityPage>
+  return <SecurityPage tab="Patches">{(data) => <Patches data={data} />}</SecurityPage>
 }
 
 function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
@@ -205,7 +203,8 @@ function Places({ ids, targets }: { ids: string[]; targets: Map<string, ScanTarg
 }
 
 export function VulnerabilitiesPage() {
-  return <SecurityPage>{(data) => <Vulnerabilities data={data} />}</SecurityPage>
+  const { only } = useSecurityFilter()
+  return <SecurityPage tab="CVEs">{(data) => (only === 'accepted' ? <Accepted data={data} /> : <Vulnerabilities data={data} />)}</SecurityPage>
 }
 
 function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
@@ -223,6 +222,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
     'no-patch': (item: Vulnerability) => item.patchId === '',
     attacked: (item: Vulnerability) => item.exploited,
     internet: (item: Vulnerability) => targets.get(item.target)?.reach === Reach.INTERNET,
+    accepted: () => false,
   }
   return (
     <Filtered items={data.vulnerabilities} targets={data.targets} factsOf={factsOf} none="All CVEs" only={only} rowsOf={(items) => cvesOf(items, patches)} search="CVE, package or app">
@@ -275,10 +275,11 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
-export function AcceptedPage() {
-  return <SecurityPage>{(data) => <Accepted data={data} />}</SecurityPage>
-}
+const any = () => true
+/** The same choices as for those that count, so that somebody can go on to them. */
+const onlyAccepted = { patch: any, 'no-patch': any, attacked: any, internet: any, accepted: any }
 
+/** What somebody lives with for now. It does not count. */
 function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
   const factsOf = (item: AcceptedVulnerability): Facts => ({
     // A risk belongs to the name of an image, which more than one image can have.
@@ -287,10 +288,10 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
     words: wordsOf(item.id, item.target, item.targetTitle, item.reason),
   })
   return (
-    <>
-      <p className="type-sentence text-bone-2">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
-      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} search="CVE, app or reason">
+      <Filtered items={data.accepted} targets={data.targets} factsOf={factsOf} rowsOf={(items) => items} none="All CVEs" only={onlyAccepted} search="CVE, app or reason">
         {(rows) => (
+          <>
+          <p className="type-sentence text-bone-2">An accepted risk is not counted. It comes back when its time is over, or when it turns out to be worse.</p>
           <Table
             label="Accepted"
             rows={rows}
@@ -316,9 +317,9 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
               },
             ]}
           />
+          </>
         )}
       </Filtered>
-    </>
   )
 }
 

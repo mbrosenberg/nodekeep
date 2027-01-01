@@ -37,7 +37,7 @@ test('asks only before what nothing can take back', async ({ page }) => {
 })
 
 test('restarts a service of the platform', async ({ page }) => {
-  await signIn(page, '/platform')
+  await signIn(page, '/nodes/platform')
   await expect(page.getByRole('row', { name: /^Pocket ID/ }).getByRole('button', { name: /^Stop/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
   await ended(page, 'Restart CoreDNS')
@@ -98,7 +98,7 @@ test('comes back to where the user has gone while a run was starting', async ({ 
 })
 
 test('keeps a run in the history when another one starts', async ({ page }) => {
-  await signIn(page, '/platform')
+  await signIn(page, '/nodes/platform')
   let start = () => {}
   const wait = new Promise<void>((resolve) => (start = resolve))
   await page.route('**/PlanChange', async (route) => {
@@ -131,6 +131,6 @@ test('signs out', async ({ page }) => {
   await signIn(page, '/apps')
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('link', { name: 'Sign in with passkey' })).toBeVisible()
-  await page.goto('/platform')
+  await page.goto('/nodes/platform')
   await expect(page.getByRole('link', { name: 'Sign in with passkey' })).toBeVisible()
 })

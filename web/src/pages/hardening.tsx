@@ -28,6 +28,7 @@ export function HardeningPage() {
   const { data } = hardening
   return (
     <SecurityFrame
+      tab="Hardening"
       text={data && (data.checkTime ? `Checked ${when(data.checkTime)}. ${shareOf(data.rules)} They follow the CIS Benchmark for Debian 13, Level 1 Server.` : 'Nobody has compared the node with the rules yet.')}
       actions={<ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} />}
     >

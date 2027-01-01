@@ -1,0 +1,37 @@
+import { expect, test } from 'vitest'
+import { newPlaceOf } from './moved'
+
+const where = (address: string) => {
+  const { pathname, searchParams } = new URL(address, 'https://home.example.test')
+  const place = newPlaceOf(pathname, Object.fromEntries(searchParams))
+  if (!place) return undefined
+  const search = new URLSearchParams(place.search as Record<string, string>).toString()
+  return [place.to, search && `?${search}`, place.hash && `#${place.hash}`].filter(Boolean).join('')
+}
+
+test.each([
+  ['/platform', '/nodes/platform'],
+  ['/docker?text=photos', '/storage/images?text=photos'],
+  ['/docker/volumes', '/storage/volumes'],
+  ['/docker/unmanaged', '/apps#not-managed'],
+  ['/files?volume=photos_data&path=2024', '/storage/files?volume=photos_data&path=2024'],
+  ['/files/text?folder=x', '/storage/files/text?folder=x'],
+  ['/routing?from=internet', '/network/addresses?from=internet'],
+  ['/routing/address?host=photos.home.example.test', '/network/address?host=photos.home.example.test'],
+  ['/routing/domain', '/network/domain'],
+  ['/dns', '/network/names'],
+  ['/firewall', '/network/firewall'],
+  ['/firewall/blocked', '/network/firewall#blocked'],
+  ['/firewall/rule?id=1', '/network/firewall/rule?id=1'],
+  ['/vpn', '/network/vpn'],
+  ['/secrets/access', '/apps'],
+  ['/secrets/reads?problems=true', '/history?problems=true&show=secrets'],
+  ['/secrets/vault', '/containers/openbao'],
+  ['/security/accepted?where=node', '/security/cves?where=node&only=accepted'],
+  ['/security/place?id=@node', '/nodes/security'],
+  ['/nodes/storage?disk=sda', '/storage?disk=sda'],
+  ['/nodes/storage/move', '/storage/move'],
+  ['/platform/', '/nodes/platform'],
+])('%s leads to %s', (from, to) => expect(where(from)).toBe(to))
+
+test.each(['/', '/apps', '/security/place?id=photos', '/constructor', '/secrets'])('%s stays', (address) => expect(where(address)).toBeUndefined())

@@ -39,10 +39,10 @@ test('finds what is on the node', async ({ page }) => {
 })
 
 test('loads what it can find only once somebody looks for it', async ({ page }) => {
-  await signIn(page, '/dns')
+  await signIn(page, '/network/names')
   const calls: string[] = []
   page.on('request', (request) => calls.push(request.url().split('/').pop() ?? ''))
-  await page.goto('/dns')
+  await page.goto('/network/names')
   await page.waitForLoadState('load')
   await expect(page.getByRole('heading', { name: 'DNS', level: 1 })).toBeVisible()
   expect(calls).not.toContain('ListVulnerabilities')
@@ -53,7 +53,7 @@ test('loads what it can find only once somebody looks for it', async ({ page }) 
 })
 
 test('does what a button does', async ({ page }) => {
-  await signIn(page, '/dns')
+  await signIn(page, '/network/names')
   const search = page.getByRole('combobox', { name: 'Find or do' })
   await search.fill('start recipes')
   await expect(page.getByText('Nothing has this name.')).toBeVisible()
@@ -62,7 +62,7 @@ test('does what a button does', async ({ page }) => {
   await page.keyboard.press('Enter')
   await ended(page, 'Restart Recipes')
   await ok(page)
-  await expect(page).toHaveURL('/dns')
+  await expect(page).toHaveURL('/network/names')
 })
 
 test('is in the menu on a phone', async ({ page }) => {
@@ -86,7 +86,7 @@ test('does what is chosen, also if something better comes later', async ({ page 
     await held
     await route.continue()
   })
-  await page.goto('/dns')
+  await page.goto('/network/names')
   await page.getByRole('combobox', { name: 'Find or do' }).fill('restart co')
   const options = page.getByRole('listbox', { name: 'Found' }).getByRole('option')
   await expect(options.first()).toHaveAttribute('aria-selected', 'true')

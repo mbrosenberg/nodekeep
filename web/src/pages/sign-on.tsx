@@ -60,7 +60,7 @@ export function SingleSignOn({ app }: { app: App }) {
   return (
     <Section title="Single sign-on" note="People sign in to the app with their account of Nodekeep" actions={actions}>
       {!signOn && app.routes.length === 0 ? (
-        <Item title="It needs an address first" action={<ButtonLink word="Add address" to="/routing/address" search={{ app: app.name }} />} />
+        <Item title="It needs an address first" action={<ButtonLink word="Add address" to="/network/address" search={{ app: app.name }} />} />
       ) : (
         <form onSubmit={save} className="flex flex-col gap-3">
           {signOn && !signOn.used && (

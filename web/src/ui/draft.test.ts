@@ -8,14 +8,14 @@ const start = { title: '', ports: '', route: { access: 'everyone', port: '80' } 
 beforeEach(() => forgetEntries(() => true))
 
 function open(...pages: string[]) {
-  const history = createMemoryHistory({ initialEntries: ['/firewall'] })
+  const history = createMemoryHistory({ initialEntries: ['/network/firewall'] })
   rememberPages(history)
   pages.forEach((page) => history.push(page))
   return history
 }
 
 test('keeps the changes of a form while the user is on another page', () => {
-  const history = open('/firewall/rule')
+  const history = open('/network/firewall/rule')
   keepChanges(1, 'rule', start, { title: 'Printer' })
   keepChanges(1, 'rule', start, { ports: '9100' })
   history.push('/runs/1')
@@ -26,10 +26,10 @@ test('keeps the changes of a form while the user is on another page', () => {
 })
 
 test('forgets the changes when the form is opened anew', () => {
-  const history = open('/firewall/rule')
+  const history = open('/network/firewall/rule')
   keepChanges(1, 'rule', start, { title: 'Printer' })
   history.back()
-  history.push('/firewall/rule')
+  history.push('/network/firewall/rule')
   expect(draftOf(1, 'rule', start)).toEqual(start)
 })
 
@@ -69,7 +69,7 @@ test('forgets the changes that a run has saved, but not newer ones', () => {
 })
 
 test('keeps the changes for the next try of a run', () => {
-  open('/firewall/rule')
+  open('/network/firewall/rule')
   keepChanges(1, 'rule', start, { title: 'Printer' })
   markSaved(1, 'rule', 'first')
   moveSaved('first', 'second')

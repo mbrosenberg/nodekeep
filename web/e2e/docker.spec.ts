@@ -2,17 +2,17 @@ import { expect, test } from '@playwright/test'
 import { ended, signIn } from './node'
 
 test('removes an image that nobody needs', async ({ page }) => {
-  await signIn(page, '/docker')
+  await signIn(page, '/storage/images')
   await expect(page.getByRole('row', { name: /example\/tools:0\.3\.0/ })).toContainText('nobody')
   await page.getByRole('button', { name: 'Remove ghcr.io/example/tools:0.3.0' }).click()
   await ended(page, 'Remove ghcr.io/example/tools:0.3.0')
-  await page.goto('/docker')
+  await page.goto('/storage/images')
   await expect(page.getByRole('table', { name: 'Images' })).toBeVisible()
   await expect(page.getByRole('row', { name: /example\/tools/ })).toHaveCount(0)
 })
 
 test('removes a volume that nobody uses', async ({ page }) => {
-  await signIn(page, '/docker/volumes')
+  await signIn(page, '/storage/volumes')
   await expect(page.getByRole('button', { name: 'Remove photos_data' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Remove nobody_data' }).click()
   await ended(page, 'Remove the volume nobody_data')

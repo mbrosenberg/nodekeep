@@ -1,6 +1,7 @@
 import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import { Line } from '../ui/parts'
+import { linkToPlace } from './place-link'
 import { updatable } from './offers'
 import { newest } from './patches'
 import { VersionNote } from './release-notes'
@@ -73,6 +74,6 @@ export function UpdateButton({ subject, workload, containers, service }: UpdateB
   const doubted = updates.find((patch) => patch.doubt)
   if (updates.length === 0) return null
   // The page about the image says what to think of before.
-  if (doubted && newest(updates).length === 0) return <ButtonLink word="Show" label={`Show the new version of ${subject}`} to="/security/place" search={{ id: doubted.target }} />
+  if (doubted && newest(updates).length === 0) return <ButtonLink word="Show" label={`Show the new version of ${subject}`} {...linkToPlace(doubted.target)} />
   return <ChangeButton word="Update" subject={subject} change={{ case: 'setAppVersion', value: { app: workload, service } }} />
 }

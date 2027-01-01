@@ -1,18 +1,17 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
-import type { Address, GetNetworkResponse } from '../gen/nodekeep/v1/network_pb'
+import type { Address } from '../gen/nodekeep/v1/network_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
 import { dayOf, when } from '../ui/format'
-import { Line, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
-import { sections } from '../ui/sections'
+import { Line, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { AccessFields } from './access-fields'
 import { DeviceFields } from './device-fields'
 import { HowItWorks } from './how-it-works'
+import { NetworkFrame } from './network'
 import { OtherCertificate } from './other-certificate'
 import { RouteFields } from './route-fields'
 import { acceptOf, accessOf, addressOf, draftOf, isAdded, type RouteDraft, routeOf, type Target, withContainer } from './routes'
@@ -21,17 +20,6 @@ import { useNetwork } from './use-network'
 import { useGroups } from './use-people'
 import { useWorkloads } from './use-workloads'
 
-/** What all pages about addresses have in common. */
-export function RoutingFrame({ actions, children }: { actions?: ReactNode; children: (network: GetNetworkResponse) => ReactNode }) {
-  const network = useNetwork()
-  return (
-    <Page title="Routing" text="Which address leads to which app or device." actions={actions}>
-      <Tabs label="Routing" tabs={sections.routing.tabs} />
-      <Load from={network}>{children}</Load>
-    </Page>
-  )
-}
-
 const filters: { title: string; from?: 'internet' | 'home'; matches: (route?: Route) => boolean }[] = [
   { title: 'All', matches: () => true },
   { title: 'Internet', from: 'internet', matches: (route) => route?.internet === true },
@@ -39,13 +27,13 @@ const filters: { title: string; from?: 'internet' | 'home'; matches: (route?: Ro
 ]
 
 export function AddressesPage() {
-  const { from } = useSearch({ from: '/routing' })
+  const { from } = useSearch({ from: '/network/addresses' })
   const show = useShow<{ from: (typeof filters)[number]['from'] }>()
   const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
   return (
-    <RoutingFrame actions={<ButtonLink word="Add address" to="/routing/address" />}>
-      {({ addresses }) => (
+    <NetworkFrame tab="Addresses" text="Which address leads to which app or device." actions={<ButtonLink word="Add address" to="/network/address" />}>
+      <Load from={useNetwork()}>{({ addresses }) => (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
@@ -113,8 +101,8 @@ export function AddressesPage() {
             ]}
           />
         </>
-      )}
-    </RoutingFrame>
+      )}</Load>
+    </NetworkFrame>
   )
 }
 
@@ -125,7 +113,7 @@ function AddressActions({ address: { route, otherCertificate } }: { address: Add
     <Actions>
       {otherCertificate && <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} />}
       {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
-      {isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/routing/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/routing/domain" />}
+      {isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/network/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/network/domain" />}
       {isAdded(route) && <ChangeButton compact word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
     </Actions>
   )
@@ -133,15 +121,15 @@ function AddressActions({ address: { route, otherCertificate } }: { address: Add
 
 /** Adds an address, or changes one. */
 export function AddressPage() {
-  const { host, app } = useSearch({ from: '/routing/address' })
+  const { host, app } = useSearch({ from: '/network/address' })
   const network = useNetwork()
   const address = network.data?.addresses.find(({ route }) => route?.host === host)
   const route = address?.route
   const title = host ? `Change ${host}` : 'Add address'
   return (
-    <Page title={title} path={[{ title: 'Routing', link: { to: '/routing' } }]}>
+    <Page title={title} path={[{ title: 'Network', link: { to: '/network' } }, { title: 'Addresses', link: { to: '/network/addresses' } }]}>
       <Load from={network}>
-        {({ settings }) => (host && !isAdded(route) ? <Note title="There is no such address of an app or a device" action={<ButtonLink word="Back" to="/routing" />} /> : (
+        {({ settings }) => (host && !isAdded(route) ? <Note title="There is no such address of an app or a device" action={<ButtonLink word="Back" to="/network/addresses" />} /> : (
           <>
             {address && <Refusals address={address} />}
             {route && address?.otherCertificate && <OtherCertificate route={route} known={address.deviceCertificate} other={address.otherCertificate} />}
@@ -190,7 +178,7 @@ function AddressForm({ host, address, suggested, domain }: { host?: string; addr
   const services = app?.composition?.services ?? []
   const shown = isDevice ? draft.route : withContainer(draft.route, services, app?.routes)
   const onChange = (route: RouteDraft) => change({ route })
-  const { propose, cancel } = useForm({ to: '/routing' }, savedBy)
+  const { propose, cancel } = useForm({ to: '/network/addresses' }, savedBy)
   return (
     <form
       className="flex flex-col gap-10"

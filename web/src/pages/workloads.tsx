@@ -2,11 +2,14 @@ import { Link } from '@tanstack/react-router'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink } from '../ui/action'
 import { count, sum } from '../ui/format'
-import { type Column, Load, LongName, Page, Status, Table } from '../ui/parts'
+import { type Column, Load, LongName, Page, Section, Status, Table } from '../ui/parts'
 import { ContainerName } from './container-name'
 import { stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
+import { NodeFrame } from './node'
+import { NotManaged } from './not-managed'
 import { Power } from './power'
+import { NodekeepVersion } from './release'
 import { PlaceRisk } from './severity'
 import { ChangeVersion, CheckVersions, NewestVersion, UpdateAll, UpdateButton } from './update'
 import { useWorkloads } from './use-workloads'
@@ -133,7 +136,12 @@ export function AppsPage() {
   return (
     <Page title="Apps" text="What you host. Each app has one or more containers." actions={<><UpdateAll workloads={workloads.data?.apps ?? []} /><CheckVersions /><ButtonLink word="Add app" to="/add-app" /></>}>
       <Load from={workloads}>
-        {({ apps }) => <Table label="Apps" columns={columns('App')} rows={rowsOf(apps)} rowKey={keyOf} empty="You host no app yet." />}
+        {({ apps, unmanaged }) => (
+          <>
+            <Table label="Apps" columns={columns('App')} rows={rowsOf(apps)} rowKey={keyOf} empty="You host no app yet." />
+            <NotManaged containers={unmanaged} />
+          </>
+        )}
       </Load>
     </Page>
   )
@@ -142,10 +150,13 @@ export function AppsPage() {
 export function PlatformPage() {
   const workloads = useWorkloads({ usage: true })
   return (
-    <Page title="Platform" text="The services your apps need. Nodekeep installs them and keeps them running." actions={<><UpdateAll workloads={workloads.data?.platform ?? []} /><CheckVersions /></>}>
-      <Load from={workloads}>
-        {({ platform }) => <Table label="Platform" columns={columns('Service')} rows={rowsOf(platform)} rowKey={keyOf} empty="No service of the platform is installed." />}
-      </Load>
-    </Page>
+    <NodeFrame tab="Platform">
+      <NodekeepVersion />
+      <Section title="Services" note="What your apps need. Nodekeep installs them and keeps them running" actions={<><UpdateAll workloads={workloads.data?.platform ?? []} /><CheckVersions /></>}>
+        <Load from={workloads}>
+          {({ platform }) => <Table label="Platform" columns={columns('Service')} rows={rowsOf(platform)} rowKey={keyOf} empty="No service of the platform is installed." />}
+        </Load>
+      </Section>
+    </NodeFrame>
   )
 }

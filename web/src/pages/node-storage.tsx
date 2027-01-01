@@ -3,12 +3,11 @@ import { Link, useSearch } from '@tanstack/react-router'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, listOf, nearDay, part, sum, when } from '../ui/format'
-import { Empty, Rows, Load, Meter, Section, Status, Table } from '../ui/parts'
+import { Empty, EntryPage, Rows, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { MarkKind } from '../ui/mark'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
 import { CleanUpNode } from './health-notes'
-import { NodeFrame } from './node'
 import { useAppSizes } from './use-app-sizes'
 import { useKept } from './use-kept'
 import { UseDisk } from './use-disk'
@@ -16,9 +15,9 @@ import { useStorage } from './use-storage'
 
 export function StoragePage() {
   const storage = useStorage()
-  const { disk: chosen } = useSearch({ from: '/nodes/storage' })
+  const { disk: chosen } = useSearch({ from: '/storage' })
   return (
-    <NodeFrame>
+    <EntryPage entry="storage" tab="Disks" text="Where the space is, and what takes it.">
       <Load from={storage}>
         {({ disks, uses, removable, oldData }) => {
           const disk = chosen ? disks.find((disk) => keyOf(disk) === chosen) : undefined
@@ -34,7 +33,7 @@ export function StoragePage() {
           )
         }}
       </Load>
-    </NodeFrame>
+    </EntryPage>
   )
 }
 
@@ -141,7 +140,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
     return (
       <Actions>
         {goBack}
-        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} to="/nodes/storage/move" search={{ disk: disk.name || undefined }} />
+        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} to="/storage/move" search={{ disk: disk.name || undefined }} />
       </Actions>
     )
   }
@@ -158,7 +157,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
   return (
     key && (
       <Actions>
-        <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/nodes/storage" search={{ disk: key }} resetScroll={false} />
+        <ButtonLink word="Use disk" label={`Use disk ${disk.model || titleOf(disk)}`} to="/storage" search={{ disk: key }} resetScroll={false} />
       </Actions>
     )
   )

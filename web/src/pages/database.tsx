@@ -98,7 +98,7 @@ function ProblemAction({ app, upgrade: { appTitle, newer, problemPlace } }: { ap
     case DatabaseProblemPlace.VOLUME:
       return <ChangeButton word="Remove" subject={`the volume ${newer?.volume}`} change={{ case: 'removeVolume', value: { name: newer?.volume } }} />
     case DatabaseProblemPlace.STORAGE:
-      return <ButtonLink word="Show" label="Show the storage of the node" to="/nodes/storage" />
+      return <ButtonLink word="Show" label="Show the storage of the node" to="/storage" />
     default:
       return <ButtonLink word="Show" label={`Show ${appTitle}`} to="/apps/$name" params={{ name: app }} />
   }
