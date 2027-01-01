@@ -172,6 +172,8 @@ export function LostDoings() {
 }
 
 interface SlotProps {
+  /** For a page that begins something outside of it, such as from a row, and wants to see that here. */
+  id?: string
   /** What the buttons are about. While a run changes that, its row says so, and they are not there. */
   about?: About
   /** Leaves the buttons where they are, and stands next to them. */
@@ -183,8 +185,9 @@ interface SlotProps {
 }
 
 /** The place of some buttons. What they begin is seen there. */
-export function Slot({ about, beside, rest, className = '', children }: SlotProps) {
-  const id = useId()
+export function Slot({ id: known, about, beside, rest, className = '', children }: SlotProps) {
+  const own = useId()
+  const id = known ?? own
   const box = useRef<HTMLDivElement>(null)
   const doing = useDoing(id)
   const isLive = useRunAbout(about) !== undefined
