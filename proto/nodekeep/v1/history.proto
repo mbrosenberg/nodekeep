@@ -14,6 +14,8 @@ message ListHistoryRequest {
   string page_token = 2;
   // Only entries whose text or actor contains this.
   string query = 3;
+  // Only runs that are about this thing. Absent for everything.
+  RunSubject subject = 4;
 }
 
 message ListHistoryResponse {

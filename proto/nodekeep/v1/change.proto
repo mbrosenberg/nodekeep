@@ -239,10 +239,57 @@ message Run {
   string parent_run_id = 13;
   // Whether GetRunResult has something for the user who asks. Only StreamRun sets it.
   bool has_result = 14;
-  // Whether PlanChange can plan the change of this run again. Only StreamRun sets it.
+  // Whether PlanChange can plan the change of this run again. Only StreamRun and WatchEvents set
+  // it.
   bool can_retry = 15;
   // Whether StreamRecording has what the user has seen in it. Only StreamRun sets it.
   bool recorded = 16;
+  // What the run changes or looks at, the most important first. Empty if it is about no single
+  // thing, such as a scan of everything.
+  repeated RunSubject subjects = 17;
+  // Name of the change in the contract, such as "back_up". For a job, that of what it does.
+  string change = 18;
+  // Name of the job that the run belongs to. Empty for all others.
+  string job = 19;
+  // Whether CancelRun still has an effect. Only StreamRun and WatchEvents set it.
+  bool can_cancel = 20;
+  // What is different after the run, such as the version of an app. Empty if nobody knows.
+  repeated Difference differences = 21;
+}
+
+// RunSubject is one thing that a run is about, so that its page finds the run.
+message RunSubject {
+  SubjectKind kind = 1;
+  // How the contract names the thing in its own message. Empty for the node.
+  string name = 2;
+}
+
+enum SubjectKind {
+  SUBJECT_KIND_UNSPECIFIED = 0;
+  // An app, or a service of the platform.
+  SUBJECT_KIND_WORKLOAD = 1;
+  SUBJECT_KIND_CONTAINER = 2;
+  SUBJECT_KIND_NODE = 3;
+  // A program that systemd keeps running.
+  SUBJECT_KIND_SERVICE = 4;
+  SUBJECT_KIND_DISK = 5;
+  SUBJECT_KIND_VOLUME = 6;
+  // By its ID.
+  SUBJECT_KIND_IMAGE = 7;
+  // All secrets with the same path.
+  SUBJECT_KIND_SECRETS = 8;
+  SUBJECT_KIND_JOB = 9;
+  SUBJECT_KIND_PLAYBOOK = 10;
+  // The address of an app or a device, by its host.
+  SUBJECT_KIND_ROUTE = 11;
+  // A name at home.
+  SUBJECT_KIND_NAME = 12;
+  // By their ID.
+  SUBJECT_KIND_PERSON = 13;
+  SUBJECT_KIND_GROUP = 14;
+  SUBJECT_KIND_FIREWALL_RULE = 15;
+  SUBJECT_KIND_HARDENING_RULE = 16;
+  SUBJECT_KIND_VULNERABILITY = 17;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.
@@ -270,6 +317,8 @@ message RunStep {
   bool goes_back = 4;
   // What is true after the step, such as "Photos runs with 2.4.0 again.", or empty.
   string result = 5;
+  // Absent until it has begun, and if nobody knows.
+  google.protobuf.Timestamp start_time = 6;
 }
 
 enum StepStatus {
@@ -350,6 +399,11 @@ message WatchEventsRequest {}
 message WatchEventsResponse {
   // The first response has none. It tells that the stream works.
   repeated Topic topics = 1;
+  // The first response has all runs in progress and the latest that have ended, the oldest first.
+  // Each later one has those that have begun or changed since then, each of them as a whole. That
+  // can be one that has ended long ago, if somebody has undone it. A run that another one has started
+  // is not in the first response any more once it has ended.
+  repeated Run runs = 2;
 }
 
 // Topic is a part of the data that can change by itself.
