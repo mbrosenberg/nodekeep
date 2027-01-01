@@ -152,12 +152,25 @@ func Start(ctx context.Context, dir, address string, ui fs.FS) (_ *Stack, err er
 	return s, nil
 }
 
+// waitForSocket waits until nobody listens on the socket of a dead agent. A program that this process
+// starts just then has the socket too, until it runs.
+func (s *Stack) waitForSocket() {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		conn, err := net.Dial("unix", s.Socket)
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+	}
+}
+
 // startAgent starts the agent like its program does. first tells that the node is new. watch
 // learns about the calls of the agent, and may be nil.
 func (s *Stack) startAgent(ctx context.Context, first bool, watch func(event string) error) (err error) {
 	alive, end := context.WithCancel(ctx)
 	if !first {
 		s.life.wait()
+		s.waitForSocket()
 	}
 	life, dir := newLife(), s.dir
 	life.watch = watch
