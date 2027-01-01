@@ -62,10 +62,17 @@ func TestActivity(t *testing.T) {
 		}
 		return nil
 	}
+	begun := make(chan struct{}, 2)
 	until := map[string]chan struct{}{"one": make(chan struct{}), "two": make(chan struct{})}
 	engine.Handle("restart", func(_ context.Context, _ store.User, c *nodekeepv1.Change) (*Plan, error) {
 		name := c.GetRestart().GetContainer()
-		return waits(name, until[name], nil), nil
+		plan := waits(name, until[name], nil)
+		wait := plan.Steps[0].Do
+		plan.Steps[0].Do = func(ctx context.Context, run *Run) error {
+			begun <- struct{}{}
+			return wait(ctx, run)
+		}
+		return plan, nil
 	})
 	listener := engine.events.Listen()
 	defer listener.Close()
@@ -80,10 +87,10 @@ func TestActivity(t *testing.T) {
 	if got := titles(engine); !slices.Equal(got, []string{"one*", "two*"}) {
 		t.Errorf("runs = %q", got)
 	}
-	for engine.Activity()[0].Steps[0].Status != store.StepRunning || engine.Activity()[1].Steps[0].Status != store.StepRunning {
-		time.Sleep(time.Millisecond)
-	}
-	if step := engine.Activity()[0].Steps[0]; step.Started.IsZero() {
+	// Then everybody has heard that the steps have begun.
+	<-begun
+	<-begun
+	if step := engine.Activity()[0].Steps[0]; step.Status != store.StepRunning || step.Started.IsZero() {
 		t.Errorf("step = %+v", step)
 	}
 
