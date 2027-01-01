@@ -33,9 +33,15 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await ok(page)
   const rules = page.getByRole('table', { name: 'Rules' })
   await expect(rules.getByRole('row', { name: /^Blocked 203\.0\.113\.7/ })).toContainText('until tomorrow')
-  await expect(page.getByRole('table', { name: 'Blocked' }).getByRole('row', { name: /203\.0\.113\.7/ })).toBeVisible()
+  // Who is kept out already gets back in from here too, and nobody blocks them twice.
+  const refused = page.getByRole('table', { name: 'Blocked' }).getByRole('row', { name: /203\.0\.113\.7/ })
+  await expect(refused.getByRole('button', { name: 'Unblock 203.0.113.7' })).toBeVisible()
+  await expect(refused.getByRole('button', { name: /^More for/ })).toHaveCount(0)
   await expect(page.getByRole('figure', { name: 'Blocked connections' })).toBeVisible()
 
+  // Messages about attackers have this link.
+  await page.goto('/network/firewall#blocked')
+  await expect(page.locator('#blocked')).toContainText('203.0.113.50')
   const attacker = rules.getByRole('row', { name: /203\.0\.113\.50/ })
   await expect(attacker).toContainText('Looked for gaps at photos.home.example.dev')
   await attacker.getByRole('button', { name: 'Unblock 203.0.113.50' }).click()
@@ -45,7 +51,7 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
 
   // The next test begins without a firewall.
   await page.goto('/network/firewall')
-  await page.getByRole('button', { name: 'Unblock 203.0.113.7', exact: true }).click()
+  await refused.getByRole('button', { name: 'Unblock 203.0.113.7' }).click()
   await ended(page, 'Remove the rule Block 203.0.113.7')
   await page.goto('/network/firewall')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
@@ -84,4 +90,27 @@ test('lets a second change wait for the first one', async ({ page }) => {
   await receipt(page, 'Removed')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
   await ended(page, 'Turn the firewall off')
+})
+
+test('keeps the name that somebody writes for a rule that blocks', async ({ page }) => {
+  await signIn(page, '/network/firewall/rule')
+  await page.getByRole('textbox', { name: 'Name' }).fill('Games')
+  await page.getByRole('textbox', { name: 'Ports' }).fill('9999')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Add the rule Games')
+  await ok(page)
+
+  await choose(page, 'Games', 'Change Games')
+  await page.getByRole('radio', { name: /^Block/ }).click()
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await name.clear()
+  await name.pressSequentially('Block the games')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await ended(page, 'Change the rule Games')
+  await ok(page)
+  const row = page.getByRole('table', { name: 'Rules' }).getByRole('row', { name: /^Block the games/ })
+  await row.getByRole('button', { name: 'Unblock the games' }).click()
+  await ended(page, 'Remove the rule Block the games')
+  await ok(page)
+  await expect(row).toHaveCount(0)
 })

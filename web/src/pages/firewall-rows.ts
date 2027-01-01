@@ -1,4 +1,4 @@
-import { type OpenPort, PortProtocol } from '../gen/nodekeep/v1/firewall_pb'
+import { type FirewallRule, FirewallSource, type OpenPort, PortProtocol, type RefusedVisitor } from '../gen/nodekeep/v1/firewall_pb'
 
 const names: Record<PortProtocol, string> = { [PortProtocol.UNSPECIFIED]: '', [PortProtocol.TCP]: ' TCP', [PortProtocol.UDP]: ' UDP' }
 
@@ -31,5 +31,17 @@ export function joinPorts(all: readonly OpenPort[]): OpenPorts[] {
   return joined.sort((a, b) => (a.ports[0] ?? 0) - (b.ports[0] ?? 0) || a.owner.localeCompare(b.owner))
 }
 
-/** The name of a rule that only keeps an address out. Nobody has to think of one. */
-export const titleOfBlock = (address: string) => `Block ${address}`
+/** The name of a rule that only keeps somebody out. Nobody has to think of one. */
+export const titleOfBlock = (source: FirewallSource, address: string) => `Block ${source === FirewallSource.ADDRESS ? address : source === FirewallSource.HOME ? 'devices at home' : 'everyone'}`
+
+/** Whether a port is among those of a rule, such as "80, 9000-9010". A rule without any is for all. */
+const isIn = (ports: string, port: number) =>
+  ports === '' ||
+  ports.split(',').some((range) => {
+    const [from = 0, to = from] = range.split('-').map(Number)
+    return from <= port && port <= to
+  })
+
+/** The rule that keeps an address out where it was refused, if somebody has added one. */
+export const blockOf = ({ address, port, protocol }: RefusedVisitor, rules: readonly FirewallRule[]) =>
+  rules.find((rule) => rule.block && rule.address === address && isIn(rule.ports, port) && [PortProtocol.UNSPECIFIED, protocol].includes(rule.protocol))

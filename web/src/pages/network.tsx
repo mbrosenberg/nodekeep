@@ -87,7 +87,7 @@ function States() {
     <Ledger
       label="State of the network"
       lines={[
-        lineOf('Addresses', { to: '/network/addresses' }, network, network.data && workloads.data && stateOfAddresses(network.data.addresses, workloads.data.apps)),
+        lineOf('Addresses', { to: '/network/addresses' }, network.error ? network : workloads, network.data && workloads.data && stateOfAddresses(network.data.addresses, [...workloads.data.apps, ...workloads.data.platform])),
         lineOf('Names', { to: '/network/names' }, network, network.data && stateOfNames(network.data)),
         lineOf('Firewall', { to: '/network/firewall' }, firewall, firewall.data && stateOfFirewall(firewall.data)),
         lineOf('VPN', { to: '/network/vpn' }, vpn, vpn.data && stateOfVpn(vpn.data)),

@@ -5,12 +5,12 @@ import { ChangeButton, ServerLink } from '../ui/action'
 import { CopyButton, CopyText } from '../ui/copy-text'
 import { count, when } from '../ui/format'
 import { RunLink } from '../ui/live'
-import type { MarkKind } from '../ui/mark'
 import { Menu } from '../ui/menu'
 import { Empty, Facts, Line, Load, LongName, Note, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
 import { useNow } from '../ui/use-now'
 import { NetworkFrame } from './network'
+import { stateOfVpn } from './network-states'
 import { useVpn } from './use-vpn'
 import { vpnStates } from './vpn-state'
 
@@ -35,17 +35,17 @@ export function VpnPage() {
   )
 }
 
-const marks: Partial<Record<VpnState, MarkKind>> = { [VpnState.ON]: 'good', [VpnState.BROKEN]: 'wrong', [VpnState.SIGNED_OUT]: 'look', [VpnState.UNAPPROVED]: 'look', [VpnState.CONNECTING]: 'running' }
-
-function Summary({ vpn: { state, devices } }: { vpn: GetVpnResponse }) {
+function Summary({ vpn }: { vpn: GetVpnResponse }) {
+  const { state, devices } = vpn
+  const { mark } = stateOfVpn(vpn)
   if (state === VpnState.ON) {
     return (
-      <Line mark="good">
+      <Line mark={mark}>
         <span className="text-bone-1 font-medium">On</span>, with Tailscale. {count(devices.length, 'device')}.
       </Line>
     )
   }
-  return <Line mark={marks[state] ?? 'off'}>{vpnStates[state]} Your devices reach the node only at home.</Line>
+  return <Line mark={mark}>{vpnStates[state]} Your devices reach the node only at home.</Line>
 }
 
 function Changes({ vpn: { state, signInEndTime, signInEndsSoon } }: { vpn: GetVpnResponse }) {

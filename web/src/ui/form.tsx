@@ -40,16 +40,19 @@ interface TextFieldProps {
   secret?: boolean
   required?: boolean
   numeric?: boolean
+  /** Shows it as what a machine reads, such as an IP address. */
+  mono?: boolean
   /** Whether somebody can type at once, for a field that comes after a click. */
   autoFocus?: boolean
 }
 
-export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, autoFocus }: TextFieldProps) {
+export function TextField({ title, value, onChange, hint, placeholder, secret, required, numeric, mono, autoFocus }: TextFieldProps) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (
         <input
           {...props}
+          className={`${props.className} ${mono ? 'font-mono md:text-[13px]' : ''}`}
           type={secret ? 'password' : 'text'}
           inputMode={numeric ? 'numeric' : undefined}
           autoComplete={secret ? 'new-password' : 'off'}
@@ -67,7 +70,7 @@ export function TextField({ title, value, onChange, hint, placeholder, secret, r
 }
 
 /** Several values, each on a line of its own. */
-export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'required' | 'autoFocus'>) {
+export function LinesField({ title, value, onChange, hint, placeholder }: Omit<TextFieldProps, 'secret' | 'numeric' | 'mono' | 'required' | 'autoFocus'>) {
   return (
     <Field title={title} hint={hint}>
       {(props) => (

@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { Fragment, type ReactNode, type RefCallback, use } from 'react'
+import { Fragment, type ReactNode, type RefCallback, use, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { messageOf } from '../api'
 import { useSession } from '../pages/use-session'
@@ -116,22 +116,23 @@ export function EntryPage({ entry, title = entries[entry].title, counts, search,
   )
 }
 
-/** Shows the part that is open, where a phone has no space for all of them. */
-const reveal: RefCallback<HTMLElement> = (list) => {
-  const open = list?.querySelector<HTMLElement>('[aria-current]')
-  if (list && open) list.scrollLeft = open.offsetLeft - (list.clientWidth - open.offsetWidth) / 2
-}
-
 /**
  * The parts of a page that has several. current is the title of the open one, if that has more
  * addresses than its own. counts says how much there is in one, by its title.
  */
 export function Tabs({ label, tabs, current, counts = {} }: { label: string; tabs: Tab[]; current?: string; counts?: Record<string, number | undefined> }) {
+  const list = useRef<HTMLElement>(null)
+  // Shows the part that is open, where a phone has no space for all of them. A count that comes later needs space too.
+  const known = tabs.map(({ title }) => counts[title] ?? '').join()
+  useLayoutEffect(() => {
+    const open = list.current?.querySelector<HTMLElement>('[aria-current]')
+    if (list.current && open) list.current.scrollLeft = open.offsetLeft - (list.current.clientWidth - open.offsetWidth) / 2
+  }, [known])
   return (
     <nav
-      ref={reveal}
+      ref={list}
       aria-label={label}
-      className="relative flex flex-none gap-x-6 overflow-x-auto md:-mt-1 shadow-[inset_0_-1px_0_var(--color-rule-2)] [scrollbar-width:none] max-md:-mx-4 max-md:mask-r-from-[calc(100%-24px)] max-md:px-4"
+      className="relative flex flex-none gap-x-6 overflow-x-auto md:-mt-1 shadow-[inset_0_-1px_0_var(--color-rule-2)] [scrollbar-width:none] max-md:-mx-4 max-md:mask-r-from-[calc(100%-24px)] max-md:pr-6 max-md:pl-4"
     >
       {tabs.map((tab) => (
         <Link

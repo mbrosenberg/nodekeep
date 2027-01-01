@@ -1,4 +1,4 @@
-import { durationMs, type Timestamp } from '@bufbuild/protobuf/wkt'
+import type { Timestamp } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Address } from '../gen/nodekeep/v1/network_pb'
@@ -8,7 +8,7 @@ import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
-import { dayInText, when } from '../ui/format'
+import { dayInText, milliseconds, when } from '../ui/format'
 import { Line, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
@@ -18,7 +18,7 @@ import { AccessFields } from './access-fields'
 import { DeviceFields } from './device-fields'
 import { HowItWorks } from './how-it-works'
 import { NetworkFrame } from './network'
-import { isAnswering, isStopped, repairOf, type StateAction } from './network-states'
+import { changeOf, stateOfAddress } from './network-states'
 import { OtherCertificate } from './other-certificate'
 import { RouteFields } from './route-fields'
 import { addressOf, draftOf, isAdded, openTo, type RouteDraft, routeOf, type Target, withContainer } from './routes'
@@ -39,55 +39,60 @@ export function AddressesPage() {
   const show = useShow<{ from: (typeof filters)[number]['from'] }>()
   const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
-  const apps = useWorkloads().data?.apps ?? []
+  const network = useNetwork()
+  const workloads = useWorkloads()
   return (
     <NetworkFrame tab="Addresses" text="Which address leads to which app or device." actions={<ButtonLink word="Add address" to="/network/address" />}>
-      <Load from={useNetwork()}>
+      <Load from={network}>
         {({ addresses }) => (
-          <>
-            <FilterRow>
-              <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
-            </FilterRow>
-            <Table<Address>
-              label="Addresses"
-              rows={addresses.filter(({ route }) => filters[filter]?.matches(route))}
-              rowKey={({ route }) => route?.host ?? ''}
-              empty="There is none."
-              columns={[
-                {
-                  title: 'Address',
-                  width: 320,
-                  cell: ({ route, certificate }) => (
-                    <>
-                      <LongName>{route?.host ?? ''}</LongName>
-                      <span className="second-line">{certificate?.endTime ? `Certificate until ${dayInText(certificate.endTime)}` : 'No certificate yet'}</span>
-                    </>
-                  ),
-                },
-                {
-                  title: 'Leads to',
-                  width: 210,
-                  cell: ({ title, route }) => (
-                    <>
-                      {route?.app ? (
-                        <Link to="/apps/$name" params={{ name: route.app }} className="link">
-                          {title}
-                        </Link>
-                      ) : (
-                        title
-                      )}
-                      <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">
-                        {route?.device?.address ?? route?.container}:{route?.port}
-                      </span>
-                    </>
-                  ),
-                },
-                { title: 'Open to', width: 210, stack: 'line', cell: (address) => <OpenTo address={address} groups={groups.data?.groups} /> },
-                { title: 'State', width: 160, stack: 'side', cell: (address) => <AddressState address={address} apps={apps} /> },
-                { title: '', width: 150, cell: (address) => <AddressActions address={address} apps={apps} /> },
-              ]}
-            />
-          </>
+          <Load from={workloads}>
+            {({ apps, platform }) => (
+              <>
+                <FilterRow>
+                  <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
+                </FilterRow>
+                <Table<Address>
+                  label="Addresses"
+                  rows={addresses.filter(({ route }) => filters[filter]?.matches(route))}
+                  rowKey={({ route }) => route?.host ?? ''}
+                  empty="There is none."
+                  columns={[
+                    {
+                      title: 'Address',
+                      width: 320,
+                      cell: ({ route, certificate }) => (
+                        <>
+                          <LongName>{route?.host ?? ''}</LongName>
+                          <span className="second-line">{certificate?.endTime ? `Certificate until ${dayInText(certificate.endTime)}` : 'No certificate yet'}</span>
+                        </>
+                      ),
+                    },
+                    {
+                      title: 'Leads to',
+                      width: 210,
+                      cell: ({ title, route }) => (
+                        <>
+                          {route?.app ? (
+                            <Link to="/apps/$name" params={{ name: route.app }} className="link">
+                              {title}
+                            </Link>
+                          ) : (
+                            title
+                          )}
+                          <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">
+                            {route?.device?.address ?? route?.container}:{route?.port}
+                          </span>
+                        </>
+                      ),
+                    },
+                    { title: 'Open to', width: 210, stack: 'line', cell: (address) => <OpenTo address={address} groups={groups.data?.groups} /> },
+                    { title: 'State', width: 160, stack: 'side', cell: (address) => <State address={address} workloads={[...apps, ...platform]} /> },
+                    { title: '', width: 150, cell: (address) => <AddressActions address={address} workloads={[...apps, ...platform]} /> },
+                  ]}
+                />
+              </>
+            )}
+          </Load>
         )}
       </Load>
     </NetworkFrame>
@@ -116,35 +121,28 @@ const Refused = ({ what, at }: { what: string; at: Timestamp }) => (
   </Line>
 )
 
-function AddressState({ address, apps }: { address: Address; apps: Workload[] }) {
-  const { running, problem, otherCertificate, answerTime } = address
-  if (isStopped(address, apps)) return <Status mark="off">stopped</Status>
-  if (!running) return <Status mark="wrong">does not run</Status>
-  if (otherCertificate) return <Status mark="wrong">other certificate</Status>
-  if (problem) return <Status mark="wrong">does not answer</Status>
-  // Nobody has asked yet whether something answers that has just started.
-  if (!answerTime) return <Status mark="good">runs</Status>
+interface StateProps {
+  address: Address
+  workloads: Workload[]
+}
+
+function State({ address, workloads }: StateProps) {
+  const { mark, text } = stateOfAddress(address, workloads)
   return (
     <>
-      <Status mark="good">answers</Status>
-      <span className="second-line pl-4">in {Math.max(1, Math.round(durationMs(answerTime)))} ms</span>
+      <Status mark={mark}>{text}</Status>
+      {mark === 'good' && address.answerTime && <span className="second-line pl-4">in {milliseconds(address.answerTime)}</span>}
     </>
   )
 }
 
-function AddressActions({ address, apps }: { address: Address; apps: Workload[] }) {
-  const { route, title, tunnelTime, containerTime } = address
+function AddressActions({ address, workloads }: StateProps) {
+  const { route, tunnelTime, containerTime } = address
   if (!route) return null
-  const { host, app: workload } = route
-  const change: StateAction = { word: 'Change', subject: host, link: isAdded(route) ? { to: '/network/address', search: { host } } : { to: '/network/domain' } }
-  const repair: StateAction | undefined = isStopped(address, apps)
-    ? { word: 'Start', subject: title, change: { case: 'start', value: { workload } } }
-    : !isAnswering(address)
-      ? repairOf(address)
-      : // The form says what to do for somebody who was refused.
-        tunnelTime || containerTime
-        ? change
-        : undefined
+  const { host } = route
+  const change = changeOf(route)
+  // The form says what to do for somebody who was refused.
+  const repair = stateOfAddress(address, workloads).action ?? (tunnelTime || containerTime ? change : undefined)
   const open = host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />
   return (
     <Actions

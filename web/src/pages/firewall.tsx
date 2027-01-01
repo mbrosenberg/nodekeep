@@ -6,7 +6,7 @@ import { ColumnsChart } from '../ui/columns-chart'
 import { listOf, number, when } from '../ui/format'
 import { Item, Line, Load, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
-import { joinPorts, type OpenPorts, portsInText, titleOfBlock } from './firewall-rows'
+import { blockOf, joinPorts, type OpenPorts, portsInText, titleOfBlock } from './firewall-rows'
 import { FormLink, NetworkFrame } from './network'
 import { useFirewall } from './use-firewall'
 import { useSession } from './use-session'
@@ -78,10 +78,10 @@ function RuleName({ rule, attacker }: Row) {
       </>
     )
   }
-  const { title, address, block, ports, protocol } = rule
+  const { title, source, address, block, ports, protocol } = rule
   return (
     <>
-      {block && title === titleOfBlock(address) ? <Name word="Blocked" address={address} /> : <Name word={title} />}
+      {address && block && title === titleOfBlock(source, address) ? <Name word="Blocked" address={address} /> : <Name word={title} />}
       <span className={`text-bone-3 mt-0.5 block ${ports || protocol ? 'type-mono-small leading-4!' : 'type-small'}`}>{ports || protocol ? portsInText(ports || 'all', protocol) : 'All ports'}</span>
     </>
   )
@@ -108,7 +108,7 @@ function Who({ rule, attacker }: Row) {
     <>
       {block ? 'Kept out' : isPlain ? (who ?? address) : address.includes('/') ? 'One network' : 'One address'}
       {block && isPlain && <span className="second-line">{who ?? address}</span>}
-      {!isPlain && title !== titleOfBlock(address) && <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">{address}</span>}
+      {!isPlain && title !== titleOfBlock(source, address) && <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">{address}</span>}
       {until}
     </>
   )
@@ -116,7 +116,8 @@ function Who({ rule, attacker }: Row) {
 
 function Rules({ rules, attackers }: { rules: FirewallRule[]; attackers: Attacker[] }) {
   return (
-    <Section title="Rules">
+    // Messages about attackers lead here.
+    <Section id="blocked" title="Rules">
       <Table<Row>
         label="Rules"
         rows={[...rules.map((rule): Row => ({ rule })), ...attackers.map((attacker): Row => ({ attacker }))]}
@@ -125,18 +126,16 @@ function Rules({ rules, attackers }: { rules: FirewallRule[]; attackers: Attacke
         columns={[
           { title: 'Rule', width: 400, cell: (row) => <RuleName {...row} /> },
           { title: 'Who', width: 260, stack: 'line', cell: (row) => <span className="text-bone-2"><Who {...row} /></span> },
-          // The kernel does not count whom a rule of yours keeps out.
           {
             title: 'Connections today',
             width: 180,
             align: 'right',
-            cell: ({ rule, attacker }) =>
-              !rule?.block && (
-                <>
-                  {number(Number(rule ? rule.connectionsToday : attacker.attempts))}
-                  <span className="text-bone-3 @min-[640px]:hidden"> connections today</span>
-                </>
-              ),
+            cell: ({ rule, attacker }) => (
+              <>
+                {number(Number(rule ? rule.connectionsToday : attacker.attempts))}
+                <span className="text-bone-3 @min-[640px]:hidden"> connections today</span>
+              </>
+            ),
           },
           { title: '', width: 200, cell: (row) => <RuleActions {...row} /> },
         ]}
@@ -145,19 +144,25 @@ function Rules({ rules, attackers }: { rules: FirewallRule[]; attackers: Attacke
   )
 }
 
+/** Ends what keeps somebody out. */
+const LetIn = ({ rule, attacker }: Row) =>
+  attacker ? (
+    <ChangeButton word="Unblock" subject={attacker.address} change={{ case: 'unblockAttacker', value: { address: attacker.address } }} />
+  ) : (
+    <ChangeButton word="Unblock" subject={rule.title.replace(/^Block /, '')} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />
+  )
+
 function RuleActions({ rule, attacker }: Row) {
   if (attacker) {
-    const { address } = attacker
     return (
       <Actions>
-        <ChangeButton word="Unblock" subject={address} change={{ case: 'unblockAttacker', value: { address } }} />
+        <LetIn attacker={attacker} />
       </Actions>
     )
   }
   const { id, title, own, block } = rule
   if (own) return <span className="type-small text-bone-3 block py-1.5 @min-[640px]:text-right">Nodekeep needs it</span>
   const change = <ButtonLink word="Change" label={`Change ${title}`} to="/network/firewall/rule" search={{ id }} resetScroll={false} />
-  const remove = (word: 'Remove' | 'Unblock') => <ChangeButton word={word} subject={word === 'Unblock' ? title.replace(/^Block /, '') : title} change={{ case: 'removeFirewallRule', value: { id } }} />
   return (
     <Actions
       about={{ kind: SubjectKind.FIREWALL_RULE, name: id }}
@@ -165,11 +170,11 @@ function RuleActions({ rule, attacker }: Row) {
       more={
         <>
           {change}
-          {!block && remove('Remove')}
+          {!block && <ChangeButton word="Remove" subject={title} change={{ case: 'removeFirewallRule', value: { id } }} />}
         </>
       }
     >
-      {block && remove('Unblock')}
+      {block && <LetIn rule={rule} />}
     </Actions>
   )
 }
@@ -223,9 +228,9 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
   )
 }
 
-function Blocked({ data: { on, blockedHours, blockedToday, blocksAttackers, refused } }: { data: GetFirewallResponse }) {
+function Blocked({ data: { on, rules, attackers, blockedHours, blockedToday, blocksAttackers, refused } }: { data: GetFirewallResponse }) {
   return (
-    <Section id="blocked" title="Blocked" note="What no rule allowed">
+    <Section title="Blocked" note="What no rule allowed">
       {blockedHours.length > 0 && (
         <div className="plate p-4 md:p-6">
           <ColumnsChart title="Blocked connections" total={Number(blockedToday)} of="today" hours={blockedHours.flatMap(({ startTime, connections }) => (startTime ? [{ start: startTime, value: Number(connections) }] : []))} />
@@ -244,24 +249,30 @@ function Blocked({ data: { on, blockedHours, blockedToday, blocksAttackers, refu
           { title: 'Last', width: 260, cell: ({ lastTime }) => <span className="text-bone-2">{lastTime && when(lastTime)}</span> },
           {
             title: '',
-            width: 60,
-            cell: ({ address, port, protocol }) => (
-              <Actions
-                of={`${address} at port ${port}`}
-                more={
-                  <>
-                    <ButtonLink
-                      word="Allow"
-                      label={`Allow ${address} at port ${port}`}
-                      to="/network/firewall/rule"
-                      search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
-                      resetScroll={false}
-                    />
-                    <ButtonLink word="Block" label={`Block ${address}`} to="/network/firewall/rule" search={{ address, block: true }} resetScroll={false} />
-                  </>
-                }
-              />
-            ),
+            width: 110,
+            cell: (visitor) => {
+              const { address, port, protocol } = visitor
+              const attacker = attackers.find((attacker) => attacker.address === address)
+              const rule = blockOf(visitor, rules)
+              if (attacker || rule) return <Actions>{attacker ? <LetIn attacker={attacker} /> : rule && <LetIn rule={rule} />}</Actions>
+              return (
+                <Actions
+                  of={`${address} at port ${port}`}
+                  more={
+                    <>
+                      <ButtonLink
+                        word="Allow"
+                        label={`Allow ${address} at port ${port}`}
+                        to="/network/firewall/rule"
+                        search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
+                        resetScroll={false}
+                      />
+                      <ButtonLink word="Block" label={`Block ${address}`} to="/network/firewall/rule" search={{ address, block: true }} resetScroll={false} />
+                    </>
+                  }
+                />
+              )
+            },
           },
         ]}
       />

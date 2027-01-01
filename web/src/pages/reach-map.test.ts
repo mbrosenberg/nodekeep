@@ -25,9 +25,10 @@ interface Example {
   addresses?: Served[]
   vpn?: VpnState
   risks?: Record<string, number>
+  most?: number
 }
 
-const example = ({ on = true, ports = [web, ssh], addresses = [], vpn, risks = {} }: Example) =>
+const example = ({ on = true, ports = [web, ssh], addresses = [], vpn, risks = {}, most = 4 }: Example) =>
   mapOf({
     firewall: create(GetFirewallResponseSchema, { on, ports }),
     network: create(GetNetworkResponseSchema, { addresses, homeNetwork: '192.168.1.0/24', homeDevices: 14 }),
@@ -35,6 +36,7 @@ const example = ({ on = true, ports = [web, ssh], addresses = [], vpn, risks = {
     targets: Object.entries(risks).map(([name, risk]) => create(ScanTargetSchema, { workloads: [name], risk })),
     vpn: vpn === undefined ? undefined : create(GetVpnResponseSchema, { state: vpn, devices: [{ name: 'phone' }, { name: 'laptop' }] }),
     node: 'pi5',
+    most,
   })
 
 const served = (app: string, internet = false): Served => ({ title: app, running: true, route: { host: `${app}.home.example.dev`, app, container: `${app}-web`, access: Access.EVERYONE, internet } })
@@ -73,6 +75,21 @@ test('names what has no place in the picture', () => {
   expect(targets.map(({ title }) => title)).toEqual(['e', 'a', 'b', 'c', 'Nodekeep', '2 more'])
   expect(targets.at(-1)).toMatchObject({ text: 'd, f', link: { to: '/network/addresses' } })
   expect(example({ addresses: ['a', 'b', 'c', 'd', 'e'].map((app) => served(app)) }).targets).toHaveLength(5)
+})
+
+test('always shows the app with the highest risk, and what does not work', () => {
+  const open = ['a', 'b', 'c', 'd'].map((app) => served(app, true))
+  const { targets, worst } = example({ addresses: [...open, served('photos'), { ...served('wiki'), problem: 'No answer.' }, served('notes')], risks: { photos: 78 } })
+  expect(targets.map(({ title }) => title)).toEqual(['a', 'b', '2 more', 'photos', 'wiki', 'notes'])
+  expect(targets).toContain(worst)
+})
+
+test('keeps apart what only home reaches', () => {
+  const addresses = [...['a', 'b', 'c', 'd', 'e', 'f'].map((app) => served(app, true)), served('budget'), served('wiki')]
+  const { targets } = example({ addresses })
+  expect(targets.slice(-2)).toMatchObject([{ title: '2 more', text: 'e, f', internet: true }, { title: '2 more', text: 'budget, wiki', internet: false }])
+  // A phone has space for all of them.
+  expect(example({ addresses, most: Infinity }).targets).toHaveLength(8)
 })
 
 test('knows what the internet reaches', () => {

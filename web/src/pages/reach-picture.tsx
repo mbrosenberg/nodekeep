@@ -17,6 +17,8 @@ import { useSecuritySummary } from './vulnerabilities'
 
 /** Below this width, the picture is a list. */
 const narrow = 560
+/** How many apps and devices have a place of their own in the picture. */
+const most = 4
 
 /** Shows who reaches what on this node, and through what. */
 export function WhoReachesWhat() {
@@ -41,10 +43,11 @@ export function WhoReachesWhat() {
               {(network) => (
                 <Load from={workloads}>
                   {(workloads) => {
-                    const map = mapOf({ firewall, network, workloads, targets, groups, vpn, node })
+                    const isNarrow = width !== undefined && width < narrow
+                    const map = mapOf({ firewall, network, workloads, targets, groups, vpn, node, most: isNarrow ? Infinity : most })
                     return (
                       <>
-                        {width !== undefined && (width < narrow ? <List map={map} /> : <Picture map={map} width={Math.min(width, 1056)} />)}
+                        {width !== undefined && (isNarrow ? <List map={map} /> : <Picture map={map} width={Math.min(width, 1056)} />)}
                         <Facts map={map} />
                       </>
                     )

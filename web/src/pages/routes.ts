@@ -15,8 +15,11 @@ const accesses = {
 
 export const accessOptions = Object.entries(accesses).map(([value, title]) => ({ value, title }))
 
-/** The titles of groups. Until the groups are loaded, it takes their names. */
-export const titlesOf = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name).join(', ')
+/** Until the groups are loaded, it takes their names. */
+const titles = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name)
+
+/** The titles of groups, one after the other. */
+export const titlesOf = (names: string[], groups?: Group[]) => titles(names, groups).join(', ')
 
 /** Who can open an address, in words. */
 export function accessOf(route: Route, groups?: Group[]): string {
@@ -28,8 +31,7 @@ export function accessOf(route: Route, groups?: Group[]): string {
 export function openTo(routes: Route[], groups?: Group[]): string {
   if (routes.some(({ access }) => access === Access.PUBLIC)) return 'Everyone'
   if (routes.some(({ access }) => access === Access.EVERYONE)) return 'Everyone with an account'
-  const names = [...new Set(routes.flatMap(({ groups }) => groups))]
-  return listOf(names.map((name) => groups?.find((group) => group.name === name)?.title ?? name)) || 'Nobody yet'
+  return listOf(titles([...new Set(routes.flatMap(({ groups }) => groups))], groups)) || 'Nobody yet'
 }
 
 /** Tells whether somebody has added the address. Nobody can change those of Nodekeep itself. */

@@ -73,9 +73,9 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
   const { title, ports, protocol, source, address, block, limited, lifetime } = draft
   const form = useForm({ to: '/network/firewall' }, { savedBy, failed }, id ? 'Save' : block ? 'Block' : 'Add rule')
   const single = source === FirewallSource.ADDRESS
-  // A rule that keeps an address out has the name of that address, unless somebody has given it another one.
-  const isNamed = id !== undefined && title !== titleOfBlock(suggested.address ?? '')
-  const name = !block || isNamed ? title : titleOfBlock(single ? address.trim() : source === FirewallSource.HOME ? 'devices at home' : 'everyone')
+  // A rule that keeps somebody out is named after them, unless it has a name that somebody has chosen.
+  const isNamed = id !== undefined && suggested.title !== titleOfBlock(suggested.source, suggested.address ?? '')
+  const name = !block || isNamed ? title : titleOfBlock(source, address.trim())
   const needsPorts = !single
   return (
     <PanelForm
@@ -108,6 +108,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
           onChange={(ports) => change({ ports })}
           placeholder={needsPorts ? '8080, 9000-9010' : 'All'}
           required={needsPorts}
+          mono
           hint={needsPorts ? 'Several with commas, a range with a hyphen.' : 'Empty for all ports. Several with commas, a range with a hyphen.'}
         />
         <SelectField title="Protocol" value={String(protocol)} onChange={(value) => change({ protocol: Number(value) as PortProtocol })} options={protocols} />
@@ -134,7 +135,7 @@ function Who({ block, home, source, address, onChange }: WhoProps) {
   return (
     <>
       <Choice label="Who" titled value={String(source)} onChange={(value) => onChange({ source: Number(value) as FirewallSource })} options={sourcesOf(block, home)} />
-      {source === FirewallSource.ADDRESS && <TextField title="Address" value={address} onChange={(address) => onChange({ address })} placeholder="192.168.1.40 or 10.8.0.0/24" required />}
+      {source === FirewallSource.ADDRESS && <TextField title="Address" value={address} onChange={(address) => onChange({ address })} placeholder="192.168.1.40 or 10.8.0.0/24" mono required />}
     </>
   )
 }

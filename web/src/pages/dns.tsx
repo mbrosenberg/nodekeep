@@ -1,4 +1,3 @@
-import { durationMs } from '@bufbuild/protobuf/wkt'
 import { useMutation } from '@tanstack/react-query'
 import { Outlet, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -9,6 +8,7 @@ import type { Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { SelectField, TextField } from '../ui/form'
+import { milliseconds } from '../ui/format'
 import { PanelForm } from '../ui/panel-form'
 import { Literals } from '../ui/literals'
 import { Facts, Item, Load, LongName, Note, Section } from '../ui/parts'
@@ -80,7 +80,7 @@ function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
   return (
     <PanelForm title={entry ? `Change ${entry.name}` : 'Add name'} form={form} onSubmit={() => form.propose.mutate({ case: 'setName', value: { oldName: entry?.name, name: draft } })}>
       <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} placeholder="camera" required hint={`A single word is a name below ${domain}`} />
-      <TextField title="Address of the device" value={draft.address} onChange={(address) => change({ address })} placeholder="192.168.1.40" required />
+      <TextField title="Address of the device" value={draft.address} onChange={(address) => change({ address })} placeholder="192.168.1.40" mono required />
     </PanelForm>
   )
 }
@@ -113,7 +113,7 @@ function ResolverForm({ network, settings }: { network: GetNetworkResponse; sett
   return (
     <PanelForm title="Change the resolver" form={form} disabled={resolver === settings.resolver} onSubmit={() => form.propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, resolver } } })}>
       <SelectField title="DNS resolver" value={choice} onChange={(choice) => change({ choice })} options={[...network.resolvers.map(({ id, title }): [string, string] => [id, `${title}, encrypted`]), [other, 'Another one']]} />
-      {choice === other && <TextField title="Address of the resolver" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.1" required hint="Without encryption" />}
+      {choice === other && <TextField title="Address of the resolver" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.1" mono required hint="Without encryption" />}
     </PanelForm>
   )
 }
@@ -151,6 +151,6 @@ function Test() {
 
 function answerOf(answer?: Answer): string {
   if (!answer || answer.error) return answer?.error ?? ''
-  const time = answer.time ? `, ${Math.max(1, Math.round(durationMs(answer.time)))} ms` : ''
+  const time = answer.time ? `, ${milliseconds(answer.time)}` : ''
   return (answer.addresses.join(', ') || 'Nobody knows it') + time
 }
