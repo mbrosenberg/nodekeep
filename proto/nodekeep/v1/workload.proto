@@ -44,6 +44,12 @@ message Workload {
   Interruption interruption = 10;
   // Whether the problem is a disk that does not work. The page about the storage helps then.
   bool waits_for_disk = 11;
+  // When somebody has stopped it. Absent while something of it runs, and if nobody has.
+  google.protobuf.Timestamp stop_time = 12;
+  // Who that was. Empty if nobody knows.
+  string stopped_by = 13;
+  // Whether that was the user who asks.
+  bool stopped_by_user = 14;
 }
 
 // Interruption tells that a run about a workload has ended together with the agent, and that

@@ -196,8 +196,9 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusBadRequest, map[string]any{"errors": []string{"check-and-set parameter did not match the current version"}})
 			return
 		}
-		v.secrets[name] = append(versions, vaultVersion{values: body.Data, created: time.Now()})
-		data(map[string]int{"version": len(versions) + 1})
+		now := time.Now()
+		v.secrets[name] = append(versions, vaultVersion{values: body.Data, created: now})
+		data(map[string]any{"version": len(versions) + 1, "created_time": now})
 		return
 	}
 	number, _ := strconv.Atoi(r.URL.Query().Get("version"))
@@ -215,7 +216,7 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch kind {
 	case "data":
-		data(map[string]any{"data": version.values, "metadata": map[string]int{"version": number}})
+		data(map[string]any{"data": version.values, "metadata": map[string]any{"version": number, "created_time": version.created}})
 	case "subkeys":
 		keys := map[string]any{}
 		for key := range version.values {

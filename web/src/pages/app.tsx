@@ -9,7 +9,8 @@ import { useDraft } from '../ui/draft'
 import { LiveLog } from '../ui/live-log'
 import { Fields, TextField, Toggle } from '../ui/form'
 import { count, nameOf, when } from '../ui/format'
-import { Difference, Facts, Rows, Load, LongName, Note, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Difference, Facts, Rows, Load, LongName, Note, Page, Section, Status, Tabs } from '../ui/parts'
+import { Table } from '../ui/table'
 import { usePropose } from '../ui/propose'
 import { ContainerName, ContainerStatus } from './container-name'
 import { stateOfAll } from './container-state'
@@ -109,20 +110,24 @@ function Containers({ app, workload }: Shown & { workload: Workload }) {
       empty={workload.interruption ? 'Its containers are gone.' : 'Its containers are gone. Start it again with a change in its configuration.'}
       columns={[
         { title: 'Container', cell: (container) => <ContainerName container={container} /> },
-        { title: 'State', cell: (container) => <ContainerStatus container={container} workload={workload.name} /> },
+        { title: 'State', stack: 'side', cell: (container) => <ContainerStatus container={container} workload={workload.name} /> },
         { title: 'Vulnerabilities', cell: (container) => <PlaceRisk brief name={container.name} where={`container/${container.name}`} /> },
-        { title: 'Newest version', below: true, cell: (container) => <NewestVersion workload={app.name} container={container.name} /> },
+        { title: 'Newest version', stack: 'line', cell: (container) => <NewestVersion workload={app.name} container={container.name} /> },
         {
           title: 'Memory',
-          wide: 'very',
+          rank: 2,
           cell: (container) => <Memory containers={[container]} name={container.name} />,
         },
         {
           title: '',
           cell: (container) => (
-            <Actions about={{ kind: SubjectKind.CONTAINER, name: container.name, workload: workload.name }}>
+            <Actions
+              about={{ kind: SubjectKind.CONTAINER, name: container.name, workload: workload.name }}
+              of={container.name}
+              more={<Power part="menu" single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />}
+            >
               {!ended.includes(container.name) && <ChangeVersion workload={app.name} container={container.name} />}
-              <Power compact single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
+              <Power part="row" single subject={container.name} workload={workload.name} containers={[container]} canStop={workload.canStop} />
             </Actions>
           ),
         },
@@ -344,7 +349,7 @@ function Versions({ app }: { app: App }) {
             { title: 'Images', cell: (version) => version.images.map((image) => <LongName key={image} className="block">{image}</LongName>) },
             {
               title: 'What changed',
-              wide: true,
+              rank: 3,
               cell: (version) =>
                 version.changes.length === 0 ? (
                   <span className="text-bone-3">Added</span>
@@ -357,8 +362,8 @@ function Versions({ app }: { app: App }) {
                   </details>
                 ),
             },
-            { title: 'When', wide: true, cell: (version) => version.createTime && <span className="whitespace-nowrap">{when(version.createTime)}</span> },
-            { title: 'Who', wide: true, cell: (version) => nameOf(version.actor) },
+            { title: 'When', rank: 3, cell: (version) => version.createTime && <span className="whitespace-nowrap">{when(version.createTime)}</span> },
+            { title: 'Who', rank: 3, cell: (version) => nameOf(version.actor) },
             {
               title: '',
               cell: (version) =>

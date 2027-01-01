@@ -1,51 +1,98 @@
-import { Link, Outlet, useParams } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
+import { useParams } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Group, ListPeopleResponse, Person } from '../gen/nodekeep/v1/people_pb'
-import { nearDay } from '../ui/format'
+import { clock, dayInText, isToday, nearDay, onDay } from '../ui/format'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
 import { PanelForm } from '../ui/panel-form'
-import { EntryPage, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Load, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
+import { NameLink } from '../ui/table-parts'
 import { useForm } from '../ui/propose'
 import { GroupChoice } from './group-choice'
-import { PasskeyLink, PersonAccess } from './person-access'
+import { PeopleFrame } from './people-frame'
+import { AcceptDevice, PasskeyLink, PersonAccess, SignOutEverywhere } from './person-access'
+import { nameOfDevice } from './devices'
 import { titlesOf } from './routes'
 import { usePeople } from './use-people'
+import { WhoOpensWhat } from './who-opens-what'
 
 const path = [{ title: 'People', link: { to: '/people' } as const }]
 
-function PeopleFrame({ tab, text, actions, children }: { tab: string; text: string; actions?: ReactNode; children: (data: ListPeopleResponse) => ReactNode }) {
-  const people = usePeople()
-  return (
-    <EntryPage entry="people" tab={tab} text={text} actions={actions} counts={{ People: people.data?.people.filter(({ keptUntil }) => !keptUntil).length, Groups: people.data?.groups.length }}>
-      <Load from={people}>{children}</Load>
-      <Outlet />
-    </EntryPage>
-  )
-}
-
 export function PeoplePage() {
   return (
-    <PeopleFrame tab="People" text="One sign-in for all apps, with a passkey." actions={<ButtonLink word="Add person" to="/people/add" resetScroll={false} />}>
-      {(data) => <Persons data={data} />}
-    </PeopleFrame>
-  )
-}
-
-export function GroupsPage() {
-  return (
-    <PeopleFrame tab="Groups" text="Who may open what. Each address says which groups can open it." actions={<ButtonLink word="Add group" to="/people/groups/add" resetScroll={false} />}>
-      {(data) => <Groups data={data} />}
+    <PeopleFrame tab="People" actions={<ButtonLink word="Add person" to="/people/add" resetScroll={false} />}>
+      {(data) => (
+        <>
+          <Persons data={data} />
+          <WhoOpensWhat data={data} />
+        </>
+      )}
     </PeopleFrame>
   )
 }
 
 function StateOf({ person }: { person: Person }) {
-  if (person.keptUntil) return <span className="text-bone-3">Removed. Kept until {nearDay(person.keptUntil)}</span>
   if (person.blocked) return <Status mark="off">blocked</Status>
   return person.passkeys.length > 0 ? <Status mark="good">active</Status> : <Status mark="look">no passkey yet</Status>
+}
+
+/** The device that a person uses now, or when that was the last time. */
+function SignedIn({ person: { devices, signInTime } }: { person: Person }) {
+  const all = devices.filter(({ signedIn }) => signedIn)
+  const device = all.find(({ own }) => own) ?? all[0]
+  if (!device) {
+    return (
+      <>
+        Not now
+        {signInTime && <span className="second-line">last {onDay(signInTime)}</span>}
+      </>
+    )
+  }
+  const more = all.length > 1 && ` and ${all.length - 1} more`
+  return (
+    <>
+      {device.own ? 'This device' : nameOfDevice(device)}
+      {more}
+      <span className="second-line">
+        {device.sinceTime && `since ${isToday(device.sinceTime) ? clock(device.sinceTime) : dayInText(device.sinceTime)}`}
+        {!device.own && device.address && (
+          <>
+            {device.sinceTime && ', '}from <span className="type-mono-small">{device.address}</span>
+          </>
+        )}
+      </span>
+    </>
+  )
+}
+
+function PersonActions({ person }: { person: Person }) {
+  const about = { kind: SubjectKind.PERSON, name: person.id }
+  if (person.keptUntil) {
+    return (
+      <Actions about={about}>
+        <ChangeButton word="Undo" subject={person.name} change={{ case: 'restoreKept', value: { id: person.keptId } }} />
+      </Actions>
+    )
+  }
+  const unknown = person.devices.find(({ unknown }) => unknown)
+  const first = unknown ? <AcceptDevice person={person} device={unknown} /> : person.passkeys.length === 0 && <PasskeyLink person={person} />
+  return (
+    <Actions
+      about={about}
+      of={person.name}
+      more={
+        <>
+          {(unknown || person.passkeys.length > 0) && <PasskeyLink person={person} />}
+          <SignOutEverywhere person={person} />
+          <ChangeButton word="Remove" subject={person.name} change={{ case: 'removePerson', value: { id: person.id } }} />
+        </>
+      }
+    >
+      {first}
+    </Actions>
+  )
 }
 
 function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
@@ -53,36 +100,47 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
     <Table
       label="People"
       rows={people}
-      rowKey={(person) => person.id}
+      rowKey={({ id }) => id}
       empty="There is nobody."
       columns={[
         {
           title: 'Person',
-          cell: (person) => (
+          width: 280,
+          cell: ({ id, name, email, username, keptUntil }) => (
             <>
-              {person.keptUntil ? (
-                <span className="text-bone-3">{person.name}</span>
+              {keptUntil ? (
+                <span className="type-name text-bone-3">{name}</span>
               ) : (
-                <Link to="/people/$id" params={{ id: person.id }} className="link">
-                  {person.name}
-                </Link>
+                <NameLink to="/people/$id" params={{ id }}>
+                  {name}
+                </NameLink>
               )}
-              <span className="text-bone-3 block break-all">{person.email || person.username}</span>
+              <span className="type-mono text-bone-3 mt-px block break-all">{email || username}</span>
             </>
           ),
         },
-        { title: 'Groups', cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-bone-3' : ''}>{titlesOf(person.groups, groups) || 'none'}</span> },
-        { title: 'Passkeys', wide: true, cell: (person) => !person.keptUntil && person.passkeys.length },
-        { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status mark="look">new device</Status> : <StateOf person={person} />) },
+        { title: 'Groups', stack: 'line', width: 220, cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-bone-3' : ''}>{titlesOf(person.groups, groups) || 'None'}</span> },
+        { title: 'Passkeys', rank: 3, align: 'right', width: 80, cell: (person) => !person.keptUntil && person.passkeys.length },
+        { title: 'Signed in', rank: 2, width: 220, cell: (person) => !person.keptUntil && <SignedIn person={person} /> },
         {
-          title: '',
+          title: 'State',
+          stack: 'side',
+          width: 180,
           cell: (person) =>
             person.keptUntil ? (
-              <Actions about={{ kind: SubjectKind.PERSON, name: person.id }}><ChangeButton compact word="Undo" subject={person.name} change={{ case: 'restoreKept', value: { id: person.keptId } }} /></Actions>
+              <span className="text-bone-3">
+                Removed<span className="second-line">Kept until {nearDay(person.keptUntil)}</span>
+              </span>
+            ) : person.devices.some(({ unknown }) => unknown) ? (
+              <>
+                <Status mark="look">new device</Status>
+                <span className="second-line @min-[640px]:pl-4">Nodekeep has not seen it before</span>
+              </>
             ) : (
-              person.passkeys.length === 0 && <Actions about={{ kind: SubjectKind.PERSON, name: person.id }}><PasskeyLink person={person} /></Actions>
+              <StateOf person={person} />
             ),
         },
+        { title: '', width: 140, cell: (person) => <PersonActions person={person} /> },
       ]}
     />
   )
@@ -92,33 +150,6 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
 const opens = ({ admins, hosts }: Group) => {
   if (hosts.length > 0) return (admins ? 'Can change everything on this node. ' : '') + `Opens ${hosts.join(', ')}`
   return admins ? 'Can change everything on this node.' : 'Opens nothing yet. Choose it at an address.'
-}
-
-function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
-  return (
-    <Table
-      label="Groups"
-      rows={groups}
-      rowKey={(group) => group.name}
-      empty="There is none."
-      columns={[
-        { title: 'Group', cell: (group) => group.title },
-        { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-bone-3">nobody</span> },
-        { title: 'What it allows', wide: true, cell: (group) => <span className="break-words">{opens(group)}</span> },
-        { title: '', cell: (group) => !group.admins && <Actions about={{ kind: SubjectKind.GROUP, name: group.name }}><ChangeButton compact word="Remove" subject={group.title} change={{ case: 'removeGroup', value: { name: group.name } }} /></Actions> },
-      ]}
-    />
-  )
-}
-
-export function AddGroup() {
-  const { draft, change, savedBy, failed } = useDraft('group', { title: '' })
-  const form = useForm({ to: '/people/groups' }, { savedBy, failed }, 'Add group')
-  return (
-    <PanelForm title="Add group" form={form} onSubmit={() => form.propose.mutate({ case: 'addGroup', value: { title: draft.title } })}>
-      <TextField title="Name" value={draft.title} onChange={(title) => change({ title })} placeholder="Friends" required />
-    </PanelForm>
-  )
 }
 
 export function AddPerson() {

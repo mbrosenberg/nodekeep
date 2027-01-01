@@ -1,9 +1,10 @@
 import { Link, Navigate, useSearch } from '@tanstack/react-router'
-import { type ComponentProps, type ReactNode, useId, useState } from 'react'
+import { type ComponentProps, type ReactNode, useState } from 'react'
 import { type ListVulnerabilitiesResponse, type ScanTarget, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
-import { Button, ChangeButton, Fold } from '../ui/action'
+import { Actions, Button, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { type Column, Table } from '../ui/table'
 import { NodeFrame } from './node'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
 import { indexOf, likelihood, newVersionOf, reaches, reasonOf, stepFor, versionsOf } from './patches'
@@ -131,63 +132,44 @@ function factsOf(target: ScanTarget) {
   return facts
 }
 
-/** How many packages the list shows at first, and how many more each time. */
-const packageStep = 20
+const columns: Column<Package>[] = [
+  {
+    title: 'Package',
+    width: 270,
+    cell: ({ name, worst, patch }) => (
+      <>
+        <span className="type-name block wrap-anywhere">{patch?.title ?? name}</span>
+        <span className="type-mono text-bone-3 block wrap-anywhere">
+          {patch ? versionsOf(patch) : worst.installed}
+          {worst.library && ', a library of the app'}
+        </span>
+      </>
+    ),
+  },
+  { title: 'Risk', stack: 'side', width: 110, cell: ({ worst }) => <RiskMark risk={worst.risk} /> },
+  { title: 'CVEs', width: 170, cell: ({ numbers }) => <SeverityBar numbers={numbers} /> },
+  {
+    title: '',
+    width: 130,
+    cell: ({ patch, update, items }) => <Actions>{patch ? <PatchButton patch={patch} /> : <span className="type-small text-bone-3 md:leading-7">{update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}</span>}</Actions>,
+  },
+]
 
 function Packages({ packages }: { packages: Package[] }) {
-  const [length, setLength] = useState(packageStep)
-  if (packages.length === 0) return <Empty>No vulnerability.</Empty>
-  return (
-    <>
-      <Rows label="Packages">
-        {packages.slice(0, length).map((entry, index) => (
-          <PackageRow key={entry.name} entry={entry} first={index === 0} />
-        ))}
-      </Rows>
-      {packages.length > length && <Button word="Show more" className="self-start" onClick={() => setLength(length + packageStep)} />}
-    </>
-  )
+  return <Table label="Packages" columns={columns} rows={packages} rowKey={({ name }) => name} empty="No vulnerability." detail={{ of: (entry) => <Cves entry={entry} />, label: ({ name, patch }) => patch?.title ?? name }} />
 }
 
-function PackageRow({ entry: { name, worst, items, numbers, patch, update }, first }: { entry: Package; first: boolean }) {
-  const [open, setOpen] = useState(first)
+function Cves({ entry: { name, items } }: { entry: Package }) {
   const [length, setLength] = useState(5)
-  const list = useId()
   return (
-    <li>
-      <div className="flex items-center gap-x-5 gap-y-2.5 py-2.5 max-md:flex-wrap">
-        <Fold open={open} controls={list} onToggle={() => setOpen(!open)}>
-          <span className="w-24 flex-none">
-            <RiskMark risk={worst.risk} />
-          </span>
-          <span className="min-w-0">
-            <span className="block font-medium wrap-anywhere">{patch?.title ?? name}</span>
-            <span className="type-mono text-bone-3 block wrap-anywhere">
-              {patch ? versionsOf(patch) : worst.installed}
-              {worst.library && ', a library of the app'}
-            </span>
-          </span>
-        </Fold>
-        <span className="shrink-0 max-md:flex-1 md:w-40">
-          <SeverityBar numbers={numbers} />
-        </span>
-        <span className="text-bone-3 flex w-28 shrink-0 justify-end text-right type-small">
-          {patch ? <PatchButton patch={patch} /> : update ? `Fixed in ${update.to}` : items.every((item) => item.refused) ? 'Nobody will fix it' : 'No patch yet'}
-        </span>
-      </div>
-      {open && (
-        <ul id={list} aria-label={`CVEs of ${name}`} className="rows border-rule-1 border-t md:pl-5">
-          {items.slice(0, length).map((item) => (
-            <CveRow key={item.id} item={item} />
-          ))}
-          {items.length > length && (
-            <li className="py-2.5">
-              <Button word="Show more" label={`Show more of ${name}`} onClick={() => setLength(length + 50)} />
-            </li>
-          )}
-        </ul>
-      )}
-    </li>
+    <div>
+      <Rows label={`CVEs of ${name}`}>
+        {items.slice(0, length).map((item) => (
+          <CveRow key={item.id} item={item} />
+        ))}
+      </Rows>
+      {items.length > length && <Button word="Show more" label={`Show more of ${name}`} onClick={() => setLength(length + 50)} />}
+    </div>
   )
 }
 

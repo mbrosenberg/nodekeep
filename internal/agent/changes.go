@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -185,12 +188,15 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page_token"))
 		}
 	}
-	var about *store.Subject
+	wanted := store.HistoryQuery{Before: before, Limit: size + 1, Search: req.Msg.GetQuery(), Kind: historyKinds[req.Msg.GetKind()], Actor: req.Msg.GetActor()}
 	if subject := req.Msg.GetSubject(); subject != nil {
 		thing := change.Subject(subject.GetKind(), subject.GetName())
-		about = &thing
+		wanted.About = &thing
 	}
-	entries, err := s.Store.History(ctx, before, size+1, req.Msg.GetQuery(), about)
+	if since := req.Msg.GetSinceTime(); since != nil {
+		wanted.Since = since.AsTime()
+	}
+	entries, err := s.Store.History(ctx, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -212,16 +218,78 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 	for _, entry := range entries {
 		item := &nodekeepv1.HistoryEntry{
 			Time: timestamppb.New(entry.OccurredAt), Actor: entry.Actor, Title: entry.Target, Detail: entry.Detail,
-			Denied: entry.Outcome == store.OutcomeDenied,
+			Denied: entry.Outcome == store.OutcomeDenied, Kind: kindOfHistory(entry.Kind),
 		}
 		if run, ok := runs[entry.RunID]; ok {
 			item.Run = runToProto(run)
 			item.Run.CanRetry, item.Run.KeptUntil = s.Changes.CanRetry(run.ID), s.keptUntil(ctx, run)
+			item.NothingNew = run.NothingNew && run.Actor == scheduler
 		}
 		response.Entries = append(response.Entries, item)
 	}
 	if _, problem := s.Store.LastAuditCheck(); problem != nil {
 		response.IntegrityProblem = problem.Error()
+	}
+	return connect.NewResponse(response), nil
+}
+
+var historyKinds = map[nodekeepv1.HistoryKind]string{
+	nodekeepv1.HistoryKind_HISTORY_KIND_CHANGE:      store.HistoryChange,
+	nodekeepv1.HistoryKind_HISTORY_KIND_JOB:         store.HistoryJob,
+	nodekeepv1.HistoryKind_HISTORY_KIND_SIGN_IN:     store.HistorySignIn,
+	nodekeepv1.HistoryKind_HISTORY_KIND_SECRET_READ: store.HistorySecretRead,
+	nodekeepv1.HistoryKind_HISTORY_KIND_TERMINAL:    store.HistoryTerminal,
+}
+
+func kindOfHistory(name string) nodekeepv1.HistoryKind {
+	for kind, known := range historyKinds {
+		if known == name {
+			return kind
+		}
+	}
+	return nodekeepv1.HistoryKind_HISTORY_KIND_UNSPECIFIED
+}
+
+var historyOutcomes = map[string]nodekeepv1.HistoryOutcome{
+	store.MarkDone:       nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_DONE,
+	store.MarkNothingNew: nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW,
+	store.MarkFailed:     nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_FAILED,
+	store.MarkRunning:    nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_RUNNING,
+}
+
+// marksPerPicture is for how many parts of the time the picture of the history has a mark of its own.
+const marksPerPicture = 7 * 24
+
+func (s *service) GetHistoryOverview(ctx context.Context, req *connect.Request[nodekeepv1.GetHistoryOverviewRequest]) (*connect.Response[nodekeepv1.GetHistoryOverviewResponse], error) {
+	last := time.Duration(min(cmp.Or(req.Msg.GetDays(), 7), 30)) * 24 * time.Hour
+	since, slot := time.Now().Add(-last), last/marksPerPicture
+	marks, err := s.Store.Marks(ctx, since, slot)
+	if err != nil {
+		return nil, err
+	}
+	// The log of OpenBao has what apps have asked it for. Its oldest lines come first.
+	asked := map[string]store.Mark{}
+	reads, _ := s.vaultReads()
+	for _, read := range reads {
+		if read.Time.Before(since) {
+			continue
+		}
+		outcome := store.MarkDone
+		if read.Refused {
+			outcome = store.MarkFailed
+		}
+		key := fmt.Sprint(read.Time.UnixMicro()/slot.Microseconds(), outcome)
+		asked[key] = store.Mark{Time: read.Time, Kind: store.HistorySecretRead, Outcome: outcome, Count: asked[key].Count + 1}
+	}
+	marks = slices.AppendSeq(marks, maps.Values(asked))
+	slices.SortStableFunc(marks, func(a, b store.Mark) int { return a.Time.Compare(b.Time) })
+	actors, err := s.Store.Actors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response := &nodekeepv1.GetHistoryOverviewResponse{Actors: actors}
+	for _, mark := range marks {
+		response.Marks = append(response.Marks, &nodekeepv1.HistoryMark{Time: timestamppb.New(mark.Time), Kind: kindOfHistory(mark.Kind), Outcome: historyOutcomes[mark.Outcome], Count: int32(mark.Count)}) //nolint:gosec // The log has an end.
 	}
 	return connect.NewResponse(response), nil
 }

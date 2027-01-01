@@ -277,7 +277,7 @@ func (s *service) Visit(ctx context.Context, req *connect.Request[nodekeepv1.Vis
 
 // recordDenial adds to the history that a user may not open something.
 func (s *service) recordDenial(ctx context.Context, user store.User, target, detail string) {
-	record := store.AuditRecord{Actor: user.Actor(), Action: "access", Target: target, Outcome: store.OutcomeDenied, Detail: detail}
+	record := store.AuditRecord{Actor: user.Actor(), Action: store.ActionAccess, Target: target, Outcome: store.OutcomeDenied, Detail: detail}
 	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, record); err != nil {
 		slog.Error("cannot record a denial", "error", err)
 	}
@@ -285,7 +285,7 @@ func (s *service) recordDenial(ctx context.Context, user store.User, target, det
 
 // record adds something to the history that users can do as often as they like.
 func (s *service) record(ctx context.Context, user store.User, title, detail string) {
-	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, store.AuditRecord{Actor: user.Actor(), Action: "session", Target: title, Outcome: store.OutcomeSuccess, Detail: detail}); err != nil {
+	if err := s.Store.AppendLimitedAudit(ctx, user.Subject, store.AuditRecord{Actor: user.Actor(), Action: store.ActionSession, Target: title, Outcome: store.OutcomeSuccess, Detail: detail}); err != nil {
 		slog.Error("cannot record an event", "event", title, "error", err)
 	}
 }

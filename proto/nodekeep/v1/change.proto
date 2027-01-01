@@ -139,6 +139,7 @@ message Change {
     RestoreKept restore_kept = 106;
     RemoveKept remove_kept = 107;
     UpdatePlaybook update_playbook = 108;
+    SaveGroup save_group = 116;
   }
 }
 

@@ -7,7 +7,8 @@ import { useDraft } from '../ui/draft'
 import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { InPanel, PanelForm } from '../ui/panel-form'
-import { Empty, Load, Note, Section, Status, Table } from '../ui/parts'
+import { Empty, Load, Note, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { useLeave } from '../ui/way-back'
 import { NetworkFrame } from './network'
@@ -84,17 +85,16 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
           },
           { title: 'Ports', cell: (rule) => <span className="type-mono">{`${rule.ports || 'all'}${rule.protocol ? ` ${protocols[rule.protocol]}` : ''}`}</span> },
           { title: 'Who', cell: (rule) => <span className="break-all">{whoOf(rule)}</span> },
-          { title: 'State', cell: (rule) => (rule.block ? <Status mark="off">blocked</Status> : <Status mark="good">allowed</Status>) },
-          { title: 'Connections', wide: true, cell: (rule) => (rule.block ? '' : String(rule.connections)) },
+          { title: 'State', stack: 'side', cell: (rule) => (rule.block ? <Status mark="off">blocked</Status> : <Status mark="good">allowed</Status>) },
+          { title: 'Connections', rank: 3, cell: (rule) => (rule.block ? '' : String(rule.connections)) },
           {
             title: '',
             cell: (rule) =>
               rule.own ? (
                 <span className="text-bone-3 flex min-h-7 items-center">Nodekeep needs it</span>
               ) : (
-                <Actions about={{ kind: SubjectKind.FIREWALL_RULE, name: rule.id }}>
-                  <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/network/firewall/rule" search={{ id: rule.id }} resetScroll={false} />
-                  <ChangeButton compact word="Remove" subject={rule.title} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />
+                <Actions about={{ kind: SubjectKind.FIREWALL_RULE, name: rule.id }} of={rule.title} more={<ChangeButton word="Remove" subject={rule.title} change={{ case: 'removeFirewallRule', value: { id: rule.id } }} />}>
+                  <ButtonLink word="Change" label={`Change ${rule.title}`} to="/network/firewall/rule" search={{ id: rule.id }} resetScroll={false} />
                 </Actions>
               ),
           },
@@ -127,6 +127,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
           },
           {
             title: 'State',
+            stack: 'side',
             cell: ({ allowedBy }) =>
               allowedBy.length > 0 ? <Status mark="good">{allowedBy.join(', ')}</Status> : on ? <Status mark="off">closed</Status> : <Status mark="look">open for everyone</Status>,
           },
@@ -135,7 +136,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
             cell: (open) =>
               open.allowedBy.length === 0 && (
                 <Actions>
-                  <ButtonLink word="Allow" aria-label={`Allow port ${open.port}`} to="/network/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} resetScroll={false} />
+                  <ButtonLink word="Allow" label={`Allow port ${open.port}`} to="/network/firewall/rule" search={{ title: open.owner, ports: String(open.port), protocol: open.protocol || undefined }} resetScroll={false} />
                 </Actions>
               ),
           },
@@ -169,7 +170,7 @@ function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFire
         columns={[
           { title: 'Address', cell: ({ address }) => <span className="type-mono">{address}</span> },
           { title: 'Why', cell: ({ kind, host }) => <span className="break-words">{host ? `${attacks[kind]} at ${host}` : attacks[kind]}</span> },
-          { title: 'Attempts since', wide: true, cell: ({ attempts }) => String(attempts) },
+          { title: 'Attempts since', rank: 3, cell: ({ attempts }) => String(attempts) },
           { title: 'Until', cell: ({ endTime }) => endTime && when(endTime) },
           {
             title: '',
@@ -196,20 +197,19 @@ function ClosedPorts({ data }: { data: GetFirewallResponse }) {
         columns={[
           { title: 'Address', cell: ({ address }) => <span className="type-mono break-all">{address}</span> },
           { title: 'Port', cell: ({ port, protocol }) => <span className="type-mono">{`${port} ${protocols[protocol]}`}</span> },
-          { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
+          { title: 'Attempts', rank: 3, cell: ({ attempts }) => String(attempts) },
           { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
           {
             title: '',
             cell: ({ address, port, protocol }) => (
-              <Actions>
+              <Actions of={address} more={<ButtonLink word="Block" label={`Block ${address}`} to="/network/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} resetScroll={false} />}>
                 <ButtonLink
                   word="Allow"
-                  aria-label={`Allow ${address} at port ${port}`}
+                  label={`Allow ${address} at port ${port}`}
                   to="/network/firewall/rule"
                   search={{ title: `Port ${port} for ${address}`, ports: String(port), protocol: protocol || undefined, address }}
                   resetScroll={false}
                 />
-                <ButtonLink word="Block" aria-label={`Block ${address}`} to="/network/firewall/rule" search={{ title: `Block ${address}`, address, block: true }} resetScroll={false} />
               </Actions>
             ),
           },

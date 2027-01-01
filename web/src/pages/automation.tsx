@@ -5,7 +5,8 @@ import { type Run, SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { LiveState, RunLink } from '../ui/live'
-import { Empty, EntryPage, Item, Line, Load, Section, Status, Table } from '../ui/parts'
+import { Empty, EntryPage, Item, Line, Load, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { runStatuses } from '../ui/run-status'
 import { Took } from './took'
 import { useJobs, usePlaybooks } from './use-automation'
@@ -115,9 +116,9 @@ function JobTable({ jobs }: { jobs: Job[] }) {
             ),
           },
           { title: 'Starts', cell: (job) => (job.settings?.on ? job.scheduleText : <Status mark="off">Off</Status>) },
-          { title: 'Does', wide: true, cell: (job) => <span>{job.does}</span> },
+          { title: 'Does', rank: 3, cell: (job) => <span>{job.does}</span> },
           { title: 'Last run', cell: (job) => <LiveState about={{ kind: SubjectKind.JOB, name: job.name }}><LastRun run={job.lastRun} /></LiveState> },
-          { title: 'Took', wide: true, cell: (job) => job.lastRun && <Took from={job.lastRun.startTime} to={job.lastRun.endTime} /> },
+          { title: 'Took', rank: 3, cell: (job) => job.lastRun && <Took from={job.lastRun.startTime} to={job.lastRun.endTime} /> },
           { title: '', cell: (job) => <Actions about={{ kind: SubjectKind.JOB, name: job.name }}><ChangeButton word="Run" subject={job.settings?.title ?? job.name} change={{ case: 'runJob', value: { name: job.name } }} /></Actions> },
         ]}
       />
@@ -169,16 +170,15 @@ function PlaybookTable({ playbooks }: { playbooks: Playbook[] }) {
             </>
           ),
         },
-        { title: 'From', wide: true, cell: (playbook) => (playbook.source ? `${playbook.source.repository} ${playbook.source.ref}` : 'Written here') },
-        { title: 'Runs with', wide: true, cell: (playbook) => playbook.jobs.join(', ') || <span className="text-bone-3">No job</span> },
-        { title: 'State', cell: (playbook) => <LiveState about={{ kind: SubjectKind.PLAYBOOK, name: playbook.name }}><PlaybookState playbook={playbook} /></LiveState> },
-        { title: 'Last run', wide: true, cell: (playbook) => <LastRun run={playbook.lastRun} /> },
+        { title: 'From', rank: 3, cell: (playbook) => (playbook.source ? `${playbook.source.repository} ${playbook.source.ref}` : 'Written here') },
+        { title: 'Runs with', rank: 3, cell: (playbook) => playbook.jobs.join(', ') || <span className="text-bone-3">No job</span> },
+        { title: 'State', stack: 'side', cell: (playbook) => <LiveState about={{ kind: SubjectKind.PLAYBOOK, name: playbook.name }}><PlaybookState playbook={playbook} /></LiveState> },
+        { title: 'Last run', rank: 3, cell: (playbook) => <LastRun run={playbook.lastRun} /> },
         {
           title: '',
           cell: ({ name, check }) => (
-            <Actions about={{ kind: SubjectKind.PLAYBOOK, name: name }}>
-              <ChangeButton word="Check" subject={name} change={{ case: 'checkPlaybook', value: { name } }} />
-              {check && <ChangeButton word="Run" subject={name} change={{ case: 'runPlaybook', value: { name } }} />}
+            <Actions about={{ kind: SubjectKind.PLAYBOOK, name }} of={name} more={check && <ChangeButton word="Check" subject={name} change={{ case: 'checkPlaybook', value: { name } }} />}>
+              {check ? <ChangeButton word="Run" subject={name} change={{ case: 'runPlaybook', value: { name } }} /> : <ChangeButton word="Check" subject={name} change={{ case: 'checkPlaybook', value: { name } }} />}
             </Actions>
           ),
         },

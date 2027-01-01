@@ -316,6 +316,22 @@ func (p *People) serveGroups(w http.ResponseWriter, r *http.Request, parts []str
 	case r.Method == http.MethodDelete:
 		p.groups = slices.DeleteFunc(p.groups, func(other *Group) bool { return other == group })
 		w.WriteHeader(http.StatusNoContent)
+	case parts[2] == "users":
+		members, ok := body["userIds"].([]any)
+		if !ok {
+			respond(w, http.StatusBadRequest, map[string]string{"error": "User IDs is required"})
+			return
+		}
+		group.Members = nil
+		for _, user := range p.users { // Also Pocket ID takes only those who exist.
+			if slices.Contains(members, any(user.ID)) {
+				group.Members = append(group.Members, user.ID)
+			}
+		}
+		respond(w, http.StatusOK, group.view())
+	case r.Method == http.MethodPut:
+		group.Title, _ = body["friendlyName"].(string)
+		respond(w, http.StatusOK, group.view())
 	default:
 		respond(w, http.StatusOK, group.view())
 	}

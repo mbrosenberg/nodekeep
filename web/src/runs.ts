@@ -36,7 +36,7 @@ interface Activity {
 const isRunning = (run: Run) => run.status === RunStatus.RUNNING
 
 /** Who starts the jobs when it is their time. */
-const scheduler = 'Schedule'
+export const scheduler = 'Schedule'
 
 /** A job that has done its work by itself is nothing that somebody has to see here. The history has it. */
 const isWorthAWord = (run: Run) => !run.parentRunId && !(run.actor === scheduler && run.status === RunStatus.SUCCEEDED)

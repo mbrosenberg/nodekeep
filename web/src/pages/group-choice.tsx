@@ -1,5 +1,5 @@
 import type { Group } from '../gen/nodekeep/v1/people_pb'
-import { Toggle } from '../ui/form'
+import { ChoiceOfMany } from '../ui/form'
 
 interface GroupChoiceProps {
   groups: Group[]
@@ -10,21 +10,6 @@ interface GroupChoiceProps {
   text?: (group: Group) => string
 }
 
-export function GroupChoice({ groups, chosen, onChange, text }: GroupChoiceProps) {
-  // Somebody may have removed a group that is chosen.
-  const names = groups.map((group) => group.name)
-  return (
-    <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
-      <legend className="sr-only">Groups</legend>
-      {groups.map((group) => (
-        <Toggle
-          key={group.name}
-          title={group.title}
-          text={text?.(group)}
-          checked={chosen.includes(group.name)}
-          onChange={(checked) => onChange(names.filter((name) => (name === group.name ? checked : chosen.includes(name))))}
-        />
-      ))}
-    </fieldset>
-  )
+export function GroupChoice({ groups, text, ...choice }: GroupChoiceProps) {
+  return <ChoiceOfMany title="Groups" options={groups.map((group) => ({ value: group.name, title: group.title, text: text?.(group) }))} {...choice} />
 }

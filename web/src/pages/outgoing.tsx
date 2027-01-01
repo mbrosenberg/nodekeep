@@ -5,7 +5,8 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, LinesField } from '../ui/form'
 import { when } from '../ui/format'
-import { Load, LongName, Note, Section, Status, Table } from '../ui/parts'
+import { Load, LongName, Note, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { usePropose } from '../ui/propose'
 import { destinationsIn, destinationsOf, linesFrom, linesOf, portOf, titleOf } from './destinations'
 import { useOutgoing } from './use-outgoing'
@@ -115,9 +116,9 @@ function Connections({ app, data: { outgoing, connections, firewallOn } }: { app
             ),
           },
           { title: 'Port', cell: portOf },
-          { title: 'State', cell: (connection) => <StateOf connection={connection} on={firewallOn} /> },
-          { title: 'Connections', wide: true, cell: ({ connections }) => String(connections) },
-          { title: 'Refused', wide: true, cell: ({ refused }) => String(refused) },
+          { title: 'State', stack: 'side', cell: (connection) => <StateOf connection={connection} on={firewallOn} /> },
+          { title: 'Connections', rank: 3, cell: ({ connections }) => String(connections) },
+          { title: 'Refused', rank: 3, cell: ({ refused }) => String(refused) },
           { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
           {
             title: '',

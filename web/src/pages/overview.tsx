@@ -6,14 +6,13 @@ import type { GetSecuritySummaryResponse } from '../gen/nodekeep/v1/security_pb'
 import type { ListWorkloadsResponse } from '../gen/nodekeep/v1/workload_pb'
 import { ButtonLink } from '../ui/action'
 import { count, number, when } from '../ui/format'
-import { Empty, Load, Page, Rows, Section } from '../ui/parts'
+import { Load, Page, Section } from '../ui/parts'
 import { Mark, type MarkKind } from '../ui/mark'
 import { stateOf } from './container-state'
 import { FirstSteps } from './first-steps'
 import { hardware } from './health'
 import { HealthNotes } from './health-notes'
-import { keyOf } from './entry-key'
-import { Entry } from './history'
+import { HistoryTable } from './history-table'
 import { MovedNote } from './moved-note'
 import { NewerNote } from './release'
 import { RestartNote } from './restart-note'
@@ -136,7 +135,7 @@ function Changes() {
   const history = useCall(['latest-history'], (signal) => api.listHistory({ pageSize: 6 }, { signal }), { topics: [Topic.RUNS] })
   return (
     <Section title="What changed" actions={<ButtonLink word="Show all" label="Show the whole history" to="/history" />}>
-      <Load from={history}>{({ entries }) => (entries.length === 0 ? <Empty>Nothing yet.</Empty> : <Rows label="What changed">{entries.map((entry) => <Entry key={keyOf(entry)} entry={entry} dated />)}</Rows>)}</Load>
+      <Load from={history}>{({ entries }) => <HistoryTable label="What changed" dated rows={entries} empty="Nothing has happened yet." />}</Load>
     </Section>
   )
 }

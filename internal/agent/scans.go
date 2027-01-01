@@ -583,7 +583,11 @@ func (s *service) summarizeVersions(ctx context.Context, targets []*target, unkn
 	if len(unknown) > 0 {
 		sentences = append(sentences, "Nodekeep could not check "+strings.Join(unknown, ", ")+". The log says why.")
 	}
-	run.SetSummary(cmp.Or(strings.Join(sentences, " "), "There is nothing newer."))
+	if len(sentences) == 0 {
+		run.SetNothingNew("There is nothing newer.")
+	} else {
+		run.SetSummary(strings.Join(sentences, " "))
+	}
 	return nil
 }
 
@@ -594,10 +598,10 @@ func (s *service) summarizeScan(ctx context.Context, run *change.Run) error {
 		return err
 	}
 	totals := view.totals()
-	summary := text.Count(int(totals.GetVulnerabilities()), "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(int(totals.GetFixable()), "of them.", "of them.")
 	if totals.GetVulnerabilities() == 0 {
-		summary = "No vulnerabilities."
+		run.SetNothingNew("No vulnerabilities.")
+	} else {
+		run.SetSummary(text.Count(int(totals.GetVulnerabilities()), "vulnerability", "vulnerabilities") + ", and patches close " + text.Count(int(totals.GetFixable()), "of them.", "of them."))
 	}
-	run.SetSummary(summary)
 	return s.saveDay(ctx, view)
 }

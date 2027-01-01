@@ -1,16 +1,16 @@
-import { Link } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import type { About } from '../runs'
-import { Actions, ButtonLink } from '../ui/action'
-import { count, sum } from '../ui/format'
+import { Actions } from '../ui/action'
+import { sum } from '../ui/format'
 import { LiveState } from '../ui/live'
-import { type Column, Load, LongName, Page, Section, Status, Table } from '../ui/parts'
+import { Load, Section, Status } from '../ui/parts'
+import { type Column, Table } from '../ui/table'
+import { NameLink } from '../ui/table-parts'
 import { ContainerName } from './container-name'
-import { stateOf, stateOfAll } from './container-state'
+import { isBroken, stateOf, stateOfAll } from './container-state'
 import { Memory } from './memory'
 import { NodeFrame } from './node'
-import { NotManaged } from './not-managed'
 import { Power } from './power'
 import { NodekeepVersion } from './release'
 import { PlaceRisk } from './severity'
@@ -37,61 +37,35 @@ const aboutOf = ({ workload, container }: Row): About => (container ? { kind: Su
 
 const containersOf = (row: Row) => (row.container ? [row.container] : row.workload.containers)
 
-/** The name of a workload leads to its page. For a service with one container, that is the container. */
-function Name({ workload }: { workload: Workload }) {
-  const only = workload.containers.length === 1 ? workload.containers[0] : undefined
-  const look = 'link type-name'
-  if (!workload.description) {
-    return (
-      <Link to="/apps/$name" params={{ name: workload.name }} className={look}>
-        {workload.title}
-      </Link>
-    )
-  }
-  if (!only) return <span className="type-name">{workload.title}</span>
+/** The name of a service with one container leads to that container. */
+function Name({ workload: { title, containers } }: { workload: Workload }) {
+  const [only, ...others] = containers
+  if (!only || others.length > 0) return <span className="type-name">{title}</span>
   return (
-    <Link to="/containers/$name" params={{ name: only.name }} className={look}>
-      {workload.title}
-    </Link>
+    <NameLink to="/containers/$name" params={{ name: only.name }}>
+      {title}
+    </NameLink>
   )
 }
 
-/** What a service does, the image of an app, or how many containers it has. */
-function About({ workload: { description, containers, routes } }: { workload: Workload }) {
-  if (description) return description
-  if (containers.length === 1) return <LongName>{containers[0]?.image ?? ''}</LongName>
-  return (
-    <>
-      {routes[0] && <><LongName>{routes[0].host}</LongName>, </>}
-      <span className="whitespace-nowrap">{count(containers.length, 'container')}</span>
-    </>
-  )
-}
-
-const columns = (kind: string): Column<Row>[] => [
+const columns: Column<Row>[] = [
   {
-    title: kind,
+    title: 'Service',
     cell: ({ workload, container }) =>
       container ? (
-        <span className="block md:pl-6">
+        <span className="block @min-[640px]:pl-6">
           <ContainerName container={container} />
         </span>
       ) : (
         <span className="block">
           <Name workload={workload} />
-          <span className="text-bone-3 block">
-            <About workload={workload} />
-          </span>
-          {workload.sourceChanged && (
-            <Link to="/apps/$name/compose" params={{ name: workload.name }} search={{ repository: true }} className="link">
-              compose.yaml has changed in its repository
-            </Link>
-          )}
+          <span className="second-line">{workload.description}</span>
         </span>
       ),
   },
   {
     title: 'State',
+    stack: 'side',
     cell: (row) => {
       const state = row.container ? stateOf(row.container) : stateOfAll(row.workload)
       return (
@@ -107,31 +81,26 @@ const columns = (kind: string): Column<Row>[] => [
   },
   {
     title: 'Newest version',
-    below: true,
+    stack: 'line',
     cell: (row) => {
       const only = onlyOf(row)
       return only && <NewestVersion workload={row.workload.name} container={only} />
     },
   },
-  { title: 'CPU', wide: 'very', cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
-  { title: 'Memory', wide: 'very', cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
+  { title: 'CPU', rank: 2, cell: (row) => <span className="whitespace-nowrap">{sum(containersOf(row).map((container) => container.cpuPercent)).toFixed(1)} %</span> },
+  { title: 'Memory', rank: 2, cell: (row) => <Memory containers={containersOf(row)} name={row.container?.name ?? row.workload.title} /> },
   {
     title: '',
     cell: (row) => {
       const { workload, container } = row
       const only = onlyOf(row)
+      const subject = container?.name ?? workload.title
+      const power = { single: container !== undefined, subject, workload: workload.name, containers: containersOf(row), canStop: workload.canStop, broken: !container && isBroken(workload) }
       return (
-        <Actions about={aboutOf(row)}>
+        <Actions about={aboutOf(row)} of={subject} more={<Power part="menu" {...power} />}>
           {only && <ChangeVersion workload={workload.name} container={only} />}
           {!container && <UpdateButton subject={workload.title} workload={workload.name} containers={workload.containers.map(({ name }) => name)} />}
-          <Power
-            compact
-            single={container !== undefined}
-            subject={container?.name ?? workload.title}
-            workload={workload.name}
-            containers={containersOf(row)}
-            canStop={workload.canStop}
-          />
+          <Power part="row" {...power} />
         </Actions>
       )
     },
@@ -140,22 +109,6 @@ const columns = (kind: string): Column<Row>[] => [
 
 const keyOf = (row: Row) => `${row.workload.name}/${row.container?.name ?? ''}`
 
-export function AppsPage() {
-  const workloads = useWorkloads({ usage: true })
-  return (
-    <Page title="Apps" text="What you host. Each app has one or more containers." actions={<><UpdateAll workloads={workloads.data?.apps ?? []} /><CheckVersions /><ButtonLink word="Add app" to="/add-app" /></>}>
-      <Load from={workloads}>
-        {({ apps, unmanaged }) => (
-          <>
-            <Table label="Apps" columns={columns('App')} rows={rowsOf(apps)} rowKey={keyOf} empty="You host no app yet." />
-            <NotManaged containers={unmanaged} />
-          </>
-        )}
-      </Load>
-    </Page>
-  )
-}
-
 export function PlatformPage() {
   const workloads = useWorkloads({ usage: true })
   return (
@@ -163,7 +116,7 @@ export function PlatformPage() {
       <NodekeepVersion />
       <Section title="Services" note="What your apps need. Nodekeep installs them and keeps them running" actions={<><UpdateAll workloads={workloads.data?.platform ?? []} /><CheckVersions /></>}>
         <Load from={workloads}>
-          {({ platform }) => <Table label="Platform" columns={columns('Service')} rows={rowsOf(platform)} rowKey={keyOf} empty="No service of the platform is installed." />}
+          {({ platform }) => <Table label="Platform" columns={columns} rows={rowsOf(platform)} rowKey={keyOf} empty="No service of the platform is installed." />}
         </Load>
       </Section>
     </NodeFrame>

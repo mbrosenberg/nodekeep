@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -248,7 +249,7 @@ func TestHistory(t *testing.T) {
 	}
 	titles := func(before int64, limit int, search string) string {
 		t.Helper()
-		events, err := store.History(ctx, before, limit, search, nil)
+		events, err := store.History(ctx, HistoryQuery{Before: before, Limit: limit, Search: search})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +260,7 @@ func TestHistory(t *testing.T) {
 		return strings.Join(list, ", ")
 	}
 	for about, want := range map[Subject]string{{"WORKLOAD", "photos"}: "2 Restart photos run-1", {"NODE", ""}: "2 Restart photos run-1", {"WORKLOAD", ""}: "", {"CONTAINER", "photos"}: ""} {
-		events, err := store.History(ctx, 0, 10, "", &about)
+		events, err := store.History(ctx, HistoryQuery{Limit: 10, About: &about})
 		var list []string
 		for _, event := range events {
 			list = append(list, fmt.Sprintf("%d %s %s", event.Sequence, event.Target, event.RunID))
@@ -282,6 +283,127 @@ func TestHistory(t *testing.T) {
 		if got := titles(test.before, test.limit, test.search); got != test.want {
 			t.Errorf("History(%d, %d, %q) = %q, want %q", test.before, test.limit, test.search, got, test.want)
 		}
+	}
+}
+
+// TestNothingNewFromBefore checks that the update recognizes runs that had found nothing.
+func TestNothingNewFromBefore(t *testing.T) {
+	store, path := open(t)
+	ctx := t.Context()
+	for id, run := range map[string]Run{
+		"none":     {Kind: "scan", Summary: "There is nothing newer."},
+		"found":    {Kind: "scan", Summary: "There is something newer: Photos 2.4.1."},
+		"playbook": {Kind: "run_playbook", Summary: "doorbell had nothing to change."},
+	} {
+		run.ID, run.Status, run.StartedAt = id, RunSucceeded, start
+		if err := store.AddRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, `DROP INDEX audit_events_by_time; DROP INDEX audit_events_by_actor; ALTER TABLE runs DROP COLUMN nothing_new; DELETE FROM schema_migrations WHERE version >= 7`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	for id, want := range map[string]bool{"none": true, "found": false, "playbook": true} {
+		if run, err := again.Run(ctx, id); err != nil || run.NothingNew != want {
+			t.Errorf("%s has found nothing new: %t, %v; want %t", id, run.NothingNew, err, want)
+		}
+	}
+}
+
+func TestHistoryByKind(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	for _, run := range []Run{
+		{ID: "stop", Kind: "stop", Status: RunSucceeded},
+		{ID: "failed", Kind: "scan", Job: "versions", Status: RunFailed},
+		{ID: "quiet", Kind: "scan", Job: "versions", Status: RunSucceeded, NothingNew: true},
+		{ID: "asked", Kind: "scan", Job: "versions", Status: RunSucceeded, NothingNew: true},
+		{ID: "secret", Kind: "show_secret", Status: RunSucceeded},
+		{ID: "key", Kind: "show_recovery_key", Status: RunSucceeded},
+		{ID: "gone wrong", Kind: "show_secret", Status: RunFailed},
+		{ID: "shell", Kind: "open_terminal", Status: RunRunning},
+	} {
+		run.StartedAt = start
+		if err := store.AddRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, record := range []AuditRecord{
+		{Actor: "alex", Action: ActionSession, Target: "Signed in"},
+		{Actor: "sam", Action: ActionAccess, Target: "photos", Outcome: OutcomeDenied},
+		{Actor: "alex", Action: ActionRunStart, Target: "Stop", RunID: "stop"},
+		{Actor: "alex", Action: ActionRunEnd, Target: "Stop", RunID: "stop"},
+		{Actor: Scheduler, Action: ActionRunStart, Target: "Failed", RunID: "failed"},
+		{Actor: Scheduler, Action: ActionRunStart, Target: "Quiet", RunID: "quiet"},
+		{Actor: "alex", Action: ActionRunStart, Target: "Asked", RunID: "asked"},
+		{Actor: "alex", Action: ActionRunStart, Target: "Secret", RunID: "secret"},
+		{Actor: "alex", Action: ActionRunStart, Target: "Shell", RunID: "shell"},
+		{Actor: "alex", Action: ActionTerminal, Target: "Used the terminal"},
+		{Actor: "alex", Action: ActionRunStart, Target: "Forgotten", RunID: "gone"},
+	} {
+		record.Outcome, record.OccurredAt = cmp.Or(record.Outcome, OutcomeSuccess), start.Add(time.Duration(i)*time.Minute)
+		if err := store.AppendAudit(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for want, query := range map[string]HistoryQuery{
+		"Forgotten, Stop":              {Kind: HistoryChange},
+		"Asked, Quiet, Failed":         {Kind: HistoryJob},
+		"photos, Signed in":            {Kind: HistorySignIn},
+		"Secret":                       {Kind: HistorySecretRead},
+		"Used the terminal, Shell":     {Kind: HistoryTerminal},
+		"photos":                       {Actor: "sam"},
+		"Forgotten, Used the terminal": {Since: start.Add(9 * time.Minute)},
+		"Quiet, Failed":                {Actor: Scheduler, Kind: HistoryJob},
+	} {
+		query.Limit = 20
+		events, err := store.History(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var titles []string
+		for _, event := range events {
+			titles = append(titles, event.Target)
+			if query.Kind != "" && event.Kind != query.Kind {
+				t.Errorf("%s has the kind %s, want %s", event.Target, event.Kind, query.Kind)
+			}
+		}
+		if got := strings.Join(titles, ", "); got != want {
+			t.Errorf("History(%+v) = %q, want %q", query, got, want)
+		}
+	}
+
+	// The list of secret reads has the ones of this kind that have shown something.
+	if reads, err := store.SecretReads(ctx, 10); err != nil || len(reads) != 2 || reads[0].ID != "key" || reads[1].ID != "secret" {
+		t.Errorf("SecretReads() = %v, %v", reads, err)
+	}
+
+	marks, err := store.Marks(ctx, start, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, mark := range marks {
+		got = append(got, fmt.Sprintf("%s %s %d", mark.Kind, mark.Outcome, mark.Count))
+	}
+	slices.Sort(got)
+	want := []string{"change done 2", "job done 1", "job failed 1", "job nothing-new 1", "secret-read done 1", "sign-in done 1", "sign-in failed 1", "terminal done 1", "terminal running 1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Marks() = %q, want %q", got, want)
+	}
+	if marks, err := store.Marks(ctx, start.Add(time.Hour), time.Hour); err != nil || len(marks) != 0 {
+		t.Errorf("Marks() of later = %v, %v", marks, err)
+	}
+	if actors, err := store.Actors(ctx); err != nil || !slices.Equal(actors, []string{"alex", "sam", Scheduler}) {
+		t.Errorf("Actors() = %q, %v", actors, err)
 	}
 }
 
@@ -441,7 +563,7 @@ func TestAuditIgnoresCancellation(t *testing.T) {
 	if err := store.AppendAudit(ctx, AuditRecord{Actor: "sam", Action: "access.denied", Outcome: OutcomeDenied}); err != nil {
 		t.Errorf("AppendAudit() for a client that left = %v", err)
 	}
-	if events, err := store.History(t.Context(), 0, 1, "", nil); err != nil || len(events) != 1 {
+	if events, err := store.History(t.Context(), HistoryQuery{Limit: 1, Search: ""}); err != nil || len(events) != 1 {
 		t.Errorf("History() = %v, %v; want one event", events, err)
 	}
 }
@@ -457,7 +579,7 @@ func TestAuditTextIsBounded(t *testing.T) {
 		if err := store.AppendAudit(t.Context(), AuditRecord{Target: target, Outcome: OutcomeDenied}); err != nil {
 			t.Fatal(err)
 		}
-		events, err := store.History(t.Context(), 0, 1, "", nil)
+		events, err := store.History(t.Context(), HistoryQuery{Limit: 1, Search: ""})
 		if err != nil || events[0].Target != want {
 			t.Errorf("target %.20q was recorded as %.20q (%d bytes), %v", target, events[0].Target, len(events[0].Target), err)
 		}

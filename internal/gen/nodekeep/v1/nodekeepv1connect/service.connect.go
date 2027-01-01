@@ -198,6 +198,9 @@ const (
 	// NodekeepServiceListHistoryProcedure is the fully-qualified name of the NodekeepService's
 	// ListHistory RPC.
 	NodekeepServiceListHistoryProcedure = "/nodekeep.v1.NodekeepService/ListHistory"
+	// NodekeepServiceGetHistoryOverviewProcedure is the fully-qualified name of the NodekeepService's
+	// GetHistoryOverview RPC.
+	NodekeepServiceGetHistoryOverviewProcedure = "/nodekeep.v1.NodekeepService/GetHistoryOverview"
 	// NodekeepServiceGetSecuritySummaryProcedure is the fully-qualified name of the NodekeepService's
 	// GetSecuritySummary RPC.
 	NodekeepServiceGetSecuritySummaryProcedure = "/nodekeep.v1.NodekeepService/GetSecuritySummary"
@@ -390,6 +393,8 @@ type NodekeepServiceClient interface {
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// GetHistoryOverview returns when something happened in the last days, and who did it.
+	GetHistoryOverview(context.Context, *connect.Request[v1.GetHistoryOverviewRequest]) (*connect.Response[v1.GetHistoryOverviewResponse], error)
 	// GetSecuritySummary returns what can be scanned, and how many vulnerabilities and patches
 	// there are.
 	GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error)
@@ -825,6 +830,13 @@ func NewNodekeepServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getHistoryOverview: connect.NewClient[v1.GetHistoryOverviewRequest, v1.GetHistoryOverviewResponse](
+			httpClient,
+			baseURL+NodekeepServiceGetHistoryOverviewProcedure,
+			connect.WithSchema(nodekeepServiceMethods.ByName("GetHistoryOverview")),
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		getSecuritySummary: connect.NewClient[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse](
 			httpClient,
 			baseURL+NodekeepServiceGetSecuritySummaryProcedure,
@@ -1051,6 +1063,7 @@ type nodekeepServiceClient struct {
 	getRelease              *connect.Client[v1.GetReleaseRequest, v1.GetReleaseResponse]
 	exportSettings          *connect.Client[v1.ExportSettingsRequest, v1.ExportSettingsResponse]
 	listHistory             *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getHistoryOverview      *connect.Client[v1.GetHistoryOverviewRequest, v1.GetHistoryOverviewResponse]
 	getSecuritySummary      *connect.Client[v1.GetSecuritySummaryRequest, v1.GetSecuritySummaryResponse]
 	listVulnerabilities     *connect.Client[v1.ListVulnerabilitiesRequest, v1.ListVulnerabilitiesResponse]
 	getVulnerability        *connect.Client[v1.GetVulnerabilityRequest, v1.GetVulnerabilityResponse]
@@ -1348,6 +1361,11 @@ func (c *nodekeepServiceClient) ListHistory(ctx context.Context, req *connect.Re
 	return c.listHistory.CallUnary(ctx, req)
 }
 
+// GetHistoryOverview calls nodekeep.v1.NodekeepService.GetHistoryOverview.
+func (c *nodekeepServiceClient) GetHistoryOverview(ctx context.Context, req *connect.Request[v1.GetHistoryOverviewRequest]) (*connect.Response[v1.GetHistoryOverviewResponse], error) {
+	return c.getHistoryOverview.CallUnary(ctx, req)
+}
+
 // GetSecuritySummary calls nodekeep.v1.NodekeepService.GetSecuritySummary.
 func (c *nodekeepServiceClient) GetSecuritySummary(ctx context.Context, req *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error) {
 	return c.getSecuritySummary.CallUnary(ctx, req)
@@ -1584,6 +1602,8 @@ type NodekeepServiceHandler interface {
 	ExportSettings(context.Context, *connect.Request[v1.ExportSettingsRequest]) (*connect.Response[v1.ExportSettingsResponse], error)
 	// ListHistory returns what happened, newest first.
 	ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error)
+	// GetHistoryOverview returns when something happened in the last days, and who did it.
+	GetHistoryOverview(context.Context, *connect.Request[v1.GetHistoryOverviewRequest]) (*connect.Response[v1.GetHistoryOverviewResponse], error)
 	// GetSecuritySummary returns what can be scanned, and how many vulnerabilities and patches
 	// there are.
 	GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error)
@@ -2015,6 +2035,13 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	nodekeepServiceGetHistoryOverviewHandler := connect.NewUnaryHandler(
+		NodekeepServiceGetHistoryOverviewProcedure,
+		svc.GetHistoryOverview,
+		connect.WithSchema(nodekeepServiceMethods.ByName("GetHistoryOverview")),
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	nodekeepServiceGetSecuritySummaryHandler := connect.NewUnaryHandler(
 		NodekeepServiceGetSecuritySummaryProcedure,
 		svc.GetSecuritySummary,
@@ -2292,6 +2319,8 @@ func NewNodekeepServiceHandler(svc NodekeepServiceHandler, opts ...connect.Handl
 			nodekeepServiceExportSettingsHandler.ServeHTTP(w, r)
 		case NodekeepServiceListHistoryProcedure:
 			nodekeepServiceListHistoryHandler.ServeHTTP(w, r)
+		case NodekeepServiceGetHistoryOverviewProcedure:
+			nodekeepServiceGetHistoryOverviewHandler.ServeHTTP(w, r)
 		case NodekeepServiceGetSecuritySummaryProcedure:
 			nodekeepServiceGetSecuritySummaryHandler.ServeHTTP(w, r)
 		case NodekeepServiceListVulnerabilitiesProcedure:
@@ -2565,6 +2594,10 @@ func (UnimplementedNodekeepServiceHandler) ExportSettings(context.Context, *conn
 
 func (UnimplementedNodekeepServiceHandler) ListHistory(context.Context, *connect.Request[v1.ListHistoryRequest]) (*connect.Response[v1.ListHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.ListHistory is not implemented"))
+}
+
+func (UnimplementedNodekeepServiceHandler) GetHistoryOverview(context.Context, *connect.Request[v1.GetHistoryOverviewRequest]) (*connect.Response[v1.GetHistoryOverviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("nodekeep.v1.NodekeepService.GetHistoryOverview is not implemented"))
 }
 
 func (UnimplementedNodekeepServiceHandler) GetSecuritySummary(context.Context, *connect.Request[v1.GetSecuritySummaryRequest]) (*connect.Response[v1.GetSecuritySummaryResponse], error) {

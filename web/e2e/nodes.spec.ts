@@ -48,11 +48,12 @@ test('looks why a service has failed, and restarts it', async ({ page }) => {
   const note = page.getByText(/^(The service fancontrol has failed|fancontrol and smbd\. Their logs say why\.)$/)
   await expect(note).toBeVisible()
   await page.goto('/nodes/services')
-  await expect(page.getByRole('button', { name: 'Stop docker' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: 'Stop docker', includeHidden: true })).toHaveCount(0)
   await page.getByRole('searchbox', { name: 'Find a service' }).fill('fan speed')
   await page.getByRole('link', { name: 'fancontrol' }).click()
   await expect(page.getByText('There is no fan.')).toBeVisible()
   await page.goBack()
+  // Its row has the button that helps, and not only its menu.
   await page.getByRole('button', { name: 'Restart fancontrol' }).click()
   await ended(page, 'Restart fancontrol')
   await ok(page)
@@ -69,8 +70,7 @@ test('restarts a service that has failed on the overview', async ({ page }) => {
   await signIn(page)
   const main = page.getByRole('main')
   await expect(main.getByRole('link', { name: 'Show fancontrol' })).toHaveAttribute('href', '/nodes/services/fancontrol')
-  // The history below can have such a run already.
-  await main.getByRole('button', { name: 'Restart fancontrol' }).first().click()
+  await main.getByRole('button', { name: 'Restart fancontrol', exact: true }).click()
   await ended(page, 'Restart fancontrol')
 })
 

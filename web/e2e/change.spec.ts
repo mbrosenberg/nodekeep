@@ -1,23 +1,23 @@
 import { expect, test } from '@playwright/test'
-import { ended, logOf, ok, panelOf, signIn } from './node'
+import { choose, ended, logOf, ok, panelOf, signIn } from './node'
 
 test('stops an app, and takes it back', async ({ page }) => {
   await signIn(page, '/apps')
   const photos = page.getByRole('row', { name: /^Photos/ })
-  await expect(photos).toContainText('healthy')
-  await photos.getByRole('button', { name: 'Stop Photos' }).click()
+  await expect(photos).toContainText('Runs')
+  await choose(page, 'Photos', 'Stop Photos')
   await ended(page, 'Stop Photos')
   await expect(await logOf(page)).toContainText('Photos is not reachable until you start it again.')
 
   await page.goto('/apps')
-  await expect(photos).toContainText('stopped')
+  await expect(photos).toContainText('Stopped by you')
   await page.goto('/history')
   await page.getByRole('button', { name: 'Undo Stop Photos' }).click()
   await ended(page, 'Undo: Stop Photos')
   await page.goto('/apps')
-  await expect(photos).toContainText('healthy')
+  await expect(photos).toContainText('Runs')
   await page.goto('/history')
-  await expect(page.getByRole('listitem').filter({ hasText: /^.*Stop Photos/ }).filter({ hasText: 'undone' }).first()).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: /Stop Photos/ }).filter({ hasText: 'undone' }).first()).toBeVisible()
 })
 
 test('asks nothing before it shuts the node down', async ({ page }) => {
@@ -33,8 +33,8 @@ test('asks nothing before it shuts the node down', async ({ page }) => {
 
 test('restarts a service of the platform', async ({ page }) => {
   await signIn(page, '/nodes/platform')
-  await expect(page.getByRole('row', { name: /^Pocket ID/ }).getByRole('button', { name: /^Stop/ })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await expect(page.getByRole('row', { name: /^Pocket ID/ }).getByRole('menuitem', { name: /^Stop/, includeHidden: true })).toHaveCount(0)
+  await choose(page, 'CoreDNS', 'Restart CoreDNS')
   await ended(page, 'Restart CoreDNS')
   await expect(await logOf(page)).toContainText('Test coredns')
   const problems = page.getByRole('button', { name: 'Only problems' })
@@ -56,7 +56,7 @@ test('finds something in the history', async ({ page }) => {
 
 test('shows a run over the history for an address that leads to it', async ({ page }) => {
   await signIn(page, '/nodes/platform')
-  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await choose(page, 'CoreDNS', 'Restart CoreDNS')
   await ended(page, 'Restart CoreDNS')
   const run = new URL(page.url()).searchParams.get('run') ?? ''
   await page.goto(`/runs/${run}`)
@@ -73,13 +73,15 @@ test('shows a run over the history for an address that leads to it', async ({ pa
 test('shows the steps of a run in the history, without another page', async ({ page }) => {
   await signIn(page, '/history')
   await page.getByRole('searchbox', { name: 'Find in the history' }).fill('CoreDNS')
-  const entry = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Restart CoreDNS', exact: true }) }).first()
-  await entry.getByRole('button', { name: 'Restart CoreDNS', exact: true }).click()
-  await expect(entry.getByRole('list', { name: 'Steps' })).toBeVisible()
-  await entry.getByRole('button', { name: 'Show log' }).click()
-  await expect(entry.getByRole('list', { name: 'Log' })).toContainText('Test coredns')
-  await entry.getByRole('button', { name: 'Restart CoreDNS', exact: true }).click()
-  await expect(entry.getByRole('list', { name: 'Steps' })).toHaveCount(0)
+  const details = page.getByRole('button', { name: 'Details: Restart CoreDNS', exact: true }).first()
+  const history = page.getByRole('table', { name: 'History' })
+  await details.click()
+  await expect(page).toHaveURL(/open=/)
+  await expect(history.getByRole('list', { name: 'Steps' })).toBeVisible()
+  await history.getByRole('button', { name: 'Show log' }).click()
+  await expect(history.getByRole('list', { name: 'Log' })).toContainText('Test coredns')
+  await details.click()
+  await expect(history.getByRole('list', { name: 'Steps' })).toHaveCount(0)
   await expect(page.getByRole('searchbox', { name: 'Find in the history' })).toHaveValue('CoreDNS')
 })
 
@@ -94,7 +96,7 @@ test('leads nobody away from the page that they have opened meanwhile', async ({
     await wait
     await route.continue()
   })
-  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await choose(page, 'CoreDNS', 'Restart CoreDNS')
   await menu.getByRole('link', { name: 'Secrets' }).click()
   await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
   start()

@@ -1,17 +1,17 @@
-import { Link } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Container } from '../gen/nodekeep/v1/workload_pb'
 import { LiveState } from '../ui/live'
 import { LongName, Status } from '../ui/parts'
+import { NameLink } from '../ui/table-parts'
 import { stateOf } from './container-state'
 
 /** A container with its image. */
 export function ContainerName({ container }: { container: Container }) {
   return (
     <>
-      <Link to="/containers/$name" params={{ name: container.name }} className="link">
+      <NameLink to="/containers/$name" params={{ name: container.name }}>
         {container.name}
-      </Link>
+      </NameLink>
       <LongName className="text-bone-3 block">{container.image}</LongName>
     </>
   )

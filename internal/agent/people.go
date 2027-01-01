@@ -40,6 +40,7 @@ func (s *service) registerPeople() {
 	s.Changes.Handle("sign_out_session", s.planSignOutSession)
 	s.Changes.Handle("accept_device", s.planAcceptDevice)
 	s.Changes.Handle("add_group", s.planAddGroup)
+	s.Changes.Handle("save_group", s.planSaveGroup)
 	s.Changes.Handle("remove_group", s.planRemoveGroup)
 }
 
@@ -159,6 +160,10 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 	if err != nil {
 		return nil, err
 	}
+	signIns, err := s.Store.LastSignIns(ctx)
+	if err != nil {
+		return nil, err
+	}
 	own := callerFrom(ctx).device
 	response := &nodekeepv1.ListPeopleResponse{}
 	for _, user := range all.people {
@@ -167,6 +172,9 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 			if device.Subject == user.ID {
 				person.Devices = append(person.Devices, deviceToProto(device, own))
 			}
+		}
+		if last, ok := signIns[user.ID]; ok {
+			person.SignInTime = timestamppb.New(last)
 		}
 		passkeys, err := s.Platform.People.Passkeys(ctx, user.ID)
 		if err != nil {
@@ -250,15 +258,11 @@ func peoplePlan(ctx context.Context, title, summary string, check func(context.C
 	return &change.Plan{Title: title, Summary: summary, Locks: []string{peopleLock}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_PEOPLE}, Steps: steps}, nil
 }
 
-// keepsAdmin returns an error if nobody could manage the node after a change. after is the
-// person that changes, and lost the ID of a passkey that goes.
-func (s *service) keepsAdmin(ctx context.Context, all directory, after *nodekeepv1.Person, lost string) error {
+// keepsAdmin returns an error if nobody could manage the node after a change. after returns how somebody
+// is then, and lost is the ID of a passkey that goes.
+func (s *service) keepsAdmin(ctx context.Context, all directory, after func(*nodekeepv1.Person) *nodekeepv1.Person, lost string) error {
 	for _, user := range all.people {
-		person := all.toProto(user)
-		if person.Id == after.GetId() {
-			person = after
-		}
-		if !manages(person) {
+		if !manages(after(all.toProto(user))) {
 			continue
 		}
 		passkeys, err := s.Platform.People.Passkeys(ctx, user.ID)
@@ -287,7 +291,12 @@ func (s *service) samePerson(before, after *nodekeepv1.Person, lost string) func
 			return errPeopleChanged
 		}
 		if manages(before) && (lost != "" || !manages(after)) {
-			return s.keepsAdmin(ctx, all, after, lost)
+			return s.keepsAdmin(ctx, all, func(person *nodekeepv1.Person) *nodekeepv1.Person {
+				if person.GetId() == after.GetId() {
+					return after
+				}
+				return person
+			}, lost)
 		}
 		return nil
 	}
@@ -562,12 +571,36 @@ func (s *service) planSignOutPerson(ctx context.Context, _ store.User, c *nodeke
 		change.Step{Title: "End all sessions", Do: func(ctx context.Context, _ *change.Run) error { return s.signOut(ctx, user.ID) }})
 }
 
-func (s *service) planAddGroup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	title := text.Clean(strings.TrimSpace(c.GetAddGroup().GetTitle()))
+// groupTitle returns the title that somebody has entered for a group.
+func groupTitle(entered string) (string, error) {
+	title := text.Clean(strings.TrimSpace(entered))
 	if title == "" {
-		return nil, fault.New("Enter a name.")
+		return "", fault.New("Enter a name.")
 	}
-	name := platform.Username(title)
+	return title, nil
+}
+
+// namesOf returns the names of people, or an error if one of the IDs belongs to nobody.
+func (d directory) namesOf(ids []string) ([]string, error) {
+	var names []string
+	for _, user := range d.people {
+		if slices.Contains(ids, user.ID) {
+			names = append(names, user.DisplayName)
+		}
+	}
+	if len(names) != len(ids) {
+		return nil, fault.New("One of the people does not exist any more. Load the page again.")
+	}
+	return names, nil
+}
+
+func (s *service) planAddGroup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	title, err := groupTitle(c.GetAddGroup().GetTitle())
+	if err != nil {
+		return nil, err
+	}
+	name, members := platform.Username(title), c.GetAddGroup().GetMembers()
+	var names []string
 	unknown := func(ctx context.Context) error {
 		all, err := s.directory(ctx)
 		if err != nil {
@@ -576,16 +609,104 @@ func (s *service) planAddGroup(ctx context.Context, _ store.User, c *nodekeepv1.
 		if _, err := all.group(name); err == nil {
 			return fault.Newf("There is a group %s already.", name)
 		}
-		return nil
-	}
-	plan, err := peoplePlan(ctx, "Add the group "+title, "There is a group "+title+" now.", unknown, change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
-		_, err := s.Platform.People.CreateGroup(ctx, name, title)
+		names, err = all.namesOf(members)
 		return err
+	}
+	id := ""
+	plan, err := peoplePlan(ctx, "Add the group "+title, "There is a group "+title+" now.", unknown, change.Step{Title: "Tell Pocket ID", Do: func(ctx context.Context, _ *change.Run) error {
+		group, err := s.Platform.People.CreateGroup(ctx, name, title)
+		if id = group.ID; err != nil || len(members) == 0 {
+			return err
+		}
+		return errors.Join(s.Platform.People.SetMembers(ctx, id, members), s.updateSessions(ctx))
+	}, Undo: func(ctx context.Context, _ *change.Run) error {
+		if id == "" {
+			return nil
+		}
+		return s.Platform.People.DeleteGroup(ctx, id)
 	}})
 	if err != nil {
 		return nil, err
 	}
 	plan.About = []store.Subject{change.Subject(aboutGroup, name)}
+	plan.Differences = differences([3]string{"Members", "", strings.Join(names, ", ")})
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveGroup{RemoveGroup: &nodekeepv1.RemoveGroup{Name: name}}}
+	return plan, nil
+}
+
+// planSaveGroup plans to change the title of a group, and who is in it.
+func (s *service) planSaveGroup(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	all, err := s.directory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	group, err := all.group(c.GetSaveGroup().GetName())
+	if err != nil {
+		return nil, err
+	}
+	title, err := groupTitle(c.GetSaveGroup().GetTitle())
+	if err != nil {
+		return nil, err
+	}
+	wanted := c.GetSaveGroup().GetMembers()
+	names, err := all.namesOf(wanted)
+	if err != nil {
+		return nil, err
+	}
+	before := all.members(group.Name)
+	beforeNames, err := all.namesOf(before)
+	if err != nil {
+		return nil, err
+	}
+	if title == group.Title && slices.Equal(slices.Sorted(slices.Values(wanted)), slices.Sorted(slices.Values(before))) {
+		return nil, change.ErrNothing
+	}
+	admins := group.Name == platform.AdminGroup
+	same := func(ctx context.Context) error {
+		now, err := s.directory(ctx)
+		if err != nil {
+			return err
+		}
+		known, err := now.group(group.Name)
+		if err != nil {
+			return err
+		}
+		if known.Title != group.Title || !slices.Equal(now.members(group.Name), before) {
+			return errPeopleChanged
+		}
+		if _, err := now.namesOf(wanted); err != nil || !admins {
+			return err
+		}
+		return s.keepsAdmin(ctx, now, func(person *nodekeepv1.Person) *nodekeepv1.Person {
+			person.Groups = nil
+			if slices.Contains(wanted, person.GetId()) {
+				person.Groups = []string{platform.AdminGroup}
+			}
+			return person
+		}, "")
+	}
+	save := func(title string, members []string) func(context.Context, *change.Run) error {
+		return func(ctx context.Context, _ *change.Run) error {
+			renamed := group
+			renamed.Title = title
+			if err := errors.Join(s.Platform.People.UpdateGroup(ctx, renamed), s.Platform.People.SetMembers(ctx, group.ID, members)); err != nil {
+				return err
+			}
+			return s.updateSessions(ctx)
+		}
+	}
+	plan, err := peoplePlan(ctx, "Change the group "+group.Title, title+" is saved.", same, change.Step{Title: "Tell Pocket ID", Do: save(title, wanted), Undo: save(group.Title, before)})
+	if err != nil {
+		return nil, err
+	}
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveGroup{SaveGroup: &nodekeepv1.SaveGroup{Name: group.Name, Title: group.Title, Members: before}}}
+	plan.Differences = differences([3]string{"Name", group.Title, title}, [3]string{"Members", strings.Join(beforeNames, ", "), strings.Join(names, ", ")})
+	if admins {
+		for _, user := range all.people {
+			if person := all.toProto(user); slices.Contains(wanted, user.ID) && !manages(person) && !person.GetBlocked() {
+				plan.Warnings = append(plan.Warnings, adminWarning(person))
+			}
+		}
+	}
 	return plan, nil
 }

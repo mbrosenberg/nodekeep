@@ -2,10 +2,11 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import { type AcceptedVulnerability, type ListVulnerabilitiesResponse, type Patch, Reach, type ScanTarget, Severity, type Vulnerability } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ChangeButton } from '../ui/action'
-import { CheckBox } from '../ui/form'
 import { count, nameOf, sum, when } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { EntryPage, Line, Load, Note, Status, Table } from '../ui/parts'
+import { EntryPage, Line, Load, Note, Status } from '../ui/parts'
+import { Table } from '../ui/table'
+import { FilterRow } from '../ui/table-parts'
 import { usePropose } from '../ui/propose'
 import { isOpen } from './hardening-filter'
 import { PatchAll, PatchButton, ScanButton } from './patch-button'
@@ -98,49 +99,39 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
         return (
           <>
             {(all.length > 1 || selected.length > 0) && (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                <p className="type-sentence text-bone-2 min-w-0 flex-1 basis-60">
-                  {selected.length > 0 ? `${selected.length} chosen` : `${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
-                </p>
-                {selected.length > 0 ? (
-                  <Button word="Apply selected" disabled={propose.isPending} onClick={() => apply(selected)} />
-                ) : (
-                  <Button word="Apply all patches" disabled={propose.isPending} onClick={() => apply(all)} />
-                )}
-              </div>
+              <FilterRow
+                text={`${all.length} patches close ${count(closed, 'vulnerability', 'vulnerabilities')}.`}
+                chosen={{ count: selected.length, onClear: () => setChosen([]), actions: <Button word="Apply selected" disabled={propose.isPending} onClick={() => apply(selected)} /> }}
+              >
+                {selected.length === 0 && <Button word="Apply all patches" disabled={propose.isPending} onClick={() => apply(all)} />}
+              </FilterRow>
             )}
             <Table
               label="Patches"
               rows={rows}
+              choice={{ chosen: selected.map(({ id }) => id), onChoose: setChosen, label: (patch) => patch.title, can: (patch) => !patch.doubt }}
               rowKey={(patch) => patch.id}
               empty={!data.scanTime ? 'Start a scan to see what this node needs.' : data.patches.length > 0 ? nothing : 'Everything is up to date.'}
               columns={[
                 {
                   title: 'Patch',
                   cell: (patch) => (
-                    <span className="flex items-start gap-3 [&>input]:mt-0.5">
-                      {patch.doubt ? (
-                        <span className="size-4 flex-none max-md:size-5" />
-                      ) : (
-                        <CheckBox
-                          label={`Choose ${patch.title}`}
-                          checked={chosen.includes(patch.id)}
-                          onChange={(checked) => setChosen(checked ? [...chosen, patch.id] : chosen.filter((id) => id !== patch.id))}
-                        />
-                      )}
-                      <span className="min-w-0">
-                        <span className="type-name block break-words">{patch.title}</span>
-                        <span className="type-mono text-bone-3 block wrap-anywhere">{versionsOf(patch)}</span>
-                        {targets.get(patch.target)?.title !== patch.title && (
-                          <span className="block md:hidden">
-                            <Places ids={[patch.target]} targets={targets} />
-                          </span>
-                        )}
-                      </span>
+                    <>
+                      <span className="type-name block break-words">{patch.title}</span>
+                      <span className="type-mono text-bone-3 block wrap-anywhere">{versionsOf(patch)}</span>
+                    </>
+                  ),
+                },
+                {
+                  title: 'Where',
+                  stack: 'line',
+                  cell: (patch) => (
+                    // Right below its own name, it would say the same again.
+                    <span className={targets.get(patch.target)?.title === patch.title ? '@max-[640px]:hidden' : ''}>
+                      <Places ids={[patch.target]} targets={targets} />
                     </span>
                   ),
                 },
-                { title: 'Where', wide: true, cell: (patch) => <Places ids={[patch.target]} targets={targets} /> },
                 { title: 'Risk before and after', cell: (patch) => <Effect patch={patch} /> },
                 { title: 'Closes', cell: (patch) => <SeverityBar numbers={patch} /> },
                 {
@@ -248,7 +239,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
             { title: 'Risk', cell: ({ worst }) => <RiskMark risk={worst.risk} /> },
             {
               title: 'Severity',
-              wide: true,
+              rank: 3,
               cell: ({ worst }) => (
                 <span className="flex items-center gap-2">
                   <SeverityMark severity={worst.severity} /> {worst.score > 0 && <span className="type-mono text-bone-3">{worst.score.toFixed(1)}</span>}
@@ -264,7 +255,7 @@ function Vulnerabilities({ data }: { data: ListVulnerabilitiesResponse }) {
                 </>
               ),
             },
-            { title: 'Attack within 30 days', wide: true, cell: ({ worst }) => (worst.exploited ? <Status mark="wrong">known already</Status> : likelihood(worst)) },
+            { title: 'Attack within 30 days', rank: 3, cell: ({ worst }) => (worst.exploited ? <Status mark="wrong">known already</Status> : likelihood(worst)) },
             {
               title: '',
               cell: ({ id, patches }) => (
@@ -304,7 +295,7 @@ function Accepted({ data }: { data: ListVulnerabilitiesResponse }) {
               { title: 'Severity', cell: (item) => <SeverityMark severity={item.severity} /> },
               { title: 'Where', cell: (item) => item.targetTitle },
               { title: 'Reason', cell: (item) => <span>{item.reason}</span> },
-              { title: 'By', wide: true, cell: (item) => nameOf(item.actor) },
+              { title: 'By', rank: 3, cell: (item) => nameOf(item.actor) },
               { title: 'Until', cell: (item) => item.untilTime && when(item.untilTime) },
               {
                 title: '',

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn, undo } from './node'
+import { choose, ended, ok, signIn, undo } from './node'
 
 test('gives a device at home an address, tests it, and removes it', async ({ page }) => {
   await signIn(page, '/network/addresses')
@@ -47,7 +47,7 @@ test('gives a device at home an address, tests it, and removes it', async ({ pag
   await testButton.click()
   await expect(way).toContainText('Nodekeep knows the certificate of the device')
   await page.getByRole('link', { name: 'Addresses' }).last().click()
-  await page.getByRole('button', { name: 'Remove nas.home.example.dev' }).click()
+  await choose(page, 'nas.home.example.dev', 'Remove nas.home.example.dev')
   await ended(page, 'Remove nas.home.example.dev')
 })
 
@@ -60,8 +60,8 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   // Only the width is in question. The first cell brings the row up, without moving the table to the side.
   await row.locator('th, td').first().scrollIntoViewIfNeeded()
   await expect(row.getByRole('button', { name: 'Accept the certificate of doorbell.home.example.dev' })).toBeInViewport({ ratio: 1 })
-  await expect(row.getByRole('button', { name: 'Remove doorbell.home.example.dev' })).toBeInViewport({ ratio: 1 })
-  await row.getByRole('link', { name: 'Change doorbell.home.example.dev' }).click()
+  await expect(row.getByRole('button', { name: 'More for doorbell.home.example.dev' })).toBeInViewport({ ratio: 1 })
+  await choose(row, 'doorbell.home.example.dev', 'Change doorbell.home.example.dev')
   await expect(page.getByRole('region', { name: 'How it works' }).getByRole('status')).toHaveText('shows another certificate')
   await page.getByRole('button', { name: 'Accept the certificate' }).click()
   await ended(page, 'Change doorbell.home.example.dev')

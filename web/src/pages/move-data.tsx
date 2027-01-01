@@ -5,7 +5,8 @@ import { useDraft } from '../ui/draft'
 import { Choice, SaveOrCancel, Toggle } from '../ui/form'
 import { bytes, listOf, part } from '../ui/format'
 import { Icon } from '../ui/icons'
-import { Empty, Rows, Load, Meter, Note, Page, Section, Table } from '../ui/parts'
+import { Empty, Rows, Load, Meter, Note, Page, Section } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { about, contentOf, moving, sizeOf, type Sizes, timesOf } from './move'
 import { useBackups } from './use-backups'
@@ -165,7 +166,7 @@ function Plan({ apps, sizes, targets, target, backups }: { apps: MovableApp[]; s
           columns={[
             { title: 'Step', cell: ({ number, title }) => `${number}. ${title}` },
             { title: 'Takes about', cell: ({ time }) => time !== undefined && about(time) },
-            { title: 'Meanwhile', below: true, cell: ({ meanwhile }) => meanwhile && <span className="text-bone-3">{meanwhile}</span> },
+            { title: 'Meanwhile', stack: 'line', cell: ({ meanwhile }) => meanwhile && <span className="text-bone-3">{meanwhile}</span> },
           ]}
         />
       </Section>

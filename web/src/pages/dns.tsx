@@ -10,7 +10,8 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { PanelForm } from '../ui/panel-form'
-import { Columns, Facts, Item, Load, LongName, Note, Section, Table } from '../ui/parts'
+import { Columns, Facts, Item, Load, LongName, Note, Section } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
 import { NetworkFrame } from './network'
 import { useNetwork } from './use-network'
@@ -47,14 +48,13 @@ function Names({ network, settings }: { network: GetNetworkResponse; settings: S
         columns={[
           { title: 'Name', cell: ({ name }) => <LongName>{name}</LongName> },
           { title: 'Leads to', cell: ({ address }) => <LongName>{address}</LongName> },
-          { title: 'From', wide: true, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
+          { title: 'From', rank: 3, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
           {
             title: '',
             cell: ({ name, own }) =>
               !own && (
-                <Actions about={{ kind: SubjectKind.NAME, name }}>
+                <Actions about={{ kind: SubjectKind.NAME, name }} of={name} more={<ChangeButton word="Remove" subject={name} change={{ case: 'removeName', value: { name } }} />}>
                   <ButtonLink word="Change" label={`Change ${name}`} to="/network/names/name" search={{ old: name }} resetScroll={false} />
-                  <ChangeButton compact word="Remove" subject={name} change={{ case: 'removeName', value: { name } }} />
                 </Actions>
               ),
           },

@@ -602,7 +602,12 @@ func (s *service) saveAppSecrets(ctx context.Context, name string, before, after
 
 // appSecretsStep replaces all secrets of an app.
 func (s *service) appSecretsStep(title, name string, before, after map[string]string) change.Step {
-	return change.Step{Title: title, Do: func(ctx context.Context, _ *change.Run) error { return s.saveAppSecrets(ctx, name, before, after) },
+	return change.Step{Title: title, Do: func(ctx context.Context, run *change.Run) error {
+		if len(before) == 0 && len(after) == 0 {
+			return s.replaceAppSecrets(ctx, name, nil)
+		}
+		return s.saveSecrets(ctx, vault.App(name), after, run)
+	},
 		Undo: func(ctx context.Context, _ *change.Run) error { return s.replaceAppSecrets(ctx, name, before) }}
 }
 

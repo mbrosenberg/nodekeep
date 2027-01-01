@@ -18,10 +18,12 @@ const (
 	ScopeApps     = "apps"
 	ScopePlatform = "platform"
 	mount         = "secret"
-	maxVersions   = 20
 	accessPrefix  = "access-"
 	keptPrefix    = "removed-"
 )
+
+// MaxVersions is how many versions of a secret OpenBao keeps.
+const MaxVersions = 20
 
 // App returns the path of the secret of an app.
 func App(name string) string { return ref(ScopeApps, name) }
@@ -94,11 +96,11 @@ func (c *Client) Versions(ctx context.Context, path string) ([]Version, error) {
 	}
 	var versions []Version
 	for number, version := range data.Versions {
-		n, err := strconv.Atoi(number)
+		n, err := strconv.ParseInt(number, 10, 32) // The contract has no room for more.
 		if err != nil {
 			return nil, ErrAnswer
 		}
-		versions = append(versions, Version{Number: n, Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
+		versions = append(versions, Version{Number: int(n), Created: version.Created, Deleted: version.Gone || version.Deleted != ""})
 	}
 	slices.SortFunc(versions, func(a, b Version) int { return b.Number - a.Number })
 	return versions, nil
@@ -169,27 +171,30 @@ func (c *Client) current(ctx context.Context, path string) (map[string]string, i
 	return map[string]string{}, versions[0].Number, nil
 }
 
-// Write stores a new version of a secret, and returns its number. It returns ErrConflict
+// Write stores a new version of a secret, and returns it. It returns ErrConflict
 // if version is not the newest one. Version zero is for a secret that does not exist.
-func (c *Client) Write(ctx context.Context, path string, values map[string]string, version int) (int, error) {
+func (c *Client) Write(ctx context.Context, path string, values map[string]string, version int) (Version, error) {
 	if err := checkPath(path); err != nil {
-		return 0, err
+		return Version{}, err
 	}
 	result, err := c.call(ctx, http.MethodPost, mount+"/data/"+path, map[string]any{"data": values, "options": map[string]int{"cas": version}})
 	if err != nil {
-		return 0, err
+		return Version{}, err
 	}
 	if result.status == http.StatusBadRequest && result.is("check-and-set") {
-		return 0, ErrConflict
+		return Version{}, ErrConflict
 	}
 	if err := result.failure(); err != nil {
-		return 0, err
+		return Version{}, err
 	}
-	var data struct{ Version int }
+	var data struct {
+		Version int
+		Created time.Time `json:"created_time"`
+	}
 	if err := result.data(&data); err != nil {
-		return 0, err
+		return Version{}, err
 	}
-	return data.Version, nil
+	return Version{Number: data.Version, Created: data.Created}, nil
 }
 
 // Ensure returns the values of a secret after it has added those that are missing.
@@ -223,12 +228,17 @@ func (c *Client) Set(ctx context.Context, path, key, value string) error {
 
 // Replace makes values the newest version of a secret, unless they are that already.
 func (c *Client) Replace(ctx context.Context, path string, values map[string]string) error {
+	_, err := c.Save(ctx, path, values)
+	return err
+}
+
+// Save is like Replace, and returns the new version. It is empty if there is none.
+func (c *Client) Save(ctx context.Context, path string, values map[string]string) (Version, error) {
 	before, version, err := c.current(ctx, path)
 	if err != nil || maps.Equal(before, values) {
-		return err
+		return Version{}, err
 	}
-	_, err = c.Write(ctx, path, values, version)
-	return err
+	return c.Write(ctx, path, values, version)
 }
 
 // Destroy deletes the older versions of a secret for good that match. The newest one stays.

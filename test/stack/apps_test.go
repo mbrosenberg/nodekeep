@@ -15,6 +15,7 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/apps"
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
+	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/test/fake"
@@ -539,6 +540,11 @@ func TestSecrets(t *testing.T) {
 	if err != nil || result.Msg.GetValue() != "fake-recovery-key" {
 		t.Errorf("recovery key = %v, %v", result, err)
 	}
+	// It opens all backups, so it counts as a secret that somebody has read.
+	reads, err = b.api.ListSecretReads(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretReadsRequest{}))
+	if err != nil || len(reads.Msg.GetReads()) != 2 || reads.Msg.GetReads()[0].GetTarget() != "The recovery key" || !strings.HasPrefix(reads.Msg.GetReads()[0].GetActor(), fake.Alex.Name) {
+		t.Errorf("reads = %v, %v", reads, err)
+	}
 }
 
 func TestDirectAccess(t *testing.T) {
@@ -765,6 +771,74 @@ func TestWhoReadWhat(t *testing.T) {
 	want := []string{"Photos read Secrets of Recipes refused=true", "Photos read Secrets of Photos refused=false"}
 	if !slices.Equal(got, want) {
 		t.Errorf("reads = %q, want %q", got, want)
+	}
+
+	secret, err := b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: "DB_PASSWORD"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request of the log is from long ago, so that the creation of the containers is the last read.
+	if got := secret.Msg; got.GetAsks() || got.GetReads() != 0 || got.GetReadStartTime() == nil || got.GetSecret().GetReadBy() != "Photos" {
+		t.Errorf("secret = %v", got)
+	}
+	var uses []string
+	for _, use := range secret.Msg.GetUses() {
+		uses = append(uses, use.GetContainer()+" "+strings.Join(use.GetVariables(), ","))
+	}
+	if want := []string{"photos-db POSTGRES_PASSWORD", "photos-web DATABASE_URL"}; !slices.Equal(uses, want) {
+		t.Errorf("uses = %q, want %q", uses, want)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_ShowSecret{ShowSecret: &nodekeepv1.ShowSecret{Path: "apps/photos", Name: "DB_PASSWORD"}}})
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_SetSecrets{SetSecrets: &nodekeepv1.SetSecrets{Path: "apps/recipes", Values: []*nodekeepv1.SecretValue{{Name: "TOKEN", Value: "new"}}}}})
+	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/recipes", Name: "TOKEN"})); err != nil || !strings.HasPrefix(secret.Msg.GetVersions()[0].GetActor(), fake.Alex.Name) {
+		t.Errorf("versions = %v, %v; want that Alex has saved it", secret, err)
+	}
+	// An app can write its own secrets, also while a run about them goes on. That is not by Alex.
+	s.Vault.Set("apps/recipes", map[string]string{"TOKEN": "by the app"})
+	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/recipes", Name: "TOKEN"})); err != nil || secret.Msg.GetVersions()[0].GetActor() != "" || !strings.HasPrefix(secret.Msg.GetVersions()[1].GetActor(), fake.Alex.Name) {
+		t.Errorf("versions = %v, %v; want that only the older one is by Alex", secret, err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	file, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{line("05", "read", "secret/data/apps/photos", "permission denied"), line("05", "update", "secret/data/apps/photos", ""), line("05", "update", "secret/data/apps/recipes", "")} {
+		if _, err := file.WriteString(strings.Replace(entry, "2026-01-02T03:04:05Z", now, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// What an app writes is no read.
+	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: "DB_PASSWORD"})); err != nil || secret.Msg.GetReads() != 1 || secret.Msg.GetRefusedReads() != 1 {
+		t.Errorf("secret = %v, %v; want one read, which was refused", secret, err)
+	}
+	list, err := b.api.ListSecrets(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretsRequest{}))
+	if err != nil || list.Msg.GetRefusedReads() != 1 {
+		t.Errorf("refused reads = %d, %v; want one", list.Msg.GetRefusedReads(), err)
+	}
+	for _, secret := range list.Msg.GetSecrets() {
+		if secret.GetName() == platform.PocketIDEncryption && (secret.GetReadTime() == nil || secret.GetReadBy() != "Pocket ID") {
+			t.Errorf("secret = %v, want that its container has read it", secret)
+		}
+	}
+	// Without the log, the secrets are still there, and nobody says that no read was refused.
+	if err := errors.Join(os.Remove(log), os.Mkdir(log, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = b.api.ListSecrets(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretsRequest{})); err != nil || len(list.Msg.GetSecrets()) == 0 || list.Msg.RefusedReads != nil {
+		t.Errorf("ListSecrets() without the log = %v, %v", list, err)
+	}
+	if secret, err = b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: "DB_PASSWORD"})); err != nil || secret.Msg.GetReadStartTime() != nil {
+		t.Errorf("GetSecret() without the log = %v, %v", secret, err)
+	}
+	if _, err := b.api.GetHistoryOverview(t.Context(), connect.NewRequest(&nodekeepv1.GetHistoryOverviewRequest{})); err != nil {
+		t.Errorf("GetHistoryOverview() without the log = %v", err)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
 	}
 
 	accessOf := func(app string) *nodekeepv1.SecretAccess {

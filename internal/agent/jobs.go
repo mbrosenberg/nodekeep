@@ -36,7 +36,7 @@ const (
 	factAnnounced = "announced"
 
 	// scheduler is who starts jobs, in the history.
-	scheduler = "Schedule"
+	scheduler = store.Scheduler
 	// maxDelay is how late a job of the user starts at most, for example after the node was
 	// off. A backup is worth it later too, but not what somebody has planned for the night.
 	maxDelay = time.Hour

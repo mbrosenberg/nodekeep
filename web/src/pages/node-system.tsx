@@ -6,7 +6,8 @@ import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, SelectField, TextField } from '../ui/form'
 import { PanelForm } from '../ui/panel-form'
-import { Facts, Load, Note, Section, Table } from '../ui/parts'
+import { Facts, Load, Note, Section } from '../ui/parts'
+import { Table } from '../ui/table'
 import { useForm, usePropose } from '../ui/propose'
 import { NodeFrame } from './node'
 import { RestartNode } from './restart-note'
@@ -128,13 +129,13 @@ function SignIns({ node }: { node: GetNodeResponse }) {
           { title: 'User', cell: ({ user }) => user.name },
           { title: 'May', cell: ({ user }) => (user.admin ? 'change everything' : 'only use the node') },
           { title: 'Key', cell: ({ user, key }) => (key ? key.comment || key.type : <span className="text-bone-3">{user.unreadable ? 'cannot be read' : 'no key'}</span>) },
-          { title: 'Fingerprint', wide: true, cell: ({ key }) => <span className="type-mono text-bone-3 break-all">{key?.fingerprint}</span> },
+          { title: 'Fingerprint', rank: 3, cell: ({ key }) => <span className="type-mono text-bone-3 break-all">{key?.fingerprint}</span> },
           {
             title: '',
             cell: ({ user, key }) =>
               key && (
                 <Actions>
-                  <ChangeButton compact word="Remove" subject={`the key ${key.comment || key.fingerprint} of ${user.name}`} change={{ case: 'removeSshKey', value: { user: user.name, fingerprint: key.fingerprint } }} />
+                  <ChangeButton word="Remove" subject={`the key ${key.comment || key.fingerprint} of ${user.name}`} change={{ case: 'removeSshKey', value: { user: user.name, fingerprint: key.fingerprint } }} />
                 </Actions>
               ),
           },

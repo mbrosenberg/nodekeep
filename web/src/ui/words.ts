@@ -97,7 +97,6 @@ const words = {
   Download: {},
   'Only problems': {},
   Follow: {},
-  'Show older': { kind: 'link' },
   'Show more': { kind: 'link' },
   'Show all': { kind: 'link' },
   Hide: { kind: 'plain' },
@@ -108,6 +107,8 @@ const words = {
   'Sign out': { kind: 'plain', doing: 'Signing out', done: 'Signed out' },
   'Sign out everywhere': { doing: 'Signing out', done: 'Signed out' },
   Continue: { kind: 'filled' },
+  Clear: { kind: 'plain' },
+  'Hide value': { kind: 'link' },
   Close: { kind: 'plain' },
   Reload: { kind: 'filled' },
 } satisfies Record<string, Style>

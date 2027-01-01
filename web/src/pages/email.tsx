@@ -4,7 +4,8 @@ import { type EmailApp, type GetEmailResponse, type MailServer } from '../gen/no
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { NumberInText, Toggle } from '../ui/form'
-import { Item, Rows, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Item, Rows, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { usePropose } from '../ui/propose'
 import { EmailOutcome } from './email-outcome'
 import { useEmail } from './use-email'
@@ -36,7 +37,7 @@ export function EmailPage() {
 
 function Server({ server: { host, port, user } }: { server: MailServer }) {
   const password = (
-    <Link to="/secrets/edit" search={{ path: 'platform/messages', name: 'EMAIL_PASSWORD' }} className="link">
+    <Link to="/secrets" search={{ open: 'platform/messages/EMAIL_PASSWORD' }} className="link">
       EMAIL_PASSWORD
     </Link>
   )
@@ -90,14 +91,14 @@ function Apps({ email: { apps, problem } }: { email: GetEmailResponse }) {
               </>
             ),
           },
-          { title: 'Sends as', cell: ({ sender }) => <LongName>{sender}</LongName>, below: true },
-          { title: 'State', cell: ({ on }) => (on ? <Status mark="good">may send</Status> : <span className="text-bone-3 whitespace-nowrap">sends nothing</span>) },
+          { title: 'Sends as', cell: ({ sender }) => <LongName>{sender}</LongName>, stack: 'line' },
+          { title: 'State', stack: 'side', cell: ({ on }) => (on ? <Status mark="good">may send</Status> : <span className="text-bone-3 whitespace-nowrap">sends nothing</span>) },
           {
             title: 'Last email',
-            below: true,
+            stack: 'line',
             cell: ({ last }) => (
               <>
-                <span className="text-bone-3 md:hidden">Last email </span>
+                <span className="text-bone-3 @min-[640px]:hidden">Last email </span>
                 {last ? <EmailOutcome email={last} withTime /> : <span className="text-bone-3">never</span>}
               </>
             ),

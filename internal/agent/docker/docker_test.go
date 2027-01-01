@@ -98,7 +98,7 @@ func TestContainers(t *testing.T) {
 	}
 	used, limit, percent := uint64(100), uint64(128<<20), 5.0
 	want := Container{
-		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running",
+		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running", Created: time.Unix(1767323045, 0),
 		Health: "healthy", Stack: "photos", Service: "web",
 		MemoryBytes: &used, MemoryLimit: &limit, CPUPercent: &percent,
 	}
@@ -176,6 +176,43 @@ func TestFailedContainers(t *testing.T) {
 			}
 			if client.AddFailures(t.Context(), got, map[string]time.Time{"web": stopped}); got[0].Failed != test.want {
 				t.Errorf("container = %+v", got[0])
+			}
+		})
+	}
+}
+
+// TestStoppedContainers checks when a container counts as stopped: only if it has not run again since
+// then, whatever its exit code is.
+func TestStoppedContainers(t *testing.T) {
+	stopped := time.Date(2027, 1, 2, 3, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		code  int
+		ended time.Time
+		known map[string]time.Time
+		want  time.Time
+	}{
+		"stopped":                     {0, stopped.Add(-time.Second), map[string]time.Time{"web": stopped}, stopped},
+		"stopped, and fails at that":  {2, stopped.Add(-time.Second), map[string]time.Time{"web": stopped}, stopped},
+		"has ended by itself later":   {0, stopped.Add(time.Hour), map[string]time.Time{"web": stopped}, time.Time{}},
+		"has failed later":            {1, stopped.Add(time.Hour), map[string]time.Time{"web": stopped}, time.Time{}},
+		"nobody has ever stopped it":  {0, stopped, nil, time.Time{}},
+		"somebody has stopped others": {0, stopped, map[string]time.Time{"db": stopped}, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `[{"Id":%q,"Names":["/web"],"State":"exited","Status":"Exited (%d) 3 days ago"}]`, webID, test.code)
+			})
+			mux.HandleFunc("GET /containers/"+webID+"/json", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"State":{"ExitCode":%d,"FinishedAt":%q},"Config":{"Labels":{"com.docker.compose.project":"photos"}}}`, test.code, test.ended.Format(time.RFC3339Nano))
+			})
+			client := NewClient(serveEngine(t, mux), hostMB)
+			got, err := client.List(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client.AddFailures(t.Context(), got, test.known); !got[0].Stopped.Equal(test.want) {
+				t.Errorf("container = %+v, want that it was stopped at %v", got[0], test.want)
 			}
 		})
 	}

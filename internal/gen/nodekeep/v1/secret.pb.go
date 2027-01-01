@@ -62,7 +62,9 @@ type ListSecretsResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Secrets []*Secret              `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	// What the user can add a secret to.
-	Owners        []*SecretOwner `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners,omitempty"`
+	Owners []*SecretOwner `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners,omitempty"`
+	// How many requests OpenBao has refused to apps in the last 7 days. Absent if its log cannot be read.
+	RefusedReads  *int32 `protobuf:"varint,3,opt,name=refused_reads,json=refusedReads,proto3,oneof" json:"refused_reads,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,6 +111,13 @@ func (x *ListSecretsResponse) GetOwners() []*SecretOwner {
 		return x.Owners
 	}
 	return nil
+}
+
+func (x *ListSecretsResponse) GetRefusedReads() int32 {
+	if x != nil && x.RefusedReads != nil {
+		return *x.RefusedReads
+	}
+	return 0
 }
 
 // SecretOwner is an app or a service of the platform.
@@ -183,7 +192,7 @@ type Secret struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// Title of the owner.
 	Owner string `protobuf:"bytes,3,opt,name=owner,proto3" json:"owner,omitempty"`
-	// Names of the containers that get it.
+	// Names of the containers that get it. Empty for one of the platform that only Nodekeep uses.
 	Containers []string `protobuf:"bytes,4,rep,name=containers,proto3" json:"containers,omitempty"`
 	// Those of them that still run with an older value.
 	OutdatedContainers []string               `protobuf:"bytes,5,rep,name=outdated_containers,json=outdatedContainers,proto3" json:"outdated_containers,omitempty"`
@@ -191,7 +200,11 @@ type Secret struct {
 	// What it is for, if Nodekeep itself has made it.
 	Description string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	// Whether the user can change it. Data would be lost if someone changed the others.
-	Editable      bool `protobuf:"varint,8,opt,name=editable,proto3" json:"editable,omitempty"`
+	Editable bool `protobuf:"varint,8,opt,name=editable,proto3" json:"editable,omitempty"`
+	// When somebody or something has got its value the last time, and who or what that was: an app, whose
+	// containers get it when they are created, or a user who has looked at it. Absent if nobody knows.
+	ReadTime      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=read_time,json=readTime,proto3" json:"read_time,omitempty"`
+	ReadBy        string                 `protobuf:"bytes,10,opt,name=read_by,json=readBy,proto3" json:"read_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +295,20 @@ func (x *Secret) GetEditable() bool {
 	return false
 }
 
+func (x *Secret) GetReadTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadTime
+	}
+	return nil
+}
+
+func (x *Secret) GetReadBy() string {
+	if x != nil {
+		return x.ReadBy
+	}
+	return ""
+}
+
 type GetSecretRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -338,7 +365,17 @@ type GetSecretResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Secret *Secret                `protobuf:"bytes,1,opt,name=secret,proto3" json:"secret,omitempty"`
 	// The versions in which its value has changed, the newest first.
-	Versions      []*SecretVersion `protobuf:"bytes,2,rep,name=versions,proto3" json:"versions,omitempty"`
+	Versions []*SecretVersion `protobuf:"bytes,2,rep,name=versions,proto3" json:"versions,omitempty"`
+	// Whether the app asks OpenBao itself. Otherwise Nodekeep hands the value over.
+	Asks bool `protobuf:"varint,3,opt,name=asks,proto3" json:"asks,omitempty"`
+	// How many requests there were for the secrets of its owner, and how many of them OpenBao has refused,
+	// both of all apps and since read_start_time. That is 30 days ago, or the beginning of the log.
+	Reads         int32                  `protobuf:"varint,4,opt,name=reads,proto3" json:"reads,omitempty"`
+	RefusedReads  int32                  `protobuf:"varint,5,opt,name=refused_reads,json=refusedReads,proto3" json:"refused_reads,omitempty"`
+	ReadStartTime *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=read_start_time,json=readStartTime,proto3" json:"read_start_time,omitempty"`
+	// Under which names the containers of an app get it. A container that has it in another way, such as
+	// in its command, has no names.
+	Uses          []*SecretUse `protobuf:"bytes,7,rep,name=uses,proto3" json:"uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -387,17 +424,107 @@ func (x *GetSecretResponse) GetVersions() []*SecretVersion {
 	return nil
 }
 
+func (x *GetSecretResponse) GetAsks() bool {
+	if x != nil {
+		return x.Asks
+	}
+	return false
+}
+
+func (x *GetSecretResponse) GetReads() int32 {
+	if x != nil {
+		return x.Reads
+	}
+	return 0
+}
+
+func (x *GetSecretResponse) GetRefusedReads() int32 {
+	if x != nil {
+		return x.RefusedReads
+	}
+	return 0
+}
+
+func (x *GetSecretResponse) GetReadStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadStartTime
+	}
+	return nil
+}
+
+func (x *GetSecretResponse) GetUses() []*SecretUse {
+	if x != nil {
+		return x.Uses
+	}
+	return nil
+}
+
+type SecretUse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Container string                 `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	// Names of variables in the container, such as "POSTGRES_PASSWORD".
+	Variables     []string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretUse) Reset() {
+	*x = SecretUse{}
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretUse) ProtoMessage() {}
+
+func (x *SecretUse) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretUse.ProtoReflect.Descriptor instead.
+func (*SecretUse) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SecretUse) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *SecretUse) GetVariables() []string {
+	if x != nil {
+		return x.Variables
+	}
+	return nil
+}
+
 type SecretVersion struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Version    int32                  `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// Who has saved it. Empty if nobody knows.
+	Actor         string `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SecretVersion) Reset() {
 	*x = SecretVersion{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -409,7 +536,7 @@ func (x *SecretVersion) String() string {
 func (*SecretVersion) ProtoMessage() {}
 
 func (x *SecretVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -422,7 +549,7 @@ func (x *SecretVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretVersion.ProtoReflect.Descriptor instead.
 func (*SecretVersion) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SecretVersion) GetVersion() int32 {
@@ -439,6 +566,13 @@ func (x *SecretVersion) GetCreateTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *SecretVersion) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
 type GetSecretAccessRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	App           string                 `protobuf:"bytes,1,opt,name=app,proto3" json:"app,omitempty"`
@@ -448,7 +582,7 @@ type GetSecretAccessRequest struct {
 
 func (x *GetSecretAccessRequest) Reset() {
 	*x = GetSecretAccessRequest{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +594,7 @@ func (x *GetSecretAccessRequest) String() string {
 func (*GetSecretAccessRequest) ProtoMessage() {}
 
 func (x *GetSecretAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[7]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +607,7 @@ func (x *GetSecretAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecretAccessRequest.ProtoReflect.Descriptor instead.
 func (*GetSecretAccessRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{7}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetSecretAccessRequest) GetApp() string {
@@ -492,7 +626,7 @@ type GetSecretAccessResponse struct {
 
 func (x *GetSecretAccessResponse) Reset() {
 	*x = GetSecretAccessResponse{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -504,7 +638,7 @@ func (x *GetSecretAccessResponse) String() string {
 func (*GetSecretAccessResponse) ProtoMessage() {}
 
 func (x *GetSecretAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[8]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -517,7 +651,7 @@ func (x *GetSecretAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSecretAccessResponse.ProtoReflect.Descriptor instead.
 func (*GetSecretAccessResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{8}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetSecretAccessResponse) GetAccess() *SecretAccess {
@@ -547,7 +681,7 @@ type SecretAccess struct {
 
 func (x *SecretAccess) Reset() {
 	*x = SecretAccess{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -559,7 +693,7 @@ func (x *SecretAccess) String() string {
 func (*SecretAccess) ProtoMessage() {}
 
 func (x *SecretAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[9]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -572,7 +706,7 @@ func (x *SecretAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretAccess.ProtoReflect.Descriptor instead.
 func (*SecretAccess) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{9}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SecretAccess) GetApp() string {
@@ -632,7 +766,7 @@ type ListSecretReadsRequest struct {
 
 func (x *ListSecretReadsRequest) Reset() {
 	*x = ListSecretReadsRequest{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +778,7 @@ func (x *ListSecretReadsRequest) String() string {
 func (*ListSecretReadsRequest) ProtoMessage() {}
 
 func (x *ListSecretReadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[10]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +791,7 @@ func (x *ListSecretReadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSecretReadsRequest.ProtoReflect.Descriptor instead.
 func (*ListSecretReadsRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{10}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{11}
 }
 
 type ListSecretReadsResponse struct {
@@ -670,7 +804,7 @@ type ListSecretReadsResponse struct {
 
 func (x *ListSecretReadsResponse) Reset() {
 	*x = ListSecretReadsResponse{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -682,7 +816,7 @@ func (x *ListSecretReadsResponse) String() string {
 func (*ListSecretReadsResponse) ProtoMessage() {}
 
 func (x *ListSecretReadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[11]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -695,7 +829,7 @@ func (x *ListSecretReadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSecretReadsResponse.ProtoReflect.Descriptor instead.
 func (*ListSecretReadsResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{11}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListSecretReadsResponse) GetReads() []*SecretRead {
@@ -723,7 +857,7 @@ type SecretRead struct {
 
 func (x *SecretRead) Reset() {
 	*x = SecretRead{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -735,7 +869,7 @@ func (x *SecretRead) String() string {
 func (*SecretRead) ProtoMessage() {}
 
 func (x *SecretRead) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[12]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -748,7 +882,7 @@ func (x *SecretRead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretRead.ProtoReflect.Descriptor instead.
 func (*SecretRead) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{12}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SecretRead) GetTime() *timestamppb.Timestamp {
@@ -801,7 +935,7 @@ type GetVaultRequest struct {
 
 func (x *GetVaultRequest) Reset() {
 	*x = GetVaultRequest{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +947,7 @@ func (x *GetVaultRequest) String() string {
 func (*GetVaultRequest) ProtoMessage() {}
 
 func (x *GetVaultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[13]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +960,7 @@ func (x *GetVaultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultRequest) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{13}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{14}
 }
 
 type GetVaultResponse struct {
@@ -842,7 +976,7 @@ type GetVaultResponse struct {
 
 func (x *GetVaultResponse) Reset() {
 	*x = GetVaultResponse{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -854,7 +988,7 @@ func (x *GetVaultResponse) String() string {
 func (*GetVaultResponse) ProtoMessage() {}
 
 func (x *GetVaultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[14]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -867,7 +1001,7 @@ func (x *GetVaultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultResponse) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{14}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetVaultResponse) GetOpen() bool {
@@ -909,7 +1043,7 @@ type SetSecrets struct {
 
 func (x *SetSecrets) Reset() {
 	*x = SetSecrets{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1055,7 @@ func (x *SetSecrets) String() string {
 func (*SetSecrets) ProtoMessage() {}
 
 func (x *SetSecrets) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[15]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1068,7 @@ func (x *SetSecrets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSecrets.ProtoReflect.Descriptor instead.
 func (*SetSecrets) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{15}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SetSecrets) GetPath() string {
@@ -962,7 +1096,7 @@ type RemoveSecret struct {
 
 func (x *RemoveSecret) Reset() {
 	*x = RemoveSecret{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +1108,7 @@ func (x *RemoveSecret) String() string {
 func (*RemoveSecret) ProtoMessage() {}
 
 func (x *RemoveSecret) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[16]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -987,7 +1121,7 @@ func (x *RemoveSecret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSecret.ProtoReflect.Descriptor instead.
 func (*RemoveSecret) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{16}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RemoveSecret) GetPath() string {
@@ -1017,7 +1151,7 @@ type RestoreSecret struct {
 
 func (x *RestoreSecret) Reset() {
 	*x = RestoreSecret{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1029,7 +1163,7 @@ func (x *RestoreSecret) String() string {
 func (*RestoreSecret) ProtoMessage() {}
 
 func (x *RestoreSecret) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[17]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1042,7 +1176,7 @@ func (x *RestoreSecret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreSecret.ProtoReflect.Descriptor instead.
 func (*RestoreSecret) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{17}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RestoreSecret) GetPath() string {
@@ -1077,7 +1211,7 @@ type ShowSecret struct {
 
 func (x *ShowSecret) Reset() {
 	*x = ShowSecret{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1089,7 +1223,7 @@ func (x *ShowSecret) String() string {
 func (*ShowSecret) ProtoMessage() {}
 
 func (x *ShowSecret) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[18]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1102,7 +1236,7 @@ func (x *ShowSecret) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowSecret.ProtoReflect.Descriptor instead.
 func (*ShowSecret) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{18}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ShowSecret) GetPath() string {
@@ -1132,7 +1266,7 @@ type SetSecretAccess struct {
 
 func (x *SetSecretAccess) Reset() {
 	*x = SetSecretAccess{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1144,7 +1278,7 @@ func (x *SetSecretAccess) String() string {
 func (*SetSecretAccess) ProtoMessage() {}
 
 func (x *SetSecretAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[19]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1157,7 +1291,7 @@ func (x *SetSecretAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSecretAccess.ProtoReflect.Descriptor instead.
 func (*SetSecretAccess) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{19}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SetSecretAccess) GetApp() string {
@@ -1192,7 +1326,7 @@ type RenewAccess struct {
 
 func (x *RenewAccess) Reset() {
 	*x = RenewAccess{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1204,7 +1338,7 @@ func (x *RenewAccess) String() string {
 func (*RenewAccess) ProtoMessage() {}
 
 func (x *RenewAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[20]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1217,7 +1351,7 @@ func (x *RenewAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenewAccess.ProtoReflect.Descriptor instead.
 func (*RenewAccess) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{20}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RenewAccess) GetApp() string {
@@ -1236,7 +1370,7 @@ type ShowRecoveryKey struct {
 
 func (x *ShowRecoveryKey) Reset() {
 	*x = ShowRecoveryKey{}
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1248,7 +1382,7 @@ func (x *ShowRecoveryKey) String() string {
 func (*ShowRecoveryKey) ProtoMessage() {}
 
 func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_secret_proto_msgTypes[21]
+	mi := &file_nodekeep_v1_secret_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1261,7 +1395,7 @@ func (x *ShowRecoveryKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShowRecoveryKey.ProtoReflect.Descriptor instead.
 func (*ShowRecoveryKey) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{21}
+	return file_nodekeep_v1_secret_proto_rawDescGZIP(), []int{22}
 }
 
 var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
@@ -1269,14 +1403,16 @@ var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\n" +
 	"\x18nodekeep/v1/secret.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\"\x14\n" +
-	"\x12ListSecretsRequest\"v\n" +
+	"\x12ListSecretsRequest\"\xb2\x01\n" +
 	"\x13ListSecretsResponse\x12-\n" +
 	"\asecrets\x18\x01 \x03(\v2\x13.nodekeep.v1.SecretR\asecrets\x120\n" +
-	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\"K\n" +
+	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\x12(\n" +
+	"\rrefused_reads\x18\x03 \x01(\x05H\x00R\frefusedReads\x88\x01\x01B\x10\n" +
+	"\x0e_refused_reads\"K\n" +
 	"\vSecretOwner\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04only\x18\x03 \x01(\tR\x04only\"\x92\x02\n" +
+	"\x04only\x18\x03 \x01(\tR\x04only\"\xe4\x02\n" +
 	"\x06Secret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -1288,17 +1424,29 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\vchange_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"changeTime\x12 \n" +
 	"\vdescription\x18\a \x01(\tR\vdescription\x12\x1a\n" +
-	"\beditable\x18\b \x01(\bR\beditable\":\n" +
+	"\beditable\x18\b \x01(\bR\beditable\x127\n" +
+	"\tread_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\breadTime\x12\x17\n" +
+	"\aread_by\x18\n" +
+	" \x01(\tR\x06readBy\":\n" +
 	"\x10GetSecretRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"x\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xb7\x02\n" +
 	"\x11GetSecretResponse\x12+\n" +
 	"\x06secret\x18\x01 \x01(\v2\x13.nodekeep.v1.SecretR\x06secret\x126\n" +
-	"\bversions\x18\x02 \x03(\v2\x1a.nodekeep.v1.SecretVersionR\bversions\"f\n" +
+	"\bversions\x18\x02 \x03(\v2\x1a.nodekeep.v1.SecretVersionR\bversions\x12\x12\n" +
+	"\x04asks\x18\x03 \x01(\bR\x04asks\x12\x14\n" +
+	"\x05reads\x18\x04 \x01(\x05R\x05reads\x12#\n" +
+	"\rrefused_reads\x18\x05 \x01(\x05R\frefusedReads\x12B\n" +
+	"\x0fread_start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rreadStartTime\x12*\n" +
+	"\x04uses\x18\a \x03(\v2\x16.nodekeep.v1.SecretUseR\x04uses\"G\n" +
+	"\tSecretUse\x12\x1c\n" +
+	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x1c\n" +
+	"\tvariables\x18\x02 \x03(\tR\tvariables\"|\n" +
 	"\rSecretVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"*\n" +
+	"createTime\x12\x14\n" +
+	"\x05actor\x18\x03 \x01(\tR\x05actor\"*\n" +
 	"\x16GetSecretAccessRequest\x12\x10\n" +
 	"\x03app\x18\x01 \x01(\tR\x03app\"L\n" +
 	"\x17GetSecretAccessResponse\x121\n" +
@@ -1363,7 +1511,7 @@ func file_nodekeep_v1_secret_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_secret_proto_rawDescData
 }
 
-var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_nodekeep_v1_secret_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
 var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*ListSecretsRequest)(nil),      // 0: nodekeep.v1.ListSecretsRequest
 	(*ListSecretsResponse)(nil),     // 1: nodekeep.v1.ListSecretsResponse
@@ -1371,42 +1519,46 @@ var file_nodekeep_v1_secret_proto_goTypes = []any{
 	(*Secret)(nil),                  // 3: nodekeep.v1.Secret
 	(*GetSecretRequest)(nil),        // 4: nodekeep.v1.GetSecretRequest
 	(*GetSecretResponse)(nil),       // 5: nodekeep.v1.GetSecretResponse
-	(*SecretVersion)(nil),           // 6: nodekeep.v1.SecretVersion
-	(*GetSecretAccessRequest)(nil),  // 7: nodekeep.v1.GetSecretAccessRequest
-	(*GetSecretAccessResponse)(nil), // 8: nodekeep.v1.GetSecretAccessResponse
-	(*SecretAccess)(nil),            // 9: nodekeep.v1.SecretAccess
-	(*ListSecretReadsRequest)(nil),  // 10: nodekeep.v1.ListSecretReadsRequest
-	(*ListSecretReadsResponse)(nil), // 11: nodekeep.v1.ListSecretReadsResponse
-	(*SecretRead)(nil),              // 12: nodekeep.v1.SecretRead
-	(*GetVaultRequest)(nil),         // 13: nodekeep.v1.GetVaultRequest
-	(*GetVaultResponse)(nil),        // 14: nodekeep.v1.GetVaultResponse
-	(*SetSecrets)(nil),              // 15: nodekeep.v1.SetSecrets
-	(*RemoveSecret)(nil),            // 16: nodekeep.v1.RemoveSecret
-	(*RestoreSecret)(nil),           // 17: nodekeep.v1.RestoreSecret
-	(*ShowSecret)(nil),              // 18: nodekeep.v1.ShowSecret
-	(*SetSecretAccess)(nil),         // 19: nodekeep.v1.SetSecretAccess
-	(*RenewAccess)(nil),             // 20: nodekeep.v1.RenewAccess
-	(*ShowRecoveryKey)(nil),         // 21: nodekeep.v1.ShowRecoveryKey
-	(*timestamppb.Timestamp)(nil),   // 22: google.protobuf.Timestamp
-	(*SecretValue)(nil),             // 23: nodekeep.v1.SecretValue
+	(*SecretUse)(nil),               // 6: nodekeep.v1.SecretUse
+	(*SecretVersion)(nil),           // 7: nodekeep.v1.SecretVersion
+	(*GetSecretAccessRequest)(nil),  // 8: nodekeep.v1.GetSecretAccessRequest
+	(*GetSecretAccessResponse)(nil), // 9: nodekeep.v1.GetSecretAccessResponse
+	(*SecretAccess)(nil),            // 10: nodekeep.v1.SecretAccess
+	(*ListSecretReadsRequest)(nil),  // 11: nodekeep.v1.ListSecretReadsRequest
+	(*ListSecretReadsResponse)(nil), // 12: nodekeep.v1.ListSecretReadsResponse
+	(*SecretRead)(nil),              // 13: nodekeep.v1.SecretRead
+	(*GetVaultRequest)(nil),         // 14: nodekeep.v1.GetVaultRequest
+	(*GetVaultResponse)(nil),        // 15: nodekeep.v1.GetVaultResponse
+	(*SetSecrets)(nil),              // 16: nodekeep.v1.SetSecrets
+	(*RemoveSecret)(nil),            // 17: nodekeep.v1.RemoveSecret
+	(*RestoreSecret)(nil),           // 18: nodekeep.v1.RestoreSecret
+	(*ShowSecret)(nil),              // 19: nodekeep.v1.ShowSecret
+	(*SetSecretAccess)(nil),         // 20: nodekeep.v1.SetSecretAccess
+	(*RenewAccess)(nil),             // 21: nodekeep.v1.RenewAccess
+	(*ShowRecoveryKey)(nil),         // 22: nodekeep.v1.ShowRecoveryKey
+	(*timestamppb.Timestamp)(nil),   // 23: google.protobuf.Timestamp
+	(*SecretValue)(nil),             // 24: nodekeep.v1.SecretValue
 }
 var file_nodekeep_v1_secret_proto_depIdxs = []int32{
 	3,  // 0: nodekeep.v1.ListSecretsResponse.secrets:type_name -> nodekeep.v1.Secret
 	2,  // 1: nodekeep.v1.ListSecretsResponse.owners:type_name -> nodekeep.v1.SecretOwner
-	22, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
-	3,  // 3: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
-	6,  // 4: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
-	22, // 5: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 6: nodekeep.v1.GetSecretAccessResponse.access:type_name -> nodekeep.v1.SecretAccess
-	22, // 7: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
-	12, // 8: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
-	22, // 9: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
-	23, // 10: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	23, // 2: nodekeep.v1.Secret.change_time:type_name -> google.protobuf.Timestamp
+	23, // 3: nodekeep.v1.Secret.read_time:type_name -> google.protobuf.Timestamp
+	3,  // 4: nodekeep.v1.GetSecretResponse.secret:type_name -> nodekeep.v1.Secret
+	7,  // 5: nodekeep.v1.GetSecretResponse.versions:type_name -> nodekeep.v1.SecretVersion
+	23, // 6: nodekeep.v1.GetSecretResponse.read_start_time:type_name -> google.protobuf.Timestamp
+	6,  // 7: nodekeep.v1.GetSecretResponse.uses:type_name -> nodekeep.v1.SecretUse
+	23, // 8: nodekeep.v1.SecretVersion.create_time:type_name -> google.protobuf.Timestamp
+	10, // 9: nodekeep.v1.GetSecretAccessResponse.access:type_name -> nodekeep.v1.SecretAccess
+	23, // 10: nodekeep.v1.SecretAccess.last_read_time:type_name -> google.protobuf.Timestamp
+	13, // 11: nodekeep.v1.ListSecretReadsResponse.reads:type_name -> nodekeep.v1.SecretRead
+	23, // 12: nodekeep.v1.SecretRead.time:type_name -> google.protobuf.Timestamp
+	24, // 13: nodekeep.v1.SetSecrets.values:type_name -> nodekeep.v1.SecretValue
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_secret_proto_init() }
@@ -1415,13 +1567,14 @@ func file_nodekeep_v1_secret_proto_init() {
 		return
 	}
 	file_nodekeep_v1_app_proto_init()
+	file_nodekeep_v1_secret_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_secret_proto_rawDesc), len(file_nodekeep_v1_secret_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   23,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

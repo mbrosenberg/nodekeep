@@ -56,7 +56,7 @@ export function newestVersionOf({ image, update, versionCheck: check }: ScanTarg
 }
 
 /** Returns the tag of an image, or the beginning of its digest if it has none. */
-function tagOf(image: string) {
+export function tagOf(image: string) {
   const [name = '', digest = ''] = image.split('@')
   return name.slice(name.lastIndexOf('/') + 1).split(':')[1] ?? digest.slice(0, 'sha256:'.length + 12)
 }

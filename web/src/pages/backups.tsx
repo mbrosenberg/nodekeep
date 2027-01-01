@@ -4,7 +4,8 @@ import type { About } from '../runs'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, sum, when } from '../ui/format'
 import { LiveState } from '../ui/live'
-import { Columns, Empty, Facts, Item, Load, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Columns, Empty, Facts, Item, Load, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { BackupTargetForm } from './backup-target'
 import { BackupTime } from './last-backup'
 import { newestOf, testedOf, useBackups } from './use-backups'
@@ -54,13 +55,16 @@ function Backups({ backups }: { backups: GetBackupsResponse }) {
               ),
             },
             { title: 'Last backup', cell: (item) => <LiveState about={aboutOf(item)}><BackupTime item={item} /></LiveState> },
-            { title: 'Size', wide: true, cell: (item) => (item.backups[0] ? bytes(item.backups[0].sizeBytes) : '') },
+            { title: 'Size', rank: 3, cell: (item) => (item.backups[0] ? bytes(item.backups[0].sizeBytes) : '') },
             {
               title: '',
               cell: (item) => (
-                <Actions about={aboutOf(item)}>
-                  {item.present && <ChangeButton word="Back up" subject={item.title} compact change={{ case: 'backUp', value: { items: [item.name] } }} />}
-                  {item.backups.length > 0 && <ButtonLink word="Restore" label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />}
+                <Actions about={aboutOf(item)} of={item.title} more={item.present && item.backups.length > 0 && <ButtonLink word="Restore" label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />}>
+                  {item.present ? (
+                    <ChangeButton word="Back up" subject={item.title} change={{ case: 'backUp', value: { items: [item.name] } }} />
+                  ) : (
+                    item.backups.length > 0 && <ButtonLink word="Restore" label={`Restore ${item.title}`} to="/backups/$name" params={{ name: item.name }} />
+                  )}
                 </Actions>
               ),
             },

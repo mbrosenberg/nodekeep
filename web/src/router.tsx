@@ -15,6 +15,7 @@ import { FilesPage } from './pages/files'
 import { AcceptHardening, HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
+import { readHistoryFilter } from './pages/history-filter'
 import { DatabasePage } from './pages/database'
 import { DnsPage, NamePanel, ResolverPanel } from './pages/dns'
 import { DomainPage } from './pages/domain'
@@ -31,11 +32,13 @@ import { StoragePage } from './pages/node-storage'
 import { AddKey, SystemPage } from './pages/node-system'
 import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
-import { AddGroup, AddPerson, GroupsPage, PeoplePage, PersonPage } from './pages/people'
+import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
+import { AddPerson, PeoplePage, PersonPage } from './pages/people'
 import { PlaybookPage } from './pages/playbook'
 import { RestorePage } from './pages/restore'
 import { AddressesPage, AddressPage } from './pages/routing'
-import { AddSecret, NewValue, SecretListPage, SecretPage } from './pages/secrets'
+import { AddSecret, ChangeSecret } from './pages/secret-forms'
+import { SecretsPage } from './pages/secrets'
 import { PatchesPage, VulnerabilitiesPage } from './pages/security'
 import { readFilter, searchText } from './pages/security-filter'
 import { SecurityOverviewPage } from './pages/security-overview'
@@ -48,7 +51,8 @@ import { type Order, orders } from './pages/use-files'
 import { VersionPage } from './pages/version'
 import { VpnPage } from './pages/vpn'
 import { AcceptVulnerability, VulnerabilityPage } from './pages/vulnerability'
-import { AppsPage, PlatformPage } from './pages/workloads'
+import { AppsPage } from './pages/apps'
+import { PlatformPage } from './pages/platform'
 import { NotFound, Root } from './ui/root'
 import { rememberPages } from './ui/way-back'
 
@@ -56,8 +60,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 const root = createRootRoute({
   component: Root,
-  // The panel stays open from page to page.
-  validateSearch: (search: Record<string, unknown>): { run?: string } => ({ run: text(search.run) }),
+  // The panel stays open from page to page. It has the run, and the tables have what is open in them, and their order.
+  validateSearch: (search: Record<string, unknown>): { run?: string; open?: string; sort?: string } => ({ run: text(search.run), open: text(search.open), sort: text(search.sort) }),
   search: { middlewares: [retainSearchParams(['run'])] },
   beforeLoad: ({ location: { pathname, search } }) => {
     const place = newPlaceOf(pathname, search)
@@ -75,13 +79,7 @@ const names = createRoute({ getParentRoute: () => root, path: '/network/names', 
 const firewall = createRoute({ getParentRoute: () => root, path: '/network/firewall', component: FirewallPage })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage })
 const groups = createRoute({ getParentRoute: () => root, path: '/people/groups', component: GroupsPage })
-const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretListPage })
-const secret = createRoute({
-  getParentRoute: () => root,
-  path: '/secrets/edit',
-  component: SecretPage,
-  validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
-})
+const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretsPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), of: search.of === 'apps' || search.of === 'platform' ? (search.of as 'apps' | 'platform') : undefined }) })
 const vulnerability = createRoute({ getParentRoute: () => root, path: '/security/cves/$id', component: VulnerabilityPage })
 const hardening = createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter })
 const system = createRoute({ getParentRoute: () => root, path: '/nodes/system', component: SystemPage })
@@ -111,6 +109,7 @@ const routes = root.addChildren([
   ]),
   groups.addChildren([
     createRoute({ getParentRoute: () => groups, path: 'add', component: AddGroup }),
+    createRoute({ getParentRoute: () => groups, path: 'change', component: ChangeGroup, validateSearch: (search: Record<string, unknown>) => ({ group: text(search.group) ?? '' }) }),
   ]),
   secrets.addChildren([
     createRoute({
@@ -119,9 +118,12 @@ const routes = root.addChildren([
       component: AddSecret,
       validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path), name: text(search.name) }),
     }),
-  ]),
-  secret.addChildren([
-    createRoute({ getParentRoute: () => secret, path: 'value', component: NewValue }),
+    createRoute({
+      getParentRoute: () => secrets,
+      path: 'change',
+      component: ChangeSecret,
+      validateSearch: (search: Record<string, unknown>) => ({ path: text(search.path) ?? '', name: text(search.name) ?? '' }),
+    }),
   ]),
   vulnerability.addChildren([
     createRoute({ getParentRoute: () => vulnerability, path: 'accept', component: AcceptVulnerability }),
@@ -200,7 +202,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
   createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
-  createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), show: search.show === 'secrets' ? ('secrets' as const) : undefined, problems: flag(search.problems) }) }),
+  createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: readHistoryFilter }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/email', component: EmailPage }),

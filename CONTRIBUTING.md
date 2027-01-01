@@ -62,7 +62,8 @@ When somebody adds the app, Nodekeep takes the newest versions with the same fir
 
 - A change of the node goes through `PlanChange` and `ApplyPlan`. A step that can fail after it has changed something needs an undo.
 - Neither the database nor a log nor an error contains a secret. A field with a secret in the contract has `debug_redact`.
-- One action has one name everywhere in the interface. The names are in [`web/src/ui/action.tsx`](web/src/ui/action.tsx).
+- One action has one name everywhere in the interface. The names are in [`web/src/ui/words.ts`](web/src/ui/words.ts).
+- Each list of the web interface is a `Table`. [Lists](docs/architecture.md#lists) says how to add one.
 - Tests come with the change. They use `example.dev`, `example.com`, and invented names only.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `feat: restart a single container`. The type decides the next version: `fix` raises the patch, `feat` the minor, and `!` the major version. Every push to `main` makes a release, at least a patch, unless the message contains `[skip release]`.

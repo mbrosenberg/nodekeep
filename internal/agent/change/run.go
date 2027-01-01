@@ -402,6 +402,14 @@ func (r *Run) SetSummary(summary string) {
 	r.state.Summary = r.clean(summary)
 }
 
+// SetNothingNew is SetSummary for a run that has looked for something, and has found nothing new.
+func (r *Run) SetNothingNew(summary string) {
+	r.SetSummary(summary)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state.NothingNew = true
+}
+
 // Result is something that a run has made for the user who started it.
 type Result struct {
 	Label, Value, Hint string

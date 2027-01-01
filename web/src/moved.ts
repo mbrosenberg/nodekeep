@@ -24,6 +24,7 @@ const moved: Record<string, Place> = {
   '/add-person': { to: '/people/add' },
   '/nodes/add-key': { to: '/nodes/system/add-key' },
   '/vpn': { to: '/network/vpn' },
+  '/secrets/edit/value': { to: '/secrets/change' },
   '/secrets/access': { to: '/apps' },
   '/secrets/reads': { to: '/history', search: { show: 'secrets' } },
   '/secrets/vault': { to: '/containers/openbao' },
@@ -32,10 +33,14 @@ const moved: Record<string, Place> = {
   '/nodes/storage/move': { to: '/storage/move' },
 }
 
+const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
+
 /** Returns where an address leads that no page has any more. What it asks for stays. */
 export function newPlaceOf(pathname: string, search: Record<string, unknown>): Place | undefined {
   // The page of the node has what a scan has found in it.
   if (pathname === '/security/place' && search.id === nodeTarget) return { to: '/nodes/security', search: {} }
+  // A secret opens in the list of all of them.
+  if (pathname === '/secrets/edit') return { to: '/secrets', search: { open: `${textOf(search.path)}/${textOf(search.name)}` } }
   // A run is in the panel, over the history that has it too. Messages have such links.
   const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
   if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }

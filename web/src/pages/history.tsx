@@ -1,171 +1,119 @@
+import { timestampFromMs, timestampMs } from '@bufbuild/protobuf/wkt'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useSearch } from '@tanstack/react-router'
-import { useId, useState } from 'react'
-import { api, messageOf, Topic } from '../api'
-import { type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
-import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
-import { Actions, Button, ButtonLink, Filters, LinkButton, UndoButton } from '../ui/action'
-import { SearchField } from '../ui/form'
-import { clock, dayOf, nameOf, when } from '../ui/format'
-import { RunLink } from '../ui/live'
-import { Empty, Load, Loading, Note, Page, Rows, Section, Status } from '../ui/parts'
-import { useRetry } from '../ui/propose'
+import { useState } from 'react'
+import { api, Topic, useCall } from '../api'
+import { HistoryOutcome, type GetHistoryOverviewResponse, type ListHistoryResponse } from '../gen/nodekeep/v1/history_pb'
+import { ButtonLink, Filters } from '../ui/action'
+import { ChoiceField, SearchField } from '../ui/form'
+import { nameOf } from '../ui/format'
+import { scheduler } from '../runs'
+import { type LaneMark, Lanes } from '../ui/lanes'
+import { Load, Note, Page } from '../ui/parts'
+import { FilterRow } from '../ui/table-parts'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
-import { useWatchedRun } from '../watch-run'
-import { keyOf } from './entry-key'
-import { useLogParts } from './log-parts'
-import { Differences, RunOutput, RunSteps } from './run-parts'
-import { runStatuses } from '../ui/run-status'
+import { type HistoryFilter, historyParts, historySpans } from './history-filter'
+import { daysOf } from './history-rows'
+import { HistoryTable } from './history-table'
 import { SecretReads } from './secret-reads'
-import { Warnings } from './warnings'
 
-/** One line of the history. dated tells to show the day too, for a list without titles for days. */
-export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: boolean }) {
-  const { run } = entry
-  const [open, setOpen] = useState(false)
-  const details = useId()
-  const status = run ? runStatuses[run.status] : undefined
-  const isRunning = run?.status === RunStatus.RUNNING
+const day = 86_400_000
+/** The days from which a picture can still show something. */
+const pictured = 30
+
+const daysAgo = (days?: number) => (days ? timestampFromMs(Date.now() - days * day) : undefined)
+
+const outcomes: Record<HistoryOutcome, LaneMark['kind']> = {
+  [HistoryOutcome.UNSPECIFIED]: 'mark',
+  [HistoryOutcome.DONE]: 'mark',
+  [HistoryOutcome.NOTHING_NEW]: 'short',
+  [HistoryOutcome.FAILED]: 'wrong',
+  [HistoryOutcome.RUNNING]: 'running',
+}
+
+/** What has happened when. */
+function Picture({ overview: { marks }, days, now }: { overview: GetHistoryOverviewResponse; days: number; now: number }) {
   return (
-    <li className={`py-2.5 ${open ? 'bg-ground-2 -mx-3 rounded-md px-3' : ''}`}>
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span className={`type-mono text-bone-3 ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
-        <span className="text-bone-3 w-48 truncate max-md:hidden" title={entry.actor}>
-          {nameOf(entry.actor)}
-        </span>
-        <span className="min-w-0 flex-1 basis-56">
-          {!run ? (
-            entry.title
-          ) : isRunning ? (
-            // The panel shows how it goes on.
-            <RunLink id={run.id}>{entry.title}</RunLink>
-          ) : (
-            <LinkButton aria-expanded={open} aria-controls={open ? details : undefined} onClick={() => setOpen(!open)}>
-              {entry.title}
-            </LinkButton>
-          )}
-          <span className="second-line max-h-40 overflow-y-auto break-words">{entry.detail || run?.summary}</span>
-        </span>
-        <span className="ml-auto flex items-center gap-4">
-          {entry.denied && <Status mark="wrong">denied</Status>}
-          {status && <Status mark={status.mark}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}
-          {(run?.canUndo || run?.canRetry) && (
-            <Actions>
-              {run.canRetry && <RetryButton run={run} />}
-              {run.canUndo && <UndoButton run={run} />}
-            </Actions>
-          )}
-        </span>
-      </div>
-      {run && open && <Details id={details} run={run.id} dated={dated} />}
-    </li>
+    <Lanes
+      title={`The last ${days} days`}
+      note={marks.some(({ outcome }) => outcome === HistoryOutcome.NOTHING_NEW) && <span>A short mark is a job run that found nothing new.</span>}
+      from={now - days * day}
+      to={now}
+      lanes={historyParts.slice(1).map(({ title, kind }) => ({
+        title,
+        // What failed lies above what did not.
+        marks: marks
+          .filter((mark) => mark.kind === kind && mark.time)
+          .map(({ time, outcome }) => ({ at: outcome === HistoryOutcome.RUNNING ? now : time ? timestampMs(time) : now, kind: outcomes[outcome] }))
+          .toSorted((a, b) => Number(a.kind === 'wrong') - Number(b.kind === 'wrong')),
+      }))}
+    />
   )
 }
-
-function RetryButton({ run }: { run: Run }) {
-  const retry = useRetry()
-  return <Button word="Try again" kind="outlined" label={`Try again: ${run.title}`} disabled={retry.isPending} onClick={() => retry.mutate(run.id)} />
-}
-
-/** What a run has done, step by step. */
-function Details({ id, run: wanted, dated }: { id: string; run: string; dated: boolean }) {
-  const { run, lines, crashes, error } = useWatchedRun(wanted)
-  const { warnings, rest } = useLogParts(lines, run)
-  return (
-    <div id={id} className={`flex max-w-[calc(560px+var(--at))] flex-col gap-4 pt-4 pb-4 md:pl-(--at) ${dated ? '[--at:352px]' : '[--at:268px]'} max-md:[--at:0px]`}>
-      {!run && (error ? <Note title="This cannot be loaded">{messageOf(error)}</Note> : <Loading />)}
-      {run && (
-        <>
-          <RunSteps run={run} />
-          <Differences differences={run.differences} />
-          {warnings.length > 0 && (
-            <div className="rows">
-              <Warnings warnings={warnings} />
-            </div>
-          )}
-          <RunOutput name={run.title} lines={rest} crashes={crashes} live={false} />
-          {run.recorded && (
-            <div>
-              <ButtonLink word="Show" label="Show the recording" to="/nodes/terminal/$id" params={{ id: run.id }} />
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
-/** Entries of the same day belong together. They are sorted already. */
-function byDay(entries: HistoryEntry[]) {
-  const days: { day: string; entries: HistoryEntry[] }[] = []
-  for (const entry of entries) {
-    const day = entry.time ? dayOf(entry.time) : ''
-    const last = days.at(-1)
-    if (last?.day === day) last.entries.push(entry)
-    else days.push({ day, entries: [entry] })
-  }
-  return days
-}
-
-const parts = [{ title: 'Changes' }, { title: 'Secret reads', show: 'secrets' }] as const
 
 export function HistoryPage() {
-  const { text = '', show: shown, problems } = useSearch({ from: '/history' })
-  const show = useShow<{ text: string; show: 'secrets'; problems: true }>()
+  const filter = useSearch({ from: '/history' })
+  const { text = '', show: shown, who, span } = filter
+  const show = useShow<HistoryFilter>()
+  const part = historyParts.find((part) => part.show === shown) ?? historyParts[0]
+  const { days } = historySpans.find((option) => option.span === span) ?? historySpans[0]
+  const length = days ?? pictured
+  const overview = useCall(['history-overview', length], (signal) => api.getHistoryOverview({ days: length }, { signal }), { topics: [Topic.RUNS], every: 60 })
+  const query = useSettled(text.trim())
+  const history = useInfiniteQuery({
+    queryKey: ['history', query, part.kind, who, days],
+    queryFn: ({ signal, pageParam }) =>
+      api.listHistory({ query, kind: part.kind, actor: who, sinceTime: daysAgo(days), pageToken: pageParam, pageSize: 100 }, { signal }),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.nextPageToken || undefined,
+    meta: { topics: [Topic.RUNS] },
+    enabled: shown !== 'secrets',
+  })
+  const problem = history.data?.pages[0]?.integrityProblem
+  const people = (overview.data?.actors ?? []).filter((actor) => actor !== scheduler)
   return (
-    <Page
-      title="History"
-      text="Who changed what, and how to take it back."
-      actions={!shown && <SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />}
-    >
-      <div>
-        <Filters label="Show" filters={parts} chosen={shown ? 1 : 0} onChoose={(index) => show({ show: index === 1 ? 'secrets' : undefined, text: undefined, problems: undefined })} />
+    <Page title="History" text={`Who changed what, and how to take it back.${history.data && !problem ? ' Nobody has altered it.' : ''}`}>
+      {problem && (
+        <Note title="Somebody has altered the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
+          Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
+        </Note>
+      )}
+      {overview.data && <Picture overview={overview.data} days={length} now={overview.dataUpdatedAt} />}
+      <div className="flex flex-col gap-2">
+        <FilterRow>
+          <SearchField title="Find in the history" value={text} onChange={(text) => show({ text: text || undefined })} />
+          <Filters label="Show" filters={historyParts} chosen={historyParts.indexOf(part)} onChoose={(index) => show({ show: historyParts[index]?.show, problems: undefined })} />
+          {shown !== 'secrets' && (
+            <>
+              <ChoiceField title="Who" none="Everyone" value={who} onChange={(who) => show({ who })} groups={[['', people.map((actor) => [actor, nameOf(actor)])]]} />
+              <ChoiceField title="Time" none={historySpans[0].title} value={span} onChange={(span) => show({ span: historySpans.find((option) => option.span === span)?.span })} groups={[['', historySpans.slice(1).map(({ title, span }) => [span ?? '', title])]]} />
+            </>
+          )}
+        </FilterRow>
+        {shown === 'secrets' ? (
+          <SecretReads text={query} problems={filter.problems} onProblems={(problems) => show({ problems: problems || undefined })} />
+        ) : (
+          <Load from={history} waiting={<HistoryTable label="History" rows={undefined} empty="" />}>
+            {({ pages }) => <Entries key={`${query} ${shown} ${who}`} pages={pages} isSearch={query !== ''} more={history.hasNextPage ? () => void history.fetchNextPage() : undefined} />}
+          </Load>
+        )}
       </div>
-      {shown ? <SecretReads problems={problems} onProblems={(problems) => show({ problems: problems || undefined })} /> : <Changes text={text} />}
     </Page>
   )
 }
 
-function Changes({ text }: { text: string }) {
-  const query = useSettled(text.trim())
-  const history = useInfiniteQuery({
-    queryKey: ['history', query],
-    queryFn: ({ signal, pageParam }) => api.listHistory({ query, pageToken: pageParam }, { signal }),
-    initialPageParam: '',
-    getNextPageParam: (page) => page.nextPageToken || undefined,
-    meta: { topics: [Topic.RUNS] },
-  })
+function Entries({ pages, isSearch, more }: { pages: ListHistoryResponse[]; isSearch: boolean; more?: () => void }) {
+  const [opened, setOpened] = useState<string[]>([])
+  const entries = pages.flatMap((page) => page.entries)
   return (
-    <Load from={history}>
-      {({ pages }) => {
-        const entries = pages.flatMap((page) => page.entries)
-        const problem = pages[0]?.integrityProblem
-        return (
-          <>
-            {problem && (
-              <Note title="Someone has changed the history" action={<ButtonLink word="Open logs" to="/nodes/services/$name" params={{ name: 'nodekeep-agent' }} />}>
-                Do not trust it until you know why. {problem}. The log of nodekeep-agent has a second copy.
-              </Note>
-            )}
-            {entries.length === 0 && <Empty>{query ? 'Nothing matches.' : 'Nothing has happened yet.'}</Empty>}
-            {byDay(entries).map(({ day, entries }) => (
-              <Section key={day} title={day}>
-                <Rows label={day}>
-                  {entries.map((entry) => (
-                    <Entry key={keyOf(entry)} entry={entry} />
-                  ))}
-                </Rows>
-              </Section>
-            ))}
-            {history.hasNextPage && (
-              <div>
-                <Button word="Show older" onClick={() => void history.fetchNextPage()} disabled={history.isFetchingNextPage} />
-              </div>
-            )}
-          </>
-        )
-      }}
-    </Load>
+    <HistoryTable
+      label="History"
+      // Whoever looks for something wants to see it.
+      groups={daysOf(entries, isSearch ? 'all' : opened)}
+      empty="Nothing matches."
+      onUnfold={(day) => setOpened([...opened, day])}
+      more={more}
+    />
   )
 }

@@ -272,7 +272,13 @@ type Workload struct {
 	// Set while Nodekeep has not repaired it yet after an interrupted run.
 	Interruption *Interruption `protobuf:"bytes,10,opt,name=interruption,proto3" json:"interruption,omitempty"`
 	// Whether the problem is a disk that does not work. The page about the storage helps then.
-	WaitsForDisk  bool `protobuf:"varint,11,opt,name=waits_for_disk,json=waitsForDisk,proto3" json:"waits_for_disk,omitempty"`
+	WaitsForDisk bool `protobuf:"varint,11,opt,name=waits_for_disk,json=waitsForDisk,proto3" json:"waits_for_disk,omitempty"`
+	// When somebody has stopped it. Absent while something of it runs, and if nobody has.
+	StopTime *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=stop_time,json=stopTime,proto3" json:"stop_time,omitempty"`
+	// Who that was. Empty if nobody knows.
+	StoppedBy string `protobuf:"bytes,13,opt,name=stopped_by,json=stoppedBy,proto3" json:"stopped_by,omitempty"`
+	// Whether that was the user who asks.
+	StoppedByUser bool `protobuf:"varint,14,opt,name=stopped_by_user,json=stoppedByUser,proto3" json:"stopped_by_user,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -373,6 +379,27 @@ func (x *Workload) GetInterruption() *Interruption {
 func (x *Workload) GetWaitsForDisk() bool {
 	if x != nil {
 		return x.WaitsForDisk
+	}
+	return false
+}
+
+func (x *Workload) GetStopTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StopTime
+	}
+	return nil
+}
+
+func (x *Workload) GetStoppedBy() string {
+	if x != nil {
+		return x.StoppedBy
+	}
+	return ""
+}
+
+func (x *Workload) GetStoppedByUser() bool {
+	if x != nil {
+		return x.StoppedByUser
 	}
 	return false
 }
@@ -806,7 +833,7 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x15ListWorkloadsResponse\x12)\n" +
 	"\x04apps\x18\x01 \x03(\v2\x15.nodekeep.v1.WorkloadR\x04apps\x121\n" +
 	"\bplatform\x18\x02 \x03(\v2\x15.nodekeep.v1.WorkloadR\bplatform\x124\n" +
-	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xfb\x02\n" +
+	"\tunmanaged\x18\x03 \x03(\v2\x16.nodekeep.v1.ContainerR\tunmanaged\"\xfb\x03\n" +
 	"\bWorkload\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -820,7 +847,11 @@ const file_nodekeep_v1_workload_proto_rawDesc = "" +
 	"\x0esource_changed\x18\b \x01(\bR\rsourceChanged\x12=\n" +
 	"\finterruption\x18\n" +
 	" \x01(\v2\x19.nodekeep.v1.InterruptionR\finterruption\x12$\n" +
-	"\x0ewaits_for_disk\x18\v \x01(\bR\fwaitsForDisk\"\xac\x01\n" +
+	"\x0ewaits_for_disk\x18\v \x01(\bR\fwaitsForDisk\x127\n" +
+	"\tstop_time\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\bstopTime\x12\x1d\n" +
+	"\n" +
+	"stopped_by\x18\r \x01(\tR\tstoppedBy\x12&\n" +
+	"\x0fstopped_by_user\x18\x0e \x01(\bR\rstoppedByUser\"\xac\x01\n" +
 	"\fInterruption\x12\x1b\n" +
 	"\trun_title\x18\x02 \x01(\tR\brunTitle\x12\x18\n" +
 	"\aproblem\x18\x03 \x01(\tR\aproblem\x127\n" +
@@ -928,15 +959,16 @@ var file_nodekeep_v1_workload_proto_depIdxs = []int32{
 	7,  // 3: nodekeep.v1.Workload.containers:type_name -> nodekeep.v1.Container
 	8,  // 4: nodekeep.v1.Workload.routes:type_name -> nodekeep.v1.Route
 	5,  // 5: nodekeep.v1.Workload.interruption:type_name -> nodekeep.v1.Interruption
-	9,  // 6: nodekeep.v1.Interruption.next_time:type_name -> google.protobuf.Timestamp
-	10, // 7: nodekeep.v1.RepairWorkload.data:type_name -> nodekeep.v1.BackupPath
-	0,  // 8: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
-	1,  // 9: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	9,  // 6: nodekeep.v1.Workload.stop_time:type_name -> google.protobuf.Timestamp
+	9,  // 7: nodekeep.v1.Interruption.next_time:type_name -> google.protobuf.Timestamp
+	10, // 8: nodekeep.v1.RepairWorkload.data:type_name -> nodekeep.v1.BackupPath
+	0,  // 9: nodekeep.v1.Container.state:type_name -> nodekeep.v1.ContainerState
+	1,  // 10: nodekeep.v1.Container.health:type_name -> nodekeep.v1.ContainerHealth
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_workload_proto_init() }

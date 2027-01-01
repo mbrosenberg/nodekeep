@@ -238,6 +238,16 @@ func (c *Client) CreateGroup(ctx context.Context, name, title string) (Group, er
 	return group, err
 }
 
+// UpdateGroup changes the name and the title of a group.
+func (c *Client) UpdateGroup(ctx context.Context, group Group) error {
+	return c.call(ctx, http.MethodPut, "/user-groups/"+url.PathEscape(group.ID), map[string]string{"name": group.Name, "friendlyName": group.Title}, nil)
+}
+
+// SetMembers replaces the members of a group.
+func (c *Client) SetMembers(ctx context.Context, id string, users []string) error {
+	return c.call(ctx, http.MethodPut, "/user-groups/"+url.PathEscape(id)+"/users", map[string][]string{"userIds": append([]string{}, users...)}, nil)
+}
+
 // DeleteGroup removes a group. Its members stay.
 func (c *Client) DeleteGroup(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, "/user-groups/"+url.PathEscape(id), nil, nil)

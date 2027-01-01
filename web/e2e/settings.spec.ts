@@ -91,7 +91,7 @@ test('connects private repositories, and then private images', async ({ page }) 
   }
   await expect(github.getByRole('button')).toHaveCount(0)
   for (const name of ['TOKEN', 'PACKAGES_TOKEN']) {
-    await page.goto('/secrets')
+    await page.goto(`/secrets?open=platform/github/${name}`)
     await page.getByRole('button', { name: `Remove ${name} of GitHub`, exact: true }).click()
     await ended(page, `Remove ${name} of GitHub`)
   }

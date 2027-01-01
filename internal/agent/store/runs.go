@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -78,6 +77,8 @@ type Run struct {
 	About []Subject
 	// Differences are what is different after the run.
 	Differences []Difference
+	// NothingNew tells that the run has looked for something, and has found nothing new.
+	NothingNew bool
 }
 
 // Subject is a thing that a run is about. Kind is one of the contract, such as
@@ -115,14 +116,14 @@ type Line struct {
 	Text  string    `json:"text"`
 }
 
-const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job, about, differences`
+const runColumns = `id, kind, subject, title, actor, status, started_at, finished_at, summary, steps, undo, undone_by, recovery, boot, unchanged, parent, job, about, differences, nothing_new`
 
 func scanRun(scan func(...any) error) (Run, error) {
 	var run Run
 	var started int64
 	var finished sql.NullInt64
 	var steps, about, differences string
-	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job, &about, &differences); err != nil {
+	if err := scan(&run.ID, &run.Kind, &run.Subject, &run.Title, &run.Actor, &run.Status, &started, &finished, &run.Summary, &steps, &run.Undo, &run.UndoneBy, &run.Recovery, &run.Boot, &run.Unchanged, &run.Parent, &run.Job, &about, &differences, &run.NothingNew); err != nil {
 		return Run{}, err
 	}
 	run.StartedAt, run.FinishedAt = fromMicros(started), optionalFromMicros(finished)
@@ -145,8 +146,8 @@ func (s *Store) AddRun(ctx context.Context, run Run) error {
 	}
 	err = write(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job, string(about), string(differences)); err != nil {
+			INSERT INTO runs (`+runColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Kind, run.Subject, run.Title, run.Actor, run.Status, run.StartedAt.UnixMicro(), optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.Parent, run.Job, string(about), string(differences), run.NothingNew); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -174,8 +175,8 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) error {
 		return err
 	}
 	result, err := s.db.ExecContext(ctx, `
-		UPDATE runs SET status = ?, finished_at = ?, summary = ?, steps = ?, undo = ?, undone_by = ?, recovery = ?, boot = ?, unchanged = ? WHERE id = ?`,
-		run.Status, optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.ID)
+		UPDATE runs SET status = ?, finished_at = ?, summary = ?, steps = ?, undo = ?, undone_by = ?, recovery = ?, boot = ?, unchanged = ?, nothing_new = ? WHERE id = ?`,
+		run.Status, optionalMicros(run.FinishedAt), run.Summary, string(steps), run.Undo, run.UndoneBy, run.Recovery, run.Boot, run.Unchanged, run.NothingNew, run.ID)
 	if err != nil {
 		return fmt.Errorf("update run: %w", err)
 	}
@@ -261,35 +262,6 @@ func (s *Store) Lines(ctx context.Context, runID string, after int) ([]Line, err
 	}, `SELECT logged_at, level, text FROM run_lines WHERE run_id = ? AND sequence > ? ORDER BY sequence`, runID, after)
 }
 
-// ActionRunStart is the action of the event that starts a run, and ActionRunEnd
-// of the one that ends it. The history shows only the first.
-const (
-	ActionRunStart = "run.start"
-	ActionRunEnd   = "run.end"
-)
-
-// History returns up to limit events that contain search, newest first. before leaves
-// out the events from this sequence number on, unless it is zero. With about, there are only runs
-// about this thing.
-func (s *Store) History(ctx context.Context, before int64, limit int, search string, about *Subject) ([]AuditEvent, error) {
-	thing := cmp.Or(about, &Subject{})
-	return query(ctx, s.db, func(scan func(...any) error) (AuditEvent, error) {
-		var event AuditEvent
-		var occurred int64
-		err := scan(&event.Sequence, &occurred, &event.Actor, &event.Action, &event.Target, &event.Outcome, &event.Detail, &event.RunID)
-		event.OccurredAt = fromMicros(occurred)
-		return event, err
-	}, `
-		SELECT events.sequence, occurred_at, events.actor, action, target, outcome, detail, run_id
-		FROM audit_events AS events
-		WHERE action <> 'run.end' AND (?1 = 0 OR events.sequence < ?1)
-			AND (?2 = '' OR instr(lower(events.actor || ' ' || target || ' ' || detail), lower(?2)) > 0)
-			AND (?4 = '' OR run_id IN (
-				SELECT runs.id FROM runs, json_each(runs.about) AS thing
-				WHERE thing.value ->> 'kind' = ?4 AND COALESCE(thing.value ->> 'name', '') = ?5))
-		ORDER BY events.sequence DESC LIMIT ?3`, before, search, limit, thing.Kind, thing.Name)
-}
-
 // reader is a database or a transaction.
 type reader interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -339,8 +311,13 @@ func (s *Store) Children(ctx context.Context, parent string) ([]Run, error) {
 		`SELECT `+runColumns+` FROM runs WHERE parent = ? ORDER BY sequence`, parent)
 }
 
-// RunsOf returns the newest runs that have made one kind of change.
-func (s *Store) RunsOf(ctx context.Context, kind string, limit int) ([]Run, error) {
+// SecretReads returns the newest runs that have shown a secret.
+func (s *Store) SecretReads(ctx context.Context, limit int) ([]Run, error) {
 	return query(ctx, s.db, scanRun,
-		`SELECT `+runColumns+` FROM runs WHERE kind = ? ORDER BY sequence DESC LIMIT ?`, kind, limit)
+		`SELECT `+runColumns+` FROM runs WHERE kind IN `+secretReads+` AND status = 'succeeded' ORDER BY sequence DESC LIMIT ?`, limit)
+}
+
+// aboutThing is the condition that a run is about a thing. The texts are names and parameters of SQL.
+func aboutThing(runs, kind, name string) string {
+	return `EXISTS (SELECT 1 FROM json_each(` + runs + `.about) AS thing WHERE thing.value ->> 'kind' = ` + kind + ` AND COALESCE(thing.value ->> 'name', '') = ` + name + `)`
 }

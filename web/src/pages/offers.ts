@@ -3,7 +3,7 @@ import { type NodeService, ServiceAction, ServiceState } from '../gen/nodekeep/v
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import type { Container, Workload } from '../gen/nodekeep/v1/workload_pb'
 import type { Word } from '../ui/words'
-import { runs } from './container-state'
+import { runs, stateOf } from './container-state'
 
 /** What a button can do now. */
 export interface Offer {
@@ -19,6 +19,36 @@ export interface Powered {
   canStop: boolean
   /** Whether it can start although its containers are gone. */
   gone?: boolean
+  /** Whether it does not work although its containers run. */
+  broken?: boolean
+}
+
+/**
+ * Which buttons a place shows, or all. A page has the one that comes first at its top, and the others in
+ * its menu. A row has only the one that its state calls for, if there is one, and the others in its menu.
+ */
+export type Part = 'first' | 'others' | 'row' | 'menu'
+
+/** The offers for a part of a page or a row. needed is what the state calls for. */
+export function partOf(offers: Offer[], part?: Part, needed?: Word) {
+  switch (part) {
+    case 'first':
+      return offers.slice(0, 1)
+    case 'others':
+      return offers.slice(1)
+    case 'row':
+      return offers.filter(({ word }) => word === needed)
+    case 'menu':
+      return offers.filter(({ word }) => word !== needed)
+    default:
+      return offers
+  }
+}
+
+/** What gets containers to work again that do not. */
+export function neededOf({ containers, broken }: Powered): Word | undefined {
+  if (!containers.every(runs)) return 'Start'
+  return broken || containers.some((container) => stateOf(container).mark === 'wrong') ? 'Restart' : undefined
 }
 
 /** What starts, restarts, and stops a workload or one of its containers. The most important comes first. */
@@ -35,6 +65,11 @@ export function powerOf({ workload, containers, single, canStop, gone }: Powered
     else offers.push(start)
   }
   return offers
+}
+
+/** What gets a service of the node to work again that does not. */
+export function neededOfService({ state }: NodeService): Word | undefined {
+  return state === ServiceState.STOPPED ? 'Start' : state === ServiceState.FAILED ? 'Restart' : undefined
 }
 
 /** What starts, restarts, and stops a service of the node. */

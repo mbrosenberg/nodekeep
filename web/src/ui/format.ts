@@ -35,6 +35,14 @@ export const dayInText = (at: Timestamp) => {
   return /day|Tom/.test(name) ? name.toLowerCase() : name
 }
 
+export const isToday = (at: Timestamp) => dayOf(at) === 'Today'
+
+/** Returns for example "on 23 December", or "yesterday". */
+export function onDay(at: Timestamp) {
+  const name = dayInText(at)
+  return /\d/.test(name) ? `on ${name}` : name
+}
+
 /** Returns for example "7 January", for a day that is so near that nobody needs the year. */
 export const nearDay = (at: Timestamp) => day.format(timestampDate(at))
 
@@ -89,6 +97,9 @@ export const listOf = (values: string[]) => names.format(values)
 
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
+
+/** Returns for example "today 03:40", or "12 December" for what is so old that nobody needs the time. */
+export const lately = (at: Timestamp) => (/^\d/.test(dayInText(at)) ? dayInText(at) : when(at))
 
 /** Returns a round number that is not less than value. */
 export function ceiling(value: number): number {

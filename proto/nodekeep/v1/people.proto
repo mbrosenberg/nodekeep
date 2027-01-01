@@ -39,6 +39,8 @@ message Person {
   // them.
   google.protobuf.Timestamp kept_until = 9;
   string kept_id = 10;
+  // When they have signed in the last time. Absent if nobody knows.
+  google.protobuf.Timestamp sign_in_time = 11;
 }
 
 message Passkey {
@@ -137,6 +139,16 @@ message AcceptDevice {
 message AddGroup {
   // Its name follows from the title.
   string title = 1;
+  // IDs of the people who are in it from the beginning.
+  repeated string members = 2;
+}
+
+// SaveGroup changes the title of a group, and who is in it.
+message SaveGroup {
+  string name = 1;
+  string title = 2;
+  // IDs of all its members.
+  repeated string members = 3;
 }
 
 // RemoveGroup removes a group, and keeps for 7 days who was in it.

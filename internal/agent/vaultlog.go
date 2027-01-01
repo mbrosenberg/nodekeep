@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -20,16 +22,92 @@ import (
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
-const (
-	// maxLogBytes is how much of the end of the log of OpenBao is read.
-	maxLogBytes = 8 << 20
-	maxReads    = 200
-)
+const maxReads = 200
 
-// vaultReads calls yield for what apps have asked OpenBao for, the oldest first. What
-// Nodekeep itself does there stands in the history.
-func (s *service) vaultReads(yield func(vault.Read)) error {
-	return errors.Join(vault.ScanLog(s.Platform.OldVaultLog(), maxLogBytes, yield), vault.ScanLog(s.Platform.VaultLog(), maxLogBytes, yield))
+// vaultReads returns what apps have asked OpenBao for, the oldest first, for a page that is about
+// something else. Without the log, it only knows less. What Nodekeep itself does there stands in the
+// history.
+func (s *service) vaultReads() (reads []vault.Read, known bool) {
+	reads, err := s.vaultLog.Reads()
+	if err != nil {
+		slog.Error("cannot read the log of OpenBao", "error", err)
+	}
+	return reads, err == nil
+}
+
+// secretRead is when something has got a secret, and what it was called.
+type secretRead struct {
+	at time.Time
+	by string
+}
+
+func newer(a, b secretRead) secretRead {
+	if b.at.After(a.at) {
+		return b
+	}
+	return a
+}
+
+func (r secretRead) addTo(secret *nodekeepv1.Secret) {
+	if !r.at.IsZero() {
+		secret.ReadTime, secret.ReadBy = timestamppb.New(r.at), r.by
+	}
+}
+
+// secretReads says who has read secrets.
+type secretReads struct {
+	// asked has the last request for the secrets at a path, by the path. An app always asks for all of them.
+	asked map[string]secretRead
+	// shown has when a user has looked at a secret, by its path and name.
+	shown map[string]secretRead
+	// start is where the time begins in which count and refused are, or zero if the log is empty. Count has
+	// all reads, and refused every request that OpenBao has refused.
+	start            time.Time
+	count, refusedAt map[string]int
+	refused          int
+	// known tells whether the log could be read.
+	known bool
+}
+
+// secretReads returns what is known about the reads of all secrets, with the numbers of them since a time.
+func (s *service) secretReads(ctx context.Context, since time.Time) (secretReads, error) {
+	found := secretReads{asked: map[string]secretRead{}, shown: map[string]secretRead{}, count: map[string]int{}, refusedAt: map[string]int{}}
+	hosted, err := s.Apps.All(ctx)
+	if err != nil {
+		return found, err
+	}
+	reads, known := s.vaultReads()
+	found.known = known
+	for i, read := range reads {
+		if i == 0 {
+			found.start = read.Time
+		}
+		// An app can also write.
+		isRead := read.Action == vault.ActionRead
+		if isRead && !read.Refused {
+			found.asked[read.Path] = secretRead{read.Time, cmp.Or(hosted[read.App].Title, titleOf(read.App))}
+		}
+		if read.Time.Before(since) {
+			continue
+		}
+		if isRead {
+			found.count[read.Path]++
+		}
+		if read.Refused {
+			found.refusedAt[read.Path]++
+			found.refused++
+		}
+	}
+	if !found.start.IsZero() && found.start.Before(since) {
+		found.start = since
+	}
+	shown, err := s.Store.SecretReads(ctx, maxReads)
+	for _, run := range shown {
+		if _, known := found.shown[run.Subject]; !known {
+			found.shown[run.Subject] = secretRead{run.StartedAt, run.Actor}
+		}
+	}
+	return found, err
 }
 
 func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodekeepv1.ListSecretReadsRequest]) (*connect.Response[nodekeepv1.ListSecretReadsResponse], error) {
@@ -37,31 +115,28 @@ func (s *service) ListSecretReads(ctx context.Context, _ *connect.Request[nodeke
 	if err != nil {
 		return nil, err
 	}
-	title := func(path string) string { return cmp.Or(owners[path].title, vault.Name(path)) }
-	var newest []vault.Read
-	if err := s.vaultReads(func(read vault.Read) {
-		if newest = append(newest, read); len(newest) == 2*maxReads {
-			newest = slices.Delete(newest, 0, maxReads)
-		}
-	}); err != nil {
+	title := func(path string) string { return cmp.Or(owners[path].title, titleOf(vault.Name(path))) }
+	all, err := s.vaultLog.Reads()
+	if err != nil {
 		return nil, err
 	}
 	var reads []*nodekeepv1.SecretRead
-	for _, read := range newest {
+	for _, read := range all[max(0, len(all)-maxReads):] {
 		reads = append(reads, &nodekeepv1.SecretRead{
 			Time: timestamppb.New(read.Time), Actor: title(vault.App(read.App)), Action: read.Action,
 			Target: "Secrets of " + title(read.Path), Address: read.Address, Refused: read.Refused,
 		})
 	}
-	shown, err := s.Store.RunsOf(ctx, change.Kind("show_secret"), maxReads)
+	shown, err := s.Store.SecretReads(ctx, maxReads)
 	if err != nil {
 		return nil, err
 	}
 	for _, run := range shown {
-		if run.Status == store.RunSucceeded {
-			path, name := filepath.Split(run.Subject)
-			reads = append(reads, &nodekeepv1.SecretRead{Time: timestamppb.New(run.StartedAt), Actor: run.Actor, Action: "looked at", Target: name + " of " + title(strings.TrimSuffix(path, "/"))})
+		target := "The recovery key"
+		if path, name := filepath.Split(run.Subject); name != "" {
+			target = name + " of " + title(strings.TrimSuffix(path, "/"))
 		}
+		reads = append(reads, &nodekeepv1.SecretRead{Time: timestamppb.New(run.StartedAt), Actor: run.Actor, Action: "looked at", Target: target})
 	}
 	slices.SortStableFunc(reads, func(a, b *nodekeepv1.SecretRead) int { return b.GetTime().AsTime().Compare(a.GetTime().AsTime()) })
 	return connect.NewResponse(&nodekeepv1.ListSecretReadsResponse{Reads: reads[:min(len(reads), maxReads)]}), nil
@@ -124,13 +199,13 @@ func (s *service) GetSecretAccess(ctx context.Context, req *connect.Request[node
 	if file, err := apps.Parse(app.Compose); err == nil {
 		response.AvailableServices = file.Services()
 	}
-	if len(access.Services) > 0 { // No other app asks OpenBao, and the log is long.
-		if err := s.vaultReads(func(read vault.Read) {
-			if !read.Refused && read.App == name {
+	if len(access.Services) > 0 { // No other app asks OpenBao.
+		reads, _ := s.vaultReads()
+		for _, read := range slices.Backward(reads) {
+			if !read.Refused && read.Action == vault.ActionRead && read.App == name {
 				response.LastReadTime = timestamppb.New(read.Time)
+				break
 			}
-		}); err != nil {
-			return nil, err
 		}
 	}
 	return connect.NewResponse(&nodekeepv1.GetSecretAccessResponse{Access: response}), nil

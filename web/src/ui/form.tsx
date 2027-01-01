@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from 'react'
 import { Button } from './action'
+import { Icon } from './icons'
 import type { Word } from './words'
 
 // A phone would zoom in on a field with smaller text.
@@ -119,19 +120,22 @@ export function SearchField({ title, value, onChange }: { title: string; value: 
   // The value may come back from the address, which takes a moment. The caret would jump.
   const [typed, setTyped] = useState<string>()
   return (
-    <input
-      type="search"
-      aria-label={title}
-      placeholder={title}
-      value={typed ?? value}
-      onFocus={() => setTyped(value)}
-      onBlur={() => setTyped(undefined)}
-      onChange={(event) => {
-        setTyped(event.target.value)
-        onChange(event.target.value)
-      }}
-      className={box}
-    />
+    <span data-search className="relative block min-w-0 flex-none max-sm:w-full">
+      <Icon name="search" size={16} className="text-bone-3 pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2" />
+      <input
+        type="search"
+        aria-label={title}
+        placeholder={title}
+        value={typed ?? value}
+        onFocus={() => setTyped(value)}
+        onBlur={() => setTyped(undefined)}
+        onChange={(event) => {
+          setTyped(event.target.value)
+          onChange(event.target.value)
+        }}
+        className={`${box} pl-9`}
+      />
+    </span>
   )
 }
 
@@ -211,11 +215,13 @@ interface CheckBoxProps {
   checked: boolean
   /** Tells that it stands for several things, and only some of them are chosen. */
   some?: boolean
+  /** Tells that it chooses the row of a table around it. */
+  choice?: boolean
   onChange: (checked: boolean) => void
 }
 
 /** Chooses something in a list. */
-export function CheckBox({ label, checked, some = false, onChange }: CheckBoxProps) {
+export function CheckBox({ label, checked, some = false, choice, onChange }: CheckBoxProps) {
   return (
     <input
       type="checkbox"
@@ -223,6 +229,7 @@ export function CheckBox({ label, checked, some = false, onChange }: CheckBoxPro
       ref={(box) => {
         if (box) box.indeterminate = some
       }}
+      data-choice={choice}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
       className="max-md:size-5"
@@ -253,6 +260,32 @@ export function Toggle({ title, text, checked, onChange }: { title: ReactNode; t
         {text && <span className="second-line">{text}</span>}
       </span>
     </label>
+  )
+}
+
+interface ChoiceOfManyProps {
+  /** What they are, for people who cannot see what is around them. */
+  title: string
+  options: { value: string; title: string; text?: string }[]
+  chosen: string[]
+  onChange: (chosen: string[]) => void
+}
+
+/** Any number of some options. */
+export function ChoiceOfMany({ title, options, chosen, onChange }: ChoiceOfManyProps) {
+  return (
+    <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
+      <legend className="sr-only">{title}</legend>
+      {options.map(({ value, title, text }) => (
+        <Toggle
+          key={value}
+          title={title}
+          text={text}
+          checked={chosen.includes(value)}
+          onChange={(checked) => onChange(options.map((option) => option.value).filter((other) => (other === value ? checked : chosen.includes(other))))}
+        />
+      ))}
+    </fieldset>
   )
 }
 

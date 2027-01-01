@@ -73,7 +73,7 @@ func (c *Client) Configure(ctx context.Context, root string) error {
 		body         any
 	}{
 		{http.MethodPost, "sys/mounts/" + mount, map[string]any{"type": "kv", "options": map[string]string{"version": "2"}}},
-		{http.MethodPost, mount + "/config", map[string]int{"max_versions": maxVersions}},
+		{http.MethodPost, mount + "/config", map[string]int{"max_versions": MaxVersions}},
 		{http.MethodPost, "sys/auth/approle", map[string]string{"type": "approle"}},
 	}
 	for _, step := range steps {

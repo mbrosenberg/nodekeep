@@ -5,7 +5,8 @@ import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Fields, LinesField } from '../ui/form'
 import { count, when } from '../ui/format'
-import { Facts, Load, LongName, Note, Page, Section, Status, Table } from '../ui/parts'
+import { Facts, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
+import { Table } from '../ui/table'
 import { usePropose } from '../ui/propose'
 import { EmailOutcome } from './email-outcome'
 import { linesOfService, variablesOfService } from './email-variables'
@@ -110,7 +111,7 @@ function Variables({ app }: { app: EmailApp }) {
 /** What stands for a value in a variable, and what somebody enters in an app without variables. */
 function Values({ email: { relayHost, relayPort }, app: { app, on, sender, where } }: { email: GetEmailResponse; app: EmailApp }) {
   const password = on ? (
-    <Link to="/secrets/edit" search={{ path: `apps/${app}`, name: 'NODEKEEP_EMAIL_PASSWORD' }} className="link">
+    <Link to="/secrets" search={{ open: `apps/${app}/NODEKEEP_EMAIL_PASSWORD` }} className="link">
       NODEKEEP_EMAIL_
       <wbr />
       PASSWORD

@@ -69,7 +69,7 @@ Many apps need to know their own address. Write `${NODEKEEP_HOST}` for it, such 
 
 ## Secrets
 
-Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**, and restart the app. The Compose file, the history, and the logs of Nodekeep never contain it.
+Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**. The app then starts again with the new value. The Compose file, the history, and the logs of Nodekeep never contain it.
 
 An app can also read its secrets from OpenBao itself. Allow it under **Configuration** of the app, at **Access to OpenBao**. Its container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
 

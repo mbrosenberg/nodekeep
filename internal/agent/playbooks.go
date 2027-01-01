@@ -517,11 +517,11 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 		result := playbookCheck{Version: stored.version, At: time.Now(), Changes: len(changed), InPlace: !checkOnly}
 		switch count := text.Count(len(changed), "task", "tasks"); {
 		case checkOnly && len(changed) == 0:
-			run.SetSummary(name + " would change nothing.")
+			run.SetNothingNew(name + " would change nothing.")
 		case checkOnly:
 			run.SetSummary(count + " of " + name + " would change something.")
 		case len(changed) == 0:
-			run.SetSummary(name + " had nothing to change.")
+			run.SetNothingNew(name + " had nothing to change.")
 		default:
 			run.SetSummary(count + " of " + name + " changed something.")
 		}

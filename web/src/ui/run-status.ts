@@ -4,7 +4,7 @@ import type { MarkKind } from './mark'
 export const runStatuses: Record<RunStatus, { mark: MarkKind; text: string }> = {
   [RunStatus.UNSPECIFIED]: { mark: 'none', text: 'unknown' },
   [RunStatus.RUNNING]: { mark: 'running', text: 'running' },
-  [RunStatus.SUCCEEDED]: { mark: 'done', text: 'succeeded' },
+  [RunStatus.SUCCEEDED]: { mark: 'done', text: 'done' },
   [RunStatus.FAILED]: { mark: 'wrong', text: 'failed' },
   [RunStatus.CANCELED]: { mark: 'off', text: 'canceled' },
 }

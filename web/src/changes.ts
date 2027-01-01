@@ -88,6 +88,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   signOutSession: quick,
   acceptDevice: quick,
   addGroup: quick,
+  saveGroup: quick,
   removeGroup: quick,
 
   backUp: { doing: 'Backing up' },
