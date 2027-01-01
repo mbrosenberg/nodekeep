@@ -78,7 +78,9 @@ Nodekeep keeps a copy, and remembers the commit and its date:
 - **Every hour**, it looks whether the file has changed in the branch. If so, you see the lines that differ. The copy stays until you get the newer file.
 - **What you have seen is what you get.** If the file changes again meanwhile, you look at it again first.
 - **A newer file is a new version**, so it runs only after a check. An undo brings back the version from before, together with its check.
-- **If you change the copy here**, it is yours. Nodekeep then tells you only about changes on GitHub that are newer than yours.
+- **If you change the copy here**, it is yours, and it may read every secret like one that you have written. Nodekeep still tells you when the file changes on GitHub.
+
+If the token under **Settings** has ended, public repositories still work.
 
 A playbook from GitHub reads only the secrets that its file names in full, as in the example above. You see their names before you save it, and again if a newer file reads more. It does not get a secret whose name it works out while it runs, and the history shows that it wanted one. This helps against surprises, but it is no wall: a playbook runs as root, and root can reach everything on the node. Take playbooks only from repositories whose authors you trust.
 
@@ -87,6 +89,7 @@ A playbook from GitHub reads only the secrets that its file names in full, as in
 - A playbook is one file for this node: `hosts: localhost`, without roles, includes, and files with variables.
 - It runs as root. During a check, its modules do too, and Nodekeep relies on them to change nothing. Read a playbook from somebody else before you check it.
 - `check_mode: false` is not possible, because a check must change nothing.
+- Names of values are written out, without an alias or a tag. Line ends that no editor shows are not possible. Both could hide a task.
 - A short text with many aliases can stand for a very long one. Nodekeep refuses a playbook with more than 50,000 values.
 - If a task fails, Nodekeep takes back the changes of apps. It cannot take back what other modules have changed, such as a file or a package.
 - A playbook ends after 6 hours at the latest.

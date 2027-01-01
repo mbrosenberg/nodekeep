@@ -31,7 +31,8 @@ type SavePlaybook struct {
 	// Whether there must be none with this name yet.
 	New bool `protobuf:"varint,5,opt,name=new,proto3" json:"new,omitempty"`
 	// The commit at which the user has seen the file. Nodekeep then gets the content from GitHub
-	// itself, and saves nothing if the file has changed since. content stays empty.
+	// itself, and saves nothing if the file has changed since. With a content, the user has changed
+	// the file, and the commit only says on which one that is based.
 	Commit string `protobuf:"bytes,6,opt,name=commit,proto3" json:"commit,omitempty"`
 	// Secrets that the user lets the file read, such as "apps/shop/TOKEN". If it reads others that
 	// the version from before does not, it is not saved.

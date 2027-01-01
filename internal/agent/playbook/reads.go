@@ -53,16 +53,13 @@ func (p *Playbook) findSecrets(node *yaml.Node) {
 	}
 	for i, part := range node.Content {
 		if node.Kind == yaml.MappingNode && i%2 == 0 && part.Value == "with_"+secretLookup {
-			terms := node.Content[i+1]
-			if terms.Kind == yaml.AliasNode {
-				terms = terms.Alias
-			}
+			terms := written(node.Content[i+1])
 			list := []*yaml.Node{terms}
 			if terms.Kind == yaml.SequenceNode {
 				list = terms.Content
 			}
 			for _, term := range list {
-				add(term.Value)
+				add(written(term).Value)
 			}
 		}
 		p.findSecrets(part)

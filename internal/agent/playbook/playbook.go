@@ -73,6 +73,7 @@ var keywords = []string{
 
 var (
 	validVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	validModule   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
 	secretName    = regexp.MustCompile(`(?i)(password|passwd|secret|token|api_?key|private_?key)`)
 	// program is a lookup that runs a program, also during a check.
 	program = regexp.MustCompile(`(?:^with_|\b(?:lookup|query|q)\s*\(\s*['"])(?:ansible\.(?:builtin|legacy)\.)?(pipe|lines)\b`)
@@ -98,7 +99,13 @@ func Read(content string) (Playbook, error) {
 		}
 		return playbook, noList(err)
 	}
+	if line := hiddenLine(content); line > 0 {
+		return playbook, fault.Newf("Line %d has a character that begins a new line for Ansible, but does not look like it. Remove it.", line)
+	}
 	if err := checkAliases(&document); err != nil {
+		return playbook, err
+	}
+	if err := checkNames(&document); err != nil {
 		return playbook, err
 	}
 	if decoder.Decode(new(yaml.Node)) == nil {
@@ -108,6 +115,7 @@ func Read(content string) (Playbook, error) {
 	if err := document.Decode(&plays); err != nil {
 		return playbook, noList(err)
 	}
+	writeOut(plays)
 	if len(plays) > 0 {
 		playbook.Description = titleOf(plays[0]["name"])
 	}
@@ -175,6 +183,48 @@ func turnedLine(content string) int {
 	return strings.Count(content[:i], "\n") + 1
 }
 
+// hiddenLine returns the first line in which another one begins that an editor or a comparison of
+// two texts does not show, or zero.
+func hiddenLine(content string) int {
+	for i, char := range content {
+		if strings.ContainsRune("\u0085\u2028\u2029", char) || char == '\r' && !strings.HasPrefix(content[i+1:], "\n") {
+			return strings.Count(content[:i], "\n") + 1
+		}
+	}
+	return 0
+}
+
+// checkNames refuses names of values that Ansible can read as another one than is written there. It
+// takes an alias or a tag for the sign that puts a whole other task in this place.
+func checkNames(node *yaml.Node) error {
+	for i, part := range node.Content {
+		if node.Kind == yaml.MappingNode && i%2 == 0 && (part.Kind != yaml.ScalarNode || part.Style&yaml.TaggedStyle != 0) {
+			return fault.Newf("Line %d has a name that is not written out. Write it without an alias, a tag, or a list.", part.Line)
+		}
+		if err := checkNames(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeOut puts what aliases stand for in their place.
+func writeOut(items []map[string]yaml.Node) {
+	for _, item := range items {
+		for name, value := range item {
+			item[name] = *written(&value)
+		}
+	}
+}
+
+// written returns what an alias stands for, or the value itself.
+func written(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
 // checkAliases refuses a document that has too much in it once each alias is written out, or an
 // alias that contains itself.
 func checkAliases(document *yaml.Node) error {
@@ -224,7 +274,7 @@ func (p *Playbook) readPlay(play map[string]yaml.Node) error {
 		return fault.New("vars has names and values.")
 	}
 	for i := 0; i+1 < len(vars.Content); i += 2 {
-		key, value := vars.Content[i].Value, vars.Content[i+1]
+		key, value := vars.Content[i].Value, written(vars.Content[i+1])
 		if value.Kind != yaml.ScalarNode {
 			continue
 		}
@@ -235,9 +285,10 @@ func (p *Playbook) readPlay(play map[string]yaml.Node) error {
 			p.Variables = append(p.Variables, Variable{key, value.Value, isTyped(value)})
 		}
 	}
+	_, defaults := play["module_defaults"]
 	for _, section := range []string{"pre_tasks", "tasks", "post_tasks", "handlers"} {
 		if tasks, ok := play[section]; ok {
-			if err := p.readTasks(&tasks); err != nil {
+			if err := p.readTasks(&tasks, defaults); err != nil {
 				return err
 			}
 		}
@@ -245,7 +296,9 @@ func (p *Playbook) readPlay(play map[string]yaml.Node) error {
 	return nil
 }
 
-func (p *Playbook) readTasks(list *yaml.Node) error {
+// readTasks reads a list of tasks. defaults tells that something around them has options for their
+// modules.
+func (p *Playbook) readTasks(list *yaml.Node, defaults bool) error {
 	if list.Kind == yaml.ScalarNode && list.Tag == "!!null" {
 		return nil
 	}
@@ -253,12 +306,13 @@ func (p *Playbook) readTasks(list *yaml.Node) error {
 	if err := list.Decode(&tasks); err != nil {
 		return fault.Newf("Line %d has no list of tasks.", list.Line)
 	}
+	writeOut(tasks)
 	for i, task := range tasks {
 		line := list.Line
 		if i < len(list.Content) {
 			line = list.Content[i].Line
 		}
-		if err := p.readTask(line, task); err != nil {
+		if err := p.readTask(line, task, defaults); err != nil {
 			return err
 		}
 	}
@@ -274,14 +328,17 @@ func checkMode(item map[string]yaml.Node) error {
 	return fault.Newf("Line %d would change something during a check. Remove check_mode.", mode.Line)
 }
 
-func (p *Playbook) readTask(line int, task map[string]yaml.Node) error {
+func (p *Playbook) readTask(line int, task map[string]yaml.Node, defaults bool) error {
+	if _, ok := task["module_defaults"]; ok {
+		defaults = true
+	}
 	if err := checkMode(task); err != nil {
 		return err
 	}
 	if _, ok := task["block"]; ok {
 		for _, section := range []string{"block", "rescue", "always"} {
 			if tasks, ok := task[section]; ok {
-				if err := p.readTasks(&tasks); err != nil {
+				if err := p.readTasks(&tasks, defaults); err != nil {
 					return err
 				}
 			}
@@ -302,11 +359,16 @@ func (p *Playbook) readTask(line int, task map[string]yaml.Node) error {
 	if module == "action" || module == "local_action" {
 		return fault.Newf("The task in line %d should name its module directly.", line)
 	}
+	if !validModule.MatchString(module) {
+		return fault.Newf("%q in line %d is not the name of a module.", module, line)
+	}
 	if otherFile.MatchString(module) {
 		return fault.Newf("%s in line %d is not possible, because a playbook here is one file.", module, line)
 	}
 	result := Task{Title: titleOf(task["name"]), Module: module}
-	result.Effect, result.Wait = p.effectOf(task, module), p.waitOf(task, module)
+	arguments, known := argumentsOf(task[module], task["args"])
+	known = known && !defaults
+	result.Effect, result.Wait = effectOf(module, arguments, known), p.waitOf(task, module, arguments, known)
 	if result.Title == "" {
 		result.Title = module
 	}

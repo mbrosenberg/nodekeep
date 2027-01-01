@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ import (
 const (
 	kindPlaybook = "playbook" // documents with a playbook
 
-	factPlaybookCheck = "playbook_check" // a playbookCheck
+	factPlaybookCheck = "playbook_check" // a playbookCheck of each version, by checkName
 
 	// playbookLock lets one playbook run at a time.
 	playbookLock = "playbook"
@@ -45,9 +46,10 @@ type playbookFile struct {
 	// Path is that of the file in the repository of the source.
 	Path string `json:"path,omitempty"`
 	// Commit is the last change of the file there, and CommitTime when that was. Both are empty if
-	// somebody has changed the content here.
+	// somebody has changed the content here. Base is the commit that it had before then.
 	Commit     string    `json:"commit,omitempty"`
 	CommitTime time.Time `json:"commit_time,omitzero"`
+	Base       string    `json:"base,omitempty"`
 }
 
 // playbookCheck is what the last check of a playbook has found.
@@ -57,6 +59,20 @@ type playbookCheck struct {
 	Changes int       `json:"changes"`
 	// InPlace tells that the playbook has run since.
 	InPlace bool `json:"in_place,omitempty"`
+}
+
+func checkName(name string, version int) string { return name + "@" + strconv.Itoa(version) }
+
+// checkOf returns the last check of a version, which is empty if there was none.
+func (s *service) checkOf(ctx context.Context, name string, version int) (playbookCheck, error) {
+	check, err := store.Fact[playbookCheck](ctx, s.Store, factPlaybookCheck, checkName(name, version))
+	if errors.Is(err, store.ErrNotFound) {
+		// Older versions of Nodekeep have stored only the last check of each playbook.
+		if check, err = store.OptionalFact[playbookCheck](ctx, s.Store, factPlaybookCheck, name); check.Version != version {
+			check = playbookCheck{}
+		}
+	}
+	return check, err
 }
 
 func (s *service) registerPlaybooks() {
@@ -83,6 +99,8 @@ func (s *service) loadPlaybook(ctx context.Context, name string, version int) (p
 	return readStored(document)
 }
 
+// readStored fails with a fault if the text is no playbook that can run here. Everything else is
+// known then too.
 func readStored(document store.Document) (playbook.Playbook, storedPlaybook, error) {
 	file, err := store.Decode[playbookFile](document)
 	if err != nil {
@@ -90,6 +108,16 @@ func readStored(document store.Document) (playbook.Playbook, storedPlaybook, err
 	}
 	book, err := playbook.Read(file.Content)
 	return book, storedPlaybook{file, document.Version, document.CreatedAt}, err
+}
+
+// readable leaves out that a playbook cannot run. Its page still shows it, so that somebody can
+// change or remove it.
+func readable(err error) error {
+	var problem *fault.Error
+	if errors.As(err, &problem) && problem.Code != connect.CodeNotFound {
+		return nil
+	}
+	return err
 }
 
 func variablesToProto(book playbook.Playbook) []*nodekeepv1.PlaybookVariable {
@@ -130,7 +158,7 @@ func (s *service) ListPlaybooks(ctx context.Context, _ *connect.Request[nodekeep
 	response := &nodekeepv1.ListPlaybooksResponse{}
 	for _, document := range documents {
 		book, stored, err := readStored(document)
-		if err != nil {
+		if err = readable(err); err != nil {
 			return nil, err
 		}
 		item, err := s.playbookToProto(ctx, facts, document.Name, book, stored)
@@ -169,11 +197,11 @@ func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name
 		TaskCount: int32(len(book.Tasks)), Variables: variablesToProto(book), //nolint:gosec // The text is short.
 		Secrets: book.Secrets, ComputesSecrets: book.ComputesSecrets, Origin: originToProto(stored, facts.news[name]),
 	}
-	check, err := store.OptionalFact[playbookCheck](ctx, s.Store, factPlaybookCheck, name)
+	check, err := s.checkOf(ctx, name, stored.version)
 	if err != nil {
 		return nil, err
 	}
-	if check.Version == stored.version {
+	if check.Version > 0 {
 		item.Check = &nodekeepv1.PlaybookCheck{Time: timestamppb.New(check.At), ChangeCount: int32(check.Changes), InPlace: check.InPlace} //nolint:gosec // At most one for each task.
 	}
 	for _, job := range jobsOf(facts.jobs, name) {
@@ -188,7 +216,7 @@ func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name
 func (s *service) GetPlaybook(ctx context.Context, req *connect.Request[nodekeepv1.GetPlaybookRequest]) (*connect.Response[nodekeepv1.GetPlaybookResponse], error) {
 	name := req.Msg.GetName()
 	book, stored, err := s.loadPlaybook(ctx, name, int(req.Msg.GetVersion()))
-	if err != nil {
+	if err = readable(err); err != nil {
 		return nil, err
 	}
 	facts, err := s.playbookFacts(ctx)
@@ -199,16 +227,12 @@ func (s *service) GetPlaybook(ctx context.Context, req *connect.Request[nodekeep
 	if err != nil {
 		return nil, err
 	}
-	latest, err := s.Store.Document(ctx, kindPlaybook, name, 0)
-	if err != nil {
-		return nil, err
-	}
 	versions, err := s.Store.Versions(ctx, kindPlaybook, name, maxPlaybookVersions)
 	if err != nil {
 		return nil, err
 	}
 	response := &nodekeepv1.GetPlaybookResponse{Playbook: item, Content: stored.Content, Tasks: tasksToProto(book)}
-	if latest.Version == stored.version {
+	if len(versions) > 0 && versions[0].Version == stored.version {
 		response.Newer = newerToProto(book, stored, facts.news[name])
 	} else if item.Origin != nil {
 		item.Origin.NewerTime = nil
@@ -261,45 +285,49 @@ func (s *service) planSavePlaybook(ctx context.Context, user store.User, c *node
 	if version > 0 && request.GetNew() {
 		return nil, fault.Newf("There is a playbook named %s already.", name)
 	}
-	after, err := s.wantedPlaybook(ctx, name, request)
+	after, err := s.wantedPlaybook(ctx, name, before, request)
 	if err != nil {
 		return nil, err
 	}
-	allowed := request.GetSecrets()
-	if request.GetVersion() > 0 { // Somebody has allowed it that before.
-		allowed = after.reads()
+	// Nothing may be there of a file that is older than the saved one. What is known of the one from
+	// before says on what its copy is based, in case somebody takes that again.
+	news := playbookNews{Source: after.Source, Path: after.Path, Commit: after.Commit, CommitTime: after.CommitTime, Content: after.Content, At: time.Now().UTC()}
+	known, err := store.OptionalFact[playbookNews](ctx, s.Store, factPlaybookNews, name)
+	if err != nil {
+		return nil, err
 	}
-	plan, err := s.planPlaybookFile(ctx, user, name, version, before, after, allowed)
+	if known.about(after) {
+		news.Base = known.Base
+	}
+	allowed, old, last := request.GetSecrets(), int(request.GetVersion()), playbookCheck{}
+	if old > 0 {
+		allowed = after.reads() // Somebody has allowed it that before.
+		if last, err = s.checkOf(ctx, name, old); err != nil {
+			return nil, err
+		}
+	}
+	plan, err := s.planPlaybookFile(ctx, user, name, version, before, after, allowed, func(version int) []store.Finding {
+		switch {
+		case last.Version > 0:
+			last.Version = version
+			return []store.Finding{{Kind: factPlaybookCheck, Name: checkName(name, version), Value: last}}
+		case old == 0 && after.Commit != "":
+			return []store.Finding{{Kind: factPlaybookNews, Name: name, Value: news}}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	plan.Title, plan.Summary = "Save the playbook "+name, name+" is saved. Check it to see what it would change."
-	if request.GetCommit() != "" {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remember the file on GitHub", Extra: true, Do: func(ctx context.Context, _ *change.Run) error {
-			news := playbookNews{Source: after.Source, Path: after.Path, Commit: after.Commit, CommitTime: after.CommitTime, Content: after.Content, At: time.Now().UTC()}
-			return s.Store.SaveFact(ctx, factPlaybookNews, name, news)
-		}})
-	}
-	if old := int(request.GetVersion()); old > 0 {
-		plan.Steps = append(plan.Steps, change.Step{Title: "Remember its last check", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
-			last, err := store.OptionalFact[playbookCheck](ctx, s.Store, factPlaybookCheck, name)
-			if err != nil || last.Version != old {
-				return err
-			}
-			now, err := s.Store.Document(ctx, kindPlaybook, name, 0)
-			if err != nil {
-				return err
-			}
-			last.Version = now.Version
-			run.SetSummary(name + " is as it was before.")
-			return s.Store.SaveFact(ctx, factPlaybookCheck, name, last)
-		}})
+	if last.Version > 0 {
+		plan.Summary = name + " is as it was before."
 	}
 	return plan, nil
 }
 
 // wantedPlaybook returns what somebody wants to save.
-func (s *service) wantedPlaybook(ctx context.Context, name string, request *nodekeepv1.SavePlaybook) (playbookFile, error) {
+func (s *service) wantedPlaybook(ctx context.Context, name string, before playbookFile, request *nodekeepv1.SavePlaybook) (playbookFile, error) {
 	if old := int(request.GetVersion()); old != 0 {
 		file, _, err := store.LoadVersion[playbookFile](ctx, s.Store, kindPlaybook, name, old)
 		if errors.Is(err, store.ErrNotFound) {
@@ -307,7 +335,7 @@ func (s *service) wantedPlaybook(ctx context.Context, name string, request *node
 		}
 		return file, err
 	}
-	if request.GetCommit() != "" {
+	if request.GetCommit() != "" && request.GetContent() == "" {
 		file, err := s.fetchPlaybook(ctx, request.GetSource(), request.GetPath())
 		if err == nil && file.Commit != request.GetCommit() {
 			err = fault.New("The file has changed on GitHub since you have opened it. Open it again.")
@@ -319,8 +347,11 @@ func (s *service) wantedPlaybook(ctx context.Context, name string, request *node
 		return file, nil
 	}
 	var err error
-	file.Source = apps.Source{Repository: request.GetSource().GetRepository(), Ref: request.GetSource().GetRef()}
+	file.Source, file.Base = apps.Source{Repository: request.GetSource().GetRepository(), Ref: request.GetSource().GetRef()}, request.GetCommit()
 	file.Path, err = playbookPath(request.GetPath())
+	if file.Base == "" && file.Source == before.Source && file.Path == before.Path {
+		file.Base = cmp.Or(before.Commit, before.Base)
+	}
 	return file, err
 }
 
@@ -333,8 +364,9 @@ func (f playbookFile) reads() []string {
 }
 
 // planPlaybookFile plans to replace a version of a playbook. A file from GitHub may read what the
-// version from before did, and what the user has allowed.
-func (s *service) planPlaybookFile(ctx context.Context, user store.User, name string, version int, before, after playbookFile, allowed []string) (*change.Plan, error) {
+// version from before did, and what the user has allowed. findings return what is known about the
+// new version.
+func (s *service) planPlaybookFile(ctx context.Context, user store.User, name string, version int, before, after playbookFile, allowed []string, findings func(version int) []store.Finding) (*change.Plan, error) {
 	if before == after {
 		return nil, change.ErrNothing
 	}
@@ -376,7 +408,7 @@ func (s *service) planPlaybookFile(ctx context.Context, user store.User, name st
 		plan.Warnings = append(plan.Warnings, "The job "+job.Title+" runs this version once it is checked.")
 	}
 	plan.Steps = []change.Step{{Title: "Save the playbook", Check: s.unchanged(kindPlaybook, name, version, "The playbook"), Do: func(ctx context.Context, _ *change.Run) error {
-		return store.Save(ctx, s.Store, user.Actor(), kindPlaybook, name, after)
+		return store.SaveWith(ctx, s.Store, user.Actor(), kindPlaybook, name, after, findings)
 	}}}
 	return plan, nil
 }
@@ -427,7 +459,8 @@ func (s *service) planRemovePlaybook(ctx context.Context, user store.User, c *no
 	plan.Steps = []change.Step{{Title: "Remove the playbook", Check: func(ctx context.Context) error {
 		return errors.Join(s.unchanged(kindPlaybook, name, version, "The playbook")(ctx), unused(ctx))
 	}, Do: func(ctx context.Context, _ *change.Run) error {
-		return errors.Join(store.Remove(ctx, s.Store, user.Actor(), kindPlaybook, name), s.Store.RemoveFact(ctx, factPlaybookCheck, name), s.Store.RemoveFact(ctx, factPlaybookNews, name))
+		// Its versions stay for the undo, and what is known about them too.
+		return store.Remove(ctx, s.Store, user.Actor(), kindPlaybook, name)
 	}}}
 	return plan, nil
 }
@@ -441,11 +474,11 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	if err := knownVariables(book, variables); err != nil {
 		return nil, err
 	}
-	last, err := store.OptionalFact[playbookCheck](ctx, s.Store, factPlaybookCheck, name)
+	last, err := s.checkOf(ctx, name, stored.version)
 	if err != nil {
 		return nil, err
 	}
-	if !checkOnly && last.Version != stored.version {
+	if !checkOnly && last.Version == 0 {
 		return nil, fault.Newf("Nobody knows yet what this version of %s changes. Check it first.", name)
 	}
 	missing, err := s.Packages.Missing(ctx, []string{playbook.Package})
@@ -492,7 +525,7 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 		default:
 			run.SetSummary(count + " of " + name + " changed something.")
 		}
-		return s.Store.SaveFact(ctx, factPlaybookCheck, name, result)
+		return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), result)
 	}}
 	if checkOnly {
 		step.Title = "Find out what it would change"

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestAddresses(t *testing.T) {
 	file := Entry{Path: "a b/50%#?.yml", ID: blob}
 	for _, token := range []string{"", "secret"} {
 		c := client(token, answer)
-		_, _ = c.Content(t.Context(), "example/ops", commit, file)
+		_, _ = (&Tree{client: c, name: "example/ops", commit: commit, token: token}).Content(t.Context(), file)
 		_, _ = c.File(t.Context(), "example/ops", file.Path, "feature/x&y")
 		_, _ = c.Head(t.Context(), "example/ops", "feature/x?")
 		_, _ = c.LastChange(t.Context(), "example/ops", file.Path, "main&path=x")
@@ -126,14 +127,97 @@ func TestTree(t *testing.T) {
 		"cut at the end":  {tree(`]`, site), 1, false},
 		"very large":      {tree(`], "truncated": false}`, large...), -1, false},
 	} {
-		files, complete, err := client("", func(*http.Request) (int, string) { return http.StatusOK, test.body }).Tree(t.Context(), "example/ops", commit)
-		if err != nil || complete != test.complete || test.files >= 0 && len(files) != test.files || test.files < 0 && len(files) < 10_000 {
-			t.Errorf("%s: %d files, complete %t, %v", name, len(files), complete, err)
+		tree, err := client("", func(*http.Request) (int, string) { return http.StatusOK, test.body }).Tree(t.Context(), "example/ops", commit)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		files, complete := tree.Files, tree.Complete
+		if complete != test.complete || test.files >= 0 && len(files) != test.files || test.files < 0 && len(files) < 10_000 {
+			t.Errorf("%s: %d files, complete %t", name, len(files), complete)
 		}
 	}
 	for _, body := range []string{"", "[]", "{}", `{"tree": 5}`, "<html>"} {
-		if _, _, err := client("", func(*http.Request) (int, string) { return http.StatusOK, body }).Tree(t.Context(), "example/ops", commit); !errors.Is(err, ErrAnswer) {
+		if _, err := client("", func(*http.Request) (int, string) { return http.StatusOK, body }).Tree(t.Context(), "example/ops", commit); !errors.Is(err, ErrAnswer) {
 			t.Errorf("Tree() of %q = %v", body, err)
+		}
+	}
+}
+
+// TestRefusedToken checks that a token that has ended or lacks a right is not in the way of what
+// everyone may read, and that it is the reason where it is one.
+func TestRefusedToken(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		refused := map[int]error{http.StatusUnauthorized: ErrDenied, http.StatusForbidden: ErrRefused}[status]
+		asked, tokens := 0, 0
+		c := client("", func(r *http.Request) (int, string) {
+			asked++
+			path, private := strings.CutPrefix(r.URL.Path, "/repos/example/budget")
+			if !private {
+				path = strings.TrimPrefix(r.URL.Path, "/repos/example/ops")
+			}
+			switch {
+			case r.Header.Get("Authorization") != "":
+				return status, "Bad credentials"
+			case r.URL.Host == "raw.githubusercontent.com":
+				return http.StatusOK, "content"
+			case private || strings.HasPrefix(path, "/releases"):
+				return http.StatusNotFound, ""
+			case strings.HasPrefix(path, "/git/trees/"):
+				return http.StatusOK, `{"tree": [{"path": "a.yml", "mode": "100644", "type": "blob", "sha": "` + blob + `"}], "truncated": false}`
+			case path == "/commits/main":
+				return http.StatusOK, commit
+			}
+			return http.StatusOK, "{}"
+		})
+		c.Token = func(context.Context) (string, error) {
+			tokens++
+			return "old", nil
+		}
+		if head, err := c.Head(t.Context(), "example/ops", "main"); err != nil || head != commit {
+			t.Errorf("Head() = %s, %v", head, err)
+		}
+		tree, err := c.Tree(t.Context(), "example/ops", commit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		asked, tokens = 0, 0
+		for range 3 {
+			if content, err := tree.Content(t.Context(), tree.Files[0]); err != nil || content != "content" {
+				t.Errorf("Content() = %s, %v", content, err)
+			}
+		}
+		if asked != 3 || tokens != 0 {
+			t.Errorf("three files took %d requests, and %d looks for the token", asked, tokens)
+		}
+		if tag, err := c.LatestRelease(t.Context(), "example/ops"); err != nil || tag != "" {
+			t.Errorf("LatestRelease() without a release = %q, %v", tag, err)
+		}
+		if _, err := c.Head(t.Context(), "example/budget", "main"); !errors.Is(err, refused) {
+			t.Errorf("Head() of a private repository = %v", err)
+		}
+		if _, err := c.Repository(t.Context(), "example/budget"); !errors.Is(err, refused) {
+			t.Errorf("Repository() of a private one = %v", err)
+		}
+		if _, err := c.Repositories(t.Context()); !errors.Is(err, refused) {
+			t.Errorf("Repositories() = %v", err)
+		}
+		if err := c.Check(t.Context(), "old"); !errors.Is(err, refused) {
+			t.Errorf("Check() = %v", err)
+		}
+	}
+}
+
+// TestManyRepositories checks that all pages come, up to a limit.
+func TestManyRepositories(t *testing.T) {
+	for there, want := range map[int]int{0: 0, 100: 100, 101: 101, 900: 500} {
+		c := client("x", func(r *http.Request) (int, string) {
+			page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+			count := min(100, max(0, there-(page-1)*100))
+			return http.StatusOK, "[" + strings.TrimSuffix(strings.Repeat("{},", count), ",") + "]"
+		})
+		if list, err := c.Repositories(t.Context()); err != nil || len(list) != want {
+			t.Errorf("%d of %d repositories, %v", len(list), there, err)
 		}
 	}
 }

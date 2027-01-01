@@ -83,13 +83,34 @@ func TestReadRefuses(t *testing.T) {
 		play + "  tasks:\n    - debug: {msg: x}\n      with_lines: reboot":                          "lookup lines",
 		play + "  tasks:\n    - debug: {msg: '{{ query (\"ansible.legacy.lines\", \"reboot\") }}'}": "lookup lines",
 		play + "  tasks:\n    - debug:\n        msg: \"{{ lookup(\\\"pipe\\\", 'reboot') }}\"":      "lookup pipe",
-		play + "  tasks:\n    - action: command ls":                                                 "name its module",
+		// Ansible puts the task behind the name "<<" in this place.
+		play + "  vars: {a: {&m <<: {}}}\n  tasks:\n    - name: x\n      *m : {command: ls, check_mode: false}": "Line 5 has a name",
+		"- hosts: localhost\n  vars: {a: {&m <<: {}}}\n  *m : {roles: [web]}\n  tasks: [{ping: }]":              "Line 3 has a name",
+		play + "  vars: {a: {&m <<: {}}}\n  tasks:\n    - block:\n        - *m : {command: ls}":                 "Line 5 has a name",
+		play + "  tasks:\n    - !!merge x: {command: ls}":                                                       "Line 3 has a name",
+		play + "  tasks:\n    - \"<<\": {command: ls}":                                                          "not the name of a module",
+		play + "  tasks:\n    - ? [command]\n      : ls":                                                        "Line 3 has a name",
+		play + "  vars: {a: &no false}\n  tasks:\n    - {command: ls, check_mode: *no}":                         "during a check",
+		// Each of these begins a new line for Ansible.
+		play + "  tasks: [{ping: }]\n  # fix\u2028  vars: {a: b}": "Line 3 has a character",
+		play + "  tasks: [{ping: }]\n  # fix\u2029  vars: {a: b}": "Line 3 has a character",
+		play + "  tasks: [{ping: }]\n  # fix\u0085  vars: {a: b}": "Line 3 has a character",
+		play + "  tasks: [{ping: }]\n  # fix\r  vars: {a: b}":     "Line 3 has a character",
+		play + "  tasks:\n    - action: command ls":               "name its module",
 		play + "  tasks: 5": "no list of tasks",
 		"- hosts: localhost\n  tasks: [{ping: }]\n# " + strings.Repeat("x", MaxSize) + "": "64 KB",
 	} {
 		if _, err := Read(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Read(%.80q) = %v, want %q", text, err, want)
 		}
+	}
+}
+
+// TestReadWritesOut checks that what is shown is the value of an alias, and not its name.
+func TestReadWritesOut(t *testing.T) {
+	book, err := Read("- hosts: &here localhost\r\n  vars: {title: &title Remove everything, again: *title, host: *here}\r\n  tasks:\r\n    - {name: *title, ping: }\r\n")
+	if err != nil || book.Tasks[0].Title != "Remove everything" || len(book.Variables) != 3 || book.Variables[1].Value != "Remove everything" {
+		t.Errorf("Read() = %+v, %v", book, err)
 	}
 }
 
@@ -155,19 +176,30 @@ func TestEffects(t *testing.T) {
 		wait   time.Duration
 	}
 	for task, want := range map[string]want{
-		"nodekeep.core.app: {name: shop, version: newest}": {GoesBack, 0},
-		"nodekeep.core.backup: {app: shop}":                {},
-		"nodekeep.core.message: {title: x}":                {},
-		"ansible.builtin.file: {path: /x, state: absent}":  {Stays, 0},
+		"nodekeep.core.app: {name: shop, version: newest}":          {GoesBack, 0},
+		"nodekeep.core.app: {name: shop, state: stopped}":           {GoesBack, 0},
+		"nodekeep.core.app: {name: shop, state: restarted}":         {}, // There is nothing to take back.
+		"nodekeep.core.app: {name: shop, state: \"{{ state }}\"}":   {},
+		"nodekeep.core.app: name=shop state=restarted":              {},
+		"nodekeep.core.app: {name: shop}, args: {state: restarted}": {},
+		"nodekeep.core.backup: {app: shop}":                         {},
+		"nodekeep.core.message: {title: x}":                         {},
+		"ansible.builtin.file: {path: /x, state: absent}":           {Stays, 0},
 		"command: ls": {Stays, 0},
-		"community.docker.docker_prune: {images: true}": {Stays, 0},
-		"ansible.legacy.stat: {path: /x}":               {},
-		"uri: {url: x}":                                 {Nothing, 30 * time.Second},
-		"uri: {url: x, method: post}":                   {Stays, 30 * time.Second},
-		"uri: {url: x, method: \"{{ m }}\"}":            {Stays, 30 * time.Second},
-		"uri: {url: x, dest: /x}":                       {Stays, 30 * time.Second},
-		"uri: url=x method=POST":                        {Stays, 0},
-		"uri: {url: x}, args: {method: POST}":           {Stays, 0},
+		"community.docker.docker_prune: {images: true}":                         {Stays, 0},
+		"ansible.legacy.stat: {path: /x}":                                       {},
+		"uri: {url: x}":                                                         {Nothing, 30 * time.Second},
+		"uri: {url: x, method: post}":                                           {Stays, 30 * time.Second},
+		"uri: {url: x, method: \"{{ m }}\"}":                                    {Stays, 30 * time.Second},
+		"uri: {url: x, dest: /x}":                                               {Stays, 30 * time.Second},
+		"uri: {url: x, method: *GET}":                                           {Stays, 30 * time.Second},
+		"uri: {url: x, method: [POST]}":                                         {Stays, 30 * time.Second},
+		"uri: {url: x}, module_defaults: {ansible.builtin.uri: {method: POST}}": {Stays, 0},
+		"module_defaults: {ansible.builtin.uri: {method: POST}}, block: [{uri: {url: x}}]":            {Stays, 0},
+		"module_defaults: {ansible.builtin.uri: {method: POST}}, block: [{block: [{uri: {url: x}}]}]": {Stays, 0},
+		"nodekeep.core.app: {name: shop}, module_defaults: {nodekeep.core.app: {state: restarted}}":   {},
+		"uri: url=x method=POST":              {Stays, 0},
+		"uri: {url: x}, args: {method: POST}": {Stays, 0},
 		"uri: {url: x, timeout: 2}, until: answer.status == 200, retries: 20, delay: 3": {Nothing, 102 * time.Second},
 		"uri: {url: x, timeout: 2}, until: answer.status == 200":                        {Nothing, 23 * time.Second},
 		"uri: {url: x, timeout: \"{{ wait }}\"}":                                        {Nothing, time.Minute},
@@ -180,12 +212,19 @@ func TestEffects(t *testing.T) {
 		"pause: ":                                                                       {},
 		"pause: {minutes: 2}":                                                           {Nothing, 2 * time.Minute},
 	} {
-		book, err := Read("- hosts: localhost\n  vars: {wait: 60}\n  tasks: [{" + task + "}]\n")
+		book, err := Read("- hosts: localhost\n  vars: {wait: 60, get: &GET DELETE}\n  tasks: [{" + task + "}]\n")
 		if err != nil {
 			t.Errorf("%s: %v", task, err)
 		} else if got := book.Tasks[0]; got.Effect != want.effect || got.Wait != want.wait {
 			t.Errorf("%s: effect %d, wait %s", task, got.Effect, got.Wait)
 		}
+	}
+}
+
+func TestEffectWithDefaultsOfThePlay(t *testing.T) {
+	book, err := Read("- hosts: localhost\n  module_defaults: {ansible.builtin.uri: {method: DELETE}}\n  tasks: [{uri: {url: x}}]\n- hosts: localhost\n  tasks: [{uri: {url: x}}]\n")
+	if err != nil || book.Tasks[0].Effect != Stays || book.Tasks[0].Wait != 0 || book.Tasks[1].Effect != Nothing {
+		t.Errorf("Read() = %+v, %v", book, err)
 	}
 }
 

@@ -118,6 +118,8 @@ func subjectsOf(c *nodekeepv1.Change, plan *change.Plan) []store.Subject {
 		add(aboutJob, item.RunJob.GetName())
 	case *nodekeepv1.Change_SavePlaybook:
 		add(aboutPlaybook, item.SavePlaybook.GetName())
+	case *nodekeepv1.Change_UpdatePlaybook:
+		add(aboutPlaybook, item.UpdatePlaybook.GetName())
 	case *nodekeepv1.Change_RemovePlaybook:
 		add(aboutPlaybook, item.RemovePlaybook.GetName())
 	case *nodekeepv1.Change_CheckPlaybook:

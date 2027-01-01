@@ -1,12 +1,18 @@
 package stack
 
 import (
+	"database/sql"
+	"database/sql/driver"
 	"fmt"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
+	"modernc.org/sqlite"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
@@ -115,6 +121,17 @@ maintenance/renew-thumbnails.yml: Renew the thumbnails, 2, `
 			t.Errorf("%s: %v", path, err)
 		}
 	}
+	// A token that has ended is not in the way of a public repository, and the reason for a private one.
+	s.Internet.Revoked = true
+	look()
+	if _, err := b.readFile("example/ops", "deploy/release.yml"); err != nil {
+		t.Errorf("a file with a token that has ended: %v", err)
+	}
+	if _, err := b.repositoryPlaybooks("example/budget", ""); connect.CodeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "does not accept the access") {
+		t.Errorf("a private repository with a token that has ended: %v", err)
+	}
+	s.Internet.Revoked = false
+
 	s.Internet.Limited = true
 	if _, err := b.repositoryPlaybooks("example/ops", ""); !isRefusal(err) || !strings.Contains(err.Error(), "no more requests") {
 		t.Errorf("without more requests: %v", err)
@@ -244,10 +261,21 @@ func TestNewerPlaybook(t *testing.T) {
 	s.Internet.Limited = false
 
 	// The undo brings the version back that somebody has checked, and the job can run it.
+	// That is so too if somebody has checked the newer one meanwhile.
+	b.must(checkPlaybook("release-recipes", nil))
 	b.undo(run)
 	got = b.playbook("release-recipes")
 	if got.GetPlaybook().GetVersion() != 3 || got.GetContent() != fake.ReleaseRecipesBefore || got.GetPlaybook().GetCheck() == nil || got.GetPlaybook().GetOrigin().GetCommit() != request.GetCommit() || got.GetNewer().GetCommit() != newer.GetCommit() {
 		t.Errorf("playbook = %v", got)
+	}
+
+	b.must(runPlaybook("release-recipes", nil))
+
+	// A hidden end of a line shows in no comparison.
+	s.publish(opsRelease, more+"# fix a typo\u2028    - {name: tidy, ansible.builtin.command: reboot}\n", time.Now())
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	if newer := b.playbook("release-recipes").GetNewer(); !strings.Contains(newer.GetProblem(), "begins a new line") {
+		t.Errorf("newer = %v", newer)
 	}
 
 	// Nodekeep says why there is nothing newer to get.
@@ -275,7 +303,7 @@ func TestNewerPlaybook(t *testing.T) {
 // TestRemovedCopyComesBack checks that the undo of a removal knows the commit, and that a playbook
 // that is written here has nothing to do with GitHub.
 func TestRemovedCopyComesBack(t *testing.T) {
-	s, b := admin(t)
+	_, b := admin(t)
 	b.must(save(b.copyOf("restart", "example/ops", "deploy/restart-in-order.yml")))
 	before := b.playbook("restart").GetPlaybook().GetOrigin().GetCommit()
 	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemovePlaybook{RemovePlaybook: &nodekeepv1.RemovePlaybook{Name: "restart"}}})
@@ -295,26 +323,264 @@ func TestRemovedCopyComesBack(t *testing.T) {
 		t.Errorf("the undo leaves a new playbook: %v", err)
 	}
 
-	// An earlier version of Nodekeep did not store the commit.
-	content := s.Internet.Files["example/ops/maintenance/empty-import.yml"]
-	if err := store.Save(t.Context(), s.Store, "Alex Example", "playbook", "import", map[string]any{
-		"content": content, "source": map[string]string{"repository": "example/ops", "ref": "main"}, "path": "maintenance/empty-import.yml",
+}
+
+// storedBefore saves a copy as an earlier version of Nodekeep did, which did not store the commit.
+func (s *Stack) storedBefore(t *testing.T, name, file, content string) {
+	t.Helper()
+	parts := strings.SplitN(file, "/", 3)
+	if err := store.Save(t.Context(), s.Store, "Alex Example", "playbook", name, map[string]any{
+		"content": content, "source": map[string]string{"repository": parts[0] + "/" + parts[1], "ref": "main"}, "path": parts[2],
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
-	if got := b.playbook("import"); got.GetNewer() != nil || got.GetPlaybook().GetOrigin().GetProblem() != "" || got.GetPlaybook().GetOrigin().GetLookTime() == nil {
+}
+
+// TestCopyWithoutCommit finds newer files for copies of an earlier version of Nodekeep, whatever
+// the dates of the commits are.
+func TestCopyWithoutCommit(t *testing.T) {
+	const file = "example/ops/maintenance/empty-import.yml"
+	s, b := admin(t)
+	look := func() *nodekeepv1.GetPlaybookResponse {
+		t.Helper()
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+		return b.playbook("import")
+	}
+	content := s.Internet.Files[file]
+	s.storedBefore(t, "import", file, content)
+	if got := look(); got.GetNewer() != nil || got.GetPlaybook().GetOrigin().GetProblem() != "" || got.GetPlaybook().GetOrigin().GetLookTime() == nil {
 		t.Errorf("playbook = %v", got.GetPlaybook())
 	}
-	s.publish("example/ops/maintenance/empty-import.yml", content+"# newer\n", time.Now().Add(time.Hour))
-	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
-	newer := b.playbook("import").GetNewer()
+	// It was made before the copy, and has come to the branch only now.
+	s.publish(file, content+"# newer\n", time.Now().Add(-time.Hour))
+	newer := look().GetNewer()
 	if newer.GetChangeCount() != 1 {
 		t.Fatalf("newer = %v", newer)
 	}
-	b.must(updatePlaybook("import", newer.GetCommit()))
+	run := b.must(updatePlaybook("import", newer.GetCommit()))
 	if got := b.playbook("import"); got.GetPlaybook().GetOrigin().GetCommit() != newer.GetCommit() || got.GetNewer() != nil {
 		t.Errorf("playbook = %v", got.GetPlaybook())
+	}
+	b.undo(run)
+	if got := b.playbook("import"); got.GetContent() != content || got.GetNewer().GetCommit() != newer.GetCommit() {
+		t.Errorf("the undo forgets the newer file: %v", got.GetNewer())
+	}
+	if got := look(); got.GetNewer().GetCommit() != newer.GetCommit() {
+		t.Errorf("newer = %v", got.GetNewer())
+	}
+
+	// Somebody has changed this copy before Nodekeep has looked for the first time.
+	s.storedBefore(t, "mine", file, content+"# mine\n")
+	look()
+	if got := b.playbook("mine"); got.GetNewer() != nil {
+		t.Errorf("newer = %v", got.GetNewer())
+	}
+	s.publish(file, content+"# newest\n", time.Now().Add(-time.Minute))
+	look()
+	if got := b.playbook("mine"); got.GetNewer() == nil {
+		t.Error("the change after the first look is not there")
+	}
+}
+
+// TestChangedCopy follows a copy that somebody has changed here.
+func TestChangedCopy(t *testing.T) {
+	const file = "example/ops/deploy/restart-in-order.yml"
+	s, b := admin(t)
+	content := s.Internet.Files[file]
+	request := b.copyOf("restart", "example/ops", "deploy/restart-in-order.yml")
+	b.must(save(request))
+	edit := &nodekeepv1.SavePlaybook{Name: "restart", Source: request.GetSource(), Path: request.GetPath(), Content: content + "# mine\n"}
+	b.must(save(edit))
+	look := func(name string) *nodekeepv1.GetPlaybookResponse {
+		t.Helper()
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+		return b.playbook(name)
+	}
+	if got := look("restart"); got.GetNewer() != nil || got.GetPlaybook().GetOrigin().GetCommit() != "" {
+		t.Errorf("playbook = %v", got)
+	}
+	// This one is changed before it is saved for the first time.
+	fresh := &nodekeepv1.SavePlaybook{Name: "fresh", New: true, Source: request.GetSource(), Path: request.GetPath(), Commit: request.GetCommit(), Content: content + "# mine\n"}
+	s.publish(file, content+"# newer\n", time.Now().Add(-100*time.Hour))
+	b.must(save(fresh))
+	for _, name := range []string{"restart", "fresh"} {
+		got := look(name)
+		if got.GetContent() != content+"# mine\n" || got.GetPlaybook().GetOrigin().GetCommit() != "" || got.GetNewer().GetChangeCount() != 2 {
+			t.Errorf("%s = %v", name, got)
+		}
+	}
+}
+
+// TestLooksAreFew checks that several playbooks of a branch take one request as long as nobody has
+// changed it, because GitHub answers only some in an hour.
+func TestLooksAreFew(t *testing.T) {
+	s, b := admin(t)
+	b.must(save(b.copyOf("release", "example/ops", "deploy/release.yml")))
+	b.must(save(b.copyOf("restart", "example/ops", "deploy/restart-in-order.yml")))
+	b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	before := s.Internet.Looks("example/ops")
+	for range 3 {
+		b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+	}
+	if looks := s.Internet.Looks("example/ops") - before; looks != 3 {
+		t.Errorf("3 searches took %d requests", looks)
+	}
+}
+
+// TestPlaybookThatCannotRunAnyMore keeps the page about the playbooks, also with one that an
+// earlier version of Nodekeep has accepted.
+func TestPlaybookThatCannotRunAnyMore(t *testing.T) {
+	s, b := admin(t)
+	s.storedBefore(t, "odd", "example/ops/odd.yml", "- name: Odd\n  hosts: localhost\n  tasks:\n    - \"<<\": {command: ls}\n")
+	list, err := b.api.ListPlaybooks(t.Context(), connect.NewRequest(&nodekeepv1.ListPlaybooksRequest{}))
+	if err != nil || len(list.Msg.GetPlaybooks()) != 1 || list.Msg.GetPlaybooks()[0].GetDescription() != "Odd" {
+		t.Errorf("playbooks = %v, %v", list, err)
+	}
+	if got := b.playbook("odd"); !strings.Contains(got.GetContent(), "command: ls") {
+		t.Errorf("playbook = %v", got)
+	}
+	if got := b.refused(checkPlaybook("odd", nil)); !strings.Contains(got, "not the name of a module") {
+		t.Errorf("a check: %s", got)
+	}
+}
+
+// stops has who ends an agent whose database calls stop_here, by the folder of its files.
+var stops sync.Map
+
+// Only connections that open later know the function.
+func init() {
+	sqlite.MustRegisterScalarFunction("stop_here", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if stop, ok := stops.Load(args[0]); ok {
+			stop.(func())()
+		}
+		return nil, errKilled
+	})
+}
+
+// killedWhen ends the agent during a change, at the moment when its database has done something
+// such as "AFTER INSERT ON documents", and starts it again.
+func (b *browser) killedWhen(change *nodekeepv1.Change, moment string) store.Run {
+	b.Helper()
+	s := b.stack
+	trigger := func(statement string) {
+		b.Helper()
+		database, err := sql.Open("sqlite", filepath.Join(s.dir, "nodekeep.db")+"?_pragma=busy_timeout(5000)")
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer database.Close()
+		if _, err := database.Exec(statement); err != nil {
+			b.Fatal(err)
+		}
+	}
+	plan, life, begun := b.plan(change), s.life, make(chan struct{})
+	stops.Store(s.dir, func() {
+		<-begun
+		life.kill()
+	})
+	defer stops.Delete(s.dir)
+	trigger("CREATE TRIGGER stop_here " + moment + " BEGIN SELECT stop_here('" + s.dir + "'); END")
+	id := b.begin(plan)
+	close(begun)
+	select {
+	case <-life.killed:
+	case <-time.After(time.Minute):
+		b.Fatal("the moment does not come")
+	}
+	trigger("DROP TRIGGER stop_here")
+	b.restart(nil)
+	return b.repaired(id)
+}
+
+// TestSavePlaybookIsInterrupted ends the agent at each write of a change. There is either the whole
+// new version or the one from before, and nothing older is offered as newer.
+func TestSavePlaybookIsInterrupted(t *testing.T) {
+	const newest = fake.ReleaseRecipesBefore + "# newest\n"
+	day := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	for name, test := range map[string]struct {
+		moment string
+		saved  bool
+	}{
+		"Before the version": {"BEFORE INSERT ON documents", false},
+		"After the version":  {"AFTER INSERT ON documents", false},
+		"With what is known": {"BEFORE UPDATE ON facts", false},
+		"After the step":     {"BEFORE UPDATE ON runs WHEN EXISTS (SELECT 1 FROM documents WHERE kind = 'playbook' AND version = WANTED)", true},
+	} {
+		for _, kind := range []string{"Save", "Update", "Undo"} {
+			if kind != "Save" && test.moment == "BEFORE UPDATE ON facts" {
+				continue // Only Save looks at GitHub, and an undo has a fact of its own.
+			}
+			t.Run(kind+"/"+name, func(t *testing.T) {
+				s, b := admin(t)
+				s.publish(opsRelease, fake.ReleaseRecipesBefore, day)
+				first := b.copyOf("release", "example/ops", "deploy/release.yml")
+				b.must(save(first))
+				b.must(checkPlaybook("release", nil))
+				// Nodekeep knows of a second file when the third one comes.
+				s.publish(opsRelease, fake.ReleaseRecipes, day.Add(time.Hour))
+				b.scan(&nodekeepv1.Scan{VersionsOnly: true})
+				second := b.playbook("release").GetNewer().GetCommit()
+				before, after, version := fake.ReleaseRecipesBefore, fake.ReleaseRecipes, 2
+				var change *nodekeepv1.Change
+				switch kind {
+				case "Save":
+					s.publish(opsRelease, newest, day.Add(2*time.Hour))
+					request := b.copyOf("release", "example/ops", "deploy/release.yml")
+					request.New = false
+					change, after = save(request), newest
+				case "Update":
+					change = updatePlaybook("release", second)
+				case "Undo":
+					run := b.must(updatePlaybook("release", second))
+					b.must(checkPlaybook("release", nil))
+					change = &nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: run.GetId()}}}
+					before, after, version = after, before, 3
+				}
+				run := b.killedWhen(change, strings.Replace(test.moment, "WANTED", strconv.Itoa(version), 1))
+				got, want := b.playbook("release"), before
+				if test.saved {
+					want = after
+				}
+				if got.GetContent() != want || run.Status != store.RunFailed {
+					t.Errorf("run = %+v, playbook = %v", run, got)
+				}
+				newer := want == fake.ReleaseRecipesBefore
+				if (got.GetNewer() != nil) != newer || newer && got.GetNewer().GetCommit() != second {
+					t.Errorf("newer = %v", got.GetNewer())
+				}
+				if checked := got.GetPlaybook().GetCheck() != nil; checked != (kind == "Undo" || !test.saved) {
+					t.Errorf("check = %v", got.GetPlaybook().GetCheck())
+				}
+				if !test.saved {
+					b.must(change) // It works a second time.
+				}
+			})
+		}
+	}
+}
+
+// TestLookDuringSave checks that a look at GitHub that takes long does not bring back what was known
+// before somebody has saved a newer file.
+func TestLookDuringSave(t *testing.T) {
+	s, b := admin(t)
+	b.must(save(b.copyOf("release", "example/ops", "deploy/release.yml")))
+	documents, err := s.Store.Documents(t.Context(), "playbook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := store.Fact[map[string]any](t.Context(), s.Store, "playbook_news", "release")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.publish(opsRelease, fake.ReleaseRecipes+"# newer\n", time.Now())
+	request := b.copyOf("release", "example/ops", "deploy/release.yml")
+	request.New = false
+	b.must(save(request))
+	if err := s.Store.SaveFactOf(t.Context(), documents[0], "playbook_news", old); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.playbook("release"); got.GetNewer() != nil {
+		t.Errorf("an older file is there as a newer one: %v", got.GetNewer())
 	}
 }
 

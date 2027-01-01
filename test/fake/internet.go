@@ -79,6 +79,8 @@ type Internet struct {
 	mu sync.Mutex
 	// asked is how often somebody wanted to know who has signed an image.
 	asked int
+	// looks is how often somebody has asked GitHub about a repository, by its name.
+	looks map[string]int
 	// messages are those that have arrived.
 	messages []Message
 	// signs is how many signs of life have arrived.
@@ -347,6 +349,12 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := parts[0] + "/" + parts[1]
+	n.mu.Lock()
+	if n.looks == nil {
+		n.looks = map[string]int{}
+	}
+	n.looks[name]++
+	n.mu.Unlock()
 	if answer := n.history(name, parts, r.URL.Query()); answer != nil && (!private(name) || r.Header.Get("Authorization") != "") {
 		if text, ok := answer.(string); ok {
 			_, _ = w.Write([]byte(text))
@@ -384,6 +392,13 @@ func (n *Internet) github(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// Looks returns how often somebody has asked GitHub about a repository.
+func (n *Internet) Looks(name string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.looks[name]
 }
 
 // mainFiles returns the files of a repository on its main branch, by path.

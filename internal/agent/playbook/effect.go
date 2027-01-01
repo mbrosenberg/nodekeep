@@ -33,16 +33,21 @@ func builtin(module string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(module, "ansible.builtin."), "ansible.legacy.")
 }
 
-func (p *Playbook) effectOf(task map[string]yaml.Node, module string) Effect {
+// effectOf returns what happens to the work of a module. known tells that arguments are all that it
+// gets.
+func effectOf(module string, arguments map[string]string, known bool) Effect {
 	switch name := builtin(module); {
 	case module == Collection+".app":
-		return GoesBack
+		// After a restart, there is nothing to take back.
+		if state := arguments["state"]; known && (state == "" || state == "started" || state == "stopped") {
+			return GoesBack
+		}
+		return Nothing
 	case strings.HasPrefix(module, Collection+".") || slices.Contains(lookers, name):
 		return Nothing
 	case name == "uri":
-		arguments, ok := argumentsOf(task, module)
 		method := strings.ToUpper(arguments["method"])
-		if _, file := arguments["dest"]; ok && !file && (method == "" || method == "GET" || method == "HEAD" || method == "OPTIONS") {
+		if _, file := arguments["dest"]; known && !file && (method == "" || method == "GET" || method == "HEAD" || method == "OPTIONS") {
 			return Nothing
 		}
 	}
@@ -58,10 +63,9 @@ var waits = map[string]struct {
 }
 
 // waitOf returns how long a task waits at most, or zero if the text does not say it.
-func (p *Playbook) waitOf(task map[string]yaml.Node, module string) time.Duration {
+func (p *Playbook) waitOf(task map[string]yaml.Node, module string, arguments map[string]string, known bool) time.Duration {
 	limit, waits := waits[builtin(module)]
-	arguments, ok := argumentsOf(task, module)
-	if !waits || !ok {
+	if !waits || !known {
 		return 0
 	}
 	for key := range task {
@@ -94,21 +98,21 @@ func (p *Playbook) waitOf(task map[string]yaml.Node, module string) time.Duratio
 	return 0
 }
 
-// argumentsOf returns the simple options of a module. It fails if they are not all there.
-func argumentsOf(task map[string]yaml.Node, module string) (map[string]string, bool) {
-	options, more := task[module], false
-	if options.Kind == yaml.AliasNode {
-		options = *options.Alias
-	}
-	if _, more = task["args"]; more || options.Kind != yaml.MappingNode && options.ShortTag() != "!!null" {
+// argumentsOf returns the simple options of a module, and the kind of those that are lists or have
+// options themselves. It fails if they are not all there. more are those that a task has besides.
+func argumentsOf(options, more yaml.Node) (map[string]string, bool) {
+	if more.Kind != 0 || options.Kind != yaml.MappingNode && options.ShortTag() != "!!null" {
 		return nil, false
 	}
 	arguments := map[string]string{}
 	for i := 0; i+1 < len(options.Content); i += 2 {
-		if options.Content[i].Kind != yaml.ScalarNode || options.Content[i].Value == "<<" {
+		name, value := options.Content[i].Value, written(options.Content[i+1])
+		if name == "<<" {
 			return nil, false
 		}
-		arguments[options.Content[i].Value] = options.Content[i+1].Value
+		if arguments[name] = value.Value; value.Kind != yaml.ScalarNode {
+			arguments[name] = value.ShortTag()
+		}
 	}
 	return arguments, true
 }

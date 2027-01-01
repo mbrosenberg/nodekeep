@@ -54,6 +54,9 @@ type playbookNews struct {
 	CommitTime time.Time `json:"commit_time,omitzero"`
 	Content    string    `json:"content,omitempty"`
 	Wrong      string    `json:"wrong,omitempty"`
+	// Base is the commit on which a copy is based that does not say so itself, because it is from an
+	// older version of Nodekeep. It is empty as long as nobody knows.
+	Base string `json:"base,omitempty"`
 	// At is when Nodekeep has last looked, and Problem why it could not since.
 	At      time.Time `json:"at,omitzero"`
 	Problem string    `json:"problem,omitempty"`
@@ -64,16 +67,18 @@ func (n playbookNews) about(file playbookFile) bool {
 	return file.Source.Repository != "" && n.Source == file.Source && n.Path == file.Path
 }
 
-// newer reports whether the file has changed since the copy was made.
+// newer reports whether the file is another one than that on which the copy is based. The dates of
+// commits say nothing: one can reach the branch long after it was made.
 func (n playbookNews) newer(stored storedPlaybook) bool {
-	if n.Commit == "" || !n.about(stored.playbookFile) || n.Content == stored.Content {
-		return false
+	return n.Commit != "" && n.about(stored.playbookFile) && n.Content != stored.Content && n.Commit != cmp.Or(stored.Commit, stored.Base, n.Base)
+}
+
+// guessBase finds out at the first look on which commit a copy of an older version of Nodekeep is
+// based. If the copy differs from a file that has not changed since, somebody has changed the copy.
+func (n *playbookNews) guessBase(stored storedPlaybook) {
+	if n.Content == stored.Content || !n.CommitTime.After(stored.savedAt) {
+		n.Base = n.Commit
 	}
-	if stored.Commit != "" {
-		return n.Commit != stored.Commit
-	}
-	// Somebody has changed the copy, so another content alone says nothing.
-	return n.CommitTime.After(stored.savedAt)
 }
 
 func originToProto(stored storedPlaybook, news playbookNews) *nodekeepv1.PlaybookOrigin {
@@ -226,14 +231,14 @@ func (s *service) ListRepositoryPlaybooks(ctx context.Context, req *connect.Requ
 // findPlaybooks reads the files of a repository that can be playbooks. incomplete says why there
 // may be others.
 func (s *service) findPlaybooks(ctx context.Context, repository, commit string) (list []*nodekeepv1.RepositoryPlaybook, incomplete string, err error) {
-	files, complete, err := s.Apps.GitHub.Tree(ctx, repository, commit)
+	tree, err := s.Apps.GitHub.Tree(ctx, repository, commit)
 	if err != nil {
 		return nil, "", err
 	}
-	if !complete {
+	if !tree.Complete {
 		incomplete = "The repository is very large, and GitHub tells only the first part of its files."
 	}
-	files = slices.DeleteFunc(files, func(file github.Entry) bool {
+	files := slices.DeleteFunc(tree.Files, func(file github.Entry) bool {
 		hidden := strings.HasPrefix(file.Path, ".") || strings.Contains(file.Path, "/.")
 		return hidden || !isPlaybookPath(file.Path) || file.Size <= 0 || file.Size > playbook.MaxSize
 	})
@@ -247,37 +252,27 @@ func (s *service) findPlaybooks(ctx context.Context, repository, commit string) 
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, findTimeout, errSlow)
 	defer cancel()
-	found, problem := make([]*nodekeepv1.RepositoryPlaybook, len(files)), error(nil)
+	ctx, fail := context.WithCancelCause(ctx)
+	defer fail(nil)
+	found, slots := make([]*nodekeepv1.RepositoryPlaybook, len(files)), make(chan struct{}, playbookReaders)
 	var readers sync.WaitGroup
-	var mu sync.Mutex
-	next := 0
-	for range playbookReaders {
+	for i, file := range files {
 		readers.Go(func() {
-			for {
-				mu.Lock()
-				i := next
-				next++
-				done := problem != nil || i >= len(files)
-				mu.Unlock()
-				if done {
-					return
-				}
-				item, err := s.readFound(ctx, repository, commit, files[i])
-				if err != nil {
-					mu.Lock()
-					problem = cmp.Or(problem, err)
-					mu.Unlock()
-				}
-				found[i] = item
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if ctx.Err() != nil {
+				return
 			}
+			item, err := s.readFound(ctx, tree, file)
+			if err != nil { // The others would fail too.
+				fail(err)
+			}
+			found[i] = item
 		})
 	}
 	readers.Wait()
 	list = slices.DeleteFunc(found, func(item *nodekeepv1.RepositoryPlaybook) bool { return item == nil })
-	if problem != nil {
-		if errors.Is(context.Cause(ctx), errSlow) {
-			problem = errSlow
-		}
+	if problem := context.Cause(ctx); problem != nil {
 		var known *fault.Error
 		if len(list) == 0 || !errors.As(problem, &known) {
 			return nil, "", problem
@@ -298,12 +293,12 @@ type foundPlaybooks struct {
 }
 
 // readFound returns what is in a file if it is a playbook, or nil.
-func (s *service) readFound(ctx context.Context, repository, commit string, file github.Entry) (*nodekeepv1.RepositoryPlaybook, error) {
+func (s *service) readFound(ctx context.Context, tree *github.Tree, file github.Entry) (*nodekeepv1.RepositoryPlaybook, error) {
 	s.found.mu.Lock()
 	item, known := s.found.known[file.ID]
 	s.found.mu.Unlock()
 	if !known {
-		content, err := s.Apps.GitHub.Content(ctx, repository, commit, file)
+		content, err := tree.Content(ctx, file)
 		if errors.Is(err, github.ErrNotFound) { // The branch may have moved on.
 			return nil, nil
 		}
@@ -359,16 +354,18 @@ func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) erro
 			continue
 		}
 		looked = true
-		found, err := s.lookAtPlaybook(ctx, file, news[document.Name], heads)
+		stored := storedPlaybook{file, document.Version, document.CreatedAt}
+		found, err := s.lookAtPlaybook(ctx, stored, news[document.Name], heads)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", document.Name, err))
-		} else if found.newer(storedPlaybook{file, document.Version, document.CreatedAt}) {
+		} else if found.newer(stored) {
 			log("The playbook " + document.Name + " has changed in " + file.Source.Repository)
 		}
-		if err := s.Store.SaveFact(ctx, factPlaybookNews, document.Name, found); err != nil {
+		// Somebody may have saved a newer file meanwhile, or removed the playbook.
+		if err := s.Store.SaveFactOf(ctx, document, factPlaybookNews, found); err != nil {
 			return err
 		}
 	}
@@ -380,14 +377,15 @@ func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) erro
 
 // lookAtPlaybook looks for the newest file of a playbook. known is what it has found before, which
 // stays if GitHub does not answer.
-func (s *service) lookAtPlaybook(ctx context.Context, file playbookFile, known playbookNews, heads map[apps.Source]branchHead) (playbookNews, error) {
-	if !known.about(file) {
-		known = playbookNews{Source: file.Source, Path: file.Path}
+func (s *service) lookAtPlaybook(ctx context.Context, stored storedPlaybook, known playbookNews, heads map[apps.Source]branchHead) (playbookNews, error) {
+	if !known.about(stored.playbookFile) {
+		known = playbookNews{Source: stored.Source, Path: stored.Path}
 	}
-	head, asked := heads[file.Source]
+	unknown := known.Commit == "" && known.Base == ""
+	head, asked := heads[stored.Source]
 	if !asked {
-		head.commit, head.err = s.headOf(ctx, file.Source)
-		heads[file.Source] = head
+		head.commit, head.err = s.headOf(ctx, stored.Source)
+		heads[stored.Source] = head
 	}
 	err := head.err
 	if err == nil && known.Head != head.commit {
@@ -396,6 +394,9 @@ func (s *service) lookAtPlaybook(ctx context.Context, file playbookFile, known p
 	if err != nil {
 		known.Problem = sentenceOf(err)
 		return known, err
+	}
+	if unknown {
+		known.guessBase(stored)
 	}
 	known.Head, known.At, known.Problem = head.commit, time.Now().UTC(), ""
 	return known, nil
@@ -443,7 +444,7 @@ func (s *service) planUpdatePlaybook(ctx context.Context, user store.User, c *no
 	request := c.GetUpdatePlaybook()
 	name := request.GetName()
 	_, stored, err := s.loadPlaybook(ctx, name, 0)
-	if err != nil && stored.version == 0 {
+	if err = readable(err); err != nil {
 		return nil, err
 	}
 	if stored.Source.Repository == "" {
@@ -461,7 +462,7 @@ func (s *service) planUpdatePlaybook(ctx context.Context, user store.User, c *no
 		return nil, fault.New("The file has changed again on GitHub. Look at what is newer first.")
 	}
 	after := playbookFile{Content: news.Content, Source: news.Source, Path: news.Path, Commit: news.Commit, CommitTime: news.CommitTime}
-	plan, err := s.planPlaybookFile(ctx, user, name, stored.version, stored.playbookFile, after, request.GetSecrets())
+	plan, err := s.planPlaybookFile(ctx, user, name, stored.version, stored.playbookFile, after, request.GetSecrets(), func(int) []store.Finding { return nil })
 	if err != nil {
 		return nil, err
 	}
