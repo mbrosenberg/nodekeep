@@ -98,7 +98,7 @@ func TestContainers(t *testing.T) {
 	}
 	used, limit, percent := uint64(100), uint64(128<<20), 5.0
 	want := Container{
-		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running",
+		ID: webID, Name: "photos-web", Image: "demo/photos:2.4.1", Status: "Up 2 days (healthy)", State: "running", Created: time.Unix(1767323045, 0),
 		Health: "healthy", Stack: "photos", Service: "web",
 		MemoryBytes: &used, MemoryLimit: &limit, CPUPercent: &percent,
 	}
