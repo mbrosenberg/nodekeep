@@ -149,7 +149,7 @@ test('lists under Storage what an upload has replaced, and frees the space at on
   await letter.getByRole('button', { name: 'Remove now letter.txt' }).click()
   await ended(page, 'Remove letter.txt for good')
   await ok(page)
-  await expect(page).toHaveURL(/\/nodes\/storage/)
+  await expect(page).toHaveURL(/\/storage$/)
   await expect(page.getByRole('table', { name: 'Disks' })).toBeVisible()
   await expect(letter).toHaveCount(0)
 
