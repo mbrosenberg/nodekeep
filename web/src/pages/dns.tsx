@@ -43,7 +43,7 @@ function Names({ network, settings }: { network: GetNetworkResponse; settings: S
         empty="There is none."
         columns={[
           { title: 'Name', cell: ({ name }) => <LongName>{name}</LongName> },
-          { title: 'Leads to', cell: ({ address }) => address },
+          { title: 'Leads to', cell: ({ address }) => <LongName>{address}</LongName> },
           { title: 'From', wide: true, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
           {
             title: '',

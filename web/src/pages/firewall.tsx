@@ -29,7 +29,7 @@ function FirewallFrame({ children }: { children: (data: GetFirewallResponse) => 
     <Page
       title="Firewall"
       text="Who reaches which port of this node."
-      status={on !== undefined && (on ? <Status tone="good">on</Status> : <Status tone="high">off</Status>)}
+      status={on !== undefined && (on ? <Status mark="good">on</Status> : <Status mark="look">off</Status>)}
       actions={
         <>
           {on && <ChangeButton word="Turn off" subject="the firewall" change={{ case: 'setFirewall', value: { on: false } }} />}
@@ -87,19 +87,19 @@ function Rules({ rules }: { rules: FirewallRule[] }) {
                     {rule.title}
                   </Link>
                 )}
-                {rule.endTime && <span className="text-muted block">until {when(rule.endTime)}</span>}
+                {rule.endTime && <span className="text-bone-3 block">until {when(rule.endTime)}</span>}
               </>
             ),
           },
-          { title: 'Ports', cell: (rule) => `${rule.ports || 'all'}${rule.protocol ? ` ${protocols[rule.protocol]}` : ''}` },
+          { title: 'Ports', cell: (rule) => <span className="type-mono">{`${rule.ports || 'all'}${rule.protocol ? ` ${protocols[rule.protocol]}` : ''}`}</span> },
           { title: 'Who', cell: (rule) => <span className="break-all">{whoOf(rule)}</span> },
-          { title: 'State', cell: (rule) => (rule.block ? <Status tone="critical">blocked</Status> : <Status tone="good">allowed</Status>) },
+          { title: 'State', cell: (rule) => (rule.block ? <Status mark="off">blocked</Status> : <Status mark="good">allowed</Status>) },
           { title: 'Connections', wide: true, cell: (rule) => (rule.block ? '' : String(rule.connections)) },
           {
             title: '',
             cell: (rule) =>
               rule.own ? (
-                <span className="text-muted">Nodekeep needs it</span>
+                <span className="text-bone-3 flex min-h-7 items-center">Nodekeep needs it</span>
               ) : (
                 <Actions>
                   <ButtonLink word="Change" aria-label={`Change ${rule.title}`} to="/firewall/rule" search={{ id: rule.id }} />
@@ -122,7 +122,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
         rowKey={(open) => `${open.port} ${open.protocol} ${open.owner}`}
         empty="There is none."
         columns={[
-          { title: 'Port', cell: (open) => `${open.port} ${protocols[open.protocol]}` },
+          { title: 'Port', cell: (open) => <span className="type-mono">{`${open.port} ${protocols[open.protocol]}`}</span> },
           {
             title: 'Belongs to',
             cell: (open) =>
@@ -137,7 +137,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
           {
             title: 'State',
             cell: ({ allowedBy }) =>
-              allowedBy.length > 0 ? <Status tone="good">{allowedBy.join(', ')}</Status> : on ? <Status tone="muted">closed</Status> : <Status tone="high">open for everyone</Status>,
+              allowedBy.length > 0 ? <Status mark="good">{allowedBy.join(', ')}</Status> : on ? <Status mark="off">closed</Status> : <Status mark="look">open for everyone</Status>,
           },
           {
             title: '',
@@ -167,7 +167,7 @@ function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFire
     <Section
       title="Attackers"
       note="Who attacks an app from the internet reaches nothing here for a day"
-      actions={on && <ChangeButton word={blocksAttackers ? 'Turn off' : 'Turn on'} quiet subject="the blocking of attackers" change={{ case: 'setAttackerBlocking', value: { on: !blocksAttackers } }} />}
+      actions={on && <ChangeButton word={blocksAttackers ? 'Turn off' : 'Turn on'} subject="the blocking of attackers" change={{ case: 'setAttackerBlocking', value: { on: !blocksAttackers } }} />}
     >
       <Table<Attacker>
         label="Attackers"
@@ -175,8 +175,8 @@ function Attackers({ data: { on, blocksAttackers, attackers } }: { data: GetFire
         rowKey={({ address }) => address}
         empty={!on ? 'The firewall is off, so nobody is blocked.' : blocksAttackers ? 'Nobody is blocked.' : 'Attackers are not blocked.'}
         columns={[
-          { title: 'Address', cell: ({ address }) => address },
-          { title: 'Why', cell: ({ kind, host }) => <span className="font-sans break-words">{host ? `${attacks[kind]} at ${host}` : attacks[kind]}</span> },
+          { title: 'Address', cell: ({ address }) => <span className="type-mono">{address}</span> },
+          { title: 'Why', cell: ({ kind, host }) => <span className="break-words">{host ? `${attacks[kind]} at ${host}` : attacks[kind]}</span> },
           { title: 'Attempts since', wide: true, cell: ({ attempts }) => String(attempts) },
           { title: 'Until', cell: ({ endTime }) => endTime && when(endTime) },
           {
@@ -206,8 +206,8 @@ export function BlockedPage() {
               rowKey={({ address, port, protocol }) => `${address} ${port} ${protocol}`}
               empty={data.on ? 'Nobody was blocked.' : 'The firewall is off.'}
               columns={[
-                { title: 'Address', cell: ({ address }) => <span className="break-all">{address}</span> },
-                { title: 'Port', cell: ({ port, protocol }) => `${port} ${protocols[protocol]}` },
+                { title: 'Address', cell: ({ address }) => <span className="type-mono break-all">{address}</span> },
+                { title: 'Port', cell: ({ port, protocol }) => <span className="type-mono">{`${port} ${protocols[protocol]}`}</span> },
                 { title: 'Attempts', wide: true, cell: ({ attempts }) => String(attempts) },
                 { title: 'Last', cell: ({ lastTime }) => lastTime && when(lastTime) },
                 {
@@ -281,7 +281,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
   const single = source === FirewallSource.ADDRESS
   return (
     <form
-      className="flex flex-col gap-6"
+      className="flex flex-col gap-10"
       onSubmit={(event) => {
         event.preventDefault()
         const rule = { id, title, ports, protocol, source, address: single ? address : '', block, limited: limited && !block, endTime: endOf(lifetime, endTime) }
@@ -314,9 +314,7 @@ function RuleForm({ id, suggested }: { id?: string; suggested: Partial<FirewallR
         <SelectField title="End" value={lifetime} onChange={(lifetime) => change({ lifetime })} options={endTime ? [[ends, when(endTime)], ...lifetimes] : lifetimes} />
       </Fields>
       {!block && (
-        <div className="card">
-          <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={(limited) => change({ limited })} />
-        </div>
+        <Toggle title="Slow down who tries it again and again" text="An address that connects many times in a short while has to wait. This helps against guessed passwords." checked={limited} onChange={(limited) => change({ limited })} />
       )}
       <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>

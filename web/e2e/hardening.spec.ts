@@ -103,7 +103,7 @@ test('does not count what is not possible on this node', async ({ page }) => {
 
   // The tab counts the same rules as the filter.
   const open = await page.getByRole('button', { name: /^Open \d+$/ }).textContent()
-  await expect(page.getByRole('navigation', { name: 'Security' }).getByRole('link', { name: `Hardening (${open?.replace('Open ', '')})` })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Security' }).getByRole('link', { name: `Hardening ${open?.replace('Open ', '')}` })).toBeVisible()
 })
 
 test('fixes only the rules that somebody has chosen', async ({ page }) => {

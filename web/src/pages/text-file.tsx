@@ -64,7 +64,7 @@ function TextEditor({ at, opened, onEdit, savedBy: openedBy }: TextEditorProps) 
     onEdit(text !== old)
   }
   return (
-    <form onSubmit={save} className="flex flex-col gap-6">
+    <form onSubmit={save} className="flex flex-col gap-10">
       {old === undefined && (
         <Fields>
           <TextField title="Name" value={path} onChange={(path) => change({ path })} placeholder="settings.json" hint="With the folders in front of it." required />

@@ -5,7 +5,7 @@ import type { HistoryEntry } from '../gen/nodekeep/v1/history_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { SearchField } from '../ui/form'
 import { clock, dayOf, nameOf, when } from '../ui/format'
-import { Empty, Load, Note, Page, Section, Status } from '../ui/parts'
+import { Empty, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
 import { useSettled } from '../ui/use-settled'
 import { useShow } from '../ui/way-back'
 import { runStatuses } from './run-status'
@@ -15,23 +15,25 @@ export function Entry({ entry, dated = false }: { entry: HistoryEntry; dated?: b
   const { run } = entry
   const status = run ? runStatuses[run.status] : undefined
   return (
-    <li className="border-line flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 not-first:border-t">
-      <span className={`text-muted ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
-      <span className="text-muted w-48 truncate max-md:hidden" title={entry.actor}>
+    <li className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-2.5">
+      <span className={`type-mono text-bone-3 ${dated ? 'w-32' : 'w-11'}`}>{entry.time && (dated ? when(entry.time) : clock(entry.time))}</span>
+      <span className="text-bone-3 w-48 truncate max-md:hidden" title={entry.actor}>
         {nameOf(entry.actor)}
       </span>
       <span className="min-w-0 flex-1 basis-56">
         {entry.title}
-        <span className="text-muted block max-h-40 overflow-y-auto font-sans break-words">{entry.detail || run?.summary}</span>
+        <span className="second-line max-h-40 overflow-y-auto break-words">{entry.detail || run?.summary}</span>
       </span>
-      {entry.denied && <Status tone="critical">denied</Status>}
-      {status && <Status tone={status.tone}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}
-      {run && (
-        <Actions>
-          {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: run.id } }} />}
-          <ButtonLink word="Open" to="/runs/$id" params={{ id: run.id }} aria-label={`Open ${run.title}`} />
-        </Actions>
-      )}
+      <span className="ml-auto flex items-center gap-4">
+        {entry.denied && <Status mark="wrong">denied</Status>}
+        {status && <Status mark={status.mark}>{run?.undoneByRunId ? 'undone' : status.text}</Status>}
+        {run && (
+          <Actions>
+            {run.canUndo && <ChangeButton word="Undo" subject={run.title} change={{ case: 'undoRun', value: { runId: run.id } }} />}
+            <ButtonLink word="Open" to="/runs/$id" params={{ id: run.id }} aria-label={`Open ${run.title}`} />
+          </Actions>
+        )}
+      </span>
     </li>
   )
 }
@@ -79,11 +81,11 @@ export function HistoryPage() {
               {entries.length === 0 && <Empty>{query ? 'Nothing matches.' : 'Nothing has happened yet.'}</Empty>}
               {byDay(entries).map(({ day, entries }) => (
                 <Section key={day} title={day}>
-                  <ul className="card">
+                  <Rows label={day}>
                     {entries.map((entry, index) => (
                       <Entry key={index} entry={entry} />
                     ))}
-                  </ul>
+                  </Rows>
                 </Section>
               ))}
               {history.hasNextPage && (

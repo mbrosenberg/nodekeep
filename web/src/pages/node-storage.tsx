@@ -3,8 +3,8 @@ import { Link, useSearch } from '@tanstack/react-router'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { bytes, count, listOf, nearDay, part, sum, when } from '../ui/format'
-import { Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
-import type { Tone } from '../ui/tone'
+import { Empty, Rows, Load, Meter, Section, Status, Table } from '../ui/parts'
+import type { MarkKind } from '../ui/mark'
 import { useNow } from '../ui/use-now'
 import { keyOf, titleOf } from './disks'
 import { CleanUpNode } from './health-notes'
@@ -38,11 +38,11 @@ export function StoragePage() {
   )
 }
 
-const conditions: Record<DiskHealth, { tone: Tone; text: string }> = {
-  [DiskHealth.UNSPECIFIED]: { tone: 'muted', text: 'Does not say it' },
-  [DiskHealth.GOOD]: { tone: 'good', text: 'Good' },
-  [DiskHealth.WEAK]: { tone: 'high', text: 'Weak, replace it soon' },
-  [DiskHealth.FAILING]: { tone: 'critical', text: 'Failing, replace it' },
+const conditions: Record<DiskHealth, { mark: MarkKind; text: string }> = {
+  [DiskHealth.UNSPECIFIED]: { mark: 'none', text: 'Does not say it' },
+  [DiskHealth.GOOD]: { mark: 'good', text: 'Good' },
+  [DiskHealth.WEAK]: { mark: 'look', text: 'Weak, replace it soon' },
+  [DiskHealth.FAILING]: { mark: 'wrong', text: 'Failing, replace it' },
 }
 
 function Disks({ disks }: { disks: Disk[] }) {
@@ -61,7 +61,7 @@ function Disks({ disks }: { disks: Disk[] }) {
                 {disk.displayName}
                 <Below>{titleOf(disk)}</Below>
                 {disk.model && <Below>{disk.model}</Below>}
-                {disk.serialNumber && <span className="text-muted block font-sans break-all">Serial number {disk.serialNumber}</span>}
+                {disk.serialNumber && <span className="second-line break-all">Serial number {disk.serialNumber}</span>}
               </>
             ),
           },
@@ -73,7 +73,7 @@ function Disks({ disks }: { disks: Disk[] }) {
               <>
                 <Health disk={disk} />
                 {disk.waysBack.map(({ title, time }) => (
-                  <span key={title} className="text-muted block font-sans md:max-w-72">
+                  <span key={title} className="second-line md:max-w-72">
                     Nodekeep has an old copy of {title} from {time && when(time)}.
                   </span>
                 ))}
@@ -87,10 +87,10 @@ function Disks({ disks }: { disks: Disk[] }) {
   )
 }
 
-const Below = ({ children }: { children: string }) => <span className="text-muted block font-sans md:whitespace-nowrap">{children}</span>
+const Below = ({ children }: { children: string }) => <span className="second-line md:whitespace-nowrap">{children}</span>
 
 function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
-  if (mounts.length === 0) return <span className="text-muted block md:max-w-60">{blocked || (uses.length === 0 && 'Nobody uses it')}</span>
+  if (mounts.length === 0) return <span className="text-bone-3 block md:max-w-60">{blocked || (uses.length === 0 && 'Nobody uses it')}</span>
   return mounts.map(({ path, usedBytes, totalBytes }) => {
     // The node only mounts a disk for backups while it needs it, and may not know yet how full it is.
     if (!path && usedBytes === 0n) return <span key={path}>{bytes(totalBytes)}</span>
@@ -100,7 +100,7 @@ function Used({ disk: { mounts, uses, blocked } }: { disk: Disk }) {
           <Meter value={Number(usedBytes) / Number(totalBytes || 1n)} label={path ? `Used at ${path}` : 'Used'} />
         </div>
         {part(usedBytes, totalBytes)}
-        {mounts.length > 1 && <span className="text-muted">{path}</span>}
+        {mounts.length > 1 && <span className="text-bone-3">{path}</span>}
       </div>
     )
   })
@@ -112,26 +112,24 @@ const oldAnswer = 3_600_000
 function Health({ disk }: { disk: Disk }) {
   const now = useNow(true)
   const { health, problem, damagedSectors = 0n, healthTime, wornPercent, temperatureCelsius } = disk
-  const { tone, text } = trouble(disk) ?? conditions[health]
+  const { mark, text } = trouble(disk) ?? conditions[health]
   const facts = [wornPercent !== undefined && `${wornPercent} % worn`, temperatureCelsius !== undefined && `${temperatureCelsius} °C`].filter(Boolean).join(', ')
   return (
     <>
-      <Status tone={tone}>{text}</Status>
-      {(problem || damagedSectors > 0n) && <span className="text-muted block font-sans md:max-w-72">{problem || count(Number(damagedSectors), 'damaged sector')}</span>}
+      <Status mark={mark}>{text}</Status>
+      {(problem || damagedSectors > 0n) && <span className="second-line md:max-w-72">{problem || count(Number(damagedSectors), 'damaged sector')}</span>}
       {facts && <Below>{facts}</Below>}
-      {healthTime && now - timestampMs(healthTime) > oldAnswer && <span className="text-muted block font-sans">This is from {when(healthTime)}.</span>}
+      {healthTime && now - timestampMs(healthTime) > oldAnswer && <span className="second-line">This is from {when(healthTime)}.</span>}
     </>
   )
 }
 
 /** Says how a disk in use is that does not work. */
-function trouble({ name, blocked, missing, repair }: Disk): { tone: Tone; text: string } | undefined {
+function trouble({ name, blocked, missing, repair }: Disk): { mark: MarkKind; text: string } | undefined {
   if (!name || !blocked) return undefined
-  if (missing) return { tone: 'critical', text: 'Missing' }
-  return repair ? { tone: 'critical', text: 'Does not work' } : { tone: 'high', text: 'Not ready yet' }
+  if (missing) return { mark: 'wrong', text: 'Missing' }
+  return repair ? { mark: 'wrong', text: 'Does not work' } : { mark: 'look', text: 'Not ready yet' }
 }
-
-const wantsOther = [DiskHealth.WEAK, DiskHealth.FAILING]
 
 /** others tells that there is another disk in use to which data can go. */
 function Action({ disk, others }: { disk: Disk; others: boolean }) {
@@ -143,7 +141,7 @@ function Action({ disk, others }: { disk: Disk; others: boolean }) {
     return (
       <Actions>
         {goBack}
-        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} quiet={!wantsOther.includes(disk.health)} to="/nodes/storage/move" search={{ disk: disk.name || undefined }} />
+        <ButtonLink word="Move data" label={`Move data from ${disk.displayName}`} to="/nodes/storage/move" search={{ disk: disk.name || undefined }} />
       </Actions>
     )
   }
@@ -187,7 +185,7 @@ function Uses({ uses, disks }: { uses: StorageUse[]; disks: Disk[] }) {
           { title: 'App', cell: ({ app, title }) => (app ? <Link to="/apps/$name" params={{ name: app }} className="break-all hover:underline">{title}</Link> : title) },
           { title: 'Files', cell: (row) => <Size of={row.filesBytes} /> },
           { title: 'Database', cell: (row) => <Size of={row.databaseBytes} what="in its database" /> },
-          { title: 'On', cell: (row) => <span className="max-md:text-muted">{row.disks.join(', ')}</span> },
+          { title: 'On', cell: (row) => <span className="max-md:text-bone-3">{row.disks.join(', ')}</span> },
         ]}
       />
     </Section>
@@ -202,7 +200,7 @@ const Size = ({ of, what }: { of: bigint; what?: string }) =>
       {what && <span className="md:hidden"> {what}</span>}
     </>
   ) : (
-    <span className="text-muted max-md:hidden">none</span>
+    <span className="text-bone-3 max-md:hidden">none</span>
   )
 
 function CleanUp({ removable }: { removable: StorageUse[] }) {
@@ -210,14 +208,14 @@ function CleanUp({ removable }: { removable: StorageUse[] }) {
   return (
     <Section title="Not needed any more" note={total > 0 && bytes(total)} actions={removable.length > 0 && <CleanUpNode />}>
       {removable.length > 0 ? (
-        <Lines>
+        <Rows>
           {removable.map((use) => (
-            <div key={use.title} className="flex items-center justify-between gap-4 px-4 py-2.5">
+            <div key={use.title} className="flex items-center justify-between gap-4 py-2.5">
               {use.title}
               <span className="whitespace-nowrap">{bytes(use.sizeBytes)}</span>
             </div>
           ))}
-        </Lines>
+        </Rows>
       ) : (
         <Empty>There is nothing to clean up.</Empty>
       )}
@@ -240,13 +238,13 @@ function OldCopies({ copies }: { copies: OldData[] }) {
             cell: ({ title, path }) => (
               <>
                 {title}
-                <span className="text-muted block font-sans break-all">{path}</span>
+                <span className="second-line break-all">{path}</span>
               </>
             ),
           },
           { title: 'Size', cell: ({ sizeBytes }) => bytes(sizeBytes) },
           { title: 'Used until', cell: ({ time }) => time && when(time) },
-          { title: 'Why it is here', below: true, cell: ({ reason }) => <span className="text-muted">{reason}</span> },
+          { title: 'Why it is here', below: true, cell: ({ reason }) => <span className="text-bone-3">{reason}</span> },
           {
             title: '',
             cell: ({ key, title }) => (
@@ -279,8 +277,8 @@ function Removed() {
             cell: ({ title, place, blocked }) => (
               <>
                 <span className="break-all">{title}</span>
-                {place && <span className="text-muted block font-sans break-all">{place}</span>}
-                {blocked && <span className="text-muted block font-sans">{blocked}</span>}
+                {place && <span className="text-bone-3 block font-sans break-all">{place}</span>}
+                {blocked && <span className="text-bone-3 block font-sans">{blocked}</span>}
               </>
             ),
           },
@@ -290,7 +288,7 @@ function Removed() {
             cell: ({ endTime }) =>
               endTime && (
                 <span className="whitespace-nowrap">
-                  <span className="text-muted md:hidden">until </span>
+                  <span className="text-bone-3 md:hidden">until </span>
                   {nearDay(endTime)}
                 </span>
               ),

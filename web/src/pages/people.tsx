@@ -30,9 +30,9 @@ export function PeoplePage() {
 }
 
 function StateOf({ person }: { person: Person }) {
-  if (person.keptUntil) return <span className="text-muted">Removed. Kept until {nearDay(person.keptUntil)}</span>
-  if (person.blocked) return <Status tone="critical">blocked</Status>
-  return person.passkeys.length > 0 ? <Status tone="good">active</Status> : <Status tone="medium">no passkey yet</Status>
+  if (person.keptUntil) return <span className="text-bone-3">Removed. Kept until {nearDay(person.keptUntil)}</span>
+  if (person.blocked) return <Status mark="off">blocked</Status>
+  return person.passkeys.length > 0 ? <Status mark="good">active</Status> : <Status mark="look">no passkey yet</Status>
 }
 
 function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
@@ -48,19 +48,19 @@ function Persons({ data: { people, groups } }: { data: ListPeopleResponse }) {
           cell: (person) => (
             <>
               {person.keptUntil ? (
-                <span className="text-muted">{person.name}</span>
+                <span className="text-bone-3">{person.name}</span>
               ) : (
                 <Link to="/people/$id" params={{ id: person.id }} className="link">
                   {person.name}
                 </Link>
               )}
-              <span className="text-muted block break-all">{person.email || person.username}</span>
+              <span className="text-bone-3 block break-all">{person.email || person.username}</span>
             </>
           ),
         },
-        { title: 'Groups', cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-muted' : ''}>{titlesOf(person.groups, groups) || 'none'}</span> },
+        { title: 'Groups', cell: (person) => <span className={person.keptUntil || person.groups.length === 0 ? 'text-bone-3' : ''}>{titlesOf(person.groups, groups) || 'none'}</span> },
         { title: 'Passkeys', wide: true, cell: (person) => !person.keptUntil && person.passkeys.length },
-        { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status tone="high">new device</Status> : <StateOf person={person} />) },
+        { title: 'State', cell: (person) => (person.devices.some(({ unknown }) => unknown) ? <Status mark="look">new device</Status> : <StateOf person={person} />) },
         {
           title: '',
           cell: (person) =>
@@ -97,7 +97,7 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
         empty="There is none."
         columns={[
           { title: 'Group', cell: (group) => group.title },
-          { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-muted">nobody</span> },
+          { title: 'Members', cell: (group) => people.filter((person) => !person.keptUntil && person.groups.includes(group.name)).map((person) => person.name).join(', ') || <span className="text-bone-3">nobody</span> },
           { title: 'What it allows', wide: true, cell: (group) => <span className="break-words">{opens(group)}</span> },
           { title: '', cell: (group) => !group.admins && <Actions><ChangeButton compact word="Remove" subject={group.title} change={{ case: 'removeGroup', value: { name: group.name } }} /></Actions> },
         ]}
@@ -106,7 +106,7 @@ function Groups({ data: { people, groups } }: { data: ListPeopleResponse }) {
         <div className="w-full max-w-xs">
           <TextField title="Name of a new group" value={title} onChange={(title) => change({ title })} placeholder="Friends" required />
         </div>
-        <Button word="Add group" submit disabled={propose.isPending} />
+        <Button word="Add group" submit kind="outlined" disabled={propose.isPending} />
       </form>
     </Section>
   )
@@ -158,7 +158,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
     propose.mutate({ case: 'savePerson', value: { person: { id: person?.id, ...draft, groups: chosen } } })
   }
   return (
-    <form onSubmit={save} className="flex flex-col gap-6">
+    <form onSubmit={save} className="flex flex-col gap-10">
       <Section title="Person" note={person && `User name ${person.username}`}>
         <Fields>
           <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} required />
@@ -170,9 +170,7 @@ function PersonForm({ person, groups }: { person?: Person; groups: Group[] }) {
         <GroupChoice groups={groups} chosen={chosen} onChange={(groups) => change({ groups })} text={opens} />
       </Section>
       {person && (
-        <div className="card">
-          <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={draft.blocked} onChange={(blocked) => change({ blocked })} />
-        </div>
+        <Toggle title="Blocked" text="Cannot sign in, and is signed out everywhere." checked={draft.blocked} onChange={(blocked) => change({ blocked })} />
       )}
       <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>

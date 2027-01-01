@@ -5,7 +5,7 @@ import type { Job, ListJobsResponse, Playbook } from '../gen/nodekeep/v1/automat
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
-import { Item, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
+import { Empty, Item, Line, Load, Page, Section, Status, Table, Tabs } from '../ui/parts'
 import { sections } from '../ui/sections'
 import { runStatuses } from './run-status'
 import { Took } from './took'
@@ -64,31 +64,23 @@ function NextDay({ data, now }: { data: ListJobsResponse; now: number }) {
   return (
     <Section title="Next 24 hours" note={`Times of ${data.timeZone}`}>
       {starts.length === 0 ? (
-        <p className="card text-muted px-4 py-3 font-sans">Nothing starts by itself.</p>
+        <Empty>Nothing starts by itself.</Empty>
       ) : (
         <>
-          <ol className="card px-4 py-2.5 md:hidden">
-            {starts.map((start) => (
-              <li key={`${start.title} ${start.at}`} className="flex gap-4 py-1">
-                <span className="text-muted">{clock.format(start.at)}</span>
-                {start.title}
-              </li>
-            ))}
-          </ol>
-          <div className="card px-6 pt-4 pb-3 max-md:hidden">
+          <div className="plate px-6 pt-4 pb-3 max-md:hidden">
             <ol className="relative" style={{ height: `${lines.length * 22 + 14}px` }}>
               {placed.map((start) => (
                 <li key={`${start.title} ${start.at}`} className="absolute bottom-0" style={{ left: left(start.at) }}>
-                  <span aria-hidden="true" className="border-line absolute bottom-0 left-0 border-l" style={{ height: `${start.line * 22 + 14}px` }} />
-                  <span aria-hidden="true" className="bg-primary absolute -bottom-[5px] -left-[4px] size-[9px] rounded-[3px]" />
-                  <span className={`absolute whitespace-nowrap ${start.late ? 'right-0' : 'left-0'}`} style={{ bottom: `${start.line * 22 + 12}px` }}>
-                    {start.title} <span className="text-muted">{clock.format(start.at)}</span>
+                  <span aria-hidden="true" className="border-rule-1 absolute bottom-0 left-0 border-l" style={{ height: `${start.line * 22 + 14}px` }} />
+                  <span aria-hidden="true" className="bg-bone-1 absolute -bottom-[3px] -left-[3px] size-[7px] rounded-xs" />
+                  <span className={`bg-ground-0 absolute z-10 pr-1 whitespace-nowrap ${start.late ? 'right-0' : 'left-0'}`} style={{ bottom: `${start.line * 22 + 12}px` }}>
+                    {start.title} <span className="text-bone-3">{clock.format(start.at)}</span>
                   </span>
                 </li>
               ))}
             </ol>
-            <div aria-hidden="true" className="border-line border-t" />
-            <div aria-hidden="true" className="text-muted relative mt-2 h-5 text-xs">
+            <div aria-hidden="true" className="border-rule-1 border-t" />
+            <div aria-hidden="true" className="text-bone-3 relative mt-2 h-5 type-small">
               <span className="absolute left-0">Now</span>
               {[6, 12, 18].map((offset) => (
                 <span key={offset} className="absolute -translate-x-1/2" style={{ left: left(now + offset * hour) }}>
@@ -98,6 +90,14 @@ function NextDay({ data, now }: { data: ListJobsResponse; now: number }) {
               <span className="absolute right-0">{clock.format(now)}</span>
             </div>
           </div>
+          <ol data-rows className="rows md:hidden">
+            {starts.map((start) => (
+              <li key={`${start.title} ${start.at}`} className="flex gap-4 py-2.5">
+                <span className="text-bone-3">{clock.format(start.at)}</span>
+                {start.title}
+              </li>
+            ))}
+          </ol>
         </>
       )}
     </Section>
@@ -120,12 +120,12 @@ function JobTable({ jobs }: { jobs: Job[] }) {
                 <Link to="/automation/job" search={{ name: job.name }} className="link">
                   {job.settings?.title}
                 </Link>
-                {job.problem && <span className="text-high block max-w-72 font-sans">{job.problem}</span>}
+                {job.problem && <Line mark="look" className="mt-1 max-w-72">{job.problem}</Line>}
               </>
             ),
           },
-          { title: 'Starts', cell: (job) => (job.settings?.on ? job.scheduleText : <Status tone="muted">Off</Status>) },
-          { title: 'Does', wide: true, cell: (job) => <span className="font-sans">{job.does}</span> },
+          { title: 'Starts', cell: (job) => (job.settings?.on ? job.scheduleText : <Status mark="off">Off</Status>) },
+          { title: 'Does', wide: true, cell: (job) => <span>{job.does}</span> },
           { title: 'Last run', cell: (job) => <LastRun run={job.lastRun} /> },
           { title: 'Took', wide: true, cell: (job) => job.lastRun && <Took run={job.lastRun} /> },
           { title: '', cell: (job) => <Actions><ChangeButton word="Run" subject={job.settings?.title ?? job.name} change={{ case: 'runJob', value: { name: job.name } }} /></Actions> },
@@ -136,11 +136,11 @@ function JobTable({ jobs }: { jobs: Job[] }) {
 }
 
 export function LastRun({ run }: { run: Run | undefined }) {
-  if (!run?.startTime) return <span className="text-muted">Never</span>
+  if (!run?.startTime) return <span className="text-bone-3">Never</span>
   const status = runStatuses[run.status]
   return (
     <Link to="/runs/$id" params={{ id: run.id }} className="hover:underline">
-      <Status tone={status.tone}>{`${status.text} ${when(run.startTime)}`}</Status>
+      <Status mark={status.mark}>{`${status.text} ${when(run.startTime)}`}</Status>
     </Link>
   )
 }
@@ -175,19 +175,19 @@ function PlaybookTable({ playbooks }: { playbooks: Playbook[] }) {
               <Link to="/automation/playbook" search={{ name: playbook.name }} className="link">
                 {playbook.name}
               </Link>
-              <span className="text-muted block font-sans">{playbook.description || count(playbook.taskCount, 'task')}</span>
+              <span className="second-line">{playbook.description || count(playbook.taskCount, 'task')}</span>
             </>
           ),
         },
         { title: 'From', wide: true, cell: (playbook) => (playbook.source ? `${playbook.source.repository} ${playbook.source.ref}` : 'Written here') },
-        { title: 'Runs with', wide: true, cell: (playbook) => playbook.jobs.join(', ') || <span className="text-muted">No job</span> },
+        { title: 'Runs with', wide: true, cell: (playbook) => playbook.jobs.join(', ') || <span className="text-bone-3">No job</span> },
         { title: 'State', cell: (playbook) => <PlaybookState playbook={playbook} /> },
         { title: 'Last run', wide: true, cell: (playbook) => <LastRun run={playbook.lastRun} /> },
         {
           title: '',
           cell: ({ name, check }) => (
             <Actions>
-              <ChangeButton word="Check" subject={name} quiet change={{ case: 'checkPlaybook', value: { name } }} />
+              <ChangeButton word="Check" subject={name} change={{ case: 'checkPlaybook', value: { name } }} />
               {check && <ChangeButton word="Run" subject={name} change={{ case: 'runPlaybook', value: { name } }} />}
             </Actions>
           ),
@@ -198,7 +198,7 @@ function PlaybookTable({ playbooks }: { playbooks: Playbook[] }) {
 }
 
 export function PlaybookState({ playbook: { check } }: { playbook: Playbook }) {
-  if (!check) return <Status tone="medium">Not checked</Status>
-  if (check.inPlace || check.changeCount === 0) return <Status tone="good">In place</Status>
-  return <Status tone="high">{count(check.changeCount, 'change')} waiting</Status>
+  if (!check) return <Status mark="look">Not checked</Status>
+  if (check.inPlace || check.changeCount === 0) return <Status mark="good">In place</Status>
+  return <Status mark="look">{count(check.changeCount, 'change')} waiting</Status>
 }

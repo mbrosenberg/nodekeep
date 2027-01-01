@@ -29,20 +29,20 @@ export function PasskeyLink({ person }: { person: Person }) {
   return <ChangeButton word="Make passkey link" subject={`for ${person.name}`} change={{ case: 'makePasskeyLink', value: { person: person.id } }} />
 }
 
-function SignOut({ person, device, primary }: { person: Person; device: Device; primary?: boolean }) {
-  return <ChangeButton word="Sign out" primary={primary} subject={nameOf(device)} change={{ case: 'signOutSession', value: { personId: person.id, deviceId: device.id } }} />
+function SignOut({ person, device }: { person: Person; device: Device }) {
+  return <ChangeButton word="Sign out" subject={nameOf(device)} change={{ case: 'signOutSession', value: { personId: person.id, deviceId: device.id } }} />
 }
 
 function UnknownDevice({ person, device }: { person: Person; device: Device }) {
   const mine = person.devices.some(({ own }) => own)
   return (
     <Note
-      tone="high"
+      mark="look"
       title="A device that nobody has seen before signed in"
       action={
         <>
           <ChangeButton word={mine ? 'That was me' : 'Accept'} subject={nameOf(device)} change={{ case: 'acceptDevice', value: { personId: person.id, deviceId: device.id } }} />
-          <SignOut primary person={person} device={device} />
+          <SignOut person={person} device={device} />
         </>
       }
     >
@@ -73,7 +73,7 @@ export function PersonAccess({ person }: { person: Person }) {
               cell: (device) => (
                 <>
                   {nameOf(device)}
-                  <span className="text-muted block font-sans">{lastSeen(device)}</span>
+                  <span className="second-line">{lastSeen(device)}</span>
                 </>
               ),
             },
@@ -81,8 +81,8 @@ export function PersonAccess({ person }: { person: Person }) {
               title: 'From',
               cell: ({ address, origin }) => (
                 <>
-                  <span className="break-all">{address || <span className="text-muted">not known</span>}</span>
-                  <span className="text-muted block font-sans">{origins[origin].title}</span>
+                  <span className="break-all">{address || <span className="text-bone-3">not known</span>}</span>
+                  <span className="second-line">{origins[origin].title}</span>
                 </>
               ),
             },
@@ -91,7 +91,7 @@ export function PersonAccess({ person }: { person: Person }) {
               cell: ({ sinceTime, useTime }) => (
                 <>
                   {sinceTime && when(sinceTime)}
-                  {useTime && <span className="text-muted block font-sans">Last used {when(useTime)}</span>}
+                  {useTime && <span className="second-line">Last used {when(useTime)}</span>}
                 </>
               ),
             },

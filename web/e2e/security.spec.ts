@@ -96,6 +96,7 @@ test('installs a version that may be from somebody else only on the page that sa
   await page.goto('/security/patches')
   const row = page.getByRole('row', { name: /Photos/ }).filter({ hasText: 'It may be from somebody else' })
   await expect(row).toHaveCount(1)
+  await expect(row.locator('.fill-red')).toBeVisible()
   await expect(row.getByRole('checkbox')).toHaveCount(0)
   await expect(row.getByRole('button', { name: /^(Apply patch|Update)/ })).toHaveCount(0)
 

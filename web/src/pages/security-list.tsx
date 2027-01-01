@@ -2,7 +2,6 @@ import { type ReactNode, useDeferredValue, useMemo } from 'react'
 import type { ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, Filters } from '../ui/action'
 import { ChoiceField, SearchField } from '../ui/form'
-import { number } from '../ui/format'
 import { useShow } from '../ui/way-back'
 import { type Facts, fitsIn, placesOf, type SecurityFilter, type Trait, traits } from './security-filter'
 import { severities, severityNames } from './severity-names'
@@ -60,7 +59,7 @@ export function Filtered<T, Row>({ items, targets, factsOf, only, none = '', sea
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Filters filters={lists.map(({ severity, rows }) => `${severity ? severityNames[severity] : 'All'} ${number(rows.length)}`)} chosen={choices.findIndex((severity) => severity === filter.severity)} onChoose={(index) => change({ severity: choices[index] })} />
+        <Filters label="Severity" filters={lists.map(({ severity, rows }) => ({ title: severity ? severityNames[severity] : 'All', count: rows.length }))} chosen={choices.findIndex((severity) => severity === filter.severity)} onChoose={(index) => change({ severity: choices[index] })} />
         {Object.values(filter).some(Boolean) && (
           <span className="ml-auto">
             <ButtonLink word="Show all" to="." search={{}} replace />

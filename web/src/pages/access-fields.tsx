@@ -1,6 +1,6 @@
 import { Access } from '../gen/nodekeep/v1/route_pb'
 import { Choice, Toggle } from '../ui/form'
-import { Lines, Load, Note } from '../ui/parts'
+import { Rows, Load, Note } from '../ui/parts'
 import { GroupChoice } from './group-choice'
 import { accessOptions, type RouteDraft } from './routes'
 import { useGroups } from './use-people'
@@ -20,7 +20,7 @@ export function AccessFields({ route, onChange, signOn }: AccessFieldsProps) {
     <>
       <Choice label="Who can open it" options={accessOptions} value={String(route.access)} onChange={(access) => change({ access: Number(access) as Access })} />
       {route.access === Access.GROUPS && <Load from={groups}>{({ groups }) => <GroupChoice groups={groups} chosen={route.groups} onChange={(groups) => change({ groups })} />}</Load>}
-      <Lines>
+      <Rows>
         <Toggle title="Reachable from the internet" text="Otherwise only from your home network and the VPN. Other apps and tunnels on this node are not at home." checked={route.internet} onChange={(internet) => change({ internet })} />
         {signOn && route.access !== Access.PUBLIC && (
           <Toggle
@@ -30,7 +30,7 @@ export function AccessFields({ route, onChange, signOn }: AccessFieldsProps) {
             onChange={(appSignsIn) => change({ appSignsIn })}
           />
         )}
-      </Lines>
+      </Rows>
       {route.target === 'device' && route.internet && route.access === Access.PUBLIC && (
         <Note title="Everyone on the internet gets to this device">
           Nobody asks them for a sign-in. Most devices get few updates, and somebody who breaks into one is in your home network. Let only people with an account open it, or leave it at home and use the VPN.

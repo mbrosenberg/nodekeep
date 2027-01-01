@@ -38,13 +38,13 @@ interface CardProps {
 function Card({ title, text, value, actions }: CardProps) {
   const percent = Math.round(Math.min(1, value) * 100)
   return (
-    <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 py-1">
       <div className="min-w-0 flex-[3_1_240px]">
-        <p className="break-all">{title}</p>
-        <p className="text-muted font-sans">{text}</p>
+        <p className="font-medium break-all">{title}</p>
+        <p className="type-sentence text-bone-2">{text}</p>
       </div>
-      <div role="progressbar" aria-label={title} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="bg-soft h-1.5 flex-[4_1_160px] overflow-hidden rounded-sm">
-        <div className="bg-primary h-full rounded-sm" style={{ width: `${percent}%` }} />
+      <div role="progressbar" aria-label={title} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="bg-ground-3 h-1.5 flex-[4_1_160px] overflow-hidden rounded-xs">
+        <div className="bg-ice h-full" style={{ width: `${percent}%` }} />
       </div>
       <div className="ml-auto flex gap-3">{actions}</div>
     </div>
@@ -60,13 +60,13 @@ function BatchCard({ batch, away }: { batch: Batch; away: boolean }) {
     const [first] = existing
     return (
       <Note
-        tone="high"
+        mark="look"
         title={existing.length === 1 ? `${first} exists already` : `${existing.length} of these files exist already`}
         action={
           <>
-            {cancel}
+            <Button word="Replace" kind="filled" onClick={() => uploads.answer(id, true)} />
             <Button word="Keep both" onClick={() => uploads.answer(id, false)} />
-            <Button word="Replace" primary onClick={() => uploads.answer(id, true)} />
+            {cancel}
           </>
         }
       >
@@ -81,8 +81,8 @@ function BatchCard({ batch, away }: { batch: Batch; away: boolean }) {
         title={problems.length === 1 ? `${problems[0]?.chosen.name} is not there` : `${count(problems.length, 'file')} are not there`}
         action={
           <>
-            {cancel}
             <Button word="Try again" onClick={() => uploads.retry(id)} />
+            {cancel}
           </>
         }
       >
@@ -115,8 +115,8 @@ function BegunCard({ upload, again }: { upload: Upload; again: () => void }) {
       value={upload.sizeBytes > 0n ? Number(upload.doneBytes) / Number(upload.sizeBytes) : 0}
       actions={
         <>
+          <Button word="Continue" label={`Continue ${upload.name}`} kind="outlined" onClick={again} />
           <Button word="Cancel" label={`Cancel ${upload.name}`} disabled={cancel.isPending} onClick={() => cancel.mutate()} />
-          <Button word="Continue" label={`Continue ${upload.name}`} quiet onClick={again} />
         </>
       }
     />

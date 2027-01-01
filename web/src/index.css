@@ -1,34 +1,157 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/geist';
-@import '@fontsource-variable/geist-mono';
+@import './fonts.css';
 
 @theme {
-  --font-sans: 'Geist Variable', system-ui, sans-serif;
-  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
-
   --color-*: initial;
-  --color-bg: #0a0a0a;
-  --color-side: #101010;
-  --color-surface: #161616;
-  --color-raised: #1d1d1d;
-  --color-soft: #232323;
-  --color-line: #2c2c2c;
-  --color-log: #050505;
-  --color-ink: #f4f4f4;
-  --color-muted: #a3a3a3;
-  --color-primary: #63e6b8;
-  --color-on-primary: #04180f;
-  --color-critical: #ff5c6c;
-  --color-critical-bg: #2a1316;
-  --color-on-critical: #1a0306;
-  --color-high: #ff9f45;
-  --color-high-bg: #2b1d0f;
-  --color-medium: #f0cb4b;
-  --color-medium-bg: #29240f;
-  --color-low: #8fb0c8;
-  --color-low-bg: #171d22;
-  --color-good: #34d399;
-  --color-running: #6bb2ff;
+  /* From the ground of a picture to that of something chosen. */
+  --color-ground-0: #0b0c0a;
+  --color-ground-1: #121311;
+  --color-ground-2: #1a1b18;
+  --color-ground-3: #242521;
+  /* Names, sentences, and labels. The last one is never for text that somebody has to read. */
+  --color-bone-1: #ece9df;
+  --color-bone-2: #b8b5a9;
+  --color-bone-3: #939186;
+  --color-bone-4: #6b6a61;
+  /* The filled button under the pointer, and while it is pressed. */
+  --color-filled-hover: #f7f5ee;
+  --color-filled-pressed: #d9d6cb;
+  /* A color means a state, or is the ink of a picture. It never stands without a word. */
+  --color-red: #ff5c4d;
+  --color-orange: #ff9a3c;
+  --color-yellow: #efcb4a;
+  --color-ash: #9c9a8e;
+  --color-green: #8ccf7e;
+  --color-ice: #6fd0e6;
+  /* The line between rows, the one below a heading, and the outline of a control. */
+  --color-rule-1: #262722;
+  --color-rule-2: #3b3c36;
+  --color-edge: #72736a;
+
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --radius-*: initial;
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+
+  --animate-turn: turn 1.2s linear infinite;
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+
+/* The roles of text. A phone shows what people read a little larger. */
+@utility type-title {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  font-stretch: 112%;
+  letter-spacing: -0.01em;
+  @variant max-md {
+    font-size: 22px;
+    line-height: 28px;
+  }
+}
+@utility type-heading {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  @variant max-md {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+@utility type-name {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  @variant max-md {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+@utility type-sentence {
+  font-size: 14px;
+  line-height: 20px;
+  @variant max-md {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+@utility type-cell {
+  font-size: 13px;
+  line-height: 20px;
+  @variant max-md {
+    font-size: 14px;
+  }
+}
+@utility type-small {
+  font-size: 12px;
+  line-height: 16px;
+}
+/* What a machine wrote and somebody might copy: addresses, images, versions, paths. */
+@utility type-mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+@utility type-mono-small {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+@utility type-figure {
+  font-size: 112px;
+  line-height: 88px;
+  font-weight: 700;
+  font-stretch: 70%;
+  @variant max-md {
+    font-size: 72px;
+    line-height: 60px;
+  }
+}
+@utility type-figure-medium {
+  font-size: 30px;
+  line-height: 32px;
+  font-weight: 600;
+  font-stretch: 78%;
+}
+@utility type-figure-small {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  font-stretch: 80%;
+}
+
+/* What is below the name of something, in the same cell. */
+@utility second-line {
+  @apply type-small text-bone-3 mt-0.5 block;
+}
+
+/* Rows with a line between them. */
+@utility rows {
+  & > * + * {
+    border-top: 1px solid var(--color-rule-1);
+  }
+}
+
+/* The sunken field of a picture, a log, or a terminal. */
+@utility plate {
+  @apply bg-ground-0 border-rule-1 rounded-lg border;
+}
+
+/* What lies above the page. */
+@utility raised {
+  @apply bg-ground-2 border-rule-2 rounded-lg border;
+}
+
+@utility link {
+  @apply decoration-bone-4 hover:decoration-bone-1 text-bone-1 underline decoration-1 underline-offset-3;
 }
 
 @layer base {
@@ -36,27 +159,46 @@
     color-scheme: dark;
   }
   body {
-    @apply bg-bg text-ink font-mono text-[13px] leading-normal;
+    @apply bg-ground-1 text-bone-1 type-cell font-sans antialiased;
+    font-variant-numeric: tabular-nums lining-nums;
   }
-  h1,
-  h2,
-  h3 {
-    @apply font-sans font-semibold;
+  ::selection {
+    background: --alpha(var(--color-ice) / 30%);
   }
   :focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-ice);
     outline-offset: 2px;
   }
   button:not(:disabled),
   summary {
     cursor: pointer;
   }
-}
-
-@utility card {
-  @apply bg-surface border-line overflow-hidden rounded-[10px] border;
-}
-
-@utility link {
-  @apply decoration-muted underline underline-offset-4 hover:decoration-ink;
+  ::file-selector-button {
+    @apply border-edge text-bone-1 hover:bg-ground-3 type-cell mr-3 min-h-8 cursor-pointer rounded-md border bg-transparent px-3 font-medium;
+  }
+  input[type='file'] {
+    @apply text-bone-3;
+  }
+  input:is([type='checkbox'], [type='radio']) {
+    @apply border-edge bg-ground-0 checked:border-bone-1 size-4 flex-none appearance-none border bg-center bg-no-repeat disabled:border-rule-2;
+  }
+  input[type='checkbox'] {
+    @apply checked:bg-bone-1 indeterminate:border-bone-1 indeterminate:bg-bone-1 rounded-sm;
+    &:checked {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23121311' stroke-width='2'%3E%3Cpath d='M2.75 7.25l2.75 2.75 5.75-6'/%3E%3C/svg%3E");
+    }
+    &:indeterminate {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' stroke='%23121311' stroke-width='2'%3E%3Cpath d='M3 7h8'/%3E%3C/svg%3E");
+    }
+  }
+  input[type='radio'] {
+    @apply rounded-full;
+    &:checked {
+      background-image: radial-gradient(circle, var(--color-bone-1) 3px, transparent 3.5px);
+    }
+  }
+  select {
+    appearance: none;
+    background: no-repeat right 10px center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23939186' stroke-width='1.5'%3E%3Cpath d='M3.5 6L8 10.5 12.5 6'/%3E%3C/svg%3E");
+  }
 }

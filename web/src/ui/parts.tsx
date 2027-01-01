@@ -5,9 +5,10 @@ import { messageOf } from '../api'
 import { Button } from './action'
 import { number } from './format'
 import { Icon } from './icons'
+import { Mark, type MarkKind } from './mark'
 import { More } from './more'
+import { RowContext } from './row-context'
 import type { Tab } from './sections'
-import { type Tone, toneTexts } from './tone'
 
 /** A page or a folder that another one is in. */
 export interface Step {
@@ -18,13 +19,13 @@ export interface Step {
 /** Where something is, with a link to each step on the way. */
 export function Path({ steps, children }: { steps: Step[]; children: ReactNode }) {
   return (
-    <nav aria-label="Path" className="flex flex-wrap items-center gap-x-2">
+    <nav aria-label="Path" className="type-small -mt-1.5 -mb-4 flex flex-wrap items-center gap-x-2">
       {steps.map((step, index) => (
-        <span key={index} className="text-muted flex items-center gap-2">
-          <Link {...step.link} className="hover:text-ink py-1.5 break-all">
+        <span key={index} className="text-bone-3 flex items-center gap-2">
+          <Link {...step.link} className="hover:text-bone-1 py-1.5 break-all">
             {step.title}
           </Link>
-          <Icon name="arrow" size={14} />
+          <Icon name="chevron" size={12} />
         </span>
       ))}
       <span aria-current="page" className="py-1.5 break-all">
@@ -54,16 +55,16 @@ export function Page({ title, text, name, path, status, actions, more, children 
     <>
       <title>{`${title} · Nodekeep`}</title>
       {path && <Path steps={path}>{name ?? title}</Path>}
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <header className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <h1 className="text-[26px] leading-tight tracking-tight text-balance">{title}</h1>
+            <h1 className="type-title text-balance">{title}</h1>
             {status}
           </div>
-          {text && <p className="text-muted font-sans">{text}</p>}
+          {text && <p className="type-sentence text-bone-2 mt-1">{text}</p>}
         </div>
         {actions && (
-          <div className={`flex flex-wrap items-center gap-3 max-md:gap-2 ${more ? 'relative max-md:w-full' : ''}`}>
+          <div className={`flex flex-wrap items-center gap-2 ${more ? 'relative max-md:w-full' : ''}`}>
             {actions}
             {more && <More label={`More for ${title}`}>{more}</More>}
           </div>
@@ -80,16 +81,17 @@ export function Page({ title, text, name, path, status, actions, more, children 
  */
 export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[]; counts?: Record<string, number | undefined> }) {
   return (
-    <nav aria-label={label} className="border-line -mt-1 flex flex-wrap gap-x-6 border-b max-md:gap-x-5">
+    <nav aria-label={label} className="border-rule-2 flex flex-wrap gap-x-6 border-b max-md:gap-x-5">
       {tabs.map((tab) => (
         <Link
           key={tab.title}
           {...tab.link}
           activeOptions={{ exact: true, includeSearch: false }}
-          className="text-muted hover:text-ink -mb-px border-b-2 border-transparent py-2 whitespace-nowrap max-md:py-3"
-          activeProps={{ className: 'border-primary! text-ink! font-semibold' }}
+          className="type-name text-bone-2 hover:text-bone-1 -mb-px border-b-2 border-transparent pt-2.5 pb-2 whitespace-nowrap"
+          activeProps={{ className: 'border-bone-1! text-bone-1!' }}
         >
-          {counts[tab.title] ? `${tab.title} (${number(counts[tab.title] ?? 0)})` : tab.title}
+          {tab.title}
+          {counts[tab.title] ? <span className="type-small text-bone-3 ml-1 font-normal"> {number(counts[tab.title] ?? 0)}</span> : null}
         </Link>
       ))}
     </nav>
@@ -99,9 +101,9 @@ export function Tabs({ label, tabs, counts = {} }: { label: string; tabs: Tab[];
 /** Two parts next to each other, of which the first is the wider one. */
 export function Columns({ children, side }: { children: ReactNode; side: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start gap-x-8 gap-y-6">
-      <div className="flex min-w-0 flex-[7_1_460px] flex-col gap-6 max-md:basis-full">{children}</div>
-      <div className="flex min-w-0 flex-[4_1_300px] flex-col gap-6 max-md:basis-full">{side}</div>
+    <div className="flex flex-wrap items-start gap-x-10 gap-y-10">
+      <div className="flex min-w-0 flex-[7_1_460px] flex-col gap-10 max-md:basis-full">{children}</div>
+      <div className="flex min-w-0 flex-[4_1_300px] flex-col gap-10 max-md:basis-full">{side}</div>
     </div>
   )
 }
@@ -109,9 +111,9 @@ export function Columns({ children, side }: { children: ReactNode; side: ReactNo
 /** The lines of a file that differ. */
 export function Difference({ lines }: { lines: string[] }) {
   return (
-    <pre aria-label="Lines that differ" tabIndex={0} className="border-line bg-log max-h-[60vh] overflow-auto rounded-[10px] border py-2.5 font-mono text-[12.5px]">
+    <pre aria-label="Lines that differ" tabIndex={0} className="plate type-mono-small max-h-[60vh] overflow-auto py-2.5">
       {lines.map((line, index) => (
-        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-good' : line.startsWith('-') ? 'text-critical' : 'text-muted pt-2 first:pt-0'}`}>
+        <div key={index} className={`px-4 ${line.startsWith('+') ? 'text-bone-1' : line.startsWith('-') ? 'text-bone-3' : 'text-bone-3 pt-2 first:pt-0'}`}>
           {line}
         </div>
       ))}
@@ -128,15 +130,19 @@ interface SectionProps {
   children: ReactNode
 }
 
+/** A title with a line below it, and what belongs to it. */
 export function Section({ id, title, note, actions, children }: SectionProps) {
   return (
-    <section id={id} aria-label={title} className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-sm">{title}</h2>
-        {note && <span className="text-muted">{note}</span>}
-        {actions && <div className="ml-auto flex gap-3">{actions}</div>}
-      </div>
-      {children}
+    <section id={id} aria-label={title} className="flex min-w-0 flex-col [main>&:not(:first-child)]:mt-4">
+      <RowContext value>
+        <div className="border-rule-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 border-b pb-2">
+          <h2 className="type-heading">{title}</h2>
+          {note && <span className="text-bone-3">{note}</span>}
+          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      </RowContext>
+      {/* Rows begin right below the line, and anything else has some space. */}
+      <div className="flex min-w-0 flex-col gap-4 pt-4 has-[>[data-rows]:first-child]:pt-0">{children}</div>
     </section>
   )
 }
@@ -144,44 +150,63 @@ export function Section({ id, title, note, actions, children }: SectionProps) {
 /** What something is, and the button for it. */
 export function Item({ title, action, children }: { title: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="card flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+    <div data-rows className="flex flex-wrap items-center gap-x-5 gap-y-3 py-3">
       <div className="min-w-0 flex-1 basis-60">
         <p>{title}</p>
-        {children && <p className="text-muted font-sans">{children}</p>}
+        {children && <p className="second-line">{children}</p>}
       </div>
-      {action}
+      <RowContext value>{action}</RowContext>
     </div>
   )
 }
 
-/** Lines of a card, separated from each other. */
-export function Lines({ children }: { children: ReactNode }) {
-  return <div className="card [&>*+*]:border-line [&>*+*]:border-t">{children}</div>
+/** Things with a line between them. With a label, they are a list. */
+export function Rows({ id, label, children }: { id?: string; label?: string; children: ReactNode }) {
+  const List = label === undefined ? 'div' : 'ul'
+  return (
+    <RowContext value>
+      <List id={id} aria-label={label} data-rows className="rows min-w-0">
+        {children}
+      </List>
+    </RowContext>
+  )
 }
 
 /** Names on the left, and what they mean on the right. */
 export function Facts({ facts }: { facts: [string, ReactNode][] }) {
   return (
-    <dl className="card [&>*+*]:border-line [&>*+*]:border-t">
-      {facts.map(([name, value]) => (
-        <div key={name} className="grid grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 px-4 py-2.5">
-          <dt className="text-muted break-words">{name}</dt>
-          <dd className="min-w-0 font-sans break-words">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <RowContext value>
+      <dl data-rows className="rows">
+        {facts.map(([name, value]) => (
+          <div key={name} className="grid min-h-9 grid-cols-[minmax(120px,1fr)_2fr] items-baseline gap-3 py-2">
+            <dt className="text-bone-3 break-words">{name}</dt>
+            <dd className="min-w-0 break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </RowContext>
   )
 }
 
-const dots: Record<Tone, string> = {
-  good: 'bg-good', running: 'bg-running', critical: 'bg-critical', high: 'bg-high', medium: 'bg-medium', muted: 'bg-muted',
+/** The states that need no attention. Their words are quieter. */
+const calm: MarkKind[] = ['good', 'waits', 'off', 'done', 'none']
+
+/** What the state of something is, as a sign and a word. */
+export function Status({ mark, children }: { mark: MarkKind; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-baseline gap-2 whitespace-nowrap">
+      <Mark kind={mark} />
+      <span className={`inline-block first-letter:uppercase ${calm.includes(mark) ? 'text-bone-2' : 'font-medium'}`}>{children}</span>
+    </span>
+  )
 }
 
-export function Status({ tone, children }: { tone: Tone; children: ReactNode }) {
+/** A sentence with the sign of what it says. It wraps, unlike a state. */
+export function Line({ mark, turning, className = '', children }: { mark: MarkKind; turning?: boolean; className?: string; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 whitespace-nowrap ${toneTexts[tone]}`}>
-      <span aria-hidden="true" className={`size-2 rounded-full ${dots[tone]}`} />
-      {children}
+    <span className={`flex items-baseline gap-2.5 ${className}`}>
+      <Mark kind={mark} turning={turning} />
+      <span className={`min-w-0 break-words ${calm.includes(mark) ? 'text-bone-2' : ''}`}>{children}</span>
     </span>
   )
 }
@@ -190,8 +215,8 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
 export function Meter({ value, label, share, wide }: { value: number; label: string; share?: boolean; wide?: boolean }) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
   return (
-    <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className={`bg-soft h-1 w-full rounded-sm ${wide ? '' : 'max-w-24'}`}>
-      <div className={`h-1 rounded-sm ${percent >= 90 && !share ? 'bg-critical' : 'bg-primary'}`} style={{ width: `${percent}%` }} />
+    <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className={`bg-ground-3 h-1.5 w-full overflow-hidden rounded-xs ${wide ? '' : 'max-w-24'}`}>
+      <div className={`h-full ${percent >= 90 && !share ? 'bg-orange' : 'bg-ash'}`} style={{ width: `${percent}%` }} />
     </div>
   )
 }
@@ -204,7 +229,7 @@ export function Meter({ value, label, share, wide }: { value: number; label: str
 export function LongName({ children, className = '' }: { children: string; className?: string }) {
   const parts = children.split(children.includes('/') ? /(?<=[/@])/ : children.includes('.') ? /(?<=\.)/ : /(?<=:)/)
   return (
-    <span className={`break-words ${className}`}>
+    <span className={`type-mono break-words ${className}`}>
       {parts.map((part, index) => (
         <Fragment key={index}>
           {index > 0 && <wbr />}
@@ -249,21 +274,21 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
   // On a phone, a row with buttons gets a second line for them and for what is not its name.
   const first = `max-md:min-w-0 max-md:flex-1 max-md:basis-40 ${columns.filter((column) => !column.wide && !column.below).length > 2 ? 'max-md:group-has-[[data-buttons]_:is(a,button)]/row:basis-full' : ''}`
   return (
-    <>
-      <div className="card overflow-x-auto!">
+    <RowContext value>
+      <div data-rows className="overflow-x-auto max-md:-mx-4 md:-mx-3 md:px-3">
         <table aria-label={label} className="w-full max-md:block">
           <thead className="max-md:hidden">
-            <tr className="bg-raised text-muted text-left text-xs">
+            <tr className="type-small text-bone-3 border-rule-1 border-b text-left">
               {columns.map((column) => (
-                <th key={column.title} scope="col" className={`px-3.5 py-2 font-medium ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
+                <th key={column.title} scope="col" className={`py-2 pr-4 font-normal last:pr-0 xl:pr-6 ${column.wide === 'very' ? 'max-2xl:hidden' : ''}`}>
                   {column.title || <span className="sr-only">Actions</span>}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="max-md:block">
+          <tbody className="rows max-md:block">
             {rows.slice(0, length).map((row) => (
-              <tr key={rowKey(row)} className="group/row border-line max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-1 max-md:border-b max-md:px-4 max-md:py-3 max-md:last:border-b-0 md:border-t">
+              <tr key={rowKey(row)} className="group/row max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-4 max-md:gap-y-2 max-md:px-4 max-md:py-4 md:hover:bg-ground-2">
                 {columns.map((column, index) => {
                   const Cell = index === 0 ? 'th' : 'td'
                   return (
@@ -271,7 +296,7 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
                       key={column.title}
                       scope={index === 0 ? 'row' : undefined}
                       data-buttons={column.title === '' || undefined}
-                      className={`text-left align-middle font-normal md:px-3.5 md:py-2 ${index === 0 ? first : ''} ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto' : ''} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
+                      className={`text-left font-normal md:pr-4 md:last:pr-0 xl:pr-6 xl:last:pr-0 ${column.title === '' ? 'max-md:empty:hidden max-md:has-[a,button]:ml-auto align-top md:py-2' : 'align-baseline md:py-3'} ${index === 0 ? `${first} md:group-hover/row:shadow-[-12px_0_0_var(--color-ground-2)]` : 'md:last:group-hover/row:shadow-[12px_0_0_var(--color-ground-2)]'} ${column.below ? 'max-md:order-last max-md:basis-full max-md:empty:hidden' : ''} ${column.wide === 'very' ? 'max-2xl:hidden' : column.wide ? 'max-md:hidden' : ''}`}
                     >
                       {column.cell(row)}
                     </Cell>
@@ -282,32 +307,44 @@ export function Table<T>({ label, columns, rows, rowKey, empty, more }: TablePro
           </tbody>
         </table>
       </div>
-      {(rows.length > length || more) && <Button word="Show more" className="self-center" onClick={showMore} />}
-    </>
+      {(rows.length > length || more) && <Button word="Show more" className="self-start" onClick={showMore} />}
+    </RowContext>
   )
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="card text-muted px-4 py-6 font-sans">{children}</p>
+  return <p className="type-sentence text-bone-2 py-2">{children}</p>
 }
 
-const notes = { critical: 'border-critical bg-critical-bg', high: 'border-high bg-high-bg', calm: 'border-line bg-surface', good: 'border-primary bg-raised' }
+interface NoteProps {
+  title: string
+  children?: ReactNode
+  action?: ReactNode
+  mark?: MarkKind
+}
 
 /** Something that the user has to know, with what to do about it. */
-export function Note({ title, children, action, tone = 'critical' }: { title: string; children?: ReactNode; action?: ReactNode; tone?: keyof typeof notes }) {
+export function Note({ title, children, action, mark = 'wrong' }: NoteProps) {
   return (
-    <div className={`${notes[tone]} flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[10px] border px-4 py-3.5 font-sans`}>
-      <div className="min-w-0 flex-1 basis-80">
-        <p className="text-sm font-semibold">{title}</p>
-        {children && <div className="text-muted">{children}</div>}
+    <div className="type-sentence flex flex-wrap items-start gap-x-5 gap-y-2">
+      <div className="flex min-w-0 flex-1 basis-80 items-baseline gap-2">
+        <Mark kind={mark} />
+        <div className="min-w-0">
+          <p className="font-medium">{title}</p>
+          {children && <div className="text-bone-2">{children}</div>}
+        </div>
       </div>
-      {action && <div className="flex flex-wrap gap-3">{action}</div>}
+      {action && (
+        <RowContext value>
+          <div className="flex flex-wrap items-center gap-2 max-md:pl-4 md:-my-1">{action}</div>
+        </RowContext>
+      )}
     </div>
   )
 }
 
 export const Loading = () => (
-  <p role="status" className="text-muted">
+  <p role="status" className="text-bone-3">
     Loading
   </p>
 )
