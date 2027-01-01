@@ -124,6 +124,30 @@ test('a job gets another playbook after somebody has seen its tasks, and a templ
   await expect(page.getByRole('combobox', { name: 'App' })).toBeVisible()
 })
 
+test('a variable with the name of an app takes another value too', async ({ page }) => {
+  await signIn(page, '/automation/add-job')
+  await page.getByRole('radio', { name: /^Write it here/ }).check()
+  const content = (variable: string) => `- name: Greet\n  hosts: localhost\n  vars:\n    ${variable}: photos\n  tasks:\n    - ansible.builtin.ping:\n`
+  await page.getByRole('textbox', { name: 'Playbook' }).fill(content('app'))
+  const field = page.getByRole('combobox', { name: 'App', exact: true })
+  await field.selectOption('Recipes')
+  await field.selectOption('Another value')
+  await field.fill('shop-db')
+  const saved = async () => {
+    const saving = page.waitForRequest('**/PlanChange')
+    await page.getByRole('button', { name: 'Save' }).click()
+    return ((await saving).postDataJSON() as { change: { saveJob: { settings: { variables?: object } } } }).change.saveJob.settings.variables
+  }
+  // A value does not outlive the variable that it was for.
+  await page.getByRole('textbox', { name: 'Playbook' }).fill(content('shop_app'))
+  await page.getByRole('combobox', { name: 'Shop app' }).selectOption('Recipes')
+  await page.getByRole('radio', { name: /^Only when I press Run/ }).check()
+  expect(await saved()).toEqual({ shop_app: 'recipes' })
+  await receipt(page, 'Saved')
+  await choose(page.getByRole('row', { name: /^Greet/ }), 'Greet', 'Remove Greet')
+  await expect(page.getByRole('row', { name: /^Greet/ })).toHaveCount(0)
+})
+
 test('takes a playbook from a list of those in a repository', async ({ page }) => {
   await signIn(page, '/automation/add-playbook')
   await takeFile(page, 'example/notes', /^deploy\/release\.yml/)

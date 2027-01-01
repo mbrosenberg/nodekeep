@@ -6,7 +6,7 @@ Under **Automation**, press **Add job**. One page asks for everything, and one *
 
 1. **What** it does: a [template](#templates), one of your playbooks, a file [from GitHub](#from-github), or one that you write there. Next to it, you see its tasks in their order, which of them go back if a later one fails, how long one may wait, and which secrets it reads.
 2. **When** it runs: at a time, every few hours, after there is a new version of an app, or only when you press **Run**. You see when that is in the next 48 hours.
-3. **With** what: a name, and the values of its variables. A variable whose name or value is that of an app offers your apps, and takes any other text too.
+3. **With** what: a name, and the values of its variables. A variable whose name or value is that of an app offers your apps, and **Another value** for any other text.
 
 The first run checks by itself what the playbook would change, because you have just seen its tasks. If that check fails, nothing has changed. A version that comes later runs only after a check of yours, and the job shows **Check** in place of **Run** until then.
 

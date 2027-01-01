@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { type PlaybookVariable, VariableKind } from '../gen/nodekeep/v1/automation_pb'
 import { ChoiceOfMany, Fields, LinesField, SelectField, TextField } from '../ui/form'
 import { count } from '../ui/format'
@@ -20,11 +20,14 @@ interface VariableFieldProps {
 
 const Name = ({ children }: { children: string }) => <span className="type-mono-small">{children}</span>
 
+// It has a space, so it is the name of no app.
+const another = 'another value'
+
 /** What helps to fill in a value: how the playbook calls it, and what it has there itself. */
-function hintOf({ name, title, value, hint, kind, onlyApps }: PlaybookVariable, apps: VariableFieldsProps['apps']): ReactNode {
+function hintOf({ name, title, value, hint, kind }: PlaybookVariable, apps: VariableFieldsProps['apps']): ReactNode {
   if (hint) return hint
   const own = value && value.length < 40 && !value.includes('\n') ? ` The playbook says ${value}.` : ''
-  if (kind === VariableKind.APP) return <><Name>{name}</Name>, {onlyApps ? 'from the list of' : 'such as one of'} your {count(apps.length, 'app')}.{own}</>
+  if (kind === VariableKind.APP) return <><Name>{name}</Name>, from the list of your {count(apps.length, 'app')}.{own}</>
   if (kind === VariableKind.APPS) return <><Name>{name}</Name>, with a space in between.{own}</>
   return (title !== name || own) && <><Name>{name}</Name>.{own}</>
 }
@@ -32,14 +35,30 @@ function hintOf({ name, title, value, hint, kind, onlyApps }: PlaybookVariable, 
 function VariableField({ variable, value, onChange, apps }: VariableFieldProps) {
   const { title, value: own, kind, required, onlyApps } = variable
   const hint = hintOf(variable, apps)
+  // In a playbook that somebody has written, a variable called app can mean something else.
+  const [wantsText, setWantsText] = useState(false)
+  const isText = !onlyApps && (wantsText || ((value || own) !== '' && apps.every(({ name }) => name !== (value || own))))
+  const type = (value: string) => {
+    setWantsText(true)
+    onChange(value)
+  }
   const names = value.split(/\s+/).filter(Boolean)
   // An app that is gone stays in the list as long as the value names it.
   const choices = [...apps, ...names.filter((name) => apps.every((app) => app.name !== name)).map((name) => ({ name, title: `${name}, which is not here any more` }))]
-  const text = <TextField title={title} required={required} value={value} placeholder={own} onChange={onChange} hint={hint} suggestions={kind === VariableKind.APP ? apps.map(({ name }) => name) : undefined} />
+  const text = <TextField title={title} required={required} value={value} placeholder={own} onChange={type} hint={hint} suggestions={kind === VariableKind.APP ? apps.map(({ name }) => name) : undefined} />
   switch (kind) {
     case VariableKind.APP:
-      if (!onlyApps) return text
-      return <SelectField title={title} required={required} value={value} onChange={onChange} hint={hint} options={[['', 'Choose an app'], ...choices.map((app): [string, string] => [app.name, app.title])]} />
+      if (isText) return text
+      return (
+        <SelectField
+          title={title}
+          required={required}
+          value={value}
+          onChange={(value) => (value === another ? setWantsText(true) : onChange(value))}
+          hint={hint}
+          options={[['', own ? `As in the playbook: ${own}` : 'Choose an app'], ...choices.map((app): [string, string] => [app.name, app.title]), ...(onlyApps ? [] : [[another, 'Another value'] as [string, string]])]}
+        />
+      )
     case VariableKind.APPS: {
       if (!onlyApps) return text
       // Whoever chooses one more wants it after the others.
