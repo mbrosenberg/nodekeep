@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/job.proto.
  */
 export const file_nodekeep_v1_job: GenFile = /*@__PURE__*/
-  fileDesc("ChVub2Rla2VlcC92MS9qb2IucHJvdG8SC25vZGVrZWVwLnYxItEBCgtKb2JTZXR0aW5ncxINCgV0aXRsZRgBIAEoCRIKCgJvbhgCIAEoCBInCghzY2hlZHVsZRgDIAEoCzIVLm5vZGVrZWVwLnYxLlNjaGVkdWxlEhAKCHBsYXlib29rGAQgASgJEjoKCXZhcmlhYmxlcxgFIAMoCzInLm5vZGVrZWVwLnYxLkpvYlNldHRpbmdzLlZhcmlhYmxlc0VudHJ5GjAKDlZhcmlhYmxlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifwoIU2NoZWR1bGUSFQoLZXZlcnlfaG91cnMYASABKAVIABInCgVkYWlseRgCIAEoCzIWLm5vZGVrZWVwLnYxLlRpbWVPZkRheUgAEhgKDm5ld192ZXJzaW9uX29mGAMgASgJSAASEQoHYnlfaGFuZBgEIAEoCEgAQgYKBHdoZW4iJwoJVGltZU9mRGF5EgwKBHRpbWUYASABKAkSDAoEZGF5cxgCIAMoBSKQAQoHU2F2ZUpvYhIMCgRuYW1lGAEgASgJEioKCHNldHRpbmdzGAIgASgLMhgubm9kZWtlZXAudjEuSm9iU2V0dGluZ3MSEgoIdGVtcGxhdGUYAyABKAlIABItCghwbGF5Ym9vaxgEIAEoCzIZLm5vZGVrZWVwLnYxLlNhdmVQbGF5Ym9va0gAQggKBmJyaW5ncyIrCglSZW1vdmVKb2ISDAoEbmFtZRgBIAEoCRIQCghwbGF5Ym9vaxgCIAEoCCIWCgZSdW5Kb2ISDAoEbmFtZRgBIAEoCUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_nodekeep_v1_playbook]);
+  fileDesc("ChVub2Rla2VlcC92MS9qb2IucHJvdG8SC25vZGVrZWVwLnYxItEBCgtKb2JTZXR0aW5ncxINCgV0aXRsZRgBIAEoCRIKCgJvbhgCIAEoCBInCghzY2hlZHVsZRgDIAEoCzIVLm5vZGVrZWVwLnYxLlNjaGVkdWxlEhAKCHBsYXlib29rGAQgASgJEjoKCXZhcmlhYmxlcxgFIAMoCzInLm5vZGVrZWVwLnYxLkpvYlNldHRpbmdzLlZhcmlhYmxlc0VudHJ5GjAKDlZhcmlhYmxlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEifwoIU2NoZWR1bGUSFQoLZXZlcnlfaG91cnMYASABKAVIABInCgVkYWlseRgCIAEoCzIWLm5vZGVrZWVwLnYxLlRpbWVPZkRheUgAEhgKDm5ld192ZXJzaW9uX29mGAMgASgJSAASEQoHYnlfaGFuZBgEIAEoCEgAQgYKBHdoZW4iJwoJVGltZU9mRGF5EgwKBHRpbWUYASABKAkSDAoEZGF5cxgCIAMoBSKqAQoHU2F2ZUpvYhIMCgRuYW1lGAEgASgJEioKCHNldHRpbmdzGAIgASgLMhgubm9kZWtlZXAudjEuSm9iU2V0dGluZ3MSEgoIdGVtcGxhdGUYAyABKAlIABItCghwbGF5Ym9vaxgEIAEoCzIZLm5vZGVrZWVwLnYxLlNhdmVQbGF5Ym9va0gAEhgKEHBsYXlib29rX3ZlcnNpb24YBSABKAVCCAoGYnJpbmdzIisKCVJlbW92ZUpvYhIMCgRuYW1lGAEgASgJEhAKCHBsYXlib29rGAIgASgJIhYKBlJ1bkpvYhIMCgRuYW1lGAEgASgJQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_nodekeep_v1_playbook]);
 
 /**
  * JobSettings are what the user decides about a job.
@@ -133,8 +133,7 @@ export const TimeOfDaySchema: GenMessage<TimeOfDay> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_job, 2);
 
 /**
- * SaveJob adds a job or changes one. Whoever saves it has seen what its playbook does, so its first run
- * may check this version by itself.
+ * SaveJob adds a job or changes one.
  *
  * @generated from message nodekeep.v1.SaveJob
  */
@@ -175,6 +174,14 @@ export type SaveJob = Message<"nodekeep.v1.SaveJob"> & {
     value: SavePlaybook;
     case: "playbook";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * Version of the playbook whose tasks somebody has just seen. If it still is the newest one, the first
+   * run of the job checks it by itself. Zero if nobody has looked. What a form brings along was seen.
+   *
+   * @generated from field: int32 playbook_version = 5;
+   */
+  playbookVersion: number;
 };
 
 /**
@@ -194,11 +201,12 @@ export type RemoveJob = Message<"nodekeep.v1.RemoveJob"> & {
   name: string;
 
   /**
-   * Whether its playbook goes too. An undo of a job that has brought one needs that.
+   * Name of the playbook that the job has brought along, for the undo of that. It goes too if the job still
+   * runs it, and no other one does.
    *
-   * @generated from field: bool playbook = 2;
+   * @generated from field: string playbook = 2;
    */
-  playbook: boolean;
+  playbook: string;
 };
 
 /**

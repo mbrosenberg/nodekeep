@@ -19,3 +19,8 @@
         title: "{{ address }} does not answer"
         text: "{{ answer.msg | default('') }}"
       when: answer is failed
+
+    - name: Say that it answers
+      ansible.builtin.debug:
+        msg: "{{ address }} answers"
+      when: answer is succeeded

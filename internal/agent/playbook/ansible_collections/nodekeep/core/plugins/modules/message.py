@@ -34,7 +34,7 @@ def main():
         argument_spec={"title": {"type": "str", "required": True}, "text": {"type": "str", "default": ""}},
         supports_check_mode=True,
     )
-    perform(module, {"sendMessage": {"title": module.params["title"], "text": module.params["text"]}})
+    perform(module, {"sendMessage": {"title": module.params["title"], "text": module.params["text"]}}, nodekeep_says=module.params["title"])
 
 
 if __name__ == "__main__":

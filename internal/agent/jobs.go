@@ -78,13 +78,22 @@ type jobState struct {
 	Done time.Time `json:"done"`
 	// Problem is why the last start did not work.
 	Problem string `json:"problem,omitempty"`
-	// Looks are when the job has looked in the last day, and has left no run.
-	Looks []time.Time `json:"looks,omitempty"`
+	// Looks are those of the last day that have left no run.
+	Looks []jobLook `json:"looks,omitempty"`
+}
+
+// jobLook is one time at which a job has looked for something without a run.
+type jobLook struct {
+	At time.Time `json:"at"`
+	// News are what it has found, in sentences.
+	News string `json:"news,omitempty"`
+	// Problem is why it has failed.
+	Problem string `json:"problem,omitempty"`
 }
 
 // done returns the state once every start until now is dealt with.
 func (s jobState) done(now time.Time, problem string) jobState {
-	looks := slices.DeleteFunc(slices.Clone(s.Looks), func(at time.Time) bool { return now.Sub(at) > shownBack })
+	looks := slices.DeleteFunc(slices.Clone(s.Looks), func(l jobLook) bool { return now.Sub(l.At) > shownBack })
 	return jobState{Done: now, Problem: problem, Looks: looks}
 }
 
@@ -95,9 +104,9 @@ type builtInJob struct {
 	// first tells that it starts at once on a new node.
 	first  bool
 	change *nodekeepv1.Change
-	// look reports whether there is something to do. If not, no run starts at the time. It may
-	// be nil.
-	look func(*service, context.Context) (bool, error)
+	// look reports whether there is something to do. If not, no run starts at the time, and it says what
+	// else it has found. It may be nil.
+	look func(*service, context.Context) (bool, jobLook, error)
 }
 
 var builtInJobs = []builtInJob{
@@ -216,11 +225,12 @@ func (s *service) ListJobs(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 		if err != nil {
 			return nil, err
 		}
-		problem, err := s.problemOf(ctx, item, state)
+		run, ran := runs[item.name]
+		problem, unchecked, err := s.problemOf(ctx, item, state, run)
 		if err != nil {
 			return nil, err
 		}
-		result := &nodekeepv1.Job{Name: item.name, Settings: item.toProto(), BuiltIn: item.builtIn != nil, ScheduleText: starts, Problem: problem}
+		result := &nodekeepv1.Job{Name: item.name, Settings: item.toProto(), BuiltIn: item.builtIn != nil, ScheduleText: starts, Problem: problem, Unchecked: unchecked}
 		if item.builtIn != nil {
 			result.Does = item.builtIn.does
 		} else {
@@ -235,9 +245,10 @@ func (s *service) ListJobs(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 				result.NextTime = timestamppb.New(next)
 			}
 		}
-		if run, ok := runs[item.name]; ok {
+		if ran {
 			result.LastRun = runToProto(run)
-			result.LastRun.CanRetry = s.Changes.CanRetry(run.ID)
+			// It would plan the same again, which needs a check first.
+			result.LastRun.CanRetry = !unchecked && s.Changes.CanRetry(run.ID)
 		}
 		response.Jobs = append(response.Jobs, result)
 	}
@@ -247,28 +258,34 @@ func (s *service) ListJobs(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 // timed reports whether the job starts at times that somebody can know before.
 func (j job) timed() bool { return j.On && !j.ByHand && j.NewVersionOf == "" }
 
-// problemOf says why the last start of a job did not work, or why the next one will not.
-func (s *service) problemOf(ctx context.Context, item job, state jobState) (string, error) {
-	if state.Problem != "" || item.builtIn != nil || !item.On {
-		return state.Problem, nil
+// problemOf says why the last start of a job did not work, or why the next one will not. last is its last
+// run, or empty. unchecked tells that somebody only has to check its playbook.
+func (s *service) problemOf(ctx context.Context, item job, state jobState, last store.Run) (problem string, unchecked bool, err error) {
+	missing := sentenceOf(errUnchecked(item.Playbook))
+	// A check ends one problem, and a run that somebody has started any other.
+	if state.Problem != "" && state.Problem != missing && !last.StartedAt.After(state.Done) {
+		return state.Problem, false, nil
+	}
+	if item.builtIn != nil || !item.On {
+		return "", false, nil
 	}
 	_, stored, err := s.loadPlaybook(ctx, item.Playbook, 0)
 	var known *fault.Error
 	if errors.As(err, &known) {
-		return text.Sentence(known.Error()), nil
+		return text.Sentence(known.Error()), false, nil
 	}
 	if err != nil || stored.version == item.Seen {
-		return "", err
+		return "", false, err
 	}
 	check, err := s.checkOf(ctx, item.Playbook, stored.version)
 	if err != nil || check.Version > 0 {
-		return "", err
+		return "", false, err
 	}
-	return sentenceOf(errUnchecked(item.Playbook)), nil
+	return missing, true, nil
 }
 
 // startsOf returns when a job has started since yesterday, from its runs and from what has left none.
-func startsOf(name string, runs []store.Run, looks []time.Time, now time.Time) []*nodekeepv1.JobStart {
+func startsOf(name string, runs []store.JobRun, looks []jobLook, now time.Time) []*nodekeepv1.JobStart {
 	var starts []*nodekeepv1.JobStart
 	for _, run := range runs {
 		if run.Job != name {
@@ -285,10 +302,18 @@ func startsOf(name string, runs []store.Run, looks []time.Time, now time.Time) [
 		}
 		starts = append(starts, &nodekeepv1.JobStart{Time: timestamppb.New(run.StartedAt), Outcome: historyOutcomes[outcome], RunId: run.ID})
 	}
-	for _, at := range looks {
-		if now.Sub(at) <= shownBack {
-			starts = append(starts, &nodekeepv1.JobStart{Time: timestamppb.New(at), Outcome: nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW})
+	for _, looked := range looks {
+		if now.Sub(looked.At) > shownBack {
+			continue
 		}
+		outcome := store.MarkNothingNew
+		switch {
+		case looked.Problem != "":
+			outcome = store.MarkFailed
+		case looked.News != "":
+			outcome = store.MarkDone
+		}
+		starts = append(starts, &nodekeepv1.JobStart{Time: timestamppb.New(looked.At), Outcome: historyOutcomes[outcome], Text: cmp.Or(looked.Problem, looked.News)})
 	}
 	slices.SortStableFunc(starts, func(a, b *nodekeepv1.JobStart) int { return a.GetTime().AsTime().Compare(b.GetTime().AsTime()) })
 	return starts
@@ -358,8 +383,15 @@ func jobFromProto(settings *nodekeepv1.JobSettings) job {
 		result.NewVersionOf = when.NewVersionOf
 	case *nodekeepv1.Schedule_ByHand:
 		result.ByHand = when.ByHand
+		result.On = result.On || when.ByHand // There is nothing to turn off.
 	}
 	return result
+}
+
+// needsMore reports whether a job needs something that it did not need before, such as another app. What
+// it needed then may be gone by now, and that must not keep anybody from turning it off.
+func (j job) needsMore(before job) bool {
+	return j.On && !before.On || j.Playbook != before.Playbook || j.NewVersionOf != before.NewVersionOf || !maps.Equal(j.Variables, before.Variables)
 }
 
 // scheduleText says when a job starts.
@@ -450,11 +482,12 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 		plan.Warnings = append(plan.Warnings, "Nodekeep does not do this by itself any more: "+before.builtIn.does+".")
 	}
 	plan.Summary, plan.About = title+" is saved.", []store.Subject{change.Subject(aboutJob, name)}
-	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveJob{RemoveJob: &nodekeepv1.RemoveJob{Name: name, Playbook: playbookPlan != nil}}}
+	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveJob{RemoveJob: &nodekeepv1.RemoveJob{Name: name}}}
 	if before.name != "" {
-		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveJob{SaveJob: &nodekeepv1.SaveJob{Name: name, Settings: before.toProto()}}}
+		plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveJob{SaveJob: &nodekeepv1.SaveJob{Name: name, Settings: before.toProto(), PlaybookVersion: int32(before.Seen)}}} //nolint:gosec // It counts up from one.
 	}
 	if playbookPlan != nil {
+		plan.Undo.GetRemoveJob().Playbook = wanted.Playbook
 		plan.Warnings = append(playbookPlan.Warnings, plan.Warnings...)
 		plan.Steps = playbookPlan.Steps
 		plan.Steps[0].Undo = func(ctx context.Context, _ *change.Run) error {
@@ -462,7 +495,7 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 		}
 	}
 	plan.Steps = append(plan.Steps, change.Step{Title: "Save the job", Check: s.unchanged(kindJob, name, version, "The job"), Do: func(ctx context.Context, _ *change.Run) error {
-		if before.builtIn == nil {
+		if before.builtIn == nil && wanted.needsMore(before) {
 			// Its playbook may be gone, or another one than somebody has seen.
 			book, stored, err := s.loadPlaybook(ctx, wanted.Playbook, 0)
 			if err == nil {
@@ -471,7 +504,7 @@ func (s *service) planSaveJob(ctx context.Context, user store.User, c *nodekeepv
 			if err != nil {
 				return err
 			}
-			if playbookPlan != nil {
+			if old := request.GetPlaybook().GetVersion(); playbookPlan != nil && (old == 0 || old == request.GetPlaybookVersion()) {
 				wanted.Seen = stored.version
 			}
 		}
@@ -495,105 +528,100 @@ func (s *service) choosePlaybook(ctx context.Context, user store.User, request *
 		}
 		return nil, nil
 	}
-	var plan *change.Plan
+	if wanted.Title == "" || len(wanted.Title) > 60 {
+		return nil, fault.New("Enter a name with 60 characters at most.")
+	}
+	if request.GetBrings() != nil {
+		if before.name != "" {
+			return nil, fault.New("Only a new job brings a playbook along.")
+		}
+		return s.planBroughtPlaybook(ctx, user, request, wanted)
+	}
+	if wanted.Playbook == before.Playbook {
+		wanted.Seen = before.Seen
+	}
+	if before.name != "" && !wanted.needsMore(before) {
+		return nil, nil
+	}
+	book, stored, err := s.loadPlaybook(ctx, wanted.Playbook, 0)
+	if err != nil {
+		return nil, err
+	}
+	if int(request.GetPlaybookVersion()) == stored.version {
+		wanted.Seen = stored.version
+	}
+	return nil, s.checkJob(ctx, *wanted, stored.playbookFile, book)
+}
+
+// planBroughtPlaybook plans to save the playbook that a new job brings along, and lets the job run it. If
+// the same one is there already, the job takes that, and there is no plan.
+func (s *service) planBroughtPlaybook(ctx context.Context, user store.User, request *nodekeepv1.SaveJob, item *job) (*change.Plan, error) {
+	wanted := request.GetPlaybook()
 	var file playbookFile
 	var err error
-	if request.GetBrings() == nil {
-		_, stored, err := s.loadPlaybook(ctx, wanted.Playbook, 0)
-		if err != nil {
-			return nil, err
+	if template := request.GetTemplate(); template != "" {
+		known := playbook.FindTemplate(template)
+		if known == nil {
+			return nil, fault.Missing("There is no such template.")
 		}
-		file, wanted.Seen = stored.playbookFile, before.Seen
-		if wanted.Playbook != before.Playbook { // The form has just shown what it does.
-			wanted.Seen = stored.version
-		}
-	} else if before.name != "" {
-		return nil, fault.New("Only a new job brings a playbook along.")
-	} else if wanted.Playbook, wanted.Seen, file, plan, err = s.planBroughtPlaybook(ctx, user, request, wanted.Title); err != nil {
+		file = playbookFile{Content: known.Content, Template: known.Name}
+	} else if file, err = s.wantedPlaybook(ctx, wanted.GetName(), playbookFile{}, wanted); err != nil {
 		return nil, err
 	}
 	book, err := playbook.Read(file.Content)
 	if err != nil {
 		return nil, err
 	}
-	return plan, s.checkJob(ctx, *wanted, file, book)
-}
-
-// planBroughtPlaybook plans to save the playbook that a new job brings along. If the same one is there
-// already, the job takes that, and there is no plan. version is zero as long as there is none.
-func (s *service) planBroughtPlaybook(ctx context.Context, user store.User, request *nodekeepv1.SaveJob, title string) (name string, version int, file playbookFile, plan *change.Plan, err error) {
-	wanted := request.GetPlaybook()
-	name = wanted.GetName()
-	if template := request.GetTemplate(); template != "" {
-		known := playbook.FindTemplate(template)
-		if known == nil {
-			return "", 0, file, nil, fault.Missing("There is no such template.")
-		}
-		file = playbookFile{Content: known.Content, Template: known.Name}
-	} else if file, err = s.wantedPlaybook(ctx, name, playbookFile{}, wanted); err != nil {
-		return "", 0, file, nil, err
+	if err := s.checkJob(ctx, *item, file, book); err != nil {
+		return nil, err
 	}
 	documents, err := s.Store.Documents(ctx, kindPlaybook)
 	if err != nil {
-		return "", 0, file, nil, err
+		return nil, err
 	}
 	for _, document := range documents {
 		// What somebody has written may be the same by chance, and they have given it a name.
 		if other, err := store.Decode[playbookFile](document); err == nil && other == file && (file.Commit != "" || file.Template != "") {
-			return document.Name, document.Version, file, nil, nil
+			item.Playbook = document.Name
+			if old := wanted.GetVersion(); old == 0 || old == request.GetPlaybookVersion() {
+				item.Seen = document.Version
+			}
+			return nil, nil
 		}
 	}
-	if name == "" {
+	if item.Playbook = wanted.GetName(); item.Playbook == "" {
 		base := strings.TrimSuffix(path.Base(file.Path), path.Ext(file.Path))
 		if file.Path == "" {
-			base = cmp.Or(file.Template, title)
+			base = cmp.Or(file.Template, item.Title)
 		}
-		name = freeOf(apps.NameFrom(base, "playbook"), func(name string) bool {
+		item.Playbook = freeOf(apps.NameFrom(base, "playbook"), func(name string) bool {
 			return slices.ContainsFunc(documents, func(document store.Document) bool { return document.Name == name })
 		})
-	} else if err := newPlaybookName(name); err != nil {
-		return "", 0, file, nil, err
+	} else if err := newPlaybookName(item.Playbook); err != nil {
+		return nil, err
 	}
-	plan, err = s.planWantedPlaybook(ctx, user, name, 0, playbookFile{}, file, wanted)
-	return name, 0, file, plan, err
+	return s.planWantedPlaybook(ctx, user, item.Playbook, 0, playbookFile{}, file, wanted)
 }
 
-// checkJob checks what only a job of the user has.
+// checkJob checks whether a job of the user can work.
 func (s *service) checkJob(ctx context.Context, wanted job, file playbookFile, book playbook.Playbook) error {
-	if wanted.Title == "" || len(wanted.Title) > 60 {
-		return fault.New("Enter a name with 60 characters at most.")
-	}
-	if err := knownVariables(book, wanted.Variables); err != nil {
+	if err := cmp.Or(knownVariables(book, wanted.Variables), file.complete(book, wanted.Variables)); err != nil {
 		return err
 	}
+	needed := file.appsIn(wanted.Variables)
 	if wanted.NewVersionOf != "" {
-		if _, _, err := s.loadApp(ctx, wanted.NewVersionOf); err != nil {
+		needed = append(needed, wanted.NewVersionOf)
+	}
+	for _, name := range needed {
+		if _, _, err := s.loadApp(ctx, name); err != nil {
 			return err
 		}
 	}
-	template := playbook.FindTemplate(file.Template)
-	if template == nil { // Its variables may mean something else.
-		return nil
-	}
-	if template.Messages {
+	if template := playbook.FindTemplate(file.Template); template != nil && template.Messages {
 		if settings, err := s.Messages.Settings(ctx); err != nil {
 			return err
 		} else if !settings.Anywhere() {
 			return messages.ErrNowhere
-		}
-	}
-	for _, variable := range file.variablesOf(book) {
-		value := strings.TrimSpace(wanted.Variables[variable.Name])
-		if value == "" && variable.Required {
-			return fault.Newf("Enter a value for %s.", variable.Title())
-		}
-		if variable.Kind != playbook.App && variable.Kind != playbook.Apps {
-			continue
-		}
-		for _, name := range strings.Fields(value) {
-			if _, _, err := s.loadApp(ctx, name); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -622,12 +650,13 @@ func (s *service) planRemoveJob(ctx context.Context, user store.User, c *nodekee
 	}
 	plan := automationPlan("Remove the job " + found.Title)
 	plan.Summary = found.Title + " is removed."
-	undo := &nodekeepv1.SaveJob{Settings: found.toProto()}
+	undo := &nodekeepv1.SaveJob{Settings: found.toProto(), PlaybookVersion: int32(found.Seen)} //nolint:gosec // It counts up from one.
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_SaveJob{SaveJob: undo}}
 	plan.Steps = []change.Step{{Title: "Remove the job", Check: s.unchanged(kindJob, found.name, version, "The job"), Do: func(ctx context.Context, _ *change.Run) error {
 		return errors.Join(store.Remove(ctx, s.Store, user.Actor(), kindJob, found.name), s.Store.RemoveFact(ctx, factJob, found.name))
 	}}}
-	if !c.GetRemoveJob().GetPlaybook() {
+	// Somebody may have given the job another playbook since, and then they keep both.
+	if brought := c.GetRemoveJob().GetPlaybook(); brought == "" || brought != found.Playbook {
 		return plan, nil
 	}
 	_, version, err = store.Load[playbookFile](ctx, s.Store, kindPlaybook, found.Playbook)
@@ -738,7 +767,7 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 		}
 	}
 	if item.builtIn != nil && item.builtIn.look != nil {
-		found, err := item.builtIn.look(s, ctx)
+		found, looked, err := item.builtIn.look(s, ctx)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
@@ -746,7 +775,8 @@ func (s *service) startJob(ctx context.Context, item job) (started bool, err err
 			slog.Warn("a job cannot look at everything", "job", item.name, "error", err)
 		}
 		if !found {
-			state.Looks = append(state.Looks, now)
+			looked.At = now
+			state.Looks = append(state.Looks, looked)
 			defer s.Events.Publish(nodekeepv1.Topic_TOPIC_AUTOMATION)
 			return false, s.Store.SaveFact(ctx, factJob, item.name, state.done(now, ""))
 		}

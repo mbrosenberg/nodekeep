@@ -37,8 +37,7 @@ message TimeOfDay {
   repeated int32 days = 2;
 }
 
-// SaveJob adds a job or changes one. Whoever saves it has seen what its playbook does, so its first run
-// may check this version by itself.
+// SaveJob adds a job or changes one.
 message SaveJob {
   // Empty for a new one.
   string name = 1;
@@ -52,12 +51,16 @@ message SaveJob {
     // Without a name, it gets a free one.
     SavePlaybook playbook = 4;
   }
+  // Version of the playbook whose tasks somebody has just seen. If it still is the newest one, the first
+  // run of the job checks it by itself. Zero if nobody has looked. What a form brings along was seen.
+  int32 playbook_version = 5;
 }
 
 message RemoveJob {
   string name = 1;
-  // Whether its playbook goes too. An undo of a job that has brought one needs that.
-  bool playbook = 2;
+  // Name of the playbook that the job has brought along, for the undo of that. It goes too if the job still
+  // runs it, and no other one does.
+  string playbook = 2;
 }
 
 // RunJob starts a job now.

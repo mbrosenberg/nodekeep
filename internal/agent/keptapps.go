@@ -388,7 +388,13 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		return nil, err
 	}
 	unused := func(ctx context.Context) error {
-		return s.noJob(ctx, func(j job) bool { return j.NewVersionOf == name })
+		files, err := store.LoadAll[playbookFile](ctx, s.Store, kindPlaybook)
+		if err != nil {
+			return err
+		}
+		return s.noJob(ctx, func(j job) bool {
+			return j.NewVersionOf == name || slices.Contains(files[j.Playbook].appsIn(j.Variables), name)
+		})
 	}
 	if err := unused(ctx); err != nil {
 		return nil, err

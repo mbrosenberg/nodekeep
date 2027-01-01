@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -317,11 +319,11 @@ func TestRun(t *testing.T) {
 	run := func(content string, check bool) (*book, []string, error) {
 		log := &book{}
 		job := Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: map[string]string{"path": file, "text": "two"}, Check: check}
-		changed, err := Run(t.Context(), command.Host{}, job, log)
+		result, err := Run(t.Context(), command.Host{}, job, log)
 		if _, missing := os.Stat(job.Dir); !os.IsNotExist(missing) {
 			t.Error("the files of the run are still there")
 		}
-		return log, changed, err
+		return log, result.Changed, err
 	}
 
 	log, changed, err := run(tasks, true)
@@ -363,8 +365,8 @@ func TestRunLongLines(t *testing.T) {
 	const start = "- hosts: localhost\n  gather_facts: false\n  vars: {count: 2, wanted: true}\n  tasks:\n"
 	run := func(content string, variables map[string]string) (*book, []string, error) {
 		log := &book{}
-		changed, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: variables, Check: true}, log)
-		return log, changed, err
+		result, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: variables, Check: true}, log)
+		return log, result.Changed, err
 	}
 	log, changed, err := run(start+"    - name: Write\n      ansible.builtin.copy: {content: \"{{ ('ü' * 1000 + '\\n') * 50 }}\", dest: "+file+"}\n", nil)
 	if err != nil || !slices.Equal(changed, []string{"Write"}) || !slices.Contains(log.lines, "  The rest is too long.") {
@@ -382,7 +384,7 @@ func TestRunLongLines(t *testing.T) {
 // TestRunPrints covers a task that only prints something, for example to find a mistake.
 func TestRunPrints(t *testing.T) {
 	log := &book{}
-	changed, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Check: true, Content: `- hosts: localhost
+	result, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Check: true, Content: `- hosts: localhost
   gather_facts: false
   vars: {ports: {web: 80}}
   tasks:
@@ -397,8 +399,9 @@ func TestRunPrints(t *testing.T) {
     - ansible.builtin.debug: {msg: not this}
       when: false
 `}, log)
-	if err != nil || len(changed) > 0 {
-		t.Fatalf("Run() = %q, %v", changed, err)
+	// Only what the last task prints counts, and a skipped one is none.
+	if err != nil || len(result.Changed) > 0 || result.Says != "" {
+		t.Fatalf("Run() = %+v, %v", result, err)
 	}
 	// Python can warn before the first task.
 	lines := slices.Clone(log.lines[max(0, slices.Index(log.lines, "ansible.builtin.debug")):])
@@ -409,6 +412,59 @@ func TestRunPrints(t *testing.T) {
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("the log has %q, want %q", lines, want)
+	}
+}
+
+// TestRunSays covers what a playbook says about its own result.
+func TestRunSays(t *testing.T) {
+	run := func(content string, variables map[string]string) (Result, *book, error) {
+		log := &book{}
+		result, err := Run(t.Context(), command.Host{}, Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: content, Variables: variables}, log)
+		return result, log, err
+	}
+	const start = "- hosts: localhost\n  gather_facts: false\n  tasks:\n"
+	for tasks, want := range map[string]string{
+		"    - ansible.builtin.debug: {msg: All is well}\n":                                                            "All is well",
+		"    - ansible.builtin.debug: {msg: All is well}\n    - ansible.builtin.debug: {msg: no}\n      when: false\n": "All is well",
+		"    - ansible.builtin.debug: {msg: All is well}\n    - ansible.builtin.ping:\n":                               "",
+		"    - ansible.builtin.debug: {msg: All is well}\n      no_log: true\n":                                        "",
+	} {
+		if result, _, err := run(start+tasks, nil); err != nil || result.Says != want {
+			t.Errorf("Run(%q) = %+v, %v", tasks, result, err)
+		}
+	}
+
+	server := httptest.NewServer(http.NotFoundHandler())
+	for _, address := range []string{server.URL, "http://127.0.0.1:1"} {
+		result, log, err := run(strings.Replace(start, "  tasks", "  vars: {address: ''}\n  tasks", 1)+"    - name: Ask\n      ansible.builtin.uri: {url: \"{{ address }}\"}\n", map[string]string{"address": address})
+		want := "Ask: " + address + " does not answer"
+		if address == server.URL {
+			want = "Ask: " + address + " answers with the status 404"
+		}
+		if err == nil || err.Error() != want || !slices.ContainsFunc(log.lines, func(line string) bool { return strings.Contains(line, "Status code was") }) {
+			t.Errorf("Run() = %+v, %v, log %q", result, err, log.lines)
+		}
+	}
+	server.Close()
+}
+
+// TestFileIsNotInTheLog checks that the log has nothing of a file that a template writes, because it can
+// have a password in it.
+func TestFileIsNotInTheLog(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "shop.conf")
+	if err := os.WriteFile(file, []byte("password=old-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{true, false} {
+		log := &book{}
+		job := Job{Dir: filepath.Join(t.TempDir(), "run"), TempDir: t.TempDir(), Content: FindTemplate("write-file").Content, Variables: map[string]string{"path": file, "content": "password=new-secret", "mode": "0600"}, Check: check}
+		result, err := Run(t.Context(), command.Host{}, job, log)
+		if err != nil || len(result.Changed) != 1 || strings.Contains(strings.Join(append(log.lines, log.warnings...), "\n"), "secret") {
+			t.Errorf("Run() = %+v, %v, log %q %q", result, err, log.lines, log.warnings)
+		}
+	}
+	if content, err := os.ReadFile(file); err != nil || string(content) != "password=new-secret\n" {
+		t.Errorf("the file has %q, %v", content, err)
 	}
 }
 

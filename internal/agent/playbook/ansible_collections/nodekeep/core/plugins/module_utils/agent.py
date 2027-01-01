@@ -96,12 +96,13 @@ def describe(plan):
     return lines + plan.get("warnings", [])
 
 
-def perform(module, change):
-    """Makes a change, or says in check mode what it would do, and ends the module."""
+def perform(module, change, **more):
+    """Makes a change, or says in check mode what it would do, and ends the module. Its result also has
+    what is in more."""
     try:
         agent = Agent()
         plan = agent.plan(change)
-        result = {"changed": True, "msg": plan["title"], "nodekeep": describe(plan)}
+        result = {"changed": True, "msg": plan["title"], "nodekeep": describe(plan), **more}
         if not module.check_mode:
             result["msg"] = agent.apply(plan).get("summary", "")
     except Unchanged as reason:

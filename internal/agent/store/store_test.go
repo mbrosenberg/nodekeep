@@ -300,7 +300,7 @@ func TestNothingNewFromBefore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.ExecContext(ctx, `DROP INDEX audit_events_by_time; DROP INDEX audit_events_by_actor; ALTER TABLE runs DROP COLUMN nothing_new; DELETE FROM schema_migrations WHERE version >= 7`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `DROP INDEX audit_events_by_time; DROP INDEX audit_events_by_actor; DROP INDEX runs_of_jobs_by_time; ALTER TABLE runs DROP COLUMN nothing_new; DELETE FROM schema_migrations WHERE version >= 7`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -315,6 +315,32 @@ func TestNothingNewFromBefore(t *testing.T) {
 		if run, err := again.Run(ctx, id); err != nil || run.NothingNew != want {
 			t.Errorf("%s has found nothing new: %t, %v; want %t", id, run.NothingNew, err, want)
 		}
+	}
+}
+
+// TestJobRuns checks that the list of all jobs reads only the runs of the time that it shows.
+func TestJobRuns(t *testing.T) {
+	store, _ := open(t)
+	ctx := t.Context()
+	for id, run := range map[string]Run{
+		"old":    {Job: "scan", StartedAt: start.Add(-time.Hour)},
+		"second": {Job: "scan", StartedAt: start.Add(time.Hour), NothingNew: true},
+		"first":  {Job: "backup", StartedAt: start},
+		"other":  {StartedAt: start},
+	} {
+		run.ID, run.Status = id, RunSucceeded
+		if err := store.AddRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := store.JobRuns(ctx, start)
+	if err != nil || len(runs) != 2 || runs[0].ID != "first" || !runs[0].StartedAt.Equal(start) || runs[1].Job != "scan" || !runs[1].NothingNew {
+		t.Errorf("JobRuns() = %+v, %v", runs, err)
+	}
+	var id, parent, unused int
+	var plan string
+	if err := store.db.QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+jobRuns, 0).Scan(&id, &parent, &unused, &plan); err != nil || !strings.Contains(plan, "runs_of_jobs_by_time") {
+		t.Errorf("the plan is %q, %v", plan, err)
 	}
 }
 

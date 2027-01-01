@@ -331,16 +331,24 @@ type branchHead struct {
 	err    error
 }
 
+// playbookLook is what came out of a comparison of the playbooks with GitHub.
+type playbookLook struct {
+	// changed are the playbooks with a file that nobody knew before, and unknown those without an answer.
+	changed, unknown []string
+	// answers is how many could be compared.
+	answers int
+}
+
 // findNewerPlaybooks compares the playbooks from GitHub with their files there. As long as nobody
 // has changed a branch, it takes one request for all playbooks from there.
-func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) error {
+func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) (look playbookLook, err error) {
 	documents, err := s.Store.Documents(ctx, kindPlaybook)
 	if err != nil {
-		return err
+		return look, err
 	}
 	news, err := store.Facts[playbookNews](ctx, s.Store, factPlaybookNews)
 	if err != nil {
-		return err
+		return look, err
 	}
 	heads := map[apps.Source]branchHead{}
 	var problems []error
@@ -348,7 +356,7 @@ func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) erro
 	for _, document := range documents {
 		file, err := store.Decode[playbookFile](document)
 		if err != nil {
-			return err
+			return look, err
 		}
 		if file.Source.Repository == "" {
 			continue
@@ -357,22 +365,28 @@ func (s *service) findNewerPlaybooks(ctx context.Context, log func(string)) erro
 		stored := storedPlaybook{file, document.Version, document.CreatedAt}
 		found, err := s.lookAtPlaybook(ctx, stored, news[document.Name], heads)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return look, ctx.Err()
 		}
 		if err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", document.Name, err))
-		} else if found.newer(stored) {
-			log("The playbook " + document.Name + " has changed in " + file.Source.Repository)
+			problems, look.unknown = append(problems, fmt.Errorf("%s: %w", document.Name, err)), append(look.unknown, document.Name)
+		} else {
+			look.answers++
+			if found.newer(stored) {
+				log("The playbook " + document.Name + " has changed in " + file.Source.Repository)
+				if found.Commit != news[document.Name].Commit {
+					look.changed = append(look.changed, document.Name)
+				}
+			}
 		}
 		// Somebody may have saved a newer file meanwhile, or removed the playbook.
 		if err := s.Store.SaveFactOf(ctx, document, factPlaybookNews, found); err != nil {
-			return err
+			return look, err
 		}
 	}
 	if looked {
 		s.Events.Publish(nodekeepv1.Topic_TOPIC_AUTOMATION)
 	}
-	return errors.Join(problems...)
+	return look, errors.Join(problems...)
 }
 
 // lookAtPlaybook looks for the newest file of a playbook. known is what it has found before, which
@@ -428,7 +442,7 @@ func (s *service) playbookSteps(ctx context.Context) ([]change.Step, error) {
 	for _, file := range files {
 		if file.Source.Repository != "" {
 			return []change.Step{{Title: "Look for newer playbooks", Do: func(ctx context.Context, run *change.Run) error {
-				if err := s.findNewerPlaybooks(ctx, run.Log); ctx.Err() != nil {
+				if _, err := s.findNewerPlaybooks(ctx, run.Log); ctx.Err() != nil {
 					return ctx.Err()
 				} else if err != nil {
 					run.Warn(err.Error())

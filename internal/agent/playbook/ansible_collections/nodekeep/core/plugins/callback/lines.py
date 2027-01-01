@@ -53,6 +53,17 @@ def printed(result):
     return lines
 
 
+def reason_of(values):
+    """Why a task has failed, in a few words, and what else there is to know about it."""
+    text = values.get("msg") or values.get("stderr") or values.get("exception") or ""
+    if text == "non-zero return code":  # The program itself knows more.
+        text = values.get("stderr") or values.get("stdout") or text
+    if str(text).startswith("Status code was ") and values.get("url"):  # That of ansible.builtin.uri.
+        status = values.get("status", -1)
+        return values["url"] + (" answers with the status %s" % status if status > 0 else " does not answer"), str(text).splitlines()
+    return str(text), []
+
+
 class CallbackModule(CallbackBase):
     CALLBACK_VERSION = 2.0
     CALLBACK_TYPE = "stdout"
@@ -100,12 +111,20 @@ class CallbackModule(CallbackBase):
 
     def _result(self, result, status):
         values = result._result
-        text = values.get("msg") or values.get("stderr") or values.get("exception") or status
-        if text == "non-zero return code":  # The program itself knows more.
-            text = values.get("stderr") or values.get("stdout") or text
+        text, more = reason_of(values) if status in ("failed", "ignored") else ("", [])
+        says = ""
         if values.get("_ansible_no_log"):
-            text = "The task hides its output."
-        self._write(event="result", title=result._task.get_name(), status=status, text=" ".join(str(text).split())[:MAX_LINE], lines=self._lines(values))
+            text, more = "The task hides its output.", []
+        elif status in ("ok", "changed"):
+            says = self._says(values)
+        self._write(event="result", title=result._task.get_name(), status=status, text=" ".join((text or status).split())[:MAX_LINE], says=says, lines=shortened(more) + self._lines(values))
+
+    def _says(self, values):
+        """What a task tells people: the title of its message, or the one line that it prints."""
+        if values.get("nodekeep_says"):
+            return str(values["nodekeep_says"])[:MAX_LINE]
+        lines = printed(values) if values.get("_ansible_verbose_always") and isinstance(values.get("msg"), str) else []
+        return lines[0][:MAX_LINE] if len(lines) == 1 else ""
 
     def v2_runner_on_ok(self, result):
         # The items of a loop come one by one.

@@ -247,7 +247,9 @@ type Job struct {
 	// When it starts, in words, such as "Sundays at 04:20".
 	ScheduleText string `protobuf:"bytes,9,opt,name=schedule_text,json=scheduleText,proto3" json:"schedule_text,omitempty"`
 	// When it has started in the last 24 hours, and how that went, the oldest first.
-	Recent        []*JobStart `protobuf:"bytes,10,rep,name=recent,proto3" json:"recent,omitempty"`
+	Recent []*JobStart `protobuf:"bytes,10,rep,name=recent,proto3" json:"recent,omitempty"`
+	// Whether the problem is that nobody has checked the newest version of its playbook.
+	Unchecked     bool `protobuf:"varint,11,opt,name=unchecked,proto3" json:"unchecked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -352,13 +354,22 @@ func (x *Job) GetRecent() []*JobStart {
 	return nil
 }
 
+func (x *Job) GetUnchecked() bool {
+	if x != nil {
+		return x.Unchecked
+	}
+	return false
+}
+
 // JobStart is one time at which a job has looked at something, or changed something.
 type JobStart struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Time    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=time,proto3" json:"time,omitempty"`
 	Outcome HistoryOutcome         `protobuf:"varint,2,opt,name=outcome,proto3,enum=nodekeep.v1.HistoryOutcome" json:"outcome,omitempty"`
-	// Empty if it has found nothing new, and has left no run because of that.
-	RunId         string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Empty if it has only looked, and has left no run.
+	RunId string `protobuf:"bytes,3,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// What has come out of one without a run, or why it has failed. Empty if there was nothing new.
+	Text          string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -410,6 +421,13 @@ func (x *JobStart) GetOutcome() HistoryOutcome {
 func (x *JobStart) GetRunId() string {
 	if x != nil {
 		return x.RunId
+	}
+	return ""
+}
+
+func (x *JobStart) GetText() string {
+	if x != nil {
+		return x.Text
 	}
 	return ""
 }
@@ -628,7 +646,10 @@ type Playbook struct {
 	// Absent if the playbook was written here.
 	Origin *PlaybookOrigin `protobuf:"bytes,13,opt,name=origin,proto3" json:"origin,omitempty"`
 	// Title of the template that it is the same as. Empty for all others.
-	Template      string `protobuf:"bytes,14,opt,name=template,proto3" json:"template,omitempty"`
+	Template string `protobuf:"bytes,14,opt,name=template,proto3" json:"template,omitempty"`
+	// Title of a job whose first run checks this version by itself, because somebody has seen in its form
+	// what it does. Empty if there is none, or if somebody has checked it.
+	FirstRunOf    string `protobuf:"bytes,15,opt,name=first_run_of,json=firstRunOf,proto3" json:"first_run_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -761,6 +782,13 @@ func (x *Playbook) GetTemplate() string {
 	return ""
 }
 
+func (x *Playbook) GetFirstRunOf() string {
+	if x != nil {
+		return x.FirstRunOf
+	}
+	return ""
+}
+
 type ListPlaybookTemplatesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -848,9 +876,8 @@ type PlaybookTemplate struct {
 	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// What it is for, in a sentence.
 	About         string              `protobuf:"bytes,3,opt,name=about,proto3" json:"about,omitempty"`
-	Content       string              `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
-	Tasks         []*PlaybookTask     `protobuf:"bytes,5,rep,name=tasks,proto3" json:"tasks,omitempty"`
-	Variables     []*PlaybookVariable `protobuf:"bytes,6,rep,name=variables,proto3" json:"variables,omitempty"`
+	Tasks         []*PlaybookTask     `protobuf:"bytes,4,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	Variables     []*PlaybookVariable `protobuf:"bytes,5,rep,name=variables,proto3" json:"variables,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -902,13 +929,6 @@ func (x *PlaybookTemplate) GetTitle() string {
 func (x *PlaybookTemplate) GetAbout() string {
 	if x != nil {
 		return x.About
-	}
-	return ""
-}
-
-func (x *PlaybookTemplate) GetContent() string {
-	if x != nil {
-		return x.Content
 	}
 	return ""
 }
@@ -2077,7 +2097,7 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\x0fListJobsRequest\"U\n" +
 	"\x10ListJobsResponse\x12$\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x10.nodekeep.v1.JobR\x04jobs\x12\x1b\n" +
-	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"\x86\x03\n" +
+	"\ttime_zone\x18\x02 \x01(\tR\btimeZone\"\xa4\x03\n" +
 	"\x03Job\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.nodekeep.v1.JobSettingsR\bsettings\x12\x19\n" +
@@ -2089,11 +2109,13 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\aproblem\x18\b \x01(\tR\aproblem\x12#\n" +
 	"\rschedule_text\x18\t \x01(\tR\fscheduleText\x12-\n" +
 	"\x06recent\x18\n" +
-	" \x03(\v2\x15.nodekeep.v1.JobStartR\x06recent\"\x88\x01\n" +
+	" \x03(\v2\x15.nodekeep.v1.JobStartR\x06recent\x12\x1c\n" +
+	"\tunchecked\x18\v \x01(\bR\tunchecked\"\x9c\x01\n" +
 	"\bJobStart\x12.\n" +
 	"\x04time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04time\x125\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.nodekeep.v1.HistoryOutcomeR\aoutcome\x12\x15\n" +
-	"\x06run_id\x18\x03 \x01(\tR\x05runId\"K\n" +
+	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12\x12\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\"K\n" +
 	"\x16PreviewScheduleRequest\x121\n" +
 	"\bschedule\x18\x01 \x01(\v2\x15.nodekeep.v1.ScheduleR\bschedule\"\x9a\x01\n" +
 	"\x17PreviewScheduleResponse\x12\x12\n" +
@@ -2102,7 +2124,7 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\tnext_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bnextTime\"\x16\n" +
 	"\x14ListPlaybooksRequest\"L\n" +
 	"\x15ListPlaybooksResponse\x123\n" +
-	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\x83\x04\n" +
+	"\tplaybooks\x18\x01 \x03(\v2\x15.nodekeep.v1.PlaybookR\tplaybooks\"\xa5\x04\n" +
 	"\bPlaybook\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x18\n" +
@@ -2119,17 +2141,18 @@ const file_nodekeep_v1_automation_proto_rawDesc = "" +
 	"\asecrets\x18\v \x03(\tR\asecrets\x12)\n" +
 	"\x10computes_secrets\x18\f \x01(\bR\x0fcomputesSecrets\x123\n" +
 	"\x06origin\x18\r \x01(\v2\x1b.nodekeep.v1.PlaybookOriginR\x06origin\x12\x1a\n" +
-	"\btemplate\x18\x0e \x01(\tR\btemplate\"\x1e\n" +
+	"\btemplate\x18\x0e \x01(\tR\btemplate\x12 \n" +
+	"\ffirst_run_of\x18\x0f \x01(\tR\n" +
+	"firstRunOf\"\x1e\n" +
 	"\x1cListPlaybookTemplatesRequest\"\\\n" +
 	"\x1dListPlaybookTemplatesResponse\x12;\n" +
-	"\ttemplates\x18\x01 \x03(\v2\x1d.nodekeep.v1.PlaybookTemplateR\ttemplates\"\xda\x01\n" +
+	"\ttemplates\x18\x01 \x03(\v2\x1d.nodekeep.v1.PlaybookTemplateR\ttemplates\"\xc0\x01\n" +
 	"\x10PlaybookTemplate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
-	"\x05about\x18\x03 \x01(\tR\x05about\x12\x18\n" +
-	"\acontent\x18\x04 \x01(\tR\acontent\x12/\n" +
-	"\x05tasks\x18\x05 \x03(\v2\x19.nodekeep.v1.PlaybookTaskR\x05tasks\x12;\n" +
-	"\tvariables\x18\x06 \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\"\x85\x02\n" +
+	"\x05about\x18\x03 \x01(\tR\x05about\x12/\n" +
+	"\x05tasks\x18\x04 \x03(\v2\x19.nodekeep.v1.PlaybookTaskR\x05tasks\x12;\n" +
+	"\tvariables\x18\x05 \x03(\v2\x1d.nodekeep.v1.PlaybookVariableR\tvariables\"\x85\x02\n" +
 	"\x0ePlaybookOrigin\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\x12;\n" +

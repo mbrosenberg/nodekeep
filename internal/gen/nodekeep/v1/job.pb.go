@@ -272,8 +272,7 @@ func (x *TimeOfDay) GetDays() []int32 {
 	return nil
 }
 
-// SaveJob adds a job or changes one. Whoever saves it has seen what its playbook does, so its first run
-// may check this version by itself.
+// SaveJob adds a job or changes one.
 type SaveJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Empty for a new one.
@@ -286,9 +285,12 @@ type SaveJob struct {
 	//
 	//	*SaveJob_Template
 	//	*SaveJob_Playbook
-	Brings        isSaveJob_Brings `protobuf_oneof:"brings"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Brings isSaveJob_Brings `protobuf_oneof:"brings"`
+	// Version of the playbook whose tasks somebody has just seen. If it still is the newest one, the first
+	// run of the job checks it by itself. Zero if nobody has looked. What a form brings along was seen.
+	PlaybookVersion int32 `protobuf:"varint,5,opt,name=playbook_version,json=playbookVersion,proto3" json:"playbook_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SaveJob) Reset() {
@@ -360,6 +362,13 @@ func (x *SaveJob) GetPlaybook() *SavePlaybook {
 	return nil
 }
 
+func (x *SaveJob) GetPlaybookVersion() int32 {
+	if x != nil {
+		return x.PlaybookVersion
+	}
+	return 0
+}
+
 type isSaveJob_Brings interface {
 	isSaveJob_Brings()
 }
@@ -382,8 +391,9 @@ func (*SaveJob_Playbook) isSaveJob_Brings() {}
 type RemoveJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Whether its playbook goes too. An undo of a job that has brought one needs that.
-	Playbook      bool `protobuf:"varint,2,opt,name=playbook,proto3" json:"playbook,omitempty"`
+	// Name of the playbook that the job has brought along, for the undo of that. It goes too if the job still
+	// runs it, and no other one does.
+	Playbook      string `protobuf:"bytes,2,opt,name=playbook,proto3" json:"playbook,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -425,11 +435,11 @@ func (x *RemoveJob) GetName() string {
 	return ""
 }
 
-func (x *RemoveJob) GetPlaybook() bool {
+func (x *RemoveJob) GetPlaybook() string {
 	if x != nil {
 		return x.Playbook
 	}
-	return false
+	return ""
 }
 
 // RunJob starts a job now.
@@ -500,16 +510,17 @@ const file_nodekeep_v1_job_proto_rawDesc = "" +
 	"\x04when\"3\n" +
 	"\tTimeOfDay\x12\x12\n" +
 	"\x04time\x18\x01 \x01(\tR\x04time\x12\x12\n" +
-	"\x04days\x18\x02 \x03(\x05R\x04days\"\xb4\x01\n" +
+	"\x04days\x18\x02 \x03(\x05R\x04days\"\xdf\x01\n" +
 	"\aSaveJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x124\n" +
 	"\bsettings\x18\x02 \x01(\v2\x18.nodekeep.v1.JobSettingsR\bsettings\x12\x1c\n" +
 	"\btemplate\x18\x03 \x01(\tH\x00R\btemplate\x127\n" +
-	"\bplaybook\x18\x04 \x01(\v2\x19.nodekeep.v1.SavePlaybookH\x00R\bplaybookB\b\n" +
+	"\bplaybook\x18\x04 \x01(\v2\x19.nodekeep.v1.SavePlaybookH\x00R\bplaybook\x12)\n" +
+	"\x10playbook_version\x18\x05 \x01(\x05R\x0fplaybookVersionB\b\n" +
 	"\x06brings\";\n" +
 	"\tRemoveJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
-	"\bplaybook\x18\x02 \x01(\bR\bplaybook\"\x1c\n" +
+	"\bplaybook\x18\x02 \x01(\tR\bplaybook\"\x1c\n" +
 	"\x06RunJob\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04nameBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 

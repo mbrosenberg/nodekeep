@@ -295,10 +295,23 @@ func (s *Store) LastJobs(ctx context.Context) (map[string]Run, error) {
 	return s.lastRuns(ctx, func(run Run) string { return run.Job }, `SELECT MAX(sequence) FROM runs WHERE job <> '' GROUP BY job`)
 }
 
+// JobRun is what a list of jobs shows of one of their runs.
+type JobRun struct {
+	ID, Job, Status string
+	NothingNew      bool
+	StartedAt       time.Time
+}
+
+const jobRuns = `SELECT id, job, status, nothing_new, started_at FROM runs WHERE job <> '' AND started_at >= ? ORDER BY started_at, sequence`
+
 // JobRuns returns the runs of all jobs that have begun since a time, the oldest first.
-func (s *Store) JobRuns(ctx context.Context, since time.Time) ([]Run, error) {
-	return query(ctx, s.db, scanRun,
-		`SELECT `+runColumns+` FROM runs WHERE job <> '' AND started_at >= ? ORDER BY sequence`, since.UnixMicro())
+func (s *Store) JobRuns(ctx context.Context, since time.Time) ([]JobRun, error) {
+	return query(ctx, s.db, func(scan func(...any) error) (run JobRun, err error) {
+		var started int64
+		err = scan(&run.ID, &run.Job, &run.Status, &run.NothingNew, &started)
+		run.StartedAt = fromMicros(started)
+		return run, err
+	}, jobRuns, since.UnixMicro())
 }
 
 func (s *Store) lastRuns(ctx context.Context, key func(Run) string, sequences string, args ...any) (map[string]Run, error) {

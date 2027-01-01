@@ -1,6 +1,8 @@
 package stack
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -183,17 +185,39 @@ func TestPreviewSchedule(t *testing.T) {
 	}
 }
 
-// TestLooksOfJobs checks that the search for new versions shows when it has looked, without a run.
+// TestLooksOfJobs checks that the search for new versions shows when it has looked, and what has come out
+// of it, without a run.
 func TestLooksOfJobs(t *testing.T) {
 	s, b := admin(t)
 	b.scan(&nodekeepv1.Scan{})
 	s.overdue(t, 0, "scan", "hardening", "backup")
-	s.overdue(t, 2*time.Hour, "versions")
-	s.tick(b, "versions")
-	job := b.job("versions")
-	if starts := job.GetRecent(); len(starts) != 1 || starts[0].GetRunId() != "" || starts[0].GetOutcome() != nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW {
-		t.Errorf("starts = %v", starts)
+	look := func(outcome nodekeepv1.HistoryOutcome, text string) {
+		t.Helper()
+		s.overdue(t, 2*time.Hour, "versions")
+		s.tick(b, "versions")
+		starts := b.job("versions").GetRecent()
+		if len(starts) != 1 || starts[0].GetRunId() != "" || starts[0].GetOutcome() != outcome || (starts[0].GetText() == "") != (text == "") || !strings.Contains(starts[0].GetText(), text) {
+			t.Errorf("starts = %v, want %v and %q", starts, outcome, text)
+		}
 	}
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW, "")
+	if err := s.Store.RemoveFact(t.Context(), "upgrades", "@node"); err != nil {
+		t.Fatal(err)
+	}
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_DONE, "for the node.")
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW, "")
+
+	const file = "example/ops/deploy/release.yml"
+	b.must(save(b.copyOf("release", "example/ops", "deploy/release.yml")))
+	s.publish(file, s.Internet.Files[file]+"\n# newer\n", time.Now().Add(time.Minute))
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_DONE, "There is something newer: the playbook release.")
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_NOTHING_NEW, "")
+	s.Internet.Troubles["ghcr.io"] = fake.NoAnswer
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_DONE, "Nodekeep could not check ")
+	for _, host := range []string{"registry-1.docker.io", "auth.docker.io", "index.docker.io", "docker.io", "api.github.com"} {
+		s.Internet.Troubles[host] = fake.NoAnswer
+	}
+	look(nodekeepv1.HistoryOutcome_HISTORY_OUTCOME_FAILED, "Nodekeep could not check ")
 }
 
 // TestTemplates runs all templates.
@@ -248,5 +272,194 @@ func TestTemplates(t *testing.T) {
 	run = b.must(runJob("ask-photos"))
 	if sent := fake.Titles(s.Internet.Read()); !slices.Contains(sent, "http://127.0.0.1:1/health does not answer") {
 		t.Errorf("run = %v, messages = %q", run, sent)
+	}
+	if got := run.GetSummary(); got != "http://127.0.0.1:1/health does not answer." {
+		t.Errorf("the run says %q", got)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	b.must(fromTemplate("Ask the doorbell", "check-address", map[string]string{"address": server.URL}))
+	if got := b.must(runJob("ask-the-doorbell")).GetSummary(); got != server.URL+" answers." {
+		t.Errorf("the run says %q", got)
+	}
+}
+
+func removeJob(name string) *nodekeepv1.Change {
+	return &nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveJob{RemoveJob: &nodekeepv1.RemoveJob{Name: name}}}
+}
+
+// TestUndoLeavesOtherPlaybooks checks that the undo of a new job takes only the playbook away that the
+// job has brought along.
+func TestUndoLeavesOtherPlaybooks(t *testing.T) {
+	_, b := admin(t)
+	added := b.must(fromTemplate("Write it", "write-file", map[string]string{"path": "/nowhere/file"}))
+	b.must(savePlaybook("mine", strings.Replace(greeting, "PATH", "/nowhere", 1)))
+	b.must(saveJob("write-it", &nodekeepv1.JobSettings{Title: "Write it", Schedule: byHand(), Playbook: "mine"}))
+	b.undo(added)
+	if b.job("write-it") != nil || b.playbookNames() != "mine write-file" {
+		t.Errorf("playbooks = %q", b.playbookNames())
+	}
+}
+
+// TestUndoneJobNeedsCheck checks that no way back lets a job run a version that nobody has looked at.
+func TestUndoneJobNeedsCheck(t *testing.T) {
+	_, b := admin(t)
+	version := func(text string) string {
+		return strings.NewReplacer("PATH", "/nowhere", "hello,", text+",").Replace(greeting)
+	}
+	needsCheck := func(name string) {
+		t.Helper()
+		if job := b.job(name); !job.GetUnchecked() || !strings.Contains(job.GetProblem(), "Check it first") {
+			t.Errorf("job = %v", job)
+		}
+		if problem := b.refused(runJob(name)); !strings.Contains(problem, "Check it first") {
+			t.Errorf("problem = %q", problem)
+		}
+	}
+	settings := &nodekeepv1.JobSettings{Title: "Greet", Schedule: byHand(), Playbook: "greeting"}
+	b.must(savePlaybook("greeting", version("hello")))
+	seen := saveJob("", settings)
+	seen.GetSaveJob().PlaybookVersion = 1
+	b.must(seen)
+	if job, book := b.job("greet"), b.playbook("greeting").GetPlaybook(); job.GetProblem() != "" || job.GetUnchecked() || book.GetFirstRunOf() != "Greet" {
+		t.Errorf("job = %v, playbook = %v", job, book)
+	}
+	b.undo(b.must(removeJob("greet")))
+	if job := b.job("greet"); job.GetProblem() != "" {
+		t.Errorf("job = %v", job)
+	}
+
+	// Somebody saves another version, and takes the job away and back again.
+	b.must(savePlaybook("greeting", version("hi")))
+	needsCheck("greet")
+	b.undo(b.must(removeJob("greet")))
+	needsCheck("greet")
+	if book := b.playbook("greeting").GetPlaybook(); book.GetFirstRunOf() != "" {
+		t.Errorf("playbook = %v", book)
+	}
+
+	// The same goes for a job that had another playbook meanwhile.
+	b.must(savePlaybook("other", version("good evening")))
+	changed := b.must(saveJob("greet", &nodekeepv1.JobSettings{Title: "Greet", Schedule: byHand(), Playbook: "other"}))
+	needsCheck("greet")
+	b.undo(changed)
+	needsCheck("greet")
+	// The form may have shown a version that is not the newest any more.
+	late := saveJob("", &nodekeepv1.JobSettings{Title: "Late", Schedule: byHand(), Playbook: "greeting"})
+	late.GetSaveJob().PlaybookVersion = 1
+	b.must(late)
+	needsCheck("late")
+	b.must(removeJob("late"))
+	b.must(checkPlaybook("greeting", nil))
+	if job := b.job("greet"); job.GetProblem() != "" || job.GetUnchecked() {
+		t.Errorf("job = %v", job)
+	}
+
+	// A playbook that goes and comes with its job is no exception.
+	added := b.must(fromTemplate("Write it", "write-file", map[string]string{"path": "/nowhere/file"}))
+	b.must(savePlaybook("write-file", version("good night")+"\n# PATH\n"))
+	b.must(saveJob("write-it", &nodekeepv1.JobSettings{Title: "Write it", Schedule: byHand(), Playbook: "write-file"}))
+	needsCheck("write-it")
+	removed := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_UndoRun{UndoRun: &nodekeepv1.UndoRun{RunId: added.GetId()}}})
+	if b.playbookNames() != "greeting other" {
+		t.Errorf("playbooks = %q", b.playbookNames())
+	}
+	b.undo(removed)
+	needsCheck("write-it")
+}
+
+// TestJobWithoutItsApp checks that nobody removes an app that a template needs, and that a job whose
+// needs are gone can still be turned off.
+func TestJobWithoutItsApp(t *testing.T) {
+	_, b := admin(t)
+	b.must(fromTemplate("Update both", "update-apps", map[string]string{"apps": "recipes photos"}))
+	if problem := b.refused(removeApp("photos", false)); !strings.Contains(problem, "Update both") {
+		t.Errorf("problem = %q", problem)
+	}
+	b.must(removeJob("update-both"))
+
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic}, ""))
+	ask := fromTemplate("Ask Photos", "check-address", map[string]string{"address": "https://photos.home.example.dev"})
+	ask.GetSaveJob().Settings.Schedule = daily("04:30")
+	b.must(ask)
+	b.must(setMessages(&nodekeepv1.MessageSettings{}, ""))
+	settings := b.job("ask-photos").GetSettings()
+	settings.Title, settings.Schedule = "Ask for Photos", daily("05:30")
+	b.must(saveJob("ask-photos", settings))
+	settings.On = false
+	b.must(saveJob("ask-photos", settings))
+	settings.On = true
+	b.refused(saveJob("ask-photos", settings))
+
+	// One that was off has no time that could be off any more.
+	settings.On, settings.Schedule = false, byHand()
+	b.must(setMessages(&nodekeepv1.MessageSettings{PushAddress: topic}, ""))
+	b.must(saveJob("ask-photos", settings))
+	if job := b.job("ask-photos"); !job.GetSettings().GetOn() {
+		t.Errorf("job = %v", job)
+	}
+}
+
+// TestPlaybookWithoutValues checks that a template does not start as long as a value is missing.
+func TestPlaybookWithoutValues(t *testing.T) {
+	_, b := admin(t)
+	b.must(fromTemplate("Update Photos", "update-app", map[string]string{"app": "photos"}))
+	for _, values := range []map[string]string{nil, {"app": " "}} {
+		if problem := b.refused(checkPlaybook("update-app", values)); !strings.Contains(problem, "Enter a value for App.") {
+			t.Errorf("problem = %q", problem)
+		}
+	}
+	b.must(checkPlaybook("update-app", map[string]string{"app": "photos"}))
+	b.refused(runPlaybook("update-app", nil))
+}
+
+// TestProblemOfJobEnds checks that the reason why a job did not start goes with its cause.
+func TestProblemOfJobEnds(t *testing.T) {
+	s, b := admin(t)
+	s.Host.Ansible = true
+	file := filepath.Join(t.TempDir(), "greeting.txt")
+	b.must(savePlaybook("greeting", strings.Replace(greeting, "PATH", file, 1)))
+	b.must(saveJob("", &nodekeepv1.JobSettings{Title: "Greet", On: true, Playbook: "greeting", Schedule: &nodekeepv1.Schedule{When: &nodekeepv1.Schedule_EveryHours{EveryHours: 1}}}))
+	miss := func(ago time.Duration) string {
+		s.overdue(t, 0, "scan", "hardening", "versions", "backup")
+		s.overdue(t, ago, "greet")
+		s.tick(b, "greet")
+		return b.job("greet").GetProblem()
+	}
+	if problem := miss(time.Hour); !strings.Contains(problem, "Check it first") {
+		t.Fatalf("problem = %q", problem)
+	}
+	b.must(checkPlaybook("greeting", nil))
+	if problem := b.job("greet").GetProblem(); problem != "" {
+		t.Errorf("after the check, the problem is %q", problem)
+	}
+	b.must(saveJob("greet", &nodekeepv1.JobSettings{Title: "Greet", On: true, Playbook: "greeting", Schedule: daily(time.Now().UTC().Add(-3 * time.Hour).Format("15:04"))}))
+	if problem := miss(20 * time.Hour); !strings.Contains(problem, "did not start") {
+		t.Fatalf("problem = %q", problem)
+	}
+	b.must(runJob("greet"))
+	if problem := b.job("greet").GetProblem(); problem != "" {
+		t.Errorf("after a run, the problem is %q", problem)
+	}
+}
+
+// TestFailedJobNeedsCheck checks that nobody offers to try a job again whose playbook is another one now.
+func TestFailedJobNeedsCheck(t *testing.T) {
+	s, b := admin(t)
+	s.Host.Ansible = true
+	const fails = "- hosts: localhost\n  gather_facts: false\n  tasks:\n    - ansible.builtin.fail: {msg: The disk is full}\n      when: not ansible_check_mode\n"
+	b.must(savePlaybook("release", fails))
+	b.must(checkPlaybook("release", nil))
+	b.must(saveJob("", &nodekeepv1.JobSettings{Title: "Release", Playbook: "release", Schedule: byHand()}))
+	if run, _ := b.apply(runJob("release")); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_FAILED || !b.job("release").GetLastRun().GetCanRetry() {
+		t.Fatalf("run = %v, job = %v", run, b.job("release"))
+	}
+	b.must(savePlaybook("release", fails+"\n# mended\n"))
+	if job := b.job("release"); !job.GetUnchecked() || job.GetLastRun().GetCanRetry() {
+		t.Errorf("job = %v", job)
+	}
+	failed := b.overview().GetAutomation().GetFailed()
+	if len(failed) != 1 || failed[0].GetCanRetry() {
+		t.Errorf("failed = %v", failed)
 	}
 }

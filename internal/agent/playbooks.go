@@ -143,6 +143,32 @@ func (f playbookFile) variablesOf(book playbook.Playbook) []playbook.Variable {
 	return book.Variables
 }
 
+// complete checks that each variable has a value that does not work without one.
+func (f playbookFile) complete(book playbook.Playbook, values map[string]string) error {
+	for _, variable := range f.variablesOf(book) {
+		if variable.Required && strings.TrimSpace(values[variable.Name]) == "" {
+			return fault.Newf("Enter a value for %s.", variable.Title())
+		}
+	}
+	return nil
+}
+
+// appsIn returns the names of the apps in the values for a template. In other playbooks, a variable
+// with the same name can mean something else.
+func (f playbookFile) appsIn(values map[string]string) []string {
+	if f.Template == "" {
+		return nil
+	}
+	book, _ := playbook.Read(f.Content) // If it is no playbook, nothing runs it.
+	var names []string
+	for _, variable := range f.variablesOf(book) {
+		if variable.Kind == playbook.App || variable.Kind == playbook.Apps {
+			names = append(names, strings.Fields(values[variable.Name])...)
+		}
+	}
+	return names
+}
+
 func (s *service) ListPlaybookTemplates(context.Context, *connect.Request[nodekeepv1.ListPlaybookTemplatesRequest]) (*connect.Response[nodekeepv1.ListPlaybookTemplatesResponse], error) {
 	response := &nodekeepv1.ListPlaybookTemplatesResponse{}
 	for _, template := range playbook.Templates() {
@@ -151,7 +177,7 @@ func (s *service) ListPlaybookTemplates(context.Context, *connect.Request[nodeke
 			return nil, err
 		}
 		response.Templates = append(response.Templates, &nodekeepv1.PlaybookTemplate{
-			Name: template.Name, Title: template.Title, About: template.About, Content: template.Content, Tasks: tasksToProto(book), Variables: variablesToProto(template.Describe(book.Variables)),
+			Name: template.Name, Title: template.Title, About: template.About, Tasks: tasksToProto(book), Variables: variablesToProto(template.Describe(book.Variables)),
 		})
 	}
 	return connect.NewResponse(response), nil
@@ -238,6 +264,9 @@ func (s *service) playbookToProto(ctx context.Context, facts playbookFacts, name
 	}
 	for _, job := range jobsOf(facts.jobs, name) {
 		item.Jobs = append(item.Jobs, job.Title)
+		if check.Version == 0 && job.Seen == stored.version {
+			item.FirstRunOf = job.Title
+		}
 	}
 	if last, ran := facts.runs[name]; ran {
 		item.LastRun = runToProto(last)
@@ -537,7 +566,7 @@ func (s *service) planPlaybook(ctx context.Context, name string, variables map[s
 	if err != nil {
 		return nil, err
 	}
-	if err := knownVariables(book, variables); err != nil {
+	if err := cmp.Or(knownVariables(book, variables), stored.complete(book, variables)); err != nil {
 		return nil, err
 	}
 	last, err := s.checkOf(ctx, name, stored.version)
@@ -603,22 +632,26 @@ func (s *service) runPlaybook(ctx context.Context, run *change.Run, name string,
 	if !checkOnly {
 		job.Begin = run.Part
 	}
-	changed, err := playbook.Run(ctx, s.Runner, job, run)
+	result, err := playbook.Run(ctx, s.Runner, job, run)
 	if err != nil {
 		return err
 	}
-	result := playbookCheck{Version: stored.version, At: time.Now(), Changes: len(changed), InPlace: !checkOnly}
-	switch count := text.Count(len(changed), "task", "tasks"); {
-	case checkOnly && len(changed) == 0:
-		run.SetNothingNew(name + " would change nothing.")
-	case checkOnly:
-		run.SetSummary(count + " of " + name + " would change something.")
-	case len(changed) == 0:
-		run.SetNothingNew(name + " had nothing to change.")
-	default:
-		run.SetSummary(count + " changed something.")
+	says, changes := "", len(result.Changed)
+	if result.Says != "" {
+		says = strings.TrimSuffix(result.Says, ".") + "."
 	}
-	return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), result)
+	switch count := text.Count(changes, "task", "tasks"); {
+	case checkOnly && changes == 0:
+		run.SetNothingNew("Nothing would change.")
+	case checkOnly:
+		run.SetSummary(count + " would change something.")
+	case changes == 0:
+		run.SetNothingNew(cmp.Or(says, "There was nothing to change."))
+	default:
+		run.SetSummary(cmp.Or(says, count+" changed something."))
+	}
+	check := playbookCheck{Version: stored.version, At: time.Now(), Changes: changes, InPlace: !checkOnly}
+	return s.Store.SaveFact(ctx, factPlaybookCheck, checkName(name, stored.version), check)
 }
 
 func lastCheck(check playbookCheck) string {

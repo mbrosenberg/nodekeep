@@ -63,46 +63,56 @@ type event struct {
 	Text   string   `json:"text"`
 	Lines  []string `json:"lines"`
 	Status string   `json:"status"`
+	// Says is the title of a message that the task has sent, or the only line that it prints.
+	Says string `json:"says"`
+}
+
+// Result is what has come out of a playbook.
+type Result struct {
+	// Changed are the titles of the tasks that have changed something, or that would do so.
+	Changed []string
+	// Says is what the playbook itself says about it: what its last task prints, or else the title of its
+	// last message. It is empty if it says nothing.
+	Says string
 }
 
 // temporaryName is how the folder for the files of modules begins. One playbook runs at a time.
 const temporaryName = "nodekeep-playbook-"
 
-// Run performs a playbook. It returns the titles of the tasks that have changed something,
-// or that would do so.
-func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed []string, err error) {
+// Run performs a playbook.
+func Run(ctx context.Context, runner command.Runner, job Job, log Log) (result Result, err error) {
 	// Ansible leaves a module with all of its values behind if somebody cancels the run, and
 	// everything stays if the agent is killed.
 	old, _ := filepath.Glob(filepath.Join(job.TempDir, temporaryName+"*"))
 	for _, dir := range old {
 		if err := os.RemoveAll(dir); err != nil {
-			return nil, err
+			return result, err
 		}
 	}
 	temporary, err := os.MkdirTemp(job.TempDir, temporaryName)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(job.Dir), os.RemoveAll(temporary)) }()
 	// A task can become another user, who makes files there too, but does not see those of others.
 	if err := os.Chmod(temporary, 0o733|os.ModeSticky); err != nil {
-		return nil, err
+		return result, err
 	}
 	if err := errors.Join(os.RemoveAll(job.Dir), os.MkdirAll(job.Dir, 0o700), os.CopyFS(filepath.Join(job.Dir, "collections"), collection)); err != nil {
-		return nil, err
+		return result, err
 	}
 	understood, err := Read(job.Content)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	variables, err := json.Marshal(understood.Values(job.Variables))
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	// An empty file keeps the settings of the node out.
 	settings, book, values := filepath.Join(job.Dir, "ansible.cfg"), filepath.Join(job.Dir, "playbook.yml"), filepath.Join(job.Dir, "variables.json")
 	if err := errors.Join(os.WriteFile(settings, nil, 0o600), os.WriteFile(book, []byte(job.Content), 0o600), os.WriteFile(values, variables, 0o600)); err != nil {
-		return nil, err
+		return result, err
 	}
 	args := []string{Program, "--inventory", "localhost,", "--connection", "local", "--diff"}
 	if len(job.Variables) > 0 {
@@ -117,6 +127,7 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 	}
 	// problem is why Ansible does not begin, for example with a module that it does not know.
 	seen, failure, problem, at := map[string]bool{}, "", "", -1
+	message, printed := "", ""
 	err = runner.Stream(ctx, command.Command{
 		Args: append(args, "--", book), Dir: job.Dir, Timeout: Timeout, MaxLine: 256 << 10,
 		Env: []string{
@@ -153,11 +164,18 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 				lines[i] = "  " + text
 			}
 			log.LogAll(lines)
+			switch {
+			case e.Status == "skipped":
+			case e.Status == "changed" && e.Says != "": // Only a message counts as a change.
+				message, printed = e.Says, ""
+			default: // Only the last task has the last word. What others print is for the log.
+				printed = e.Says
+			}
 			switch e.Status {
 			case "changed":
 				if !seen[e.Title] {
 					seen[e.Title] = true
-					changed = append(changed, e.Title)
+					result.Changed = append(result.Changed, e.Title)
 				}
 			case "failed":
 				failure = e.Title + ": " + e.Text
@@ -170,7 +188,8 @@ func Run(ctx context.Context, runner command.Runner, job Job, log Log) (changed 
 	if reason := cmp.Or(failure, problem); err != nil && reason != "" && command.ExitCode(err) >= 0 {
 		err = errors.New(reason)
 	}
-	return changed, err
+	result.Says = cmp.Or(printed, message)
+	return result, err
 }
 
 // taskAt returns the index of the task in a line, or -1. Ansible writes the variables in a name out,

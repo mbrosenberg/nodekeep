@@ -432,7 +432,7 @@ func (v Variable) Title() string {
 	if words == "" {
 		return v.Name
 	}
-	return strings.ToUpper(words[:1]) + words[1:]
+	return text.Capitalize(words)
 }
 
 func isTyped(value *yaml.Node) bool {

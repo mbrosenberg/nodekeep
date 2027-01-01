@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
+	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/registry"
@@ -488,15 +489,23 @@ func (s *service) announce(ctx context.Context, app string, newer newerImage) er
 	return s.Store.SaveFact(ctx, factAnnounced, name, newer.Digest)
 }
 
-// lookForVersions looks for new packages and images without a run, and reports whether there
-// is an image that nobody knows yet, or that looks different now.
-func (s *service) lookForVersions(ctx context.Context) (bool, error) {
+// lookForVersions looks for everything newer without a run. It reports whether there is an image that
+// nobody knows yet, or that looks different now, because a run scans that one. The error is for the log.
+func (s *service) lookForVersions(ctx context.Context) (found bool, looked jobLook, err error) {
 	targets, err := s.scanTargets(ctx)
 	if err != nil {
-		return false, err
+		return false, jobLook{Problem: "Nodekeep could not find out what runs here. The log says why."}, err
 	}
-	problems := []error{s.findUpgrades(ctx, func(string) {})}
-	found, look := false, s.Apps.Registry.Look()
+	var unknown, news []string
+	packages, err := s.newUpgrades(ctx)
+	problems := []error{err}
+	if err != nil {
+		unknown = append(unknown, "the packages of the node")
+	}
+	if packages > 0 {
+		news = append(news, text.Count(packages, "package", "packages")+" for the node")
+	}
+	answers, look := 0, s.Apps.Registry.Look()
 	for _, target := range targets {
 		if !target.canUpdate() {
 			continue
@@ -506,13 +515,59 @@ func (s *service) lookForVersions(ctx context.Context) (bool, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", target.image, err))
 		}
 		if err != nil {
+			unknown = append(unknown, target.title)
 			continue
 		}
+		answers++
 		found = found || newer.Image != before.Image || newer.Digest != before.Digest || newer.Doubt != before.Doubt
 	}
-	problems = append(problems, s.findNewerPlaybooks(ctx, func(string) {}))
+	playbooks, err := s.findNewerPlaybooks(ctx, func(string) {})
+	problems, answers = append(problems, err), answers+playbooks.answers
+	if err != nil && len(playbooks.unknown) == 0 {
+		unknown = append(unknown, "the playbooks")
+	}
+	for _, name := range playbooks.unknown {
+		unknown = append(unknown, "the playbook "+name)
+	}
+	for _, name := range playbooks.changed {
+		news = append(news, "the playbook "+name)
+	}
 	s.Events.Publish(nodekeepv1.Topic_TOPIC_SECURITY)
-	return found, errors.Join(problems...)
+	if len(news) > 0 {
+		looked.News = "There is something newer: " + text.List(news) + "."
+	}
+	if len(unknown) > 0 {
+		sentence := "Nodekeep could not check " + text.List(unknown) + ". The log says why."
+		if answers == 0 && len(news) == 0 { // Most likely, the node has no internet.
+			looked.Problem = sentence
+		} else {
+			looked.News = strings.TrimSpace(looked.News + " " + sentence)
+		}
+	}
+	return found, looked, errors.Join(problems...)
+}
+
+// newUpgrades is findUpgrades for a look. It returns how many packages have a newer version that nobody
+// knew before.
+func (s *service) newUpgrades(ctx context.Context) (int, error) {
+	upgrades := func() ([]debian.Upgrade, error) {
+		return store.OptionalFact[[]debian.Upgrade](ctx, s.Store, factUpgrades, nodeTarget)
+	}
+	known, err := upgrades()
+	if err != nil {
+		return 0, err
+	}
+	var old error
+	err = s.findUpgrades(ctx, func(line string) {
+		if strings.Contains(line, "index files failed to download") { // Apt goes on with the old ones.
+			old = errors.New(line)
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	found, err := upgrades()
+	return len(slices.DeleteFunc(found, func(u debian.Upgrade) bool { return slices.Contains(known, u) })), errors.Join(err, old)
 }
 
 // findThreats stores what is known about attacks on everything that was found. That is more

@@ -40,14 +40,18 @@ message Job {
   string schedule_text = 9;
   // When it has started in the last 24 hours, and how that went, the oldest first.
   repeated JobStart recent = 10;
+  // Whether the problem is that nobody has checked the newest version of its playbook.
+  bool unchecked = 11;
 }
 
 // JobStart is one time at which a job has looked at something, or changed something.
 message JobStart {
   google.protobuf.Timestamp time = 1;
   HistoryOutcome outcome = 2;
-  // Empty if it has found nothing new, and has left no run because of that.
+  // Empty if it has only looked, and has left no run.
   string run_id = 3;
+  // What has come out of one without a run, or why it has failed. Empty if there was nothing new.
+  string text = 4;
 }
 
 message PreviewScheduleRequest {
@@ -96,6 +100,9 @@ message Playbook {
   PlaybookOrigin origin = 13;
   // Title of the template that it is the same as. Empty for all others.
   string template = 14;
+  // Title of a job whose first run checks this version by itself, because somebody has seen in its form
+  // what it does. Empty if there is none, or if somebody has checked it.
+  string first_run_of = 15;
 }
 
 message ListPlaybookTemplatesRequest {}
@@ -110,9 +117,8 @@ message PlaybookTemplate {
   string title = 2;
   // What it is for, in a sentence.
   string about = 3;
-  string content = 4;
-  repeated PlaybookTask tasks = 5;
-  repeated PlaybookVariable variables = 6;
+  repeated PlaybookTask tasks = 4;
+  repeated PlaybookVariable variables = 5;
 }
 
 // PlaybookOrigin is what Nodekeep knows about the file on GitHub of a playbook.

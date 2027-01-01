@@ -4,6 +4,7 @@ import (
 	"embed"
 	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed templates
@@ -53,7 +54,7 @@ var templates = []Template{
 }
 
 // Templates returns the playbooks that come with Nodekeep. Their title is the name of their play.
-func Templates() []Template {
+var Templates = sync.OnceValue(func() []Template {
 	list := slices.Clone(templates)
 	for i := range list {
 		content, err := templateFiles.ReadFile("templates/" + list[i].Name + ".yml")
@@ -64,7 +65,7 @@ func Templates() []Template {
 		list[i].Content, list[i].Title = string(content), strings.TrimPrefix(first, "- name: ")
 	}
 	return list
-}
+})
 
 // FindTemplate returns the template with a name, or nil.
 func FindTemplate(name string) *Template {
