@@ -434,7 +434,8 @@ type NodekeepServiceClient interface {
 	GetNodeTerminal(context.Context, *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error)
 	// StreamRecording returns what somebody has seen in the terminal of the node.
 	StreamRecording(context.Context, *connect.Request[v1.StreamRecordingRequest]) (*connect.ServerStreamForClient[v1.StreamRecordingResponse], error)
-	// WatchEvents tells which data has changed, so that a view can load it again.
+	// WatchEvents tells which data has changed, so that a view can load it again. It also has the
+	// runs that go on, whoever has started them, and those that have ended lately.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest]) (*connect.ServerStreamForClient[v1.WatchEventsResponse], error)
 }
 
@@ -1612,7 +1613,8 @@ type NodekeepServiceHandler interface {
 	GetNodeTerminal(context.Context, *connect.Request[v1.GetNodeTerminalRequest]) (*connect.Response[v1.GetNodeTerminalResponse], error)
 	// StreamRecording returns what somebody has seen in the terminal of the node.
 	StreamRecording(context.Context, *connect.Request[v1.StreamRecordingRequest], *connect.ServerStream[v1.StreamRecordingResponse]) error
-	// WatchEvents tells which data has changed, so that a view can load it again.
+	// WatchEvents tells which data has changed, so that a view can load it again. It also has the
+	// runs that go on, whoever has started them, and those that have ended lately.
 	WatchEvents(context.Context, *connect.Request[v1.WatchEventsRequest], *connect.ServerStream[v1.WatchEventsResponse]) error
 }
 

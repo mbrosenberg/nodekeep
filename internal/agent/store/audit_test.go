@@ -102,7 +102,7 @@ func TestAuditFloodKeepsChain(t *testing.T) {
 	if count, err := again.VerifyAudit(t.Context()); count != 2*auditEventsPerWindow+3 || err != nil {
 		t.Errorf("VerifyAudit() after closing = %d, %v; want %d events", count, err, 2*auditEventsPerWindow+3)
 	}
-	events, err := again.History(t.Context(), 0, 10, "user-1")
+	events, err := again.History(t.Context(), 0, 10, "user-1", nil)
 	if err != nil || len(events) < 2 {
 		t.Fatalf("History() = %+v, %v", events, err)
 	}
@@ -128,7 +128,7 @@ func TestAuditTextIsVisible(t *testing.T) {
 		if err := store.AppendAudit(t.Context(), AuditRecord{Actor: text, Action: text, Target: text, Outcome: OutcomeDenied, Detail: text}); err != nil {
 			t.Fatal(err)
 		}
-		events, err := store.History(t.Context(), 0, 1, "")
+		events, err := store.History(t.Context(), 0, 1, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

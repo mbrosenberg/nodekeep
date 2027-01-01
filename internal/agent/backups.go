@@ -820,6 +820,7 @@ func (s *service) planTestBackup(ctx context.Context, _ store.User, c *nodekeepv
 		return nil, err
 	}
 	plan := backupPlan("Test the backup of " + title)
+	plan.About = []store.Subject{subjectOfBackup(saved.Item)}
 	plan.ReadOnly = true
 	plan.Summary = "The backup of " + title + " from " + text.When(saved.At) + " can be restored."
 	plan.Steps = []change.Step{{Title: "Restore it for a test, and compare all files", Do: func(ctx context.Context, run *change.Run) error {

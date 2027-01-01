@@ -6,12 +6,22 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/command"
 	"github.com/mbrosenberg/nodekeep/test/fake"
+)
+
+// Parts of the calls of programs.
+const (
+	composeUp   = " up "
+	composeDown = " down "
+	resticSave  = " backup "
+	resticBack  = " restore "
 )
 
 // errKilled is what a watcher returns to end the agent at once, as a power failure does.
@@ -33,6 +43,8 @@ type life struct {
 	mu       sync.Mutex
 	// watch learns about each call before it happens. It can let it fail, or kill the agent.
 	watch func(event string) error
+	// pace is how long each change of a container takes, and each program that changes some.
+	pace atomic.Int64
 }
 
 func newLife() *life { return &life{killed: make(chan struct{})} }
@@ -47,6 +59,12 @@ func (l *life) onEvent(watch func(event string) error) {
 
 // meet tells about a call. It does not return if the agent is dead.
 func (l *life) meet(event string) error {
+	if pace := time.Duration(l.pace.Load()); pace > 0 && slow(event) {
+		select {
+		case <-time.After(pace):
+		case <-l.killed:
+		}
+	}
 	l.mu.Lock()
 	watch := l.watch
 	l.mu.Unlock()
@@ -65,6 +83,14 @@ func (l *life) meet(event string) error {
 		select {}
 	}
 	return err
+}
+
+// slow reports whether a call is one that takes a while on a real node.
+func slow(event string) bool {
+	if strings.HasPrefix(event, "docker POST ") {
+		return true
+	}
+	return strings.HasPrefix(event, "run ") && slices.ContainsFunc([]string{composeUp, composeDown, " pull ", resticSave, resticBack}, func(part string) bool { return strings.Contains(event+" ", part) })
 }
 
 func (l *life) dead() bool {

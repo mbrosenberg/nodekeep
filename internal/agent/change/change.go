@@ -114,6 +114,9 @@ type Plan struct {
 	// Subject is what the change is about, for example the path of a secret. With it, the
 	// runs about one thing can be found.
 	Subject string
+	// About are the things with a place of their own in the web interface that the change is about,
+	// the most important first. The planner adds those that Subjects does not find.
+	About []store.Subject
 	// Kind is the name of the change in the contract, for one that consists of another one.
 	Kind string
 	// Job is the name of the job whose plan this is.
@@ -242,6 +245,9 @@ type Engine struct {
 	// an error. It returns nothing if the error has nothing to do with containers. Set it before the
 	// first run.
 	Examine func(ctx context.Context, since time.Time, err error) []store.Crash
+	// Subjects returns the things that a change is about, from the change itself and from the locks
+	// of its plan. It may be nil. Set it before the first run.
+	Subjects func(change *nodekeepv1.Change, plan *Plan) []store.Subject
 	// boot identifies the last start of the node, and the version of Nodekeep.
 	boot string
 	// returning are the runs that go on after they have restarted the node or the agent.
@@ -258,6 +264,10 @@ type Engine struct {
 	plans   map[string]*waiting
 	running map[string]*Run
 	results map[string]keptResult
+	// ended are the last runs that have ended, the oldest first.
+	ended []store.Run
+	// late are other runs that have ended or changed lately, for those who have seen them before.
+	late []store.Run
 	// failed are the changes that can be tried again, by the ID of the run that has failed.
 	failed map[string]failed
 	// owed are the repairs that have not worked yet. Those about the same thing are in the order
@@ -310,6 +320,9 @@ func NewEngine(ctx context.Context, db *store.Store, bus *events.Bus, boot strin
 		if err := db.UpdateRun(ctx, run); err != nil {
 			return nil, err
 		}
+	}
+	if engine.ended, err = db.EndedRuns(ctx, engine.now().Add(-endedLifetime), maxEnded); err != nil {
+		return nil, err
 	}
 	engine.Handle("undo_run", engine.planUndo)
 	engine.Handle("several", engine.planSeveral)
@@ -367,6 +380,9 @@ func (e *Engine) Prepare(ctx context.Context, user store.User, change *nodekeepv
 		return nil, err
 	}
 	plan.Kind = cmp.Or(plan.Kind, string(kind))
+	if e.Subjects != nil {
+		plan.About = appendNew(nil, append(plan.About, e.Subjects(change, plan)...)...)
+	}
 	return plan, nil
 }
 
@@ -489,6 +505,10 @@ func (e *Engine) Resume(ctx context.Context) error {
 			at := e.now()
 			state.Status, state.FinishedAt, state.Summary, state.Recovery, state.Boot = store.RunFailed, &at, "Nodekeep has restarted, but could not go on.", "", ""
 			failed = errors.Join(failed, err, e.store.UpdateRun(ctx, state))
+			e.mu.Lock()
+			e.keepEnded(state)
+			e.mu.Unlock()
+			e.events.Publish()
 		}
 	}
 	e.returning = nil
@@ -528,7 +548,7 @@ func (e *Engine) resume(ctx context.Context, state store.Run) error {
 	}
 	state.Steps[done-1].Status, state.Recovery, state.Boot, state.Unchanged = store.StepDone, "", "", ""
 	run := e.newRun(e.ctx, plan, state)
-	run.first, run.lines = done, len(lines)
+	run.first, run.lines, run.recorded = done, len(lines), true
 	e.mu.Lock()
 	e.running[state.ID] = run
 	e.jobs.Add(1)
@@ -568,10 +588,13 @@ func (e *Engine) reserve(user store.User, change *nodekeepv1.Change, plan *Plan,
 			return nil, fault.Of(connect.CodeAborted, "“"+other.State().Title+"” is still in progress. Wait until it has ended.")
 		}
 	}
-	run := e.newRun(ctx, plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
+	run := e.newRun(ctx, plan, store.Run{ID: NewID(), Kind: plan.Kind, Job: plan.Job, Subject: plan.Subject, About: plan.About, Title: plan.Title, Actor: user.Actor(), Status: store.RunRunning, StartedAt: e.now()})
 	run.undoes, run.subject, run.change, run.parent = undoes, user.Subject, change, parent
 	if parent != nil {
 		run.state.Parent = parent.ID()
+	}
+	for _, item := range plan.Differences {
+		run.state.Differences = append(run.state.Differences, store.Difference{Label: text.Clean(item.GetLabel()), Before: text.Clean(item.GetBefore()), After: text.Clean(item.GetAfter())})
 	}
 	for _, step := range plan.Steps {
 		run.state.Steps = append(run.state.Steps, store.Step{Title: step.Title, Status: store.StepPending})
@@ -605,6 +628,9 @@ func (e *Engine) start(ctx context.Context, run *Run) (store.Run, error) {
 		e.finish(run)
 		return store.Run{}, err
 	}
+	e.mu.Lock()
+	run.recorded = true
+	e.mu.Unlock()
 	e.events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
 	go run.perform()
 	return state, nil
@@ -613,6 +639,7 @@ func (e *Engine) start(ctx context.Context, run *Run) (store.Run, error) {
 func (e *Engine) finish(run *Run) {
 	e.mu.Lock()
 	delete(e.running, run.state.ID)
+	e.keepEnded(run.State())
 	e.mu.Unlock()
 	run.cancel(nil)
 	// Whoever watches the run learns only now that it has ended. The channel stays closed,
@@ -632,6 +659,7 @@ func (e *Engine) Cancel(id string) error {
 		return ErrNoRun
 	}
 	run.cancel(errCanceled)
+	run.Notify()
 	return nil
 }
 
@@ -670,7 +698,7 @@ func (e *Engine) Wait(ctx context.Context, id string) (store.Run, error) {
 	for {
 		run := e.Running(id)
 		if run == nil {
-			return e.store.Run(ctx, id)
+			return e.Run(ctx, id)
 		}
 		changed := run.Changed()
 		if e.Running(id) == nil {
@@ -770,7 +798,7 @@ func (e *Engine) Close(ctx context.Context) {
 
 // planUndo plans the change that takes a run back.
 func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
-	run, err := e.store.Run(ctx, change.GetUndoRun().GetRunId())
+	run, err := e.Run(ctx, change.GetUndoRun().GetRunId())
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, ErrNoRun
 	}
@@ -838,6 +866,7 @@ func Merge(plans ...*Plan) *Plan {
 		merged.Warnings = appendNew(merged.Warnings, plan.Warnings...)
 		merged.Locks = appendNew(merged.Locks, plan.Locks...)
 		merged.Topics = appendNew(merged.Topics, plan.Topics...)
+		merged.About = appendNew(merged.About, plan.About...)
 		downtimes = appendNew(downtimes, plan.Downtime)
 		summaries = appendNew(summaries, plan.Summary)
 		if plan.Undo != nil {

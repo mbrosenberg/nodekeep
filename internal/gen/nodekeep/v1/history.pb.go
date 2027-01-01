@@ -29,7 +29,9 @@ type ListHistoryRequest struct {
 	// next_page_token of the previous page.
 	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Only entries whose text or actor contains this.
-	Query         string `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
+	Query string `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
+	// Only runs that are about this thing. Absent for everything.
+	Subject       *RunSubject `protobuf:"bytes,4,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -83,6 +85,13 @@ func (x *ListHistoryRequest) GetQuery() string {
 		return x.Query
 	}
 	return ""
+}
+
+func (x *ListHistoryRequest) GetSubject() *RunSubject {
+	if x != nil {
+		return x.Subject
+	}
+	return nil
 }
 
 type ListHistoryResponse struct {
@@ -239,12 +248,13 @@ var File_nodekeep_v1_history_proto protoreflect.FileDescriptor
 
 const file_nodekeep_v1_history_proto_rawDesc = "" +
 	"\n" +
-	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"f\n" +
+	"\x19nodekeep/v1/history.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18nodekeep/v1/change.proto\"\x99\x01\n" +
 	"\x12ListHistoryRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x14\n" +
-	"\x05query\x18\x03 \x01(\tR\x05query\"\x9f\x01\n" +
+	"\x05query\x18\x03 \x01(\tR\x05query\x121\n" +
+	"\asubject\x18\x04 \x01(\v2\x17.nodekeep.v1.RunSubjectR\asubject\"\x9f\x01\n" +
 	"\x13ListHistoryResponse\x123\n" +
 	"\aentries\x18\x01 \x03(\v2\x19.nodekeep.v1.HistoryEntryR\aentries\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12+\n" +
@@ -274,18 +284,20 @@ var file_nodekeep_v1_history_proto_goTypes = []any{
 	(*ListHistoryRequest)(nil),    // 0: nodekeep.v1.ListHistoryRequest
 	(*ListHistoryResponse)(nil),   // 1: nodekeep.v1.ListHistoryResponse
 	(*HistoryEntry)(nil),          // 2: nodekeep.v1.HistoryEntry
-	(*timestamppb.Timestamp)(nil), // 3: google.protobuf.Timestamp
-	(*Run)(nil),                   // 4: nodekeep.v1.Run
+	(*RunSubject)(nil),            // 3: nodekeep.v1.RunSubject
+	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
+	(*Run)(nil),                   // 5: nodekeep.v1.Run
 }
 var file_nodekeep_v1_history_proto_depIdxs = []int32{
-	2, // 0: nodekeep.v1.ListHistoryResponse.entries:type_name -> nodekeep.v1.HistoryEntry
-	3, // 1: nodekeep.v1.HistoryEntry.time:type_name -> google.protobuf.Timestamp
-	4, // 2: nodekeep.v1.HistoryEntry.run:type_name -> nodekeep.v1.Run
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	3, // 0: nodekeep.v1.ListHistoryRequest.subject:type_name -> nodekeep.v1.RunSubject
+	2, // 1: nodekeep.v1.ListHistoryResponse.entries:type_name -> nodekeep.v1.HistoryEntry
+	4, // 2: nodekeep.v1.HistoryEntry.time:type_name -> google.protobuf.Timestamp
+	5, // 3: nodekeep.v1.HistoryEntry.run:type_name -> nodekeep.v1.Run
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_history_proto_init() }

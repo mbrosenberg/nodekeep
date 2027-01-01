@@ -176,6 +176,17 @@ func (k keptThing) locks() []string {
 	return locks
 }
 
+// about returns what subjectsOf does not find in the locks.
+func (k keptThing) about() []store.Subject {
+	switch k.Kind {
+	case nodekeepv1.KeptKind_KEPT_KIND_PERSON:
+		return []store.Subject{change.Subject(aboutPerson, k.Key)}
+	case nodekeepv1.KeptKind_KEPT_KIND_GROUP:
+		return []store.Subject{change.Subject(aboutGroup, k.Key)}
+	}
+	return nil
+}
+
 // moves returns where the files of the thing are.
 func (k keptThing) moves() []keptMove {
 	var moves []keptMove
@@ -664,7 +675,7 @@ func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodek
 	}
 	plan := &change.Plan{
 		Title: "Bring back " + thing.Title, Summary: thing.Title + " is back.", Repairs: repairs, Completes: thing.State == keptReturning,
-		Locks: append(thing.locks(), keptLock(id)), Topics: thing.topics(), Undo: thing.again(),
+		Locks: append(thing.locks(), keptLock(id)), Topics: thing.topics(), Undo: thing.again(), About: thing.about(),
 	}
 	h, err := s.surroundings(ctx)
 	if err != nil {
@@ -777,7 +788,7 @@ func (s *service) planRemoveKept(ctx context.Context, _ store.User, c *nodekeepv
 	}
 	plan := &change.Plan{
 		Title: "Remove " + thing.Title + " for good", Summary: thing.Title + " is gone for good.",
-		Locks: append(thing.locks(), keptLock(id)), Topics: thing.topics(),
+		Locks: append(thing.locks(), keptLock(id)), Topics: thing.topics(), About: thing.about(),
 	}
 	if thing.Size > 0 {
 		plan.Summary += " " + text.Size(thing.Size) + " are free again."
@@ -891,7 +902,7 @@ func (s *service) settleRemoval(ctx context.Context, id, by string) error {
 		run.UndoneBy = by
 	}
 	defer s.Events.Publish(nodekeepv1.Topic_TOPIC_RUNS)
-	return s.Store.UpdateRun(ctx, run)
+	return s.Changes.Amend(ctx, run)
 }
 
 // tidyKept deletes the removed things whose time is over, and forgets those that are not there any more.
@@ -1080,13 +1091,15 @@ func (k keptThing) disks() []string {
 }
 
 // keptUntil returns until when a run can bring back what it has removed, or nil.
-func (s *service) keptUntil(ctx context.Context, run store.Run) (*timestamppb.Timestamp, error) {
-	if !change.CanUndo(run) {
-		return nil, nil //nolint:nilnil // That is what the contract says of all other runs.
+func (s *service) keptUntil(ctx context.Context, run store.Run) *timestamppb.Timestamp {
+	// The stream of an open page asks for each of the last runs again and again.
+	if !strings.Contains(run.Undo, "restore_kept") || !change.CanUndo(run) {
+		return nil
 	}
 	undo := &nodekeepv1.Change{}
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
-		return nil, err
+		slog.Warn("cannot read how a run goes back", "run", run.ID, "error", err)
+		return nil
 	}
 	var until *timestamppb.Timestamp
 	for _, item := range append(undo.GetSeveral().GetChanges(), undo) {
@@ -1095,17 +1108,14 @@ func (s *service) keptUntil(ctx context.Context, run store.Run) (*timestamppb.Ti
 			continue
 		}
 		thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-		if errors.Is(err, store.ErrNotFound) || err == nil && thing.State != "" {
-			continue
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			slog.Warn("cannot read until when something stays", "run", run.ID, "error", err)
 		}
-		if err != nil {
-			return nil, err
-		}
-		if until == nil || thing.Until.Before(until.AsTime()) {
+		if err == nil && thing.State == "" && (until == nil || thing.Until.Before(until.AsTime())) {
 			until = timestamppb.New(thing.Until)
 		}
 	}
-	return until, nil
+	return until
 }
 
 // keptOnSystem returns how much space removed things take on the disk of the system.

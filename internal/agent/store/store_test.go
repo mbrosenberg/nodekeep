@@ -170,7 +170,7 @@ func TestCreateSessionPrunes(t *testing.T) {
 func TestRuns(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{Title: "Restart", Status: StepRunning}, {Title: "Test", Status: StepPending}}}
+	run := Run{ID: "run-1", Title: "Restart photos", Actor: "alex", Status: RunRunning, StartedAt: start, Steps: []Step{{Title: "Restart", Status: StepRunning, Started: start.UTC()}, {Title: "Test", Status: StepPending}}, About: []Subject{{"WORKLOAD", "photos"}, {Kind: "NODE"}}, Differences: []Difference{{"photos", "2.4.0", "2.4.1"}, {Label: "New"}}}
 	if err := store.AddRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
@@ -198,10 +198,41 @@ func TestRuns(t *testing.T) {
 	}
 }
 
+// TestEndedRuns checks what an agent that has just started knows about the runs before.
+func TestEndedRuns(t *testing.T) {
+	store, _ := open(t)
+	add := func(id string, ended time.Duration, change func(*Run)) {
+		at := start.Add(ended)
+		run := Run{ID: id, Status: RunSucceeded, StartedAt: start, FinishedAt: &at}
+		if change != nil {
+			change(&run)
+		}
+		if err := store.AddRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("long", 5*time.Hour, nil) // It began first, and ended last.
+	add("old", time.Hour, nil)
+	add("first", 2*time.Hour, nil)
+	add("of a playbook", 3*time.Hour, func(run *Run) { run.Parent = "first" })
+	add("failed", 4*time.Hour, func(run *Run) { run.Status = RunFailed })
+	add("in progress", 0, func(run *Run) { run.Status, run.FinishedAt = RunRunning, nil })
+	for limit, want := range map[int][]string{10: {"first", "failed", "long"}, 2: {"failed", "long"}} {
+		runs, err := store.EndedRuns(t.Context(), start.Add(2*time.Hour), limit)
+		var ids []string
+		for _, run := range runs {
+			ids = append(ids, run.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) {
+			t.Errorf("EndedRuns(%d) = %q, %v; want %q", limit, ids, err, want)
+		}
+	}
+}
+
 func TestHistory(t *testing.T) {
 	store, _ := open(t)
 	ctx := t.Context()
-	if err := store.AddRun(ctx, Run{ID: "run-1", Status: RunRunning, StartedAt: start}); err != nil {
+	if err := store.AddRun(ctx, Run{ID: "run-1", Status: RunRunning, StartedAt: start, About: []Subject{{"WORKLOAD", "photos"}, {Kind: "NODE"}}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, record := range []AuditRecord{
@@ -217,7 +248,7 @@ func TestHistory(t *testing.T) {
 	}
 	titles := func(before int64, limit int, search string) string {
 		t.Helper()
-		events, err := store.History(ctx, before, limit, search)
+		events, err := store.History(ctx, before, limit, search, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -226,6 +257,16 @@ func TestHistory(t *testing.T) {
 			list = append(list, fmt.Sprintf("%d %s %s", event.Sequence, event.Target, event.RunID))
 		}
 		return strings.Join(list, ", ")
+	}
+	for about, want := range map[Subject]string{{"WORKLOAD", "photos"}: "2 Restart photos run-1", {"NODE", ""}: "2 Restart photos run-1", {"WORKLOAD", ""}: "", {"CONTAINER", "photos"}: ""} {
+		events, err := store.History(ctx, 0, 10, "", &about)
+		var list []string
+		for _, event := range events {
+			list = append(list, fmt.Sprintf("%d %s %s", event.Sequence, event.Target, event.RunID))
+		}
+		if got := strings.Join(list, ", "); err != nil || got != want {
+			t.Errorf("History() about %v = %q, %v; want %q", about, got, err, want)
+		}
 	}
 	for _, test := range []struct {
 		before int64
@@ -345,7 +386,7 @@ func TestAuditIgnoresCancellation(t *testing.T) {
 	if err := store.AppendAudit(ctx, AuditRecord{Actor: "sam", Action: "access.denied", Outcome: OutcomeDenied}); err != nil {
 		t.Errorf("AppendAudit() for a client that left = %v", err)
 	}
-	if events, err := store.History(t.Context(), 0, 1, ""); err != nil || len(events) != 1 {
+	if events, err := store.History(t.Context(), 0, 1, "", nil); err != nil || len(events) != 1 {
 		t.Errorf("History() = %v, %v; want one event", events, err)
 	}
 }
@@ -361,7 +402,7 @@ func TestAuditTextIsBounded(t *testing.T) {
 		if err := store.AppendAudit(t.Context(), AuditRecord{Target: target, Outcome: OutcomeDenied}); err != nil {
 			t.Fatal(err)
 		}
-		events, err := store.History(t.Context(), 0, 1, "")
+		events, err := store.History(t.Context(), 0, 1, "", nil)
 		if err != nil || events[0].Target != want {
 			t.Errorf("target %.20q was recorded as %.20q (%d bytes), %v", target, events[0].Target, len(events[0].Target), err)
 		}

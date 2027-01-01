@@ -302,3 +302,22 @@ func TestOldCopiesComeBack(t *testing.T) {
 	}
 	b.photosWork()
 }
+
+// TestPageHearsOfKeptThings has a page that is open while something goes, and then goes for good.
+func TestPageHearsOfKeptThings(t *testing.T) {
+	_, b := admin(t)
+	page := b.watchRuns()
+	group := &nodekeepv1.Change{Change: &nodekeepv1.Change_AddGroup{AddGroup: &nodekeepv1.AddGroup{Title: "Neighbors"}}}
+	b.must(group)
+	run := b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_RemoveGroup{RemoveGroup: &nodekeepv1.RemoveGroup{Name: "neighbors"}}})
+	if got := page.ends(run.GetId()); got.GetKeptUntil() == nil || !got.GetCanUndo() || !slices.Contains(aboutOf(got), "GROUP neighbors") {
+		t.Errorf("run = %v", got)
+	}
+	last := b.must(removeKept(b.onlyKept().GetId()))
+	if got := page.until(run.GetId(), func(run *nodekeepv1.Run) bool { return !run.GetCanUndo() }); got.GetKeptUntil() != nil {
+		t.Errorf("run = %v", got)
+	}
+	if got := page.ends(last.GetId()); !slices.Contains(aboutOf(got), "GROUP neighbors") {
+		t.Errorf("run = %v", got)
+	}
+}

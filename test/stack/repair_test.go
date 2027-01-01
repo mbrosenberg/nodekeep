@@ -55,13 +55,7 @@ func with(at moment, do func()) moment {
 	}
 }
 
-const (
-	composeUp   = " up "
-	composeDown = " down "
-	resticSave  = " backup "
-	resticBack  = " restore "
-	resticList  = " snapshots "
-)
+const resticList = " snapshots "
 
 // killDuring makes a change, and kills the agent at a moment of it. It returns the ID of the
 // run.

@@ -330,7 +330,8 @@ service NodekeepService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  // WatchEvents tells which data has changed, so that a view can load it again.
+  // WatchEvents tells which data has changed, so that a view can load it again. It also has the
+  // runs that go on, whoever has started them, and those that have ended lately.
   rpc WatchEvents(WatchEventsRequest) returns (stream WatchEventsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
