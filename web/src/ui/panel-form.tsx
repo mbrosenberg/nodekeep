@@ -48,7 +48,7 @@ export function PanelForm({ title, form: { propose, cancel, failed }, word, disa
   const { show } = usePanel()
   useEffect(() => {
     // On a phone, the keyboard would cover most of it at once.
-    if (host && isWide()) form.current?.querySelector<HTMLElement>('input, select, textarea')?.focus()
+    if (host && isWide()) form.current?.querySelector<HTMLElement>('input:not([type=radio]:not(:checked)), select, textarea')?.focus()
   }, [host])
   return (
     host &&

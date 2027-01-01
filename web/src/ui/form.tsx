@@ -190,11 +190,11 @@ export interface Option<T extends string> {
 }
 
 /** One of several answers, each with its explanation. */
-export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
+export function Choice<T extends string>({ label, titled, options, value, onChange }: { label: string; /** Whether the label is above them, as that of a field. */ titled?: boolean; options: Option<T>[]; value: T | undefined; onChange: (value: T) => void }) {
   const name = useId()
   return (
     <fieldset data-rows className="[&>label+label]:border-rule-1 [&>label+label]:border-t">
-      <legend className="sr-only">{label}</legend>
+      <legend className={titled ? 'type-small text-bone-2 font-semibold' : 'sr-only'}>{label}</legend>
       {options.map((option) => (
         <label key={option.value} className="has-disabled:text-bone-3 flex min-h-11 cursor-pointer items-start gap-2.5 py-2.5 [&>input]:mt-0.5 has-disabled:cursor-not-allowed">
           <input type="radio" name={name} disabled={option.disabled} checked={option.value === value} onChange={() => onChange(option.value)} />

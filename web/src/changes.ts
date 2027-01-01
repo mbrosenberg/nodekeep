@@ -80,6 +80,7 @@ const facts: Partial<Record<NonNullable<Change['case']>, Facts>> = {
   removeFirewallRule: quick,
   setAttackerBlocking: quick,
   unblockAttacker: quick,
+  blockAttacker: quick,
 
   savePerson: quick,
   removePerson: quick,
