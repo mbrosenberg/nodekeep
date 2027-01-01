@@ -55,10 +55,10 @@ message SecurityDay {
   // The highest risk of all targets.
   int32 risk = 2;
   int32 vulnerabilities = 3;
-  // The worst vulnerability that the scans of that day saw for the first time. Empty if there is
-  // none, or if it is not known.
+  // The vulnerability that made the risk as high as it is, if a scan of that day saw it for the
+  // first time. Empty if something else did, or if it is not known.
   string found = 4;
-  // Titles of the patches that were applied on that day.
+  // Titles of the patches of that day that have lowered the risk. Empty if something else did.
   repeated string patched = 5;
 }
 
@@ -297,11 +297,21 @@ message AcceptVulnerability {
   repeated string targets = 2;
   string reason = 3;
   google.protobuf.Timestamp until_time = 4;
+  // The severity that it had when somebody accepted it, for an undo. Absent for that of now.
+  optional Severity severity = 5;
 }
 
 // AcceptVulnerabilities takes the risk of several vulnerabilities at once.
 message AcceptVulnerabilities {
-  repeated AcceptVulnerability vulnerabilities = 1;
+  repeated VulnerabilityInPlaces vulnerabilities = 1;
+  string reason = 2;
+  google.protobuf.Timestamp until_time = 3;
+}
+
+// VulnerabilityInPlaces is a vulnerability in some of the targets that have it.
+message VulnerabilityInPlaces {
+  string id = 1;
+  repeated string targets = 2;
 }
 
 message AcceptedVulnerability {

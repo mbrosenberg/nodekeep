@@ -122,8 +122,11 @@ func (*ListHardeningRequest) Descriptor() ([]byte, []int) {
 type ListHardeningResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// In the order of their groups. Empty if nobody has checked yet.
-	Rules         []*HardeningRule       `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`
-	CheckTime     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=check_time,json=checkTime,proto3" json:"check_time,omitempty"`
+	Rules     []*HardeningRule       `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`
+	CheckTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=check_time,json=checkTime,proto3" json:"check_time,omitempty"`
+	// The containers as they are now, also without a check. Those of the platform are not there,
+	// because Nodekeep decides itself what they may do. Empty also if Docker does not answer.
+	Containers    []*ConfinedContainer `protobuf:"bytes,3,rep,name=containers,proto3" json:"containers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,6 +175,67 @@ func (x *ListHardeningResponse) GetCheckTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ListHardeningResponse) GetContainers() []*ConfinedContainer {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
+}
+
+// ConfinedContainer says whether a container is shut off from the node.
+type ConfinedContainer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// What it can do with the node or other containers, in words. Empty for most.
+	Powers        []string `protobuf:"bytes,2,rep,name=powers,proto3" json:"powers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfinedContainer) Reset() {
+	*x = ConfinedContainer{}
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfinedContainer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfinedContainer) ProtoMessage() {}
+
+func (x *ConfinedContainer) ProtoReflect() protoreflect.Message {
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfinedContainer.ProtoReflect.Descriptor instead.
+func (*ConfinedContainer) Descriptor() ([]byte, []int) {
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ConfinedContainer) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConfinedContainer) GetPowers() []string {
+	if x != nil {
+		return x.Powers
+	}
+	return nil
+}
+
 // HardeningRule says how one thing on the node should be.
 type HardeningRule struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -204,7 +268,7 @@ type HardeningRule struct {
 
 func (x *HardeningRule) Reset() {
 	*x = HardeningRule{}
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +280,7 @@ func (x *HardeningRule) String() string {
 func (*HardeningRule) ProtoMessage() {}
 
 func (x *HardeningRule) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[2]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,7 +293,7 @@ func (x *HardeningRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HardeningRule.ProtoReflect.Descriptor instead.
 func (*HardeningRule) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{2}
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *HardeningRule) GetId() string {
@@ -325,7 +389,7 @@ type CheckHardening struct {
 
 func (x *CheckHardening) Reset() {
 	*x = CheckHardening{}
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +401,7 @@ func (x *CheckHardening) String() string {
 func (*CheckHardening) ProtoMessage() {}
 
 func (x *CheckHardening) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[3]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -350,7 +414,7 @@ func (x *CheckHardening) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckHardening.ProtoReflect.Descriptor instead.
 func (*CheckHardening) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{3}
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{4}
 }
 
 // FixHardening makes the node fulfill rules.
@@ -363,7 +427,7 @@ type FixHardening struct {
 
 func (x *FixHardening) Reset() {
 	*x = FixHardening{}
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -375,7 +439,7 @@ func (x *FixHardening) String() string {
 func (*FixHardening) ProtoMessage() {}
 
 func (x *FixHardening) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[4]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -388,7 +452,7 @@ func (x *FixHardening) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FixHardening.ProtoReflect.Descriptor instead.
 func (*FixHardening) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FixHardening) GetRuleIds() []string {
@@ -408,7 +472,7 @@ type RestoreHardening struct {
 
 func (x *RestoreHardening) Reset() {
 	*x = RestoreHardening{}
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -420,7 +484,7 @@ func (x *RestoreHardening) String() string {
 func (*RestoreHardening) ProtoMessage() {}
 
 func (x *RestoreHardening) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[5]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -433,7 +497,7 @@ func (x *RestoreHardening) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreHardening.ProtoReflect.Descriptor instead.
 func (*RestoreHardening) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{5}
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RestoreHardening) GetKeptId() string {
@@ -458,7 +522,7 @@ type AcceptHardening struct {
 
 func (x *AcceptHardening) Reset() {
 	*x = AcceptHardening{}
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -470,7 +534,7 @@ func (x *AcceptHardening) String() string {
 func (*AcceptHardening) ProtoMessage() {}
 
 func (x *AcceptHardening) ProtoReflect() protoreflect.Message {
-	mi := &file_nodekeep_v1_hardening_proto_msgTypes[6]
+	mi := &file_nodekeep_v1_hardening_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -483,7 +547,7 @@ func (x *AcceptHardening) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptHardening.ProtoReflect.Descriptor instead.
 func (*AcceptHardening) Descriptor() ([]byte, []int) {
-	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{6}
+	return file_nodekeep_v1_hardening_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AcceptHardening) GetRuleIds() []string {
@@ -519,11 +583,17 @@ var File_nodekeep_v1_hardening_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_hardening_proto_rawDesc = "" +
 	"\n" +
 	"\x1bnodekeep/v1/hardening.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x16\n" +
-	"\x14ListHardeningRequest\"\x84\x01\n" +
+	"\x14ListHardeningRequest\"\xc4\x01\n" +
 	"\x15ListHardeningResponse\x120\n" +
 	"\x05rules\x18\x01 \x03(\v2\x1a.nodekeep.v1.HardeningRuleR\x05rules\x129\n" +
 	"\n" +
-	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\"\xe4\x02\n" +
+	"check_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckTime\x12>\n" +
+	"\n" +
+	"containers\x18\x03 \x03(\v2\x1e.nodekeep.v1.ConfinedContainerR\n" +
+	"containers\"?\n" +
+	"\x11ConfinedContainer\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06powers\x18\x02 \x03(\tR\x06powers\"\xe4\x02\n" +
 	"\rHardeningRule\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
@@ -571,29 +641,31 @@ func file_nodekeep_v1_hardening_proto_rawDescGZIP() []byte {
 }
 
 var file_nodekeep_v1_hardening_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_nodekeep_v1_hardening_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_nodekeep_v1_hardening_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_nodekeep_v1_hardening_proto_goTypes = []any{
 	(HardeningState)(0),           // 0: nodekeep.v1.HardeningState
 	(*ListHardeningRequest)(nil),  // 1: nodekeep.v1.ListHardeningRequest
 	(*ListHardeningResponse)(nil), // 2: nodekeep.v1.ListHardeningResponse
-	(*HardeningRule)(nil),         // 3: nodekeep.v1.HardeningRule
-	(*CheckHardening)(nil),        // 4: nodekeep.v1.CheckHardening
-	(*FixHardening)(nil),          // 5: nodekeep.v1.FixHardening
-	(*RestoreHardening)(nil),      // 6: nodekeep.v1.RestoreHardening
-	(*AcceptHardening)(nil),       // 7: nodekeep.v1.AcceptHardening
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*ConfinedContainer)(nil),     // 3: nodekeep.v1.ConfinedContainer
+	(*HardeningRule)(nil),         // 4: nodekeep.v1.HardeningRule
+	(*CheckHardening)(nil),        // 5: nodekeep.v1.CheckHardening
+	(*FixHardening)(nil),          // 6: nodekeep.v1.FixHardening
+	(*RestoreHardening)(nil),      // 7: nodekeep.v1.RestoreHardening
+	(*AcceptHardening)(nil),       // 8: nodekeep.v1.AcceptHardening
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_nodekeep_v1_hardening_proto_depIdxs = []int32{
-	3, // 0: nodekeep.v1.ListHardeningResponse.rules:type_name -> nodekeep.v1.HardeningRule
-	8, // 1: nodekeep.v1.ListHardeningResponse.check_time:type_name -> google.protobuf.Timestamp
-	0, // 2: nodekeep.v1.HardeningRule.state:type_name -> nodekeep.v1.HardeningState
-	8, // 3: nodekeep.v1.HardeningRule.until_time:type_name -> google.protobuf.Timestamp
-	8, // 4: nodekeep.v1.AcceptHardening.until_time:type_name -> google.protobuf.Timestamp
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	4, // 0: nodekeep.v1.ListHardeningResponse.rules:type_name -> nodekeep.v1.HardeningRule
+	9, // 1: nodekeep.v1.ListHardeningResponse.check_time:type_name -> google.protobuf.Timestamp
+	3, // 2: nodekeep.v1.ListHardeningResponse.containers:type_name -> nodekeep.v1.ConfinedContainer
+	0, // 3: nodekeep.v1.HardeningRule.state:type_name -> nodekeep.v1.HardeningState
+	9, // 4: nodekeep.v1.HardeningRule.until_time:type_name -> google.protobuf.Timestamp
+	9, // 5: nodekeep.v1.AcceptHardening.until_time:type_name -> google.protobuf.Timestamp
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_hardening_proto_init() }
@@ -607,7 +679,7 @@ func file_nodekeep_v1_hardening_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_hardening_proto_rawDesc), len(file_nodekeep_v1_hardening_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

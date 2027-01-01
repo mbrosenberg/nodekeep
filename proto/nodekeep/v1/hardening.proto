@@ -12,6 +12,16 @@ message ListHardeningResponse {
   // In the order of their groups. Empty if nobody has checked yet.
   repeated HardeningRule rules = 1;
   google.protobuf.Timestamp check_time = 2;
+  // The containers as they are now, also without a check. Those of the platform are not there,
+  // because Nodekeep decides itself what they may do. Empty also if Docker does not answer.
+  repeated ConfinedContainer containers = 3;
+}
+
+// ConfinedContainer says whether a container is shut off from the node.
+message ConfinedContainer {
+  string name = 1;
+  // What it can do with the node or other containers, in words. Empty for most.
+  repeated string powers = 2;
 }
 
 // HardeningRule says how one thing on the node should be.

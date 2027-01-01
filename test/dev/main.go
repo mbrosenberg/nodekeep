@@ -108,8 +108,8 @@ func addRisk(ctx context.Context, state *store.Store) error {
 	return state.SaveFact(ctx, "days", "all", []map[string]any{
 		day(70, 34, 6, map[string]any{}),
 		day(45, 61, 9, map[string]any{"found": "CVE-2099-0701"}),
-		day(23, 55, 7, map[string]any{"patched": []string{"curl", "libxml2"}}),
-		day(14, 30, 6, map[string]any{"patched": []string{"openssl"}}),
+		day(23, 55, 7, map[string]any{"patched": []map[string]any{{"title": "curl", "risk": 61}, {"title": "libxml2", "risk": 58}}}),
+		day(14, 30, 6, map[string]any{"patched": []map[string]any{{"title": "openssl", "risk": 55}}}),
 		day(8, 42, 7, map[string]any{"found": "CVE-2099-0201"}),
 		day(1, 42, 7, map[string]any{}),
 	})

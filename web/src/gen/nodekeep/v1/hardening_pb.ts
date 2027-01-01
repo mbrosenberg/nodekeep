@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/hardening.proto.
  */
 export const file_nodekeep_v1_hardening: GenFile = /*@__PURE__*/
-  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0InIKFUxpc3RIYXJkZW5pbmdSZXNwb25zZRIpCgVydWxlcxgBIAMoCzIaLm5vZGVrZWVwLnYxLkhhcmRlbmluZ1J1bGUSLgoKY2hlY2tfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAihwIKDUhhcmRlbmluZ1J1bGUSCgoCaWQYASABKAkSDQoFZ3JvdXAYAiABKAkSDQoFdGl0bGUYAyABKAkSCwoDd2h5GAQgASgJEioKBXN0YXRlGAUgASgOMhsubm9kZWtlZXAudjEuSGFyZGVuaW5nU3RhdGUSDgoGcmVhc29uGAYgASgJEg8KB2Nhbl9maXgYByABKAgSEAoIcHJvYmxlbXMYCCADKAkSDwoHZWZmZWN0cxgJIAMoCRINCgVsaW5lcxgKIAMoCRIQCgh0ZXJtaW5hbBgLIAEoCBIuCgp1bnRpbF90aW1lGAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIQCg5DaGVja0hhcmRlbmluZyIgCgxGaXhIYXJkZW5pbmcSEAoIcnVsZV9pZHMYASADKAkiIwoQUmVzdG9yZUhhcmRlbmluZxIPCgdrZXB0X2lkGAEgASgJInUKD0FjY2VwdEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCRIQCghhY2NlcHRlZBgCIAEoCBIOCgZyZWFzb24YAyABKAkSLgoKdW50aWxfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAqxQEKDkhhcmRlbmluZ1N0YXRlEh8KG0hBUkRFTklOR19TVEFURV9VTlNQRUNJRklFRBAAEh0KGUhBUkRFTklOR19TVEFURV9GVUxGSUxMRUQQARIYChRIQVJERU5JTkdfU1RBVEVfT1BFThACEhwKGEhBUkRFTklOR19TVEFURV9BQ0NFUFRFRBADEhsKF0hBUkRFTklOR19TVEFURV9SRVNUQVJUEAQSHgoaSEFSREVOSU5HX1NUQVRFX0lNUE9TU0lCTEUQBUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chtub2Rla2VlcC92MS9oYXJkZW5pbmcucHJvdG8SC25vZGVrZWVwLnYxIhYKFExpc3RIYXJkZW5pbmdSZXF1ZXN0IqYBChVMaXN0SGFyZGVuaW5nUmVzcG9uc2USKQoFcnVsZXMYASADKAsyGi5ub2Rla2VlcC52MS5IYXJkZW5pbmdSdWxlEi4KCmNoZWNrX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjIKCmNvbnRhaW5lcnMYAyADKAsyHi5ub2Rla2VlcC52MS5Db25maW5lZENvbnRhaW5lciIxChFDb25maW5lZENvbnRhaW5lchIMCgRuYW1lGAEgASgJEg4KBnBvd2VycxgCIAMoCSKHAgoNSGFyZGVuaW5nUnVsZRIKCgJpZBgBIAEoCRINCgVncm91cBgCIAEoCRINCgV0aXRsZRgDIAEoCRILCgN3aHkYBCABKAkSKgoFc3RhdGUYBSABKA4yGy5ub2Rla2VlcC52MS5IYXJkZW5pbmdTdGF0ZRIOCgZyZWFzb24YBiABKAkSDwoHY2FuX2ZpeBgHIAEoCBIQCghwcm9ibGVtcxgIIAMoCRIPCgdlZmZlY3RzGAkgAygJEg0KBWxpbmVzGAogAygJEhAKCHRlcm1pbmFsGAsgASgIEi4KCnVudGlsX3RpbWUYDCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhAKDkNoZWNrSGFyZGVuaW5nIiAKDEZpeEhhcmRlbmluZxIQCghydWxlX2lkcxgBIAMoCSIjChBSZXN0b3JlSGFyZGVuaW5nEg8KB2tlcHRfaWQYASABKAkidQoPQWNjZXB0SGFyZGVuaW5nEhAKCHJ1bGVfaWRzGAEgAygJEhAKCGFjY2VwdGVkGAIgASgIEg4KBnJlYXNvbhgDIAEoCRIuCgp1bnRpbF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCrFAQoOSGFyZGVuaW5nU3RhdGUSHwobSEFSREVOSU5HX1NUQVRFX1VOU1BFQ0lGSUVEEAASHQoZSEFSREVOSU5HX1NUQVRFX0ZVTEZJTExFRBABEhgKFEhBUkRFTklOR19TVEFURV9PUEVOEAISHAoYSEFSREVOSU5HX1NUQVRFX0FDQ0VQVEVEEAMSGwoXSEFSREVOSU5HX1NUQVRFX1JFU1RBUlQQBBIeChpIQVJERU5JTkdfU1RBVEVfSU1QT1NTSUJMRRAFQkVaQ2dpdGh1Yi5jb20vbWJyb3NlbmJlcmcvbm9kZWtlZXAvaW50ZXJuYWwvZ2VuL25vZGVrZWVwL3YxO25vZGVrZWVwdjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListHardeningRequest
@@ -42,6 +42,14 @@ export type ListHardeningResponse = Message<"nodekeep.v1.ListHardeningResponse">
    * @generated from field: google.protobuf.Timestamp check_time = 2;
    */
   checkTime?: Timestamp | undefined;
+
+  /**
+   * The containers as they are now, also without a check. Those of the platform are not there,
+   * because Nodekeep decides itself what they may do. Empty also if Docker does not answer.
+   *
+   * @generated from field: repeated nodekeep.v1.ConfinedContainer containers = 3;
+   */
+  containers: ConfinedContainer[];
 };
 
 /**
@@ -50,6 +58,32 @@ export type ListHardeningResponse = Message<"nodekeep.v1.ListHardeningResponse">
  */
 export const ListHardeningResponseSchema: GenMessage<ListHardeningResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_hardening, 1);
+
+/**
+ * ConfinedContainer says whether a container is shut off from the node.
+ *
+ * @generated from message nodekeep.v1.ConfinedContainer
+ */
+export type ConfinedContainer = Message<"nodekeep.v1.ConfinedContainer"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * What it can do with the node or other containers, in words. Empty for most.
+   *
+   * @generated from field: repeated string powers = 2;
+   */
+  powers: string[];
+};
+
+/**
+ * Describes the message nodekeep.v1.ConfinedContainer.
+ * Use `create(ConfinedContainerSchema)` to create a new message.
+ */
+export const ConfinedContainerSchema: GenMessage<ConfinedContainer> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_hardening, 2);
 
 /**
  * HardeningRule says how one thing on the node should be.
@@ -144,7 +178,7 @@ export type HardeningRule = Message<"nodekeep.v1.HardeningRule"> & {
  * Use `create(HardeningRuleSchema)` to create a new message.
  */
 export const HardeningRuleSchema: GenMessage<HardeningRule> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_hardening, 2);
+  messageDesc(file_nodekeep_v1_hardening, 3);
 
 /**
  * CheckHardening compares the node with the rules. It changes nothing.
@@ -159,7 +193,7 @@ export type CheckHardening = Message<"nodekeep.v1.CheckHardening"> & {
  * Use `create(CheckHardeningSchema)` to create a new message.
  */
 export const CheckHardeningSchema: GenMessage<CheckHardening> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_hardening, 3);
+  messageDesc(file_nodekeep_v1_hardening, 4);
 
 /**
  * FixHardening makes the node fulfill rules.
@@ -178,7 +212,7 @@ export type FixHardening = Message<"nodekeep.v1.FixHardening"> & {
  * Use `create(FixHardeningSchema)` to create a new message.
  */
 export const FixHardeningSchema: GenMessage<FixHardening> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_hardening, 4);
+  messageDesc(file_nodekeep_v1_hardening, 5);
 
 /**
  * RestoreHardening brings back how the node was before a fix.
@@ -197,7 +231,7 @@ export type RestoreHardening = Message<"nodekeep.v1.RestoreHardening"> & {
  * Use `create(RestoreHardeningSchema)` to create a new message.
  */
 export const RestoreHardeningSchema: GenMessage<RestoreHardening> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_hardening, 5);
+  messageDesc(file_nodekeep_v1_hardening, 6);
 
 /**
  * AcceptHardening leaves rules open for a reason, or ends that.
@@ -235,7 +269,7 @@ export type AcceptHardening = Message<"nodekeep.v1.AcceptHardening"> & {
  * Use `create(AcceptHardeningSchema)` to create a new message.
  */
 export const AcceptHardeningSchema: GenMessage<AcceptHardening> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_hardening, 6);
+  messageDesc(file_nodekeep_v1_hardening, 7);
 
 /**
  * @generated from enum nodekeep.v1.HardeningState

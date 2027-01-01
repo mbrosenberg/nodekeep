@@ -226,12 +226,59 @@ func TestAcceptRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	accepted(map[string]string{"umask": "", "forwarding": docker})
+	// Nodekeep does not accept one itself after the user has, and does not do so any more.
+	accepted(map[string]string{"umask": "", "forwarding": ""})
+
+	// What an undo brings back can be over by then. That does not keep the others back.
+	soon := time.Now().Add(2 * time.Second)
+	b.must(until(soon))
+	run = b.must(acceptHardening(older, "umask", "clients", "sharing"))
+	if run.GetTitle() != "Accept 2 rules" {
+		t.Errorf("title = %q", run.GetTitle())
+	}
+	time.Sleep(time.Until(soon))
+	b.undo(run)
+	accepted(map[string]string{"umask": "", "clients": "", "sharing": older})
 
 	b.refused(acceptHardening(newer, "umask", "unknown"))
 	b.refused(acceptHardening(newer))
 	b.refused(acceptHardening(older, "sharing"))
 	b.refused(acceptHardening("", "umask"))
+}
+
+// TestContainersAfterTheCheck checks that a new app with power over the node shows at once, without
+// another check.
+func TestContainersAfterTheCheck(t *testing.T) {
+	_, b := admin(t)
+	powerful := func() (names []string) {
+		t.Helper()
+		response, err := b.api.ListHardening(t.Context(), connect.NewRequest(&nodekeepv1.ListHardeningRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(response.Msg.GetContainers()) == 0 {
+			t.Error("there is no container")
+		}
+		for _, container := range response.Msg.GetContainers() {
+			if len(container.GetPowers()) > 0 {
+				names = append(names, container.GetName())
+			}
+			if strings.HasPrefix(container.GetName(), "nodekeep") || strings.HasPrefix(container.GetName(), "traefik") {
+				t.Errorf("%s belongs to Nodekeep", container.GetName())
+			}
+		}
+		return names
+	}
+	before := powerful()
+	b.checkHardening()
+	problems := len(b.rule("docker-power").GetProblems())
+	b.must(addApp(&nodekeepv1.AddApp{Name: "links", Compose: "services: {web: {image: 'ghcr.io/example/photos:2.4.1', privileged: true}}"}))
+	if after := powerful(); len(after) != len(before)+1 || !slices.Contains(after, "links-web") {
+		t.Errorf("containers with power = %v, before %v", after, before)
+	}
+	if rule := b.rule("docker-power"); rule.GetState() != nodekeepv1.HardeningState_HARDENING_STATE_OPEN || len(rule.GetProblems()) <= problems {
+		t.Errorf("rule = %v", rule)
+	}
 }
 
 // Reading the whole disk again takes too long, and still an undo opens the rule again.

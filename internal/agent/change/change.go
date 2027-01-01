@@ -806,6 +806,13 @@ func (e *Engine) Close(ctx context.Context) {
 	}
 }
 
+// undoing marks the context of a planner whose change takes something back.
+type undoing struct{}
+
+// IsUndo reports whether a planner plans a part of an undo. What it brings back may be over by
+// now, which must not keep the other parts back.
+func IsUndo(ctx context.Context) bool { return ctx.Value(undoing{}) != nil }
+
 // planUndo plans the change that takes a run back.
 func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeepv1.Change) (*Plan, error) {
 	run, err := e.Run(ctx, change.GetUndoRun().GetRunId())
@@ -819,6 +826,7 @@ func (e *Engine) planUndo(ctx context.Context, user store.User, change *nodekeep
 		return nil, ErrNoUndo
 	}
 	undo := &nodekeepv1.Change{}
+	ctx = context.WithValue(ctx, undoing{}, true)
 	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		return nil, fmt.Errorf("read the undo of a run: %w", err)
 	}

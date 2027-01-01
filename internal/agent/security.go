@@ -83,10 +83,33 @@ type securityDay struct {
 	// Risk is the highest of all targets.
 	Risk            int32 `json:"risk"`
 	Vulnerabilities int32 `json:"vulnerabilities"`
-	// Found is the worst vulnerability that a scan of this day saw for the first time, and
-	// Patched are the titles of the patches that were applied.
-	Found   string   `json:"found,omitempty"`
-	Patched []string `json:"patched,omitempty"`
+	// Found is the vulnerability that made the risk that high, if a scan of this day saw it for
+	// the first time. Patched are all patches that were applied.
+	Found   string         `json:"found,omitempty"`
+	Patched []appliedPatch `json:"patched,omitempty"`
+}
+
+// appliedPatch is what a day keeps about a patch.
+type appliedPatch struct {
+	Title string `json:"title"`
+	// Risk is the highest of what it has closed.
+	Risk int32 `json:"risk"`
+}
+
+// loweredBy returns the titles of the patches that have brought the risk down from that of the
+// day before. Something else can have done so too, such as an accepted risk. Then there are none.
+func (d securityDay) loweredBy(before int32) []string {
+	var titles []string
+	worst := int32(0)
+	for _, patch := range d.Patched {
+		if patch.Risk > d.Risk && !slices.Contains(titles, patch.Title) {
+			titles, worst = append(titles, patch.Title), max(worst, patch.Risk)
+		}
+	}
+	if worst < before {
+		return nil
+	}
+	return titles
 }
 
 // target is the node, or an image that runs on it.
@@ -154,7 +177,9 @@ type patch struct {
 	// before and after are the risk of what it changes: the whole image, or only the packages
 	// whose vulnerabilities it closes.
 	before, after int32
-	exploited     bool
+	// worst is the highest risk of what it closes.
+	worst     int32
+	exploited bool
 	// major tells that the first number of the version is new. It does not hide smaller patches.
 	major bool
 	// upgrades are the packages of the node, and source is the version of their source.
@@ -169,14 +194,6 @@ type patch struct {
 // harmless reports whether somebody can apply the patch without a second thought. Settings
 // of a version with a new first number can be other ones.
 func (p *patch) harmless() bool { return len(p.closes) > 0 && !p.major && p.newer.Doubt == "" }
-
-// label names the patch where nothing else says what it changes, such as "Photos 2.4.1".
-func (p *patch) label() string {
-	if p.kind == nodekeepv1.PatchKind_PATCH_KIND_VERSION {
-		return p.title + " " + p.to
-	}
-	return p.title
-}
 
 // securityView is all that is known about vulnerabilities.
 type securityView struct {
@@ -194,6 +211,20 @@ func (v *securityView) target(id string) *target {
 		return nil
 	}
 	return v.targets[i]
+}
+
+// severityOf returns how bad a vulnerability is in a target, and whether it is there at all.
+func (v *securityView) severityOf(id, name string) (severity scan.Severity, there bool) {
+	target := v.target(name)
+	if target == nil {
+		return 0, false
+	}
+	for _, finding := range target.report.Findings {
+		if finding.ID == id { // It can be in several packages.
+			severity, there = max(severity, finding.Severity), true
+		}
+	}
+	return severity, there
 }
 
 // acceptance returns the risk that covers a finding, or nil. It ends with its time, and also
@@ -469,6 +500,7 @@ func (v *securityView) compare() {
 		patch.closes = slices.DeleteFunc(patch.closes, func(f scan.Finding) bool { return v.acceptance(patch.target, f) != nil })
 		for _, finding := range patch.closes {
 			patch.counts[finding.Severity]++
+			patch.worst = max(patch.worst, v.risk(patch.target, finding).Total())
 			patch.exploited = patch.exploited || v.threats[finding.ID].Exploited
 		}
 		v.rate(patch)
@@ -612,47 +644,56 @@ func (s *service) days(ctx context.Context, view *securityView) ([]securityDay, 
 		isToday := text.Day(day.At) == text.Day(now)
 		if isToday {
 			today.Patched = day.Patched
+			// Whatever has changed the risk since the scan, it was not what the scan has found.
+			if day.Risk == today.Risk {
+				today.Found = day.Found
+			}
 		}
 		return isToday || now.Sub(day.At) > maxDays*24*time.Hour
 	})
-	if len(days) > 0 { // On the first day, everything is new.
-		if today.Found, err = s.worstSince(ctx, view, text.Day(now)); err != nil {
-			return nil, err
-		}
-	}
 	return append(days, today), nil
 }
 
-// worstSince returns the worst vulnerability that a scan saw for the first time on a day, or
-// nothing.
-func (s *service) worstSince(ctx context.Context, view *securityView, day string) (string, error) {
-	worst, risk := "", int32(-1)
+// newestWorst returns the vulnerability that makes the risk as high as it is, or nothing if it was
+// there before the day of a time already.
+func (s *service) newestWorst(ctx context.Context, view *securityView, at time.Time) (string, error) {
+	highest, newest := view.totals().GetRisk(), ""
+	if highest == 0 {
+		return "", nil
+	}
 	for _, target := range view.targets {
+		if target.risk < highest {
+			continue
+		}
 		seen, err := store.OptionalFact[map[string]time.Time](ctx, s.Store, factSeen, target.name())
 		if err != nil {
 			return "", err
 		}
 		for finding := range view.open(target, target.report.Findings) {
-			at := seen[finding.Key()]
-			if total := view.risk(target, finding).Total(); total > risk && !at.IsZero() && text.Day(at) == day {
-				worst, risk = finding.ID, total
+			if view.risk(target, finding).Total() < highest {
+				continue
 			}
+			if first := seen[finding.Key()]; first.IsZero() || text.Day(first) != text.Day(at) {
+				return "", nil
+			}
+			newest = cmp.Or(newest, finding.ID)
 		}
 	}
-	return worst, nil
+	return newest, nil
 }
 
-// saveDay keeps how it is now for the days after this one, with the titles of patches that were
-// applied right before.
-func (s *service) saveDay(ctx context.Context, view *securityView, patched ...string) error {
+// saveDay keeps how it is now for the days after this one, with the patches that were applied
+// right before.
+func (s *service) saveDay(ctx context.Context, view *securityView, applied ...appliedPatch) error {
 	days, err := s.days(ctx, view)
 	if err != nil || days == nil {
 		return err
 	}
 	today := &days[len(days)-1]
-	for _, title := range patched {
-		if !slices.Contains(today.Patched, title) {
-			today.Patched = append(today.Patched, title)
+	today.Patched = append(today.Patched, applied...)
+	if len(days) > 1 { // On the first day, everything is new.
+		if today.Found, err = s.newestWorst(ctx, view, today.At); err != nil {
+			return err
 		}
 	}
 	return s.Store.SaveFact(ctx, factDays, "all", days)
@@ -718,8 +759,10 @@ func (s *service) ListVulnerabilities(ctx context.Context, _ *connect.Request[no
 	if err != nil {
 		return nil, err
 	}
+	before := int32(0)
 	for _, day := range days {
-		response.Days = append(response.Days, &nodekeepv1.SecurityDay{Time: timestamppb.New(day.At), Risk: day.Risk, Vulnerabilities: day.Vulnerabilities, Found: day.Found, Patched: day.Patched})
+		response.Days = append(response.Days, &nodekeepv1.SecurityDay{Time: timestamppb.New(day.At), Risk: day.Risk, Vulnerabilities: day.Vulnerabilities, Found: day.Found, Patched: day.loweredBy(before)})
+		before = day.Risk
 	}
 	for _, patch := range view.patches {
 		response.Patches = append(response.Patches, patch.proto())
@@ -754,14 +797,14 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 		if err != nil {
 			return nil, err
 		}
-		root, volumes, err := s.withinReach(ctx, target)
+		root, err := s.runsAsRoot(ctx, target)
 		if err != nil {
 			return nil, err
 		}
 		for _, finding := range findings {
 			risk := view.risk(target, finding)
 			place := &nodekeepv1.VulnerablePlace{
-				Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root, Volumes: volumes,
+				Vulnerability: view.proto(target, finding), Target: target.proto(), Parts: finding.Parts, Hosts: target.hosts, Root: root, Volumes: target.volumes(),
 				ScorePercent: risk.Score, AttackPercent: risk.Attack, ReachPercent: risk.Reach,
 			}
 			if patch := view.patchOf(target, finding); patch != nil {
@@ -782,26 +825,28 @@ func (s *service) GetVulnerability(ctx context.Context, req *connect.Request[nod
 	return connect.NewResponse(response), nil
 }
 
-// withinReach says what somebody gets who breaks into the containers of a target: whether one of
-// them runs as root, and the volumes and folders of the node that they can read.
-func (s *service) withinReach(ctx context.Context, target *target) (root bool, volumes []string, err error) {
+// runsAsRoot reports whether one of the containers of a target runs as root.
+func (s *service) runsAsRoot(ctx context.Context, target *target) (bool, error) {
 	for _, container := range target.containers {
 		detail, err := s.Docker.Inspect(ctx, container.ID)
 		if errors.Is(err, docker.ErrNotFound) {
 			continue // It has ended meanwhile.
 		}
-		if err != nil {
-			return false, nil, err
-		}
-		root = root || detail.Confinement.Root()
-		for _, mount := range detail.Mounts {
-			if name := cmp.Or(mount.Volume, mount.Path); name != "" && !slices.Contains(volumes, name) {
-				volumes = append(volumes, name)
-			}
+		if err != nil || detail.Confinement.Root() {
+			return err == nil, err
 		}
 	}
-	slices.Sort(volumes)
-	return root, volumes, nil
+	return false, nil
+}
+
+// volumes returns the volumes and the folders of the node that the containers of a target can read.
+func (t *target) volumes() []string {
+	var names []string
+	for _, container := range t.containers {
+		names = slices.Concat(names, container.Volumes, container.Folders, container.ReadFolders)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (t *target) proto() *nodekeepv1.ScanTarget {

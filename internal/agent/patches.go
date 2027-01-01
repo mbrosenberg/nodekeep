@@ -52,13 +52,17 @@ func (s *service) registerSecurity() {
 		}
 		return s.planRelease(ctx, user, service, release)
 	})
-	s.Changes.Handle("accept_vulnerability", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		return s.planAccept(ctx, user, c.GetAcceptVulnerability())
-	})
+	s.Changes.Handle("accept_vulnerability", s.planAccept)
 	s.Changes.Handle("accept_vulnerabilities", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-		return s.planAccept(ctx, user, c.GetAcceptVulnerabilities().GetVulnerabilities()...)
+		view, err := s.security(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return s.planAcceptAll(view, user, c.GetAcceptVulnerabilities())
 	})
-	s.Changes.Handle("end_acceptance", s.planEndAcceptance)
+	s.Changes.Handle("end_acceptance", func(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+		return s.planEndAcceptance(ctx, user, c.GetEndAcceptance())
+	})
 }
 
 // hasDatabase reports whether an image keeps data that a version with a new first number
@@ -169,11 +173,11 @@ func (s *service) planPatches(ctx context.Context, user store.User, c *nodekeepv
 // and a new scan.
 func (s *service) finishPatches(plan *change.Plan, patches []*patch, there string) {
 	closes, node := 0, false
-	var titles []string
+	var applied []appliedPatch
 	for _, patch := range patches {
 		closes, node = closes+len(patch.closes), node || len(patch.upgrades) > 0
 		if len(patch.closes) > 0 {
-			titles = append(titles, patch.label())
+			applied = append(applied, appliedPatch{Title: patch.title, Risk: patch.worst})
 		}
 		for _, finding := range patch.closes {
 			plan.Lines = append(plan.Lines, "It closes "+finding.ID+": "+finding.Title)
@@ -182,7 +186,7 @@ func (s *service) finishPatches(plan *change.Plan, patches []*patch, there strin
 	if closes > 0 {
 		plan.Summary = text.Count(closes, "vulnerability is", "vulnerabilities are") + " closed" + there + ". " + plan.Summary
 	}
-	plan.Steps = append(plan.Steps, s.scanAgain(node, titles...))
+	plan.Steps = append(plan.Steps, s.scanAgain(node, applied...))
 	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_SECURITY)
 }
 
@@ -267,8 +271,8 @@ func (s *service) digestOf(ctx context.Context, target *target) string {
 }
 
 // scanAgain scans the images that are new, and the node if its packages are. What was done
-// before stays if that fails. patched are the titles of the patches that were applied.
-func (s *service) scanAgain(node bool, patched ...string) change.Step {
+// before stays if that fails. applied are the patches that close something.
+func (s *service) scanAgain(node bool, applied ...appliedPatch) change.Step {
 	return change.Step{Title: "Scan again", Extra: true, Do: func(ctx context.Context, run *change.Run) error {
 		view, err := s.scanned(ctx)
 		if err != nil {
@@ -296,7 +300,7 @@ func (s *service) scanAgain(node bool, patched ...string) change.Step {
 			run.Warn(err.Error())
 		}
 		if view, err = s.security(ctx); err == nil {
-			err = s.saveDay(ctx, view, patched...)
+			err = s.saveDay(ctx, view, applied...)
 		}
 		if err != nil {
 			run.Warn(err.Error())
@@ -591,70 +595,83 @@ func checkReason(reason string) (string, error) {
 	return reason, nil
 }
 
-func (s *service) planAccept(ctx context.Context, user store.User, requests ...*nodekeepv1.AcceptVulnerability) (*change.Plan, error) {
-	if len(requests) == 0 {
-		return nil, fault.New("Choose what to accept.")
+// checkUntil checks when somebody wants to look at a risk or a rule again.
+func checkUntil(until time.Time) error {
+	if !until.After(time.Now()) || until.After(time.Now().Add(maxAcceptance)) {
+		return fault.New("Choose a day within the next year.")
 	}
+	return nil
+}
+
+// planAccept accepts one vulnerability. An undo brings back an older acceptance of one place only
+// if it still holds. Otherwise the vulnerability is open again, as it would be without the run.
+func (s *service) planAccept(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
+	request := c.GetAcceptVulnerability()
 	view, err := s.security(ctx)
 	if err != nil {
 		return nil, err
 	}
+	for _, name := range request.GetTargets() {
+		now, there := view.severityOf(request.GetId(), name)
+		isWorse := request.Severity != nil && now > scan.Severity(request.GetSeverity())
+		switch {
+		case change.IsUndo(ctx) && (!there || isWorse || !request.GetUntilTime().AsTime().After(time.Now())):
+			return s.planEndAcceptance(ctx, user, &nodekeepv1.AcceptedVulnerability{Id: request.GetId(), Target: name})
+		case isWorse:
+			return nil, fault.Newf("%s has turned out to be worse.", request.GetId())
+		}
+	}
+	return s.planAcceptAll(view, user, &nodekeepv1.AcceptVulnerabilities{
+		Vulnerabilities: []*nodekeepv1.VulnerabilityInPlaces{{Id: request.GetId(), Targets: request.GetTargets()}}, Reason: request.GetReason(), UntilTime: request.GetUntilTime(),
+	})
+}
+
+func (s *service) planAcceptAll(view *securityView, user store.User, request *nodekeepv1.AcceptVulnerabilities) (*change.Plan, error) {
+	until, items := request.GetUntilTime().AsTime(), request.GetVulnerabilities()
+	reason, err := checkReason(request.GetReason())
+	if err == nil {
+		err = checkUntil(until)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, fault.New("Choose what to accept.")
+	}
 	plan := &change.Plan{Locks: []string{kindAccepted}, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECURITY}}
 	var risks []acceptedRisk
-	var ids, untils []string
 	var undos []*nodekeepv1.Change
-	for _, request := range requests {
-		id, until := request.GetId(), request.GetUntilTime().AsTime()
-		reason, err := checkReason(request.GetReason())
-		switch {
-		case err != nil:
-			return nil, err
-		case !until.After(time.Now()) || until.After(time.Now().Add(maxAcceptance)):
-			return nil, fault.New("Choose a day within the next year.")
-		case len(request.GetTargets()) == 0:
+	for _, item := range items {
+		if len(item.GetTargets()) == 0 {
 			return nil, fault.New("Choose where to accept it.")
 		}
 		var places []string
-		for _, name := range request.GetTargets() {
+		for _, name := range item.GetTargets() {
+			severity, there := view.severityOf(item.GetId(), name)
+			if !there {
+				return nil, fault.Newf("%s is not there any more.", item.GetId())
+			}
 			target := view.target(name)
-			severity := scan.Severity(-1)
-			if target != nil {
-				for _, finding := range target.report.Findings {
-					if finding.ID == id {
-						severity = max(severity, finding.Severity)
-					}
-				}
-			}
-			if severity < 0 {
-				return nil, fault.Newf("%s is not there any more.", id)
-			}
-			risks = append(risks, acceptedRisk{ID: id, Target: target.name(), Reason: reason, Actor: user.Actor(), Until: until, Severity: severity})
-			places = append(places, target.title)
-			if before, ok := view.accepted[acceptedName(id, target.name())]; ok && before.Until.After(time.Now()) {
+			risk := acceptedRisk{ID: item.GetId(), Target: target.name(), Reason: reason, Actor: user.Actor(), Until: until, Severity: severity}
+			risks, places = append(risks, risk), append(places, target.title)
+			if before, ok := view.accepted[acceptedName(risk.ID, risk.Target)]; ok {
 				undos = append(undos, before.again())
 			} else {
-				undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: id, Target: target.name()}}})
+				undos = append(undos, &nodekeepv1.Change{Change: &nodekeepv1.Change_EndAcceptance{EndAcceptance: &nodekeepv1.AcceptedVulnerability{Id: risk.ID, Target: risk.Target}}})
 			}
 		}
-		ids, untils = append(ids, id), append(untils, text.Day(until))
-		where := "Where"
-		if len(requests) > 1 {
-			where = id
+		label := item.GetId()
+		if len(items) == 1 {
+			label = "Where"
 		}
-		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: where, After: strings.Join(places, ", ")})
-		if last := requests[len(requests)-1]; request == last || request.GetReason() != last.GetReason() || text.Day(until) != text.Day(last.GetUntilTime().AsTime()) {
-			plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Reason", After: reason}, &nodekeepv1.Difference{Label: "Until", After: text.Day(until)})
-		}
+		plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: label, After: strings.Join(places, ", ")})
 	}
-	if len(requests) == 1 {
-		plan.Title, plan.Subject, plan.Summary = "Accept "+ids[0], ids[0], fmt.Sprintf("%s is accepted until %s.", ids[0], untils[0])
-	} else {
-		plan.Title, plan.Summary = "Accept "+text.Count(len(ids), "CVE", "CVEs"), text.Count(len(ids), "CVE is", "CVEs are")+" accepted"
-		if len(slices.Compact(untils)) == 1 {
-			plan.Summary += " until " + untils[0]
-		}
-		plan.Summary += "."
+	plan.Differences = append(plan.Differences, &nodekeepv1.Difference{Label: "Reason", After: reason}, &nodekeepv1.Difference{Label: "Until", After: text.Day(until)})
+	what, are := text.Count(len(items), "CVE", "CVEs"), " are"
+	if len(items) == 1 {
+		what, are, plan.Subject = items[0].GetId(), " is", items[0].GetId()
 	}
+	plan.Title, plan.Summary = "Accept "+what, what+are+" accepted until "+text.Day(until)+"."
 	plan.Undo = &nodekeepv1.Change{Change: &nodekeepv1.Change_Several{Several: &nodekeepv1.Several{Changes: undos}}}
 	plan.Steps = []change.Step{{Title: plan.Title, Do: func(ctx context.Context, _ *change.Run) error {
 		for _, risk := range risks {
@@ -670,12 +687,11 @@ func (s *service) planAccept(ctx context.Context, user store.User, requests ...*
 // again is the change that accepts the risk as it is.
 func (r acceptedRisk) again() *nodekeepv1.Change {
 	return &nodekeepv1.Change{Change: &nodekeepv1.Change_AcceptVulnerability{AcceptVulnerability: &nodekeepv1.AcceptVulnerability{
-		Id: r.ID, Targets: []string{r.Target}, Reason: r.Reason, UntilTime: timestamppb.New(r.Until),
+		Id: r.ID, Targets: []string{r.Target}, Reason: r.Reason, UntilTime: timestamppb.New(r.Until), Severity: nodekeepv1.Severity(r.Severity).Enum(), //nolint:gosec // One of five.
 	}}}
 }
 
-func (s *service) planEndAcceptance(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
-	request := c.GetEndAcceptance()
+func (s *service) planEndAcceptance(ctx context.Context, user store.User, request *nodekeepv1.AcceptedVulnerability) (*change.Plan, error) {
 	name := acceptedName(request.GetId(), request.GetTarget())
 	risk, _, err := store.Load[acceptedRisk](ctx, s.Store, kindAccepted, name)
 	if errors.Is(err, store.ErrNotFound) {

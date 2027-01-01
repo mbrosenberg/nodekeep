@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -121,9 +120,12 @@ func (s *service) decisions(ctx context.Context) (map[string]hardeningDecision, 
 	if err != nil {
 		return nil, err
 	}
-	maps.DeleteFunc(decisions, func(_ string, decision hardeningDecision) bool {
-		return !decision.Until.IsZero() && !decision.Until.After(time.Now())
-	})
+	// After its day, a rule is open again, also if Nodekeep accepts it itself at first.
+	for id, decision := range decisions {
+		if !decision.Until.IsZero() && !decision.Until.After(time.Now()) {
+			decisions[id] = hardeningDecision{}
+		}
+	}
 	for _, rule := range hardening.Rules {
 		if _, ok := decisions[rule.ID]; !ok && rule.Except != "" {
 			decisions[rule.ID] = hardeningDecision{Accepted: true, Reason: rule.Except}
@@ -142,6 +144,17 @@ func (s *service) ListHardening(ctx context.Context, _ *connect.Request[nodekeep
 		return nil, err
 	}
 	response := &nodekeepv1.ListHardeningResponse{}
+	// An app can come or change at any time, and nobody checks the node because of that.
+	if containers, err := s.Hardening.Containers(ctx); err == nil {
+		for _, container := range containers {
+			response.Containers = append(response.Containers, &nodekeepv1.ConfinedContainer{Name: container.Name, Powers: container.Problems})
+		}
+		if _, checked := report.Rules[hardening.ContainerRule]; checked {
+			report.Rules[hardening.ContainerRule] = s.reportRule(hardening.AboutContainers(containers))
+		}
+	} else if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if !report.At.IsZero() {
 		response.CheckTime = timestamppb.New(report.At)
 	}
@@ -215,19 +228,23 @@ func (s *service) reportHardening(ctx context.Context, findings []hardening.Find
 	}
 	report.At = time.Now()
 	for _, finding := range findings {
-		found := ruleReport{
-			Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0,
-			Impossible: finding.Impossible, Problems: finding.Details, Terminal: finding.Terminal,
-		}
-		if finding.Blocked != "" {
-			found.Problems = append(found.Problems, finding.Blocked)
-		}
-		if found.Fixable {
-			found.Effects, found.Lines = s.Hardening.Effects(finding.Changes, finding.Restart), previewOf(finding.Changes)
-		}
-		report.Rules[finding.Rule.ID] = found
+		report.Rules[finding.Rule.ID] = s.reportRule(finding)
 	}
 	return report, s.Store.SaveFact(ctx, factHardening, nodeTarget, report)
+}
+
+func (s *service) reportRule(finding hardening.Finding) ruleReport {
+	found := ruleReport{
+		Holds: finding.Holds(), Fixable: finding.Fixable(), Restart: finding.Restart && len(finding.Changes) == 0,
+		Impossible: finding.Impossible, Problems: finding.Details, Terminal: finding.Terminal,
+	}
+	if finding.Blocked != "" {
+		found.Problems = append(found.Problems, finding.Blocked)
+	}
+	if found.Fixable {
+		found.Effects, found.Lines = s.Hardening.Effects(finding.Changes, finding.Restart), previewOf(finding.Changes)
+	}
+	return found
 }
 
 // previewOf returns what changes do, as the lines of a comparison. Files come first, because
@@ -594,9 +611,14 @@ func (s *service) planAcceptHardening(ctx context.Context, user store.User, c *n
 		}
 		if request.GetUntilTime() != nil {
 			after.Until = request.GetUntilTime().AsTime()
-			if !after.Until.After(time.Now()) || after.Until.After(time.Now().Add(maxAcceptance)) {
-				return nil, fault.New("Choose a day within the next year.")
-			}
+			err = checkUntil(after.Until)
+		}
+		if change.IsUndo(ctx) && !after.Until.IsZero() && !after.Until.After(time.Now()) {
+			// What the undo brings back is over by now.
+			after, err = hardeningDecision{}, nil
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	rules = slices.DeleteFunc(rules, func(rule hardening.Rule) bool { return decisions[rule.ID] == after })
