@@ -35,6 +35,8 @@ import (
 
 const (
 	kindFirewall = "firewall"
+	// factTally is what the firewall has counted in the last day.
+	factTally = "firewall-tally"
 	// maxFirewallRules bounds the rules of the user.
 	maxFirewallRules = 200
 	// maxRefused is how many refused visitors a page shows, and how many attackers.
@@ -92,6 +94,7 @@ func (s *service) registerFirewall() {
 	s.Changes.Handle("remove_firewall_rule", s.planRemoveFirewallRule)
 	s.Changes.Handle("set_attacker_blocking", s.planSetAttackerBlocking)
 	s.Changes.Handle("unblock_attacker", s.planUnblockAttacker)
+	s.Changes.Handle("block_attacker", s.planBlockAttacker)
 }
 
 // firewallState returns what the firewall has to do now, without rules that have ended.
@@ -250,6 +253,22 @@ func (s *service) refreshNetwork(ctx context.Context) error {
 	return err
 }
 
+// CountFirewall remembers what the firewall has counted since the last time.
+func (s *service) CountFirewall(ctx context.Context) error {
+	seen, err := s.Firewall.Seen(ctx)
+	if err != nil {
+		return err
+	}
+	tally, err := store.OptionalFact[firewall.Tally](ctx, s.Store, factTally, nodeTarget)
+	if err != nil {
+		return err
+	}
+	if tally, changed := tally.Add(seen, time.Now()); changed {
+		return s.Store.SaveFact(ctx, factTally, nodeTarget, tally)
+	}
+	return nil
+}
+
 func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1.GetFirewallRequest]) (*connect.Response[nodekeepv1.GetFirewallResponse], error) {
 	state, err := s.firewallState(ctx)
 	if err != nil {
@@ -271,9 +290,20 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err := errors.Join(problems[:]...); err != nil {
 		return nil, err
 	}
+	tally, err := store.OptionalFact[firewall.Tally](ctx, s.Store, factTally, nodeTarget)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	tally, _ = tally.Add(seen, now) // The next round of CountFirewall stores it.
+	today := tally.Today(now)
+	response.BlockedToday = today.Refused
+	for _, hour := range tally.Day(now) {
+		response.BlockedHours = append(response.BlockedHours, &nodekeepv1.BlockedHour{StartTime: timestamppb.New(hour.Start), Connections: hour.Refused})
+	}
 	for i, rule := range rules {
 		item := ruleToProto(rule)
-		item.Own, item.Connections = i < len(state.needed), seen.Connections[rule.ID]
+		item.Own, item.ConnectionsToday = i < len(state.needed), today.Connections[rule.ID]
 		response.Rules = append(response.Rules, item)
 	}
 	for _, refused := range seen.Refused[:min(len(seen.Refused), maxRefused)] {

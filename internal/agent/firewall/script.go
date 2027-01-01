@@ -21,6 +21,7 @@ table inet nodekeep {
 	set recent4 { type ipv4_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1m; size 4096; }
 	set recent6 { type ipv6_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1m; size 4096; }
 	set busy { type ifname; flags dynamic, timeout; timeout 1h; size 1024; }
+	counter attempts { }
 %[1]s	chain blocked {
 		ct direction original ip saddr @attackers drop
 %[2]s	}
@@ -30,7 +31,7 @@ table inet nodekeep {
 		fib daddr type { broadcast, multicast } drop
 		update @refused4 { ip saddr . meta l4proto . ct original proto-dst counter }
 		update @refused6 { ip6 saddr . meta l4proto . ct original proto-dst counter }
-		drop
+		counter name attempts drop
 	}
 %[13]s	chain noticed {
 		%[14]saccept

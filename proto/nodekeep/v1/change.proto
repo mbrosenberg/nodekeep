@@ -140,6 +140,7 @@ message Change {
     RemoveKept remove_kept = 107;
     UpdatePlaybook update_playbook = 108;
     SaveGroup save_group = 116;
+    BlockAttacker block_attacker = 117;
   }
 }
 

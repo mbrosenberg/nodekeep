@@ -22,6 +22,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
@@ -54,7 +55,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addPlaybook(ctx, running), addCounts(ctx, running.Store), addFiles(running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -82,6 +83,19 @@ func addPlaybook(ctx context.Context, running *stack.Stack) error {
 			"source": source, "path": path, "commit": "b83e5d6012fa49c7e8d3016b95a47cf2de107a64", "commit_time": yesterday, "content": running.Internet.Files[repository+"/"+path], "at": now,
 		}),
 	)
+}
+
+// addCounts has an example of what the firewall has counted in the last day.
+func addCounts(ctx context.Context, state *store.Store) error {
+	now := time.Now()
+	refused := []uint64{3, 2, 5, 4, 3, 1, 2, 0, 1, 1, 0, 2, 4, 3, 1, 2, 6, 9, 3, 2, 1, 2, 1, 1}
+	tally := firewall.Tally{Since: now.Add(-48 * time.Hour)}
+	hour := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location())
+	for i, attempts := range refused {
+		start := hour.Add(-time.Duration(len(refused)-1-i) * time.Hour)
+		tally.Hours = append(tally.Hours, firewall.Hour{Start: start, Refused: attempts, Connections: map[string]uint64{"web": 20 + uint64(i*7%13), "dns": 90 + uint64(i*31%70), "ssh": uint64(i % 9 / 8)}}) //nolint:gosec // Small numbers.
+	}
+	return state.SaveFact(ctx, "firewall-tally", "@node", tally)
 }
 
 // addFiles puts films on the disk of the system, which an app can read.

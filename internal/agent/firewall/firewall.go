@@ -456,6 +456,8 @@ type Refused struct {
 type Seen struct {
 	// Connections are those that a rule has let in, by its ID.
 	Connections map[string]uint64
+	// Attempts are all that no rule allows.
+	Attempts uint64
 	// Refused are those of the last day, with the latest first.
 	Refused []Refused
 	// Attackers are those that Block keeps out, with the latest first.
@@ -473,13 +475,13 @@ type Attacker struct {
 	Until    time.Time
 }
 
-// Block keeps an address out for BlockTime. The kernel remembers it until the node restarts.
-func (f *Firewall) Block(ctx context.Context, address netip.Addr, reason string) error {
+// Block keeps an address out for some time. The kernel remembers it until the node restarts.
+func (f *Firewall) Block(ctx context.Context, address netip.Addr, reason string, lifetime time.Duration) error {
 	reason = reason[:min(len(reason), maxReason)]
 	if !address.Is4() || !plainReason.MatchString(reason) {
 		return fmt.Errorf("cannot block %s because of %q", address, reason)
 	}
-	_, err := f.nft(ctx, fmt.Sprintf("add element inet nodekeep attackers { %s comment \"%s\" }\n", address, reason), "--file", "-")
+	_, err := f.nft(ctx, fmt.Sprintf("add element inet nodekeep attackers { %s timeout %ds comment \"%s\" }\n", address, int(lifetime.Seconds()), reason), "--file", "-")
 	return err
 }
 
@@ -511,6 +513,8 @@ func (f *Firewall) Seen(ctx context.Context) (Seen, error) {
 	for _, object := range objects {
 		if id, ok := strings.CutPrefix(object.Counter.Name, "rule_"); ok {
 			seen.Connections[id] = object.Counter.Packets
+		} else if object.Counter.Name == "attempts" {
+			seen.Attempts = object.Counter.Packets
 		}
 		for _, data := range object.Set.Elem {
 			if object.Set.Name == "attackers" {
