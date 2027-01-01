@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { HardeningRuleSchema, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
-import { canFix, effectsOf, foldGroup, foldRule, groupsOf, type HardeningFilter, holding, isUnfolded, readHardeningFilter, rulesIn, stateFilters } from './hardening-filter'
+import { canFix, effectsOf, foldGroup, groupsOf, type HardeningFilter, holding, isUnfolded, readHardeningFilter, rulesIn, stateFilters } from './hardening-filter'
 
 const root = create(HardeningRuleSchema, { id: 'ssh-root', group: 'SSH and logins', title: 'No SSH for root', state: HardeningState.OPEN, canFix: true, lines: ['+PermitRootLogin no'] })
 const keys = create(HardeningRuleSchema, { id: 'ssh-keys', group: 'SSH and logins', title: 'SSH with keys only', state: HardeningState.OPEN, problems: ['Nobody has an SSH key'] })
@@ -11,8 +11,8 @@ const audit = create(HardeningRuleSchema, { id: 'audit-users', group: 'Audit log
 const all = [root, keys, mail, wifi, audit]
 
 test('ignores what makes no sense in the address', () => {
-  expect(readHardeningFilter({ state: 'accepted', text: 600, open: ['Docker', 1], closed: ['Audit log'] })).toEqual({ state: 'accepted', text: '600', open: ['Docker'], closed: ['Audit log'] })
-  expect(readHardeningFilter({ state: 'toString', text: '', open: 'Docker', closed: [] })).toEqual({})
+  expect(readHardeningFilter({ state: 'accepted', text: 600, unfolded: ['Docker', 1], closed: ['Audit log'] })).toEqual({ state: 'accepted', text: '600', unfolded: ['Docker'], closed: ['Audit log'] })
+  expect(readHardeningFilter({ state: 'toString', text: '', unfolded: 'Docker', closed: [] })).toEqual({})
 })
 
 test('finds rules by all that the page says about them', () => {
@@ -61,8 +61,6 @@ test('keeps what was unfolded for the end of a search', () => {
   const before = { ...foldGroup({}, 'Docker') }
   const during = { ...before, text: 'ssh', ...foldGroup({ ...before, text: 'ssh' }, 'Audit log') }
   expect({ ...during, text: undefined, closed: undefined }).toEqual(before)
-  expect(foldRule({ open: ['Docker'] }, 'docker-group')).toEqual({ open: ['Docker', 'docker-group'] })
-  expect(foldRule({ open: ['docker-group'] }, 'docker-group')).toEqual({ open: undefined })
 })
 
 test('says once what a fix of several rules does besides', () => {

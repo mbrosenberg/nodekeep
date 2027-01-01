@@ -45,7 +45,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await page.getByRole('button', { name: 'Run Photos on Sunday' }).click()
   await ended(page, 'Photos on Sunday')
   await page.goto('/automation')
-  await expect(page.getByRole('row', { name: /^Photos on Sunday/ })).toContainText('succeeded today')
+  await expect(page.getByRole('row', { name: /^Photos on Sunday/ })).toContainText('done today')
 
   await page.getByRole('link', { name: 'Photos on Sunday' }).click()
   await page.getByRole('button', { name: 'Remove Photos on Sunday' }).click()

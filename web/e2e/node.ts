@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** Signs in through the identity provider, and ends on the page of the path. */
 export async function signIn(page: Page, path = '/', person = 'Alex Example') {
@@ -43,6 +43,12 @@ export async function ended(page: Page, title: string | RegExp, { status = 'succ
   const panel = await show(page, title, timeout)
   await expect(panel.getByText(ends[status])).toBeVisible({ timeout })
   return panel
+}
+
+/** Does something that is in the menu of a row. name is that of the entry. */
+export async function choose(place: Page | Locator, row: string, name: string) {
+  await place.getByRole('button', { name: `More for ${row}`, exact: true }).click()
+  await place.getByRole('menuitem', { name, exact: true }).click()
 }
 
 /** Waits until a quick run has left its receipt, which says for example "Saved". */

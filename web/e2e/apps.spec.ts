@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, logOf, ok, scan, show, signIn, undo } from './node'
+import { ended, logOf, ok, scan, show, signIn, undo, panelOf } from './node'
 
 test('adds an app from an image, and removes it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -227,7 +227,9 @@ test('connects GitHub, and adds an app from a private repository', async ({ page
   await page.getByRole('textbox', { name: 'Repository' }).fill('example/hidden')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('link', { name: 'Change the token for private repositories' }).click()
-  await page.getByRole('button', { name: 'Remove TOKEN' }).click()
+  await expect(panelOf(page).getByRole('heading', { name: 'Change TOKEN' })).toBeVisible()
+  await page.goto('/secrets?open=platform/github/TOKEN')
+  await page.getByRole('button', { name: 'Remove TOKEN of GitHub' }).click()
   await ended(page, 'Remove TOKEN of GitHub')
 })
 
@@ -401,7 +403,7 @@ test('shows the logs of a container, and opens a terminal', async ({ page }) => 
 test('updates an app from the list of apps', async ({ page }) => {
   await scan(page)
   await page.goto('/apps')
-  await expect(page.getByRole('row', { name: /photos-web/ })).toContainText('2.4.1 is there')
+  await expect(page.getByRole('row', { name: /^Photos/ })).toContainText('2.4.1 is there')
   await page.getByRole('button', { name: 'Update Photos' }).click()
   await ended(page, 'Update Photos')
   await page.goto('/apps/photos')
@@ -428,7 +430,7 @@ test('looks for newer versions of one app, and of all', async ({ page }) => {
 
 test('updates all services at once, and leads to the release notes', async ({ page }) => {
   await scan(page)
-  await page.goto('/apps')
+  await page.goto('/apps/photos')
   await expect(page.getByRole('row', { name: /photos-web/ }).getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://github.com/example/photos/releases/tag/v2.4.1')
   await page.goto('/nodes/platform')
   await expect(page.getByRole('row', { name: /Traefik/ })).toContainText('v3.8.4 is there')
@@ -453,6 +455,8 @@ test('takes over what is new in the Compose file of a repository', async ({ page
   await expect(file).toHaveValue(/TITLE: Our photos[^]*cache:/)
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Edit Photos')
+  // It leads back by itself.
+  await expect(page).toHaveURL(/\/apps\?/)
   await page.goto('/apps/photos')
   await expect(page.getByText('compose.yaml has changed in example/photos')).toBeHidden()
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, panelOf, receipt, signIn } from './node'
+import { choose, ended, ok, panelOf, receipt, signIn } from './node'
 
 test('gives an app a second address, changes it, and removes it', async ({ page }) => {
   await signIn(page, '/network/addresses')
@@ -21,7 +21,7 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
 
   await ok(page)
   await page.getByRole('button', { name: /^Internet/ }).click()
-  await page.getByRole('button', { name: 'Remove cook.home.example.dev' }).click()
+  await choose(page, 'cook.home.example.dev', 'Remove cook.home.example.dev')
   await ended(page, 'Remove cook.home.example.dev')
   await ok(page)
   // The filter is still there.
@@ -57,7 +57,7 @@ test('gives a device a name, and tests it', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Name to test' }).fill('printer')
   await page.getByRole('button', { name: 'Test' }).click()
   await expect(page.getByRole('region', { name: 'Test a name' })).toContainText('192.168.1.31')
-  await page.getByRole('button', { name: 'Remove camera.home.example.dev' }).click()
+  await choose(page, 'camera.home.example.dev', 'Remove camera.home.example.dev')
   await ended(page, 'Remove camera.home.example.dev')
 })
 
@@ -93,7 +93,6 @@ test('keeps an address and its buttons on one line each', async ({ page }) => {
     return box ? box.y + box.height / 2 : 0
   }
   const change = await top('Change recipes.home.example.dev', 'link')
-  expect(Math.abs((await top('Remove recipes.home.example.dev', 'button')) - change)).toBeLessThan(2)
-  expect(Math.abs((await top('Open recipes.home.example.dev', 'link')) - change)).toBeLessThan(2)
+  expect(Math.abs((await top('More for recipes.home.example.dev', 'button')) - change)).toBeLessThan(2)
   expect((await row.getByText('recipes.home.example.dev', { exact: true }).boundingBox())?.height).toBeLessThan(24)
 })

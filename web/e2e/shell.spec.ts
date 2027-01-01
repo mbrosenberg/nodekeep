@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, panelOf, signIn, tell } from './node'
+import { choose, ended, panelOf, signIn, tell } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
 
@@ -57,7 +57,7 @@ test('says on an open page of somebody that an app is stopped, and that it runs 
   const link = sam.getByRole('link', { name: /Photos/ })
   await expect(link).toBeVisible()
   await signIn(page, '/apps')
-  await page.getByRole('button', { name: 'Stop Photos', exact: true }).click()
+  await choose(page, 'Photos', 'Stop Photos')
   await ended(page, 'Stop Photos')
   // Nobody tells the page of Sam, so it asks every 15 seconds.
   await sam.clock.fastForward('00:15')
@@ -87,7 +87,7 @@ test('leads back to a run that waits, also from the apps', async ({ page }) => {
   await panelOf(page).getByRole('button', { name: 'Activity' }).click()
   await expect(panelOf(page).getByRole('region', { name: 'Running' })).toBeVisible()
   await expect(question).toContainText('Turn the firewall on')
-  await page.getByRole('button', { name: 'Restart Recipes' }).click()
+  await choose(page, 'Recipes', 'Restart Recipes')
   await expect(panelOf(page).getByRole('heading', { name: 'Restart Recipes', level: 2 })).toBeVisible()
   await expect(question).toBeVisible()
   await expect(question.getByRole('button', { name: 'Keep', exact: true })).toBeVisible()

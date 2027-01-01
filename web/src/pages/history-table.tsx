@@ -137,7 +137,7 @@ export function HistoryTable({ label, rows, groups, dated = false, empty, onUnfo
       more={more}
       detail={{
         can: (row) => !isFold(row) && row.run !== undefined && !isRunning(row),
-        label: (row) => (isFold(row) ? '' : row.title),
+        label: (row) => (isFold(row) ? '' : `Details: ${row.title}`),
         of: (row) =>
           !isFold(row) &&
           row.run && (

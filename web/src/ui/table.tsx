@@ -45,6 +45,7 @@ export interface Group<T> {
   key: string
   title: string
   note?: ReactNode
+  /** One without rows only has its title and its note. */
   rows: readonly T[]
   /** Whether somebody has to open it first. */
   folded?: boolean
@@ -57,6 +58,8 @@ interface TableProps<T> {
   rows: readonly T[] | undefined
   /** The rows in groups, in place of rows. */
   groups?: readonly Group<T>[]
+  /** Keeps which groups are folded, for a page that has it in its address. Otherwise the table does that. */
+  onFold?: (group: string, folded: boolean) => void
   rowKey: (row: T) => string
   /** What to say if there are no rows, and what to do then. */
   empty: ReactNode
@@ -65,7 +68,7 @@ interface TableProps<T> {
   compact?: boolean
   /** What a row shows below itself once it is open. The label is the name of what opens. */
   detail?: { of: (row: T) => ReactNode; label: (row: T) => string; can?: (row: T) => boolean }
-  /** Lets somebody choose rows. What they can do with them is in a FilterRow above the table. */
+  /** Lets somebody choose rows, one by one, by group, or all. What they can do with them is in a FilterRow above the table. */
   choice?: { chosen: readonly string[]; onChoose: (keys: string[]) => void; label: (row: T) => string; can?: (row: T) => boolean }
   /** Loads more rows, if there are any. */
   more?: () => void
@@ -108,7 +111,7 @@ function cellsOf<T>(columns: Column<T>[], compact: boolean): Cell[] {
   })
 }
 
-export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAction, compact = false, detail, choice, more }: TableProps<T>) {
+export function Table<T>({ label, columns, rows, groups, onFold, rowKey, empty, emptyAction, compact = false, detail, choice, more }: TableProps<T>) {
   const box = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLTableElement>(null)
   const space = useWidth(box) ?? Infinity
@@ -139,8 +142,9 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
   const sorted = (list: readonly T[]) => (byTitle?.order ? list.toSorted((a, b) => turned * (byTitle.order?.(a, b) ?? 0)) : list)
   const parts: readonly Group<T>[] = groups ?? [{ key: '', title: '', rows: rows ?? [] }]
   const isLoading = rows === undefined && groups === undefined
-  const total = parts.reduce((sum, part) => sum + part.rows.length, 0)
-  if (!isLoading && total === 0) return <Empty action={emptyAction}>{empty}</Empty>
+  const isFolded = ({ key, folded: first = false }: Group<T>) => (onFold ? first : (folded[key] ?? first))
+  const total = parts.reduce((sum, part) => sum + (isFolded(part) ? 0 : part.rows.length), 0)
+  if (!isLoading && (groups ? groups.length : total) === 0) return <Empty action={emptyAction}>{empty}</Empty>
 
   const cells = cellsOf(columns, compact)
   const nameAt = cells.findIndex(({ place }) => place === 'name')
@@ -150,10 +154,18 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
   const kept = columns.reduce((sum, { width = 0, keep }) => sum + (keep ? width : 0), 0)
   const full = Math.min(space, shares)
   const widthOf = (width?: number, keep?: boolean) => (width ? { width: `${(keep ? width / full : (width / (shares - kept)) * (1 - kept / full)) * 100}%` } : undefined)
-  const free = parts.flatMap((part) => part.rows).filter((row) => choice && (choice.can?.(row) ?? true))
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
-  const chosenOf = free.filter((row) => isChosen(rowKey(row))).length
+  const chooser = (label: string, rows: readonly T[]) => {
+    if (!choice) return null
+    const free = rows.filter((row) => choice.can?.(row) ?? true).map(rowKey)
+    const count = free.filter(isChosen).length
+    if (free.length === 0) return null
+    return <CheckBox label={label} checked={count === free.length} some={count > 0 && count < free.length} onChange={(on) => choice.onChoose([...choice.chosen.filter((key) => !free.includes(key)), ...(on ? free : [])])} />
+  }
+  const chooseAll = chooser('Choose all', parts.flatMap((part) => part.rows))
   let left = length
+  // Groups without open rows are lines next to each other.
+  const hasSpace = (before: Group<T> | undefined) => before !== undefined && before.rows.length > 0 && !isFolded(before)
 
   const showMore = () => {
     setLength(length + pageLength)
@@ -219,10 +231,10 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
           <thead className={choice ? '@max-[640px]:block' : '@max-[640px]:hidden'}>
             <tr className="type-small text-bone-3 @max-[640px]:block">
               {choice && (
-                <th scope="col" className={`${head} w-7 text-left @max-[640px]:static @max-[640px]:block @max-[640px]:w-full`}>
-                  {free.length > 0 && (
+                <th scope="col" className={`${head} w-7 text-left @max-[640px]:static @max-[640px]:block @max-[640px]:h-auto @max-[640px]:w-full`}>
+                  {chooseAll && (
                     <label className="flex items-center gap-3 @max-[640px]:h-11">
-                      <CheckBox label="Choose all" checked={chosenOf === free.length} some={chosenOf > 0 && chosenOf < free.length} onChange={(on) => choice.onChoose(on ? free.map(rowKey) : [])} />
+                      {chooseAll}
                       <span aria-hidden="true" className="@min-[640px]:hidden">
                         All
                       </span>
@@ -257,20 +269,32 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
           ) : (
             parts.map((part, index) => {
               if (part.title === '') return <tbody key={part.key} className="@max-[640px]:block">{rowsOf(part)}</tbody>
-              if (left <= 0 && part.rows.length > 0) return null
-              const isFolded = folded[part.key] ?? part.folded ?? false
+              const hides = isFolded(part)
+              if (left <= 0 && !hides && part.rows.length > 0) return null
+              const title = (
+                <>
+                  <span className="font-semibold">{part.title}</span>
+                  {part.note !== undefined && <span className="type-small text-bone-3">{part.note}</span>}
+                </>
+              )
               return (
-                <tbody key={part.key} className={`@max-[640px]:block ${isFolded || index === parts.length - 1 ? '' : ending}`}>
+                <tbody key={part.key} className={`@max-[640px]:block ${hides || index === parts.length - 1 ? '' : ending}`}>
                   <tr className="@max-[640px]:block">
-                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 ? 'pt-6' : ''}`}>
-                      <button type="button" aria-expanded={!isFolded} onClick={() => setFolded({ ...folded, [part.key]: !isFolded })} className="border-rule-2 group/fold flex h-9 w-full items-center gap-2 border-b text-left -outline-offset-2!">
-                        <Icon name="chevron" size={12} className={`text-bone-3 group-hover/fold:text-bone-1 ${isFolded ? '' : 'rotate-90'}`} />
-                        <span className="font-semibold">{part.title}</span>
-                        {part.note !== undefined && <span className="type-small text-bone-3">{part.note}</span>}
-                      </button>
+                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 && hasSpace(parts[index - 1]) ? 'pt-6' : ''}`}>
+                      <div className="border-rule-2 flex min-h-9 items-center border-b">
+                        {choice && <span className="flex w-7 flex-none">{chooser(`Choose all of ${part.title}`, part.rows)}</span>}
+                        {part.rows.length === 0 ? (
+                          <span className="flex flex-wrap items-center gap-x-2 py-1.5 pl-5">{title}</span>
+                        ) : (
+                          <button type="button" aria-expanded={!hides} onClick={() => (onFold ? onFold(part.key, !hides) : setFolded({ ...folded, [part.key]: !hides }))} className="group/fold flex min-h-9 flex-1 flex-wrap items-center gap-x-2 py-1.5 text-left -outline-offset-2!">
+                            <Icon name="chevron" size={12} className={`text-bone-3 group-hover/fold:text-bone-1 ${hides ? '' : 'rotate-90'}`} />
+                            {title}
+                          </button>
+                        )}
+                      </div>
                     </th>
                   </tr>
-                  {!isFolded && rowsOf(part)}
+                  {!hides && rowsOf(part)}
                 </tbody>
               )
             })

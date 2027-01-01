@@ -28,7 +28,7 @@ test('the first administrator adds a passkey, signs in, makes a change, opens an
   await page.getByRole('button', { name: 'Sign in with passkey' }).click()
   await expect(page.getByRole('link', { name: 'Platform', exact: true })).toHaveAttribute('aria-current', 'page')
 
-  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await node.choose(page, 'CoreDNS', 'Restart CoreDNS')
   await ended(page, 'Restart CoreDNS')
 
   // The app shows the headers of each request.
@@ -209,7 +209,7 @@ async function restoreApp(page: Page) {
   }
   const [first] = await lines()
   await page.goto('https://home.example.test/apps')
-  await page.getByRole('button', { name: 'Restart Notes' }).click()
+  await node.choose(page, 'Notes', 'Restart Notes')
   await ended(page, 'Restart Notes')
   const second = await lines()
   expect(second).toEqual([first, expect.anything()])

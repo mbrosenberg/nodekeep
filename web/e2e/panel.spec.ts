@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { panelOf, receipt, signIn, streamOf, tell } from './node'
+import { choose, panelOf, receipt, signIn, streamOf, tell } from './node'
 
 test('a form says why a run could not save it, and keeps what was entered', async ({ page }) => {
   await signIn(page, '/network/names')
@@ -33,7 +33,7 @@ test('opens the panel for a quick change that nothing takes back', async ({ page
     const answer = await response.json()
     await route.fulfill({ response, json: { plan: { ...answer.plan, final: true, warnings: ['Nobody can bring it back.'] } } })
   })
-  await page.getByRole('button', { name: 'Restart CoreDNS' }).click()
+  await choose(page, 'CoreDNS', 'Restart CoreDNS')
   await expect(panelOf(page).getByRole('heading', { name: 'Restart CoreDNS', level: 2 })).toBeVisible()
   await expect(panelOf(page).getByText(/^Done/)).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('[data-receipt]')).toHaveCount(0)

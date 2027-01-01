@@ -3,8 +3,9 @@ import { type ListVulnerabilitiesResponse, type Patch, type ScanTarget, TargetKi
 import { ButtonLink, Filters } from '../ui/action'
 import { Chart, Charts } from '../ui/chart'
 import { count, number, shortDay, sum } from '../ui/format'
-import { Empty, LongName, Rows, Section } from '../ui/parts'
+import { Empty, LongName, Section } from '../ui/parts'
 import { RowContext } from '../ui/row-context'
+import { Table } from '../ui/table'
 import { TreeMap } from '../ui/tree-map'
 import { useShow } from '../ui/way-back'
 import { linkToPlace } from './place-link'
@@ -96,40 +97,45 @@ const kinds: [TargetKind, string][] = [
   [TargetKind.CONTAINER, 'Not managed'],
 ]
 
-function Places({ data }: { data: ListVulnerabilitiesResponse }) {
-  return kinds.map(([kind, title]) => {
-    const targets = data.targets.filter((target) => target.kind === kind).sort((a, b) => b.risk - a.risk || totalOf(b) - totalOf(a))
-    if (targets.length === 0) return null
-    return (
-      <div key={kind}>
-        <h3 className="text-bone-3 type-small">
-          {title} <span className="ml-1">{number(sum(targets.map(totalOf)))}</span>
-        </h3>
-        <Rows label={title}>
-          {targets.map((target) => (
-            <PlaceRow key={target.id} target={target} patches={data.patches.filter((patch) => patch.target === target.id)} />
-          ))}
-        </Rows>
-      </div>
-    )
+function Places({ data: { targets, patches } }: { data: ListVulnerabilitiesResponse }) {
+  const patchesOf = ({ id }: ScanTarget) => patches.filter((patch) => patch.target === id)
+  const groups = kinds.map(([kind, title]) => {
+    const rows = targets.filter((target) => target.kind === kind).sort((a, b) => b.risk - a.risk || totalOf(b) - totalOf(a))
+    return { key: title, title, note: number(sum(rows.map(totalOf))), rows }
   })
-}
-
-function PlaceRow({ target, patches }: { target: ScanTarget; patches: Patch[] }) {
   return (
-    <li className="grid items-start gap-x-6 gap-y-2.5 py-3 max-md:grid-cols-[6rem_minmax(0,1fr)] md:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,0.9fr)_minmax(0,0.6fr)_minmax(0,0.9fr)]">
-      <span className="min-w-0 max-md:order-2">
-        <PlaceLink target={target} />
-        <LongName className="text-bone-3 block">{target.image || count(target.packages, 'package')}</LongName>
-      </span>
-      {target.scanTime ? <RiskMark risk={target.risk} /> : <span className="text-bone-3">Unknown</span>}
-      <span className="max-md:order-3 max-md:col-span-2">{target.scanTime ? <SeverityBar numbers={target} /> : <span className="text-bone-3">Not scanned</span>}</span>
-      <span className="max-md:hidden">{reaches[target.reach].title}</span>
-      <span className="flex flex-col items-end gap-1 max-md:order-4 max-md:col-span-2 max-md:items-start max-md:not-has-[a,button]:hidden">
-        <PlaceAction target={target} patches={patches} />
-        <span className="type-small text-bone-3 text-right max-md:hidden">{noteOf(target, patches)}</span>
-      </span>
-    </li>
+    <Table
+      label="Where they are"
+      rows={targets}
+      groups={groups.filter(({ rows }) => rows.length > 0)}
+      rowKey={({ id }) => id}
+      empty="There is nothing to scan."
+      columns={[
+        {
+          title: 'Place',
+          width: 320,
+          cell: (target) => (
+            <>
+              <PlaceLink target={target} />
+              <LongName className="text-bone-3 block">{target.image || count(target.packages, 'package')}</LongName>
+            </>
+          ),
+        },
+        { title: 'Risk', stack: 'side', width: 130, cell: ({ scanTime, risk }) => (scanTime ? <RiskMark risk={risk} /> : <span className="text-bone-3">Unknown</span>) },
+        { title: 'CVEs', width: 230, cell: (target) => (target.scanTime ? <SeverityBar numbers={target} /> : <span className="text-bone-3">Not scanned</span>) },
+        { title: 'Reachable from', rank: 2, width: 190, cell: ({ reach }) => reaches[reach].title },
+        {
+          title: '',
+          width: 230,
+          cell: (target) => (
+            <span className="flex flex-col gap-1 @max-[640px]:not-has-[a,button]:hidden @min-[640px]:items-end">
+              <PlaceAction target={target} patches={patchesOf(target)} />
+              <span className="type-small text-bone-3 text-right only:leading-7 @max-[640px]:hidden">{noteOf(target, patchesOf(target))}</span>
+            </span>
+          ),
+        },
+      ]}
+    />
   )
 }
 

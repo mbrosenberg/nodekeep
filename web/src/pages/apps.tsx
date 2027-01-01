@@ -16,6 +16,7 @@ import { NotManaged } from './not-managed'
 import { newVersionOf, targetsOf } from './patches'
 import { Power } from './power'
 import { addressOf } from './routes'
+import { VersionNote } from './release-notes'
 import { PlaceRisk } from './severity'
 import { ChangeVersion, CheckVersions, UpdateAll, UpdateButton } from './update'
 import { useWorkloads } from './use-workloads'
@@ -38,7 +39,8 @@ function State({ app }: { app: Workload }) {
 /** Says whether there is a newer version, or why nobody knows that. */
 function Newer({ app }: { app: Workload }) {
   const { ended } = useActivity()
-  const targets = useTargetsOf(namesOf(app))
+  const names = namesOf(app)
+  const targets = useTargetsOf(names)
   const main = mainOf(app)?.name
   const back = failedUpdateOf(ended, app.name)
   if (back) {
@@ -51,18 +53,25 @@ function Newer({ app }: { app: Workload }) {
   const newer = targets.filter(({ update }) => update)
   const target = newer.find(({ containers }) => main !== undefined && containers.includes(main)) ?? newer[0]
   if (target?.update) {
-    const of = targets.length > 1 && main !== undefined && !target.containers.includes(main) ? `${target.title}: ` : ''
+    const of = targets.length > 1 && main !== undefined && !target.containers.includes(main) ? `${target.containers.find((name) => names.includes(name)) ?? target.title}: ` : ''
     return (
-      <Line mark={target.update.doubt ? 'wrong' : 'better'}>
+      <Line mark={target.update.doubt ? 'wrong' : 'better'} className="text-bone-1">
         {of}
         {newVersionOf(target.update)}
+        {target.update.doubt && (
+          <>
+            . <VersionNote patch={target.update} />
+          </>
+        )}
       </Line>
     )
   }
   const [own] = targetsOf(targets, main ? [main] : [])
   const known = own && newestVersionOf(own, app.name)
   if (!known) return null
-  return known.mark === 'good' ? 'The newest' : known.mark === 'none' ? known.title : <Line mark={known.mark}>{known.title}</Line>
+  // It has the newest one of its major version, and its button leads to the next one.
+  if (known.remedy === 'database') return <Line mark="better" className="text-bone-1">{own.versionCheck?.databaseOffers.find((offer) => offer.app === app.name)?.text}</Line>
+  return known.mark === 'good' ? 'The newest' : known.mark === 'none' ? known.title : <Line mark={known.mark} className="text-bone-1">{known.title}</Line>
 }
 
 function Version({ app }: { app: Workload }) {

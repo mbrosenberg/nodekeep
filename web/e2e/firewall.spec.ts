@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, keep, ok, panelOf, receipt, signIn } from './node'
+import { choose, ended, keep, ok, panelOf, receipt, signIn } from './node'
 
 test('turns the firewall on, opens a port for a while, and blocks somebody', async ({ page }) => {
   await signIn(page, '/network/firewall')
@@ -21,7 +21,7 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
   await expect(ports.getByRole('row', { name: /^445/ })).toContainText('smbd')
   await expect(ports.getByRole('row', { name: /^445/ })).not.toContainText('closed')
 
-  await page.getByRole('link', { name: 'Block 203.0.113.7' }).click()
+  await choose(page, '203.0.113.7', 'Block 203.0.113.7')
   await page.getByRole('button', { name: 'Save' }).click()
   await page.getByRole('button', { name: 'Undo Add the rule Block 203.0.113.7' }).click()
   const panel = await ended(page, 'Add the rule Block 203.0.113.7', { status: 'canceled' })
@@ -42,7 +42,7 @@ test('turns the firewall on, opens a port for a while, and blocks somebody', asy
 
   // The next test begins without a firewall.
   await page.goto('/network/firewall')
-  await page.getByRole('button', { name: 'Remove Block 203.0.113.7' }).click()
+  await choose(page, 'Block 203.0.113.7', 'Remove Block 203.0.113.7')
   await ended(page, 'Remove the rule Block 203.0.113.7')
   await page.goto('/network/firewall')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
@@ -77,7 +77,7 @@ test('lets a second change wait for the first one', async ({ page }) => {
   await receipt(page, 'Added')
 
   await page.goto('/network/firewall')
-  await page.getByRole('button', { name: 'Remove Printer' }).click()
+  await choose(page, 'Printer', 'Remove Printer')
   await receipt(page, 'Removed')
   await page.getByRole('button', { name: 'Turn off the firewall' }).click()
   await ended(page, 'Turn the firewall off')

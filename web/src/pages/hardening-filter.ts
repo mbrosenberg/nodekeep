@@ -19,8 +19,8 @@ export const stateFilters = [
 export interface HardeningFilter {
   state?: (typeof stateFilters)[number]['state']
   text?: string
-  /** The titles of the groups and the IDs of the rules that somebody has unfolded. */
-  open?: string[]
+  /** The groups that somebody has unfolded. */
+  unfolded?: string[]
   /** The groups that somebody has folded in a list that begins unfolded. */
   closed?: string[]
 }
@@ -31,26 +31,23 @@ const namesIn = (value: unknown) => {
 }
 
 /** Reads the filter from the address, where anything can stand. */
-export const readHardeningFilter = ({ state, text, open, closed }: Record<string, unknown>): HardeningFilter => ({
+export const readHardeningFilter = ({ state, text, unfolded, closed }: Record<string, unknown>): HardeningFilter => ({
   state: stateFilters.find((filter) => filter.state === state)?.state,
   text: searchText(text),
-  open: namesIn(open),
+  unfolded: namesIn(unfolded),
   closed: namesIn(closed),
 })
 
 /** Whether somebody looks for some rules. Their groups begin unfolded, and the others are not there. */
 export const isSearch = ({ state, text }: HardeningFilter) => Boolean(text) || (state !== undefined && state !== 'all')
 
-export const isUnfolded = (filter: HardeningFilter, group: string) => (isSearch(filter) ? !filter.closed?.includes(group) : (filter.open?.includes(group) ?? false))
+export const isUnfolded = (filter: HardeningFilter, group: string) => (isSearch(filter) ? !filter.closed?.includes(group) : (filter.unfolded?.includes(group) ?? false))
 
 const toggled = (names: string[] = [], name: string) => namesIn(names.includes(name) ? names.filter((other) => other !== name) : [...names, name])
 
 /** What changes in the filter if somebody folds or unfolds a group. */
 export const foldGroup = (filter: HardeningFilter, group: string): HardeningFilter =>
-  isSearch(filter) ? { closed: toggled(filter.closed, group) } : { open: toggled(filter.open, group) }
-
-/** What changes in the filter if somebody folds or unfolds a rule. */
-export const foldRule = (filter: HardeningFilter, id: string): HardeningFilter => ({ open: toggled(filter.open, id) })
+  isSearch(filter) ? { closed: toggled(filter.closed, group) } : { unfolded: toggled(filter.unfolded, group) }
 
 /** Returns the rules whose text fits, whatever their state. */
 export function rulesIn(rules: HardeningRule[], { text }: HardeningFilter) {

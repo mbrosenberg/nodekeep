@@ -14,13 +14,16 @@ test('shows what needs somebody first, and where it is', async ({ page }) => {
   await main.getByRole('button', { name: /^Traefik/ }).click()
   await main.getByRole('link', { name: 'Show all of Traefik' }).click()
   await expect(page.getByRole('heading', { name: 'Traefik', level: 1 })).toBeVisible()
-  await expect(main.getByRole('list', { name: 'Packages' }).getByRole('button').first()).toHaveAttribute('aria-expanded', 'true')
+  const first = main.getByRole('table', { name: 'Packages' }).locator('[aria-expanded]').first()
+  await first.click()
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+  await expect(main.getByRole('list', { name: /^CVEs of / })).toBeVisible()
 })
 
 test('patches a package on the page of the node', async ({ page }) => {
   await scan(page)
   await page.goto('/nodes/security')
-  const packages = page.getByRole('list', { name: 'Packages' })
+  const packages = page.getByRole('table', { name: 'Packages' })
   await packages.getByRole('button', { name: 'Apply patch sudo' }).click()
   await ended(page, 'Apply patch to sudo')
   await page.goto('/nodes/security')
@@ -116,7 +119,7 @@ test('installs a version that may be from somebody else only on the page that sa
 
 test('leads from a vulnerability to its patch', async ({ page }) => {
   await scan(page)
-  await page.goto('/apps')
+  await page.goto('/apps/photos')
   await page.getByRole('link', { name: 'Vulnerabilities of photos-web' }).click()
   await page.getByRole('region', { name: 'Risk' }).getByRole('link', { name: 'CVE-2099-0101' }).click()
   await expect(page.getByText('Known already')).toBeVisible()

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, panelOf, signIn, undo } from './node'
+import { choose, ended, ok, panelOf, signIn, undo } from './node'
 
 test('adds a person with a link for the first passkey', async ({ page }) => {
   await signIn(page, '/people')
@@ -58,7 +58,7 @@ test('adds a group, and lets it open an address', async ({ page }) => {
   await ended(page, 'Undo: Change photos.home.example.dev')
 
   await page.goto('/people/groups')
-  await page.getByRole('button', { name: 'Remove Friends' }).click()
+  await choose(page, 'Friends', 'Remove Friends')
   await ended(page, 'Remove the group Friends')
 })
 
@@ -79,7 +79,7 @@ test('warns about a new device, and signs it out at once', async ({ page, browse
 
   await page.getByRole('link', { name: 'Alex Example', exact: true }).click()
   await expect(page.getByText('A device that nobody has seen before signed in').first()).toBeVisible()
-  await expect(page.getByText(/^Firefox on macOS, from 203\.0\.113\.24 on the internet, today/)).toBeVisible()
+  await expect(page.getByText(/Firefox on macOS, from 203\.0\.113\.24 on the internet, today/)).toBeVisible()
   const devices = page.getByRole('table', { name: 'Signed in now' })
   const row = devices.getByRole('row').filter({ hasText: 'Firefox on macOS' })
   await expect(row).toContainText('New device')
@@ -109,6 +109,6 @@ test('says that a tunnel leads to an address for home', async ({ page }) => {
   // Nodekeep itself has another page for that.
   await page.goto('/network/addresses')
   await page.getByRole('link', { name: 'Change id.home.example.dev' }).click()
-  await expect(page.getByText(/^A container of this node asked for the address of Pocket ID/)).toBeVisible()
+  await expect(page.getByText(/A container of this node asked for the address of Pocket ID/)).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Open Nodekeep from the internet' })).toBeVisible()
 })

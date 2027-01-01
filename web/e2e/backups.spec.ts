@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { choose, ended, ok, signIn } from './node'
 
 test('sets up backups, makes one, and restores an app from it', async ({ page }) => {
   await signIn(page, '/apps')
@@ -19,7 +19,7 @@ test('sets up backups, makes one, and restores an app from it', async ({ page })
   await expect(page.getByText('Everything has a backup')).toBeVisible()
   await expect(page.getByRole('row', { name: /^Photos/ })).toContainText('today')
 
-  await page.getByRole('link', { name: 'Restore Photos' }).click()
+  await choose(page, 'Photos', 'Restore Photos')
   await page.getByRole('button', { name: 'Test this backup' }).click()
   await ended(page, /^Test the backup/)
   await ok(page)
@@ -48,7 +48,7 @@ test('downloads a file of a backup, and brings back only that', async ({ page })
   expect(file.suggestedFilename()).toBe('holiday.txt')
   expect(await readFile(await file.path(), 'utf8')).toContain('pictures')
 
-  await page.getByRole('button', { name: 'Restore holiday.txt' }).click()
+  await choose(page, 'holiday.txt', 'Restore holiday.txt')
   await ended(page, /^Restore photos_data\/albums\/holiday.txt from/)
   await ok(page)
   await expect(page.getByRole('heading', { name: 'albums', level: 1 })).toBeVisible()

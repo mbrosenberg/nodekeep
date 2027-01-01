@@ -1,3 +1,4 @@
+import { type Timestamp, timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, Outlet, useSearch } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { api, Topic, useCall } from '../api'
@@ -42,9 +43,13 @@ function UsedBy({ secret: { path, containers, outdatedContainers } }: { secret: 
   )
 }
 
+/** What has no time comes before everything else. */
+const msOf = (time?: Timestamp) => (time ? timestampMs(time) : 0)
+
 const columns = (apps: Set<string>): Column<Secret>[] => [
   {
     title: 'Secret',
+    order: (a, b) => a.name.localeCompare(b.name),
     width: 250,
     cell: ({ name, description }) => (
       <>
@@ -55,6 +60,7 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
   },
   {
     title: 'Belongs to',
+    order: (a, b) => a.owner.localeCompare(b.owner),
     stack: 'side',
     width: 140,
     cell: ({ path, owner }) =>
@@ -67,8 +73,8 @@ const columns = (apps: Set<string>): Column<Secret>[] => [
       ),
   },
   { title: 'Used by', rank: 2, width: 240, cell: (secret) => <UsedBy secret={secret} /> },
-  { title: 'Last read', rank: 2, width: 240, cell: (secret) => <span className="text-bone-2">{lastRead(secret)}</span> },
-  { title: 'Changed', rank: 3, width: 130, cell: ({ changeTime }) => changeTime && <span className="text-bone-2">{lately(changeTime)}</span> },
+  { title: 'Last read', rank: 2, width: 240, order: (a, b) => msOf(a.readTime) - msOf(b.readTime), cell: (secret) => <span className="text-bone-2">{lastRead(secret)}</span> },
+  { title: 'Changed', rank: 3, width: 130, order: (a, b) => msOf(a.changeTime) - msOf(b.changeTime), cell: ({ changeTime }) => changeTime && <span className="text-bone-2">{lately(changeTime)}</span> },
   {
     title: '',
     width: 120,

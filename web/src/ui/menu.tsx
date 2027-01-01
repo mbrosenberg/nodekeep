@@ -31,9 +31,12 @@ export function Menu({ label, children }: { label: string; children: ReactNode }
       if (!box.contains(target as Node) && !from.contains(target as Node)) setOpen(false)
     }
     const close = () => setOpen(false)
+    const scroll = ({ target }: Event) => {
+      if (!box.contains(target as Node) && Math.abs(from.getBoundingClientRect().top - place.top) > 1) close()
+    }
     const listening = new AbortController()
     document.addEventListener('pointerdown', leave, listening)
-    document.addEventListener('scroll', leave, { capture: true, signal: listening.signal })
+    document.addEventListener('scroll', scroll, { capture: true, signal: listening.signal })
     window.addEventListener('resize', close, listening)
     return () => {
       listening.abort()
