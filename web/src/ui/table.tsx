@@ -32,8 +32,10 @@ export interface Column<T> {
    * and another one a fact. One of a lower rank is not there.
    */
   stack?: 'name' | 'side' | 'line' | 'fact' | 'none'
-  /** Its share of the width. Either all columns have one, or none has. */
+  /** Its share of the width, in px of a wide table. Either all columns have one, or none has. */
   width?: number
+  /** Keeps that width where there is less space. */
+  keep?: boolean
   align?: 'right'
   /** Lets somebody sort by it. */
   order?: (a: T, b: T) => number
@@ -44,8 +46,6 @@ export interface Group<T> {
   title: string
   note?: ReactNode
   rows: readonly T[]
-  /** Stands below the rows, such as a FoldLine. */
-  after?: ReactNode
   /** Whether somebody has to open it first. */
   folded?: boolean
 }
@@ -140,13 +140,16 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
   const parts: readonly Group<T>[] = groups ?? [{ key: '', title: '', rows: rows ?? [] }]
   const isLoading = rows === undefined && groups === undefined
   const total = parts.reduce((sum, part) => sum + part.rows.length, 0)
-  if (!isLoading && total === 0 && parts.every(({ after }) => !after)) return <Empty action={emptyAction}>{empty}</Empty>
+  if (!isLoading && total === 0) return <Empty action={emptyAction}>{empty}</Empty>
 
   const cells = cellsOf(columns, compact)
   const nameAt = cells.findIndex(({ place }) => place === 'name')
   // A cell that spans more columns than there are would make new ones.
   const span = columns.filter(({ rank }) => !(rank === 2 ? space < ranked[2] : rank === 3 && space < ranked[3])).length + (choice ? 1 : 0)
   const shares = columns.reduce((sum, { width = 0 }) => sum + width, 0)
+  const kept = columns.reduce((sum, { width = 0, keep }) => sum + (keep ? width : 0), 0)
+  const full = Math.min(space, shares)
+  const widthOf = (width?: number, keep?: boolean) => (width ? { width: `${(keep ? width / full : (width / (shares - kept)) * (1 - kept / full)) * 100}%` } : undefined)
   const free = parts.flatMap((part) => part.rows).filter((row) => choice && (choice.can?.(row) ?? true))
   const isChosen = (key: string) => choice?.chosen.includes(key) ?? false
   const chosenOf = free.filter((row) => isChosen(rowKey(row))).length
@@ -227,8 +230,8 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
                   )}
                 </th>
               )}
-              {columns.map(({ title, rank, width, align, order }) => (
-                <th key={title} scope="col" style={width ? { width: `${(width / shares) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${rank ? ranks[rank] : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
+              {columns.map(({ title, rank, width, keep, align, order }) => (
+                <th key={title} scope="col" style={widthOf(width, keep)} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${rank ? ranks[rank] : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
                   {title === '' ? (
                     <span className="sr-only">Actions</span>
                   ) : order ? (
@@ -257,7 +260,7 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
               if (left <= 0 && part.rows.length > 0) return null
               const isFolded = folded[part.key] ?? part.folded ?? false
               return (
-                <tbody key={part.key} className="@max-[640px]:block">
+                <tbody key={part.key} className={`@max-[640px]:block ${isFolded || index === parts.length - 1 ? '' : ending}`}>
                   <tr className="@max-[640px]:block">
                     <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 ? 'pt-6' : ''}`}>
                       <button type="button" aria-expanded={!isFolded} onClick={() => setFolded({ ...folded, [part.key]: !isFolded })} className="border-rule-2 group/fold flex h-9 w-full items-center gap-2 border-b text-left -outline-offset-2!">
@@ -268,13 +271,6 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
                     </th>
                   </tr>
                   {!isFolded && rowsOf(part)}
-                  {!isFolded && part.after && (
-                    <tr className="@max-[640px]:block">
-                      <td colSpan={span} className={`@max-[640px]:block ${part.rows.length > 0 ? 'border-rule-1 border-t' : ''}`}>
-                        {part.after}
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               )
             })
@@ -292,6 +288,9 @@ export function Table<T>({ label, columns, rows, groups, rowKey, empty, emptyAct
 
 // It stays below the bar at the top, which only a wide window has.
 const head = 'bg-ground-1 sticky top-0 md:top-12 z-10 h-8 font-normal align-middle shadow-[inset_0_-1px_0_var(--color-rule-1)]'
+
+/** The line below the last row of a group. */
+const ending = '[&>tr:last-child>*]:border-rule-1 @min-[640px]:[&>tr:last-child>*]:border-b @max-[640px]:[&>tr:last-child]:border-rule-1 @max-[640px]:[&>tr:last-child]:border-b'
 
 /** A link can lead to a row that comes only once the list is there. */
 const arrive: RefCallback<HTMLElement> = (row) => {

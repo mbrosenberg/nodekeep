@@ -1,8 +1,7 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { Button, LinkButton, Slot } from './action'
+import { Button, Slot } from './action'
 import { number } from './format'
-import { Mark, type MarkKind } from './mark'
 import { RowContext } from './row-context'
 
 interface FilterRowProps {
@@ -18,7 +17,7 @@ interface FilterRowProps {
 export function FilterRow({ text, children, chosen }: FilterRowProps) {
   const some = chosen !== undefined && chosen.count > 0
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>[data-search]]:w-70 [&>[data-search]:first-child]:mr-auto md:[&_input[type=search]]:min-h-8 md:[&_input[type=search]]:py-1 [&>[data-search]]:max-sm:w-full [&>select]:w-auto [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1">
+    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-3 [&>[data-search]]:w-60 min-[1360px]:[&>[data-search]]:w-70 [&>[data-search]:first-child]:mr-auto md:[&_input[type=search]]:min-h-8 md:[&_input[type=search]]:py-1 md:[&>select]:min-h-8 md:[&>select]:py-1 [&>[data-search]]:max-sm:w-full [&>select]:w-auto [&>select]:max-sm:flex-1 [&:has(+[data-rows])]:-mb-1">
       {some ? (
         <RowContext value>
           <Slot className="mr-auto flex flex-wrap items-center gap-2">
@@ -31,19 +30,6 @@ export function FilterRow({ text, children, chosen }: FilterRowProps) {
         text && <p className="type-sentence text-bone-2 mr-auto">{text}</p>
       )}
       {children}
-    </div>
-  )
-}
-
-/** One line for what nobody has to read, such as all that is fine. The link shows it. */
-export function FoldLine({ mark, onShow, label, children }: { mark?: MarkKind; onShow: () => void; label: string; children: ReactNode }) {
-  return (
-    <div className="text-bone-3 flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 pl-5">
-      {mark && <Mark kind={mark} />}
-      <span className="min-w-0">{children}</span>
-      <LinkButton aria-label={label} onClick={onShow}>
-        Show
-      </LinkButton>
     </div>
   )
 }

@@ -24,6 +24,9 @@ const kinds: Record<Kind, string> = {
   link: 'link disabled:text-bone-4',
 }
 
+// A plain button has no edge, so its word is in line with the edge of the table.
+const hanging = '@min-[640px]:[[data-main]:last-child>&:last-child]:-mr-2 @max-[640px]:[[data-main]>&:first-child]:-ml-2'
+
 // What takes something away is the last entry, below a line.
 const entry = 'type-cell flex min-h-8 w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-bone-1 hover:bg-ground-3 focus-visible:bg-ground-3 -outline-offset-2! disabled:text-bone-4 max-md:min-h-11'
 const lastEntry = 'relative not-first:mt-[9px] not-first:before:absolute not-first:before:inset-x-0 not-first:before:-top-[5px] not-first:before:h-px not-first:before:bg-rule-1'
@@ -35,7 +38,7 @@ function useLook(word: Word, wanted?: Kind) {
   if (inMenu) return `${entry} ${word === 'Remove' ? lastEntry : ''}`
   const usual = styleOf(word).kind ?? 'outlined'
   const kind = wanted ?? (inRow && usual === 'filled' ? 'outlined' : usual)
-  const space = kind === 'link' ? '' : kind === 'plain' ? 'px-2' : inRow ? 'px-2.5 max-md:px-3.5' : 'px-3 max-md:px-3.5'
+  const space = kind === 'link' ? '' : kind === 'plain' ? `px-2 ${inRow ? hanging : ''}` : inRow ? 'px-2.5 max-md:px-3.5' : 'px-3 max-md:px-3.5'
   return `${base} ${kinds[kind]} ${space} ${inRow ? 'min-h-7' : 'min-h-8'}`
 }
 

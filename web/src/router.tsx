@@ -15,6 +15,7 @@ import { FilesPage } from './pages/files'
 import { AcceptHardening, HardeningPage } from './pages/hardening'
 import { readHardeningFilter } from './pages/hardening-filter'
 import { HistoryPage } from './pages/history'
+import { readHistoryFilter } from './pages/history-filter'
 import { DatabasePage } from './pages/database'
 import { DnsPage, NamePanel, ResolverPanel } from './pages/dns'
 import { DomainPage } from './pages/domain'
@@ -59,8 +60,7 @@ const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
 
 const root = createRootRoute({
   component: Root,
-  // The panel stays open from page to page.
-  // The panel has the run, and the tables have what is open in them, and their order.
+  // The panel stays open from page to page. It has the run, and the tables have what is open in them, and their order.
   validateSearch: (search: Record<string, unknown>): { run?: string; open?: string; sort?: string } => ({ run: text(search.run), open: text(search.open), sort: text(search.sort) }),
   search: { middlewares: [retainSearchParams(['run'])] },
   beforeLoad: ({ location: { pathname, search } }) => {
@@ -202,7 +202,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
   createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
-  createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), show: search.show === 'secrets' ? ('secrets' as const) : undefined, problems: flag(search.problems) }) }),
+  createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: readHistoryFilter }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/email', component: EmailPage }),
