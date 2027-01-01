@@ -245,10 +245,18 @@ func (b *browser) listed(name string) *nodekeepv1.Workload {
 }
 
 func TestWhoHasStoppedAnApp(t *testing.T) {
-	_, b := admin(t)
+	s, b := admin(t)
 	b.must(stop("photos", ""))
 	if photos := b.listed("photos"); photos.GetStopTime() == nil || !strings.HasPrefix(photos.GetStoppedBy(), fake.Alex.Name) || !photos.GetStoppedByUser() {
 		t.Errorf("photos = %v, want that Alex has stopped it", photos)
+	}
+	// It runs again, and somebody stops it in a terminal.
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	for _, name := range []string{"photos-web", "photos-db"} {
+		s.Engine.Alter(name, func(c *fake.Container) { c.Running = false })
+	}
+	if photos := b.listed("photos"); photos.GetStopTime() != nil || photos.GetStoppedBy() != "" || photos.GetStoppedByUser() {
+		t.Errorf("photos = %v, want that nobody knows who has stopped it", photos)
 	}
 }
 

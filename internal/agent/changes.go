@@ -16,7 +16,6 @@ import (
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
-	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/wait"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
@@ -270,9 +269,10 @@ func (s *service) GetHistoryOverview(ctx context.Context, req *connect.Request[n
 	}
 	// The log of OpenBao has what apps have asked it for. Its oldest lines come first.
 	asked := map[string]store.Mark{}
-	if err := s.vaultReads(func(read vault.Read) {
+	reads, _ := s.vaultReads()
+	for _, read := range reads {
 		if read.Time.Before(since) {
-			return
+			continue
 		}
 		outcome := store.MarkDone
 		if read.Refused {
@@ -280,8 +280,6 @@ func (s *service) GetHistoryOverview(ctx context.Context, req *connect.Request[n
 		}
 		key := fmt.Sprint(read.Time.UnixMicro()/slot.Microseconds(), outcome)
 		asked[key] = store.Mark{Time: read.Time, Kind: store.HistorySecretRead, Outcome: outcome, Count: asked[key].Count + 1}
-	}); err != nil {
-		return nil, err
 	}
 	marks = slices.AppendSeq(marks, maps.Values(asked))
 	slices.SortStableFunc(marks, func(a, b store.Mark) int { return a.Time.Compare(b.Time) })

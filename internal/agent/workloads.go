@@ -22,8 +22,11 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
-// factStopped is when somebody has stopped a container, by its name.
-const factStopped = "stopped"
+// factStopped is when somebody has stopped a container, by its name, and factStopper who that was.
+const (
+	factStopped = "stopped"
+	factStopper = "stopper"
+)
 
 // workload is an app or a service of the platform.
 type workload struct {
@@ -35,24 +38,19 @@ type workload struct {
 	silent string
 	// owed is the repair that it waits for, or nil.
 	owed *change.Owed
-	// stopped is when somebody has stopped it, or zero.
+	// stopped is when somebody has stopped it, or zero, and stopper who that was, if somebody knows.
 	stopped time.Time
+	stopper string
 }
 
-// stoppedAt returns when somebody has stopped the last of some containers, from what is known about each
-// of them by its name. It is zero if one of them runs, or has ended by itself.
-func stoppedAt(containers []docker.Container, known map[string]time.Time) time.Time {
-	var last time.Time
-	for _, container := range containers {
-		at, ok := known[container.Name]
-		if !ok || container.State != "exited" || container.Failed {
-			return time.Time{}
-		}
-		if at.After(last) {
-			last = at
-		}
+// addStop fills in who has stopped the last container of a workload, and when. Nobody has if one of them
+// runs, or has ended by itself. stoppers are known by the name of the container.
+func (w *workload) addStop(stoppers map[string]string) {
+	if len(w.containers) == 0 || slices.ContainsFunc(w.containers, func(c docker.Container) bool { return c.Stopped.IsZero() || c.Failed }) {
+		return
 	}
-	return last
+	last := slices.MaxFunc(w.containers, func(a, b docker.Container) int { return a.Stopped.Compare(b.Stopped) })
+	w.stopped, w.stopper = last.Stopped, stoppers[last.Name]
 }
 
 func (w workload) canStop() bool { return w.service == nil || !w.service.Essential }
@@ -111,6 +109,10 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	stoppers, err := store.Facts[string](ctx, s.Store, factStopper)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	s.Docker.AddFailures(ctx, containers, stopped)
 	known, err := s.Apps.All(ctx)
 	if err != nil {
@@ -141,10 +143,15 @@ func (s *service) group(ctx context.Context, containers []docker.Container) (app
 	for i := range platform.Services {
 		service := &platform.Services[i]
 		// Also without a container, because each of them should have one.
-		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name), stopped: stoppedAt(projects[service.Name], stopped)})
+		services = append(services, workload{name: service.Name, title: service.Title, service: service, containers: projects[service.Name], owed: s.owed(service.Name)})
 	}
 	for name, app := range known {
-		apps = append(apps, workload{name: name, title: app.Title, template: app.Template, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name), stopped: stoppedAt(projects[name], stopped)})
+		apps = append(apps, workload{name: name, title: app.Title, template: app.Template, containers: projects[name], silent: s.answers.byApp(name), owed: s.owed(name)})
+	}
+	for _, list := range [][]workload{apps, services} {
+		for i := range list {
+			list[i].addStop(stoppers)
+		}
 	}
 	slices.SortFunc(apps, func(a, b workload) int { return cmp.Compare(a.name, b.name) })
 	return apps, services, unmanaged, nil
@@ -192,39 +199,16 @@ func (s *service) ListWorkloads(ctx context.Context, req *connect.Request[nodeke
 	for _, service := range services {
 		response.Platform = append(response.Platform, workloadToProto(service, crashes))
 	}
-	if err := s.addStoppers(ctx, slices.Concat(response.GetApps(), response.GetPlatform())); err != nil {
-		return nil, err
+	for _, item := range slices.Concat(response.GetApps(), response.GetPlatform()) {
+		item.StoppedByUser = item.GetStoppedBy() != "" && item.GetStoppedBy() == callerFrom(ctx).Actor()
 	}
 	return connect.NewResponse(response), nil
-}
-
-// maxStops is among how many of the last stops ListWorkloads looks for who has stopped something.
-const maxStops = 200
-
-// addStoppers fills in who has stopped the workloads that do not run.
-func (s *service) addStoppers(ctx context.Context, workloads []*nodekeepv1.Workload) error {
-	if !slices.ContainsFunc(workloads, func(w *nodekeepv1.Workload) bool { return w.GetStopTime() != nil }) {
-		return nil
-	}
-	stops, err := s.Store.RunsOf(ctx, change.Kind("stop"), maxStops)
-	if err != nil {
-		return err
-	}
-	for _, item := range workloads {
-		i := slices.IndexFunc(stops, func(run store.Run) bool {
-			return run.Status == store.RunSucceeded && slices.Contains(run.About, change.Subject(aboutWorkload, item.GetName()))
-		})
-		if item.GetStopTime() != nil && i >= 0 {
-			item.StoppedBy, item.StoppedByUser = stops[i].Actor, stops[i].Actor == callerFrom(ctx).Actor()
-		}
-	}
-	return nil
 }
 
 func workloadToProto(w workload, crashes map[string]string) *nodekeepv1.Workload {
 	result := &nodekeepv1.Workload{Name: w.name, Title: w.title, Containers: containersToProto(w.containers), CanStop: w.canStop(), Problem: w.problem(crashes), Interruption: interruptionToProto(w.owed), WaitsForDisk: slices.ContainsFunc(w.containers, waitsForDisk)}
 	if !w.stopped.IsZero() {
-		result.StopTime = timestamppb.New(w.stopped)
+		result.StopTime, result.StoppedBy = timestamppb.New(w.stopped), w.stopper
 	}
 	if w.service != nil {
 		result.Description = w.service.Description
@@ -596,14 +580,14 @@ func (s *service) control(action func(context.Context, string) error, container 
 	return func(ctx context.Context, _ *change.Run) error { return action(ctx, container.ID) }
 }
 
-// stop stops a container, and notes when. Its exit code does not tell that: many programs end
+// stop stops a container, and notes when and for whom. Its exit code does not tell that: many programs end
 // with an error if somebody stops them.
 func (s *service) stop(container docker.Container) func(context.Context, *change.Run) error {
-	return func(ctx context.Context, _ *change.Run) error {
+	return func(ctx context.Context, run *change.Run) error {
 		if err := s.Docker.Stop(ctx, container.ID); err != nil {
 			return err
 		}
-		return s.Store.SaveFact(ctx, factStopped, container.Name, time.Now())
+		return errors.Join(s.Store.SaveFact(ctx, factStopper, container.Name, run.State().Actor), s.Store.SaveFact(ctx, factStopped, container.Name, time.Now()))
 	}
 }
 

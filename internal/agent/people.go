@@ -658,8 +658,7 @@ func (s *service) planSaveGroup(ctx context.Context, _ store.User, c *nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	// Both are in the order of Pocket ID.
-	if title == group.Title && slices.Equal(names, beforeNames) && len(wanted) == len(before) && !slices.ContainsFunc(wanted, func(id string) bool { return !slices.Contains(before, id) }) {
+	if title == group.Title && slices.Equal(slices.Sorted(slices.Values(wanted)), slices.Sorted(slices.Values(before))) {
 		return nil, change.ErrNothing
 	}
 	admins := group.Name == platform.AdminGroup

@@ -63,8 +63,8 @@ type ListSecretsResponse struct {
 	Secrets []*Secret              `protobuf:"bytes,1,rep,name=secrets,proto3" json:"secrets,omitempty"`
 	// What the user can add a secret to.
 	Owners []*SecretOwner `protobuf:"bytes,2,rep,name=owners,proto3" json:"owners,omitempty"`
-	// How many requests OpenBao has refused to apps in the last 7 days.
-	RefusedReads  int32 `protobuf:"varint,3,opt,name=refused_reads,json=refusedReads,proto3" json:"refused_reads,omitempty"`
+	// How many requests OpenBao has refused to apps in the last 7 days. Absent if its log cannot be read.
+	RefusedReads  *int32 `protobuf:"varint,3,opt,name=refused_reads,json=refusedReads,proto3,oneof" json:"refused_reads,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -114,8 +114,8 @@ func (x *ListSecretsResponse) GetOwners() []*SecretOwner {
 }
 
 func (x *ListSecretsResponse) GetRefusedReads() int32 {
-	if x != nil {
-		return x.RefusedReads
+	if x != nil && x.RefusedReads != nil {
+		return *x.RefusedReads
 	}
 	return 0
 }
@@ -1403,11 +1403,12 @@ var File_nodekeep_v1_secret_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\n" +
 	"\x18nodekeep/v1/secret.proto\x12\vnodekeep.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15nodekeep/v1/app.proto\"\x14\n" +
-	"\x12ListSecretsRequest\"\x9b\x01\n" +
+	"\x12ListSecretsRequest\"\xb2\x01\n" +
 	"\x13ListSecretsResponse\x12-\n" +
 	"\asecrets\x18\x01 \x03(\v2\x13.nodekeep.v1.SecretR\asecrets\x120\n" +
-	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\x12#\n" +
-	"\rrefused_reads\x18\x03 \x01(\x05R\frefusedReads\"K\n" +
+	"\x06owners\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretOwnerR\x06owners\x12(\n" +
+	"\rrefused_reads\x18\x03 \x01(\x05H\x00R\frefusedReads\x88\x01\x01B\x10\n" +
+	"\x0e_refused_reads\"K\n" +
 	"\vSecretOwner\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -1566,6 +1567,7 @@ func file_nodekeep_v1_secret_proto_init() {
 		return
 	}
 	file_nodekeep_v1_app_proto_init()
+	file_nodekeep_v1_secret_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

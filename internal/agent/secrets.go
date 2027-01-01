@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -168,7 +169,11 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.ListSecretsResponse{RefusedReads: int32(reads.refused)} //nolint:gosec // The log has an end.
+	response := &nodekeepv1.ListSecretsResponse{}
+	if reads.known {
+		refused := int32(reads.refused) //nolint:gosec // The log has an end.
+		response.RefusedReads = &refused
+	}
 	for _, path := range paths {
 		values, err := s.Platform.Vault.Read(ctx, path, 0)
 		if errors.Is(err, vault.ErrNotFound) {
@@ -210,6 +215,11 @@ func describeSecrets(path string, values vault.Values, of owner, containers []do
 				secret.Description, secret.Editable = known.title, known.editable
 				if known.container != "" {
 					secret.Containers = []string{known.container}
+				}
+				for _, container := range containers {
+					if container.Name == known.container {
+						last = newer(last, secretRead{container.Created, secret.Owner})
+					}
 				}
 			}
 			last.addTo(secret)
@@ -259,7 +269,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
-	authors, err := s.Store.RunsAbout(ctx, change.Subject(aboutSecrets, path), maxReads)
+	saved, err := store.OptionalFact[[]savedVersion](ctx, s.Store, factSaved, path)
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +308,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 			break
 		}
 		// Of versions with the same value, the oldest one tells when it was saved.
-		if entry := (&nodekeepv1.SecretVersion{Version: int32(version.Number), CreateTime: timestamppb.New(version.Created), Actor: authorOf(version.Created, authors)}); value == newest && len(response.Versions) > 0 { //nolint:gosec // At most a few.
+		if entry := (&nodekeepv1.SecretVersion{Version: int32(version.Number), CreateTime: timestamppb.New(version.Created), Actor: authorOf(version, saved)}); value == newest && len(response.Versions) > 0 { //nolint:gosec // At most a few.
 			response.Versions[len(response.Versions)-1] = entry
 		} else {
 			response.Versions, newest = append(response.Versions, entry), value
@@ -322,11 +332,39 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 	return connect.NewResponse(response), nil
 }
 
-// authorOf returns who has started the run during which something was saved, or nothing if no run has.
-func authorOf(saved time.Time, runs []store.Run) string {
-	for _, run := range runs {
-		if !saved.Before(run.StartedAt) && (run.FinishedAt == nil || !saved.After(*run.FinishedAt)) {
-			return run.Actor
+// factSaved has the versions of the secrets at a path that Nodekeep has saved for somebody.
+const factSaved = "saved-secrets"
+
+type savedVersion struct {
+	Number  int
+	Created time.Time
+	Actor   string
+}
+
+// saveSecrets makes values the newest version at a path, and notes for whom. An app that may write its
+// own secrets can do so at any time, also during a run, and nobody else must stand for that.
+func (s *service) saveSecrets(ctx context.Context, path string, values map[string]string, run *change.Run) error {
+	version, err := s.Platform.Vault.Save(ctx, path, values)
+	if err != nil || version.Number == 0 {
+		return err
+	}
+	saved, err := store.OptionalFact[[]savedVersion](ctx, s.Store, factSaved, path)
+	if err == nil {
+		saved = append(saved, savedVersion{version.Number, version.Created, run.State().Actor})
+		err = s.Store.SaveFact(ctx, factSaved, path, saved[max(0, len(saved)-vault.MaxVersions):])
+	}
+	if err != nil { // The secret is there, and only its page knows less.
+		slog.Error("cannot store who has saved a secret", "path", path, "error", err)
+	}
+	return nil
+}
+
+// authorOf returns for whom Nodekeep has saved a version, or nothing if it has not. Somebody can have
+// removed all secrets at the path in the meantime, and the numbers then begin again.
+func authorOf(version vault.Version, saved []savedVersion) string {
+	for _, item := range saved {
+		if item.Number == version.Number && item.Created.Equal(version.Created) {
+			return item.Actor
 		}
 	}
 	return ""
@@ -484,9 +522,9 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 		Undo:    &nodekeepv1.Change{Change: &nodekeepv1.Change_RestoreSecret{RestoreSecret: undo}},
 		Summary: "The value is in use.",
 	}
-	save := change.Step{Title: "Save it in OpenBao", Do: func(ctx context.Context, _ *change.Run) error {
-		return s.Platform.Vault.Replace(ctx, path, after)
-	}, Undo: func(ctx context.Context, _ *change.Run) error { return s.Platform.Vault.Replace(ctx, path, before) }}
+	save := change.Step{Title: "Save it in OpenBao", Do: func(ctx context.Context, run *change.Run) error {
+		return s.saveSecrets(ctx, path, after, run)
+	}, Undo: func(ctx context.Context, run *change.Run) error { return s.saveSecrets(ctx, path, before, run) }}
 
 	plan.Steps = append(plan.Steps, save)
 	name := vault.Name(path)
@@ -550,7 +588,7 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	plan.Steps = append(plan.Steps, s.appStep("Start "+app.Title+" again, and test it", name, app, nil))
 	// Whatever fails, the containers have to run with the old values again.
 	plan.Steps[0].Undo = func(ctx context.Context, run *change.Run) error {
-		if err := s.Platform.Vault.Replace(ctx, path, before); err != nil {
+		if err := s.saveSecrets(ctx, path, before, run); err != nil {
 			return err
 		}
 		return s.Apps.Deploy(ctx, name, app, run.Log)
@@ -659,8 +697,8 @@ func (s *service) planShowSecret(ctx context.Context, _ store.User, c *nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	title := cmp.Or(owners[path].title, vault.Name(path))
-	return &change.Plan{Title: "Show " + name + " of " + title, ReadOnly: true, Sensitive: true, Subject: path + "/" + name, Summary: "The value was shown once.", Steps: []change.Step{{Title: "Read the value", Do: func(ctx context.Context, run *change.Run) error {
+	title := cmp.Or(owners[path].title, titleOf(vault.Name(path)))
+	return &change.Plan{Title: "Show " + name + " of " + title, ReadOnly: true, Sensitive: true, Subject: path + "/" + name, Topics: []nodekeepv1.Topic{nodekeepv1.Topic_TOPIC_SECRETS}, Summary: "The value was shown once.", Steps: []change.Step{{Title: "Read the value", Do: func(ctx context.Context, run *change.Run) error {
 		values, err := s.Platform.Vault.Read(ctx, path, 0)
 		if err != nil {
 			return err

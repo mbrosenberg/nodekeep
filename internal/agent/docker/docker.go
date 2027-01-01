@@ -112,6 +112,8 @@ type Container struct {
 	// Failed tells that it has ended by itself with an error, or cannot start, and that Docker
 	// does not try it again. Only AddFailures sets it.
 	Failed bool
+	// Stopped is when somebody has stopped it, or zero. Only AddFailures sets it.
+	Stopped time.Time
 	// Block is why it cannot work right now because of a disk, or nil. Only the agent sets it.
 	Block       *Block
 	Stack       string // Compose project
@@ -388,20 +390,29 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 }
 
 // AddFailures finds out which containers have ended by themselves with an error, or cannot
-// start. stopped tells when somebody has stopped a container, by its name.
+// start, and which of them somebody has stopped. stopped tells when that was the last time, by the
+// name of the container.
 func (c *Client) AddFailures(ctx context.Context, containers []Container, stopped map[string]time.Time) {
 	c.forEach(ctx, containers, func(ctx context.Context, item *Container) {
-		if item.State != "exited" || item.ExitCode == 0 {
+		at, known := stopped[item.Name]
+		if item.State != "exited" || item.ExitCode == 0 && !known {
 			return
 		}
-		var err error
-		if item.Failed, err = c.failed(ctx, item.ID, stopped[item.Name]); err != nil {
+		failed, ended, err := c.ending(ctx, item.ID, at)
+		if err != nil {
 			slog.Warn("cannot find out why a container has ended", "container", item.Name, "error", err)
+			return
+		}
+		item.Failed = failed && item.ExitCode != 0
+		// It may have run again since then, and have ended in another way.
+		if known && !ended.After(at) {
+			item.Stopped = at
 		}
 	})
 }
 
-func (c *Client) failed(ctx context.Context, id string, stopped time.Time) (bool, error) {
+// ending returns whether a container has failed, and when it has ended.
+func (c *Client) ending(ctx context.Context, id string, stopped time.Time) (failed bool, ended time.Time, err error) {
 	var detail struct {
 		RestartCount int
 		State        struct {
@@ -419,26 +430,27 @@ func (c *Client) failed(ctx context.Context, id string, stopped time.Time) (bool
 		}
 	}
 	if err := c.getJSON(ctx, "/containers/"+id+"/json", nil, &detail); errors.Is(err, ErrNotFound) {
-		return false, nil // It is gone since the list was made.
+		return false, time.Now(), nil // It is gone since the list was made.
 	} else if err != nil {
-		return false, err
+		return false, time.Time{}, err
 	}
 	state, policy := detail.State, detail.HostConfig.RestartPolicy
+	ended = state.FinishedAt
 	switch {
 	case detail.Config.Labels["com.docker.compose.oneoff"] == "True":
-		return false, nil // Somebody has run a command in it, and has seen how it ended.
+		return false, ended, nil // Somebody has run a command in it, and has seen how it ended.
 	case state.Error != "":
-		return true, nil // Docker does not try a start again that has failed.
+		return true, ended, nil // Docker does not try a start again that has failed.
 	case !state.FinishedAt.After(stopped), state.ExitCode == endedByInterrupt, state.ExitCode == endedByTerm:
-		return false, nil
+		return false, ended, nil
 	case policy.Name == "always", policy.Name == "unless-stopped":
-		return false, nil // It would run again if nobody had stopped it.
+		return false, ended, nil // It would run again if nobody had stopped it.
 	case policy.Name == "on-failure":
-		return policy.MaximumRetryCount > 0 && detail.RestartCount >= policy.MaximumRetryCount, nil
+		return policy.MaximumRetryCount > 0 && detail.RestartCount >= policy.MaximumRetryCount, ended, nil
 	}
 	// One without a project is mostly what remains of a try. Docker kills one that does not
 	// stop in time.
-	return detail.Config.Labels["com.docker.compose.project"] != "" && (state.ExitCode != endedByKill || state.OOMKilled), nil
+	return detail.Config.Labels["com.docker.compose.project"] != "" && (state.ExitCode != endedByKill || state.OOMKilled), ended, nil
 }
 
 // exitCodeFrom extracts the code from a status such as "Exited (1) 3 days ago".

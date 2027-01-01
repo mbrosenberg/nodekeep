@@ -300,7 +300,7 @@ func TestNothingNewFromBefore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.ExecContext(ctx, `ALTER TABLE runs DROP COLUMN nothing_new; DELETE FROM schema_migrations WHERE version >= 7`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `DROP INDEX audit_events_by_time; DROP INDEX audit_events_by_actor; ALTER TABLE runs DROP COLUMN nothing_new; DELETE FROM schema_migrations WHERE version >= 7`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -327,6 +327,8 @@ func TestHistoryByKind(t *testing.T) {
 		{ID: "quiet", Kind: "scan", Job: "versions", Status: RunSucceeded, NothingNew: true},
 		{ID: "asked", Kind: "scan", Job: "versions", Status: RunSucceeded, NothingNew: true},
 		{ID: "secret", Kind: "show_secret", Status: RunSucceeded},
+		{ID: "key", Kind: "show_recovery_key", Status: RunSucceeded},
+		{ID: "gone wrong", Kind: "show_secret", Status: RunFailed},
 		{ID: "shell", Kind: "open_terminal", Status: RunRunning},
 	} {
 		run.StartedAt = start
@@ -377,6 +379,11 @@ func TestHistoryByKind(t *testing.T) {
 		if got := strings.Join(titles, ", "); got != want {
 			t.Errorf("History(%+v) = %q, want %q", query, got, want)
 		}
+	}
+
+	// The list of secret reads has the ones of this kind that have shown something.
+	if reads, err := store.SecretReads(ctx, 10); err != nil || len(reads) != 2 || reads[0].ID != "key" || reads[1].ID != "secret" {
+		t.Errorf("SecretReads() = %v, %v", reads, err)
 	}
 
 	marks, err := store.Marks(ctx, start, time.Hour)

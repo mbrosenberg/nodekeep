@@ -245,7 +245,7 @@ func (c *Client) UpdateGroup(ctx context.Context, group Group) error {
 
 // SetMembers replaces the members of a group.
 func (c *Client) SetMembers(ctx context.Context, id string, users []string) error {
-	return c.call(ctx, http.MethodPut, "/user-groups/"+url.PathEscape(id)+"/users", map[string][]string{"userIds": users}, nil)
+	return c.call(ctx, http.MethodPut, "/user-groups/"+url.PathEscape(id)+"/users", map[string][]string{"userIds": append([]string{}, users...)}, nil)
 }
 
 // DeleteGroup removes a group. Its members stay.

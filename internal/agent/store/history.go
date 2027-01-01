@@ -29,11 +29,14 @@ const (
 	HistoryTerminal   = "terminal"
 )
 
+// secretReads are the kinds of runs that show a secret, in SQL.
+const secretReads = `('show_secret', 'show_recovery_key')`
+
 // historyKind is the kind of an event, in SQL. A run that is not stored any more is a change.
 const historyKind = `CASE
 	WHEN action = 'terminal' OR runs.kind = 'open_terminal' THEN 'terminal'
 	WHEN action IN ('session', 'access') THEN 'sign-in'
-	WHEN runs.kind IN ('show_secret', 'show_recovery_key') THEN 'secret-read'
+	WHEN runs.kind IN ` + secretReads + ` THEN 'secret-read'
 	WHEN runs.job <> '' THEN 'job'
 	ELSE 'change' END`
 
@@ -77,6 +80,8 @@ func (s *Store) History(ctx context.Context, wanted HistoryQuery) ([]HistoryEven
 			AND (?2 = '' OR instr(lower(events.actor || ' ' || target || ' ' || detail), lower(?2)) > 0)
 			AND (?4 = '' OR (runs.id IS NOT NULL AND `+aboutThing("runs", "?4", "?5")+`))
 			AND (?6 = '' OR kind_of_event = ?6) AND (?7 = '' OR events.actor = ?7) AND occurred_at >= ?8
+			-- Nothing before the first one of that time has to be looked at.
+			AND events.sequence >= CASE ?8 WHEN 0 THEN 0 ELSE (SELECT MIN(sequence) FROM audit_events WHERE occurred_at >= ?8) END
 		ORDER BY events.sequence DESC LIMIT ?3`, wanted.Before, wanted.Search, wanted.Limit, thing.Kind, thing.Name, wanted.Kind, wanted.Actor, since)
 }
 
@@ -116,5 +121,10 @@ func (s *Store) Marks(ctx context.Context, since time.Time, slot time.Duration) 
 
 // Actors returns everybody who stands in the history, by name.
 func (s *Store) Actors(ctx context.Context) ([]string, error) {
-	return query(ctx, s.db, scanID, `SELECT DISTINCT actor FROM audit_events WHERE action <> 'run.end' ORDER BY lower(actor)`)
+	// It goes from name to name in the index. DISTINCT would read all events, which stay forever.
+	return query(ctx, s.db, scanID, `
+		WITH RECURSIVE actors (name) AS (
+			SELECT MIN(actor) FROM audit_events
+			UNION ALL SELECT (SELECT MIN(actor) FROM audit_events WHERE actor > name) FROM actors WHERE name IS NOT NULL
+		) SELECT name FROM actors WHERE name IS NOT NULL ORDER BY lower(name)`)
 }

@@ -595,7 +595,7 @@ func TestRestoreNodeGoesOn(t *testing.T) {
 			if got := s.Vault.Get("apps/photos")["DB_PASSWORD"]; got != "fake-password" {
 				t.Errorf("the password is %q", got)
 			}
-			if runs, err := s.Store.RunsOf(t.Context(), "restore_node", 1); err != nil || strings.Contains(runs[0].Summary, "not back") != (test.missing != "") || !strings.Contains(runs[0].Summary, test.missing) {
+			if runs, err := s.Store.LastRuns(t.Context(), "restore_node"); err != nil || strings.Contains(runs[""].Summary, "not back") != (test.missing != "") || !strings.Contains(runs[""].Summary, test.missing) {
 				t.Errorf("runs = %+v, %v", runs, err)
 			}
 			b.photosRun()

@@ -39,6 +39,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/update"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vpn"
 	"github.com/mbrosenberg/nodekeep/internal/agentclient"
 	"github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1/nodekeepv1connect"
@@ -156,6 +157,7 @@ type service struct {
 	found        foundPlaybooks
 	secretLimits secretLimits
 	daemons      *daemons.Daemons
+	vaultLog     *vault.Log
 	// packagesSeen and packagesLearned are stamps of the packages. Only LearnServices uses them.
 	packagesSeen, packagesLearned string
 	// keeping is locked while a removed thing gets another state, or more files.
@@ -214,7 +216,7 @@ type Server struct {
 // NewServer returns the HTTP server for the agent's Unix socket. It accepts HTTP/1.1
 // and unencrypted HTTP/2, and identifies the peer of each connection.
 func NewServer(opts Options) *Server {
-	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1), daemons: &daemons.Daemons{System: opts.System, Packages: opts.Packages}}
+	s := &service{Options: opts, followNext: time.Now().Add(followAfter), lastVisit: time.Now(), alarms: make(chan struct{}, 1), daemons: &daemons.Daemons{System: opts.System, Packages: opts.Packages}, vaultLog: &vault.Log{Old: opts.Platform.OldVaultLog(), Current: opts.Platform.VaultLog()}}
 	s.registerWorkloads()
 	s.registerSetup()
 	s.registerApps()

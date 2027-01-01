@@ -311,16 +311,10 @@ func (s *Store) Children(ctx context.Context, parent string) ([]Run, error) {
 		`SELECT `+runColumns+` FROM runs WHERE parent = ? ORDER BY sequence`, parent)
 }
 
-// RunsOf returns the newest runs that have made one kind of change.
-func (s *Store) RunsOf(ctx context.Context, kind string, limit int) ([]Run, error) {
+// SecretReads returns the newest runs that have shown a secret.
+func (s *Store) SecretReads(ctx context.Context, limit int) ([]Run, error) {
 	return query(ctx, s.db, scanRun,
-		`SELECT `+runColumns+` FROM runs WHERE kind = ? ORDER BY sequence DESC LIMIT ?`, kind, limit)
-}
-
-// RunsAbout returns the newest runs about a thing.
-func (s *Store) RunsAbout(ctx context.Context, thing Subject, limit int) ([]Run, error) {
-	return query(ctx, s.db, scanRun,
-		`SELECT `+runColumns+` FROM runs WHERE `+aboutThing("runs", "?1", "?2")+` ORDER BY sequence DESC LIMIT ?3`, thing.Kind, thing.Name, limit)
+		`SELECT `+runColumns+` FROM runs WHERE kind IN `+secretReads+` AND status = 'succeeded' ORDER BY sequence DESC LIMIT ?`, limit)
 }
 
 // aboutThing is the condition that a run is about a thing. The texts are names and parameters of SQL.

@@ -258,6 +258,21 @@ func TestSaveGroup(t *testing.T) {
 	if !slices.Contains(b.somebody("sam").GetGroups(), "neighbors") || slices.Contains(b.somebody("alex").GetGroups(), "neighbors") || title() != "Neighbors" {
 		t.Errorf("groups after the undo = %v", b.people())
 	}
+	// The last member goes, and so the group opens nothing for anybody.
+	run = b.must(save("neighbors", "Neighbors"))
+	if slices.Contains(b.somebody("sam").GetGroups(), "neighbors") {
+		t.Error("Sam is still in the group")
+	}
+	b.undo(run)
+	if !slices.Contains(b.somebody("sam").GetGroups(), "neighbors") {
+		t.Error("Sam is not in the group after the undo")
+	}
+	b.must(save("neighbors", "Neighbors"))
+	b.undo(b.must(save("neighbors", "Neighbors", alex.GetId())))
+	if slices.Contains(b.somebody("alex").GetGroups(), "neighbors") {
+		t.Error("Alex is still in the group after the undo")
+	}
+	b.must(save("neighbors", "Neighbors", sam.GetId()))
 	b.refused(save("nodekeep-admins", "Administrators"))
 	b.refused(save("neighbors", "Neighbors", "nobody"))
 	b.refused(save("neighbors", " ", sam.GetId()))
