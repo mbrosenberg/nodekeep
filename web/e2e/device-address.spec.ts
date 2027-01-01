@@ -57,6 +57,8 @@ test('shows a device with another certificate, and accepts it', async ({ page })
   await expect(row).toContainText('another certificate')
   // What to do about it can be seen on a small screen too.
   await page.setViewportSize({ width: 1024, height: 768 })
+  // Only the width is in question. The first cell brings the row up, without moving the table to the side.
+  await row.locator('th, td').first().scrollIntoViewIfNeeded()
   await expect(row.getByRole('button', { name: 'Accept the certificate of doorbell.home.example.dev' })).toBeInViewport({ ratio: 1 })
   await expect(row.getByRole('button', { name: 'Remove doorbell.home.example.dev' })).toBeInViewport({ ratio: 1 })
   await row.getByRole('link', { name: 'Change doorbell.home.example.dev' }).click()
