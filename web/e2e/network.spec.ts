@@ -14,7 +14,7 @@ test('gives an app a second address, changes it, and removes it', async ({ page 
   const row = page.getByRole('row', { name: /^cook\.home\.example\.dev/ })
   await expect(row).toContainText('Recipes')
   await expect(row).toContainText('Home only')
-  await row.getByRole('link', { name: 'Change cook.home.example.dev' }).click()
+  await choose(row, 'cook.home.example.dev', 'Change cook.home.example.dev')
   await page.getByRole('checkbox', { name: /^Reachable from the internet/ }).click()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change cook.home.example.dev')
@@ -78,7 +78,7 @@ test('says on one page only that the address of the node has changed', async ({ 
   const note = page.getByText(/^The node has the address/)
   await expect(note).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fix the address of the node' })).toBeVisible()
-  for (const [path, region] of [['/network/names', 'Names at home'], ['/network/domain', 'From the internet']] as const) {
+  for (const [path, region] of [['/network/names', 'Test a name'], ['/network/domain', 'From the internet']] as const) {
     await page.goto(path)
     await expect(page.getByRole('region', { name: region })).toBeVisible()
     await expect(note).toHaveCount(0)
@@ -92,7 +92,29 @@ test('keeps an address and its buttons on one line each', async ({ page }) => {
     const box = await row.getByRole(role, { name }).boundingBox()
     return box ? box.y + box.height / 2 : 0
   }
-  const change = await top('Change recipes.home.example.dev', 'link')
-  expect(Math.abs((await top('More for recipes.home.example.dev', 'button')) - change)).toBeLessThan(2)
+  const open = await top('Open recipes.home.example.dev', 'link')
+  expect(Math.abs((await top('More for recipes.home.example.dev', 'button')) - open)).toBeLessThan(2)
   expect((await row.getByText('recipes.home.example.dev', { exact: true }).boundingBox())?.height).toBeLessThan(24)
+})
+
+test('shows who reaches what, and how each part of the network is', async ({ page }) => {
+  await signIn(page, '/network')
+  const picture = page.getByRole('region', { name: 'Who reaches what' })
+  await expect(picture.getByText(/^The internet .* From home: .*Photos.* through Traefik at port 80, 443\./)).toBeAttached()
+  await picture.getByRole('link', { name: 'Photos' }).click()
+  await expect(page).toHaveURL('/apps/photos')
+  await page.goBack()
+
+  const states = page.getByRole('region', { name: 'State of the network' })
+  await expect(states).toContainText('Doorbell shows another certificate.')
+  await expect(states.getByRole('button', { name: 'Accept the certificate of doorbell.home.example.dev' })).toBeVisible()
+  await expect(states.getByRole('button', { name: 'Turn on the firewall' })).toBeVisible()
+  await states.getByRole('link', { name: 'Names' }).click()
+  await expect(page).toHaveURL('/network/names')
+
+  // A phone has no space for the picture, and shows the same as a list.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/network')
+  await expect(picture.getByRole('heading', { name: 'From home only' })).toBeVisible()
+  await expect(picture.getByRole('link', { name: 'Photos' })).toBeVisible()
 })

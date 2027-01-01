@@ -1,5 +1,5 @@
-import type { Timestamp } from '@bufbuild/protobuf/wkt'
-import { timestampDate, timestampMs } from '@bufbuild/protobuf/wkt'
+import type { Duration, Timestamp } from '@bufbuild/protobuf/wkt'
+import { durationMs, timestampDate, timestampMs } from '@bufbuild/protobuf/wkt'
 
 const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const seconds = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -55,6 +55,9 @@ export function duration(milliseconds: number): string {
   if (total < 3600) return `${Math.floor(total / 60)} min ${total % 60} s`
   return `${Math.floor(total / 3600)} h ${Math.floor((total % 3600) / 60)} min`
 }
+
+/** Returns for example "84 ms", for an answer. */
+export const milliseconds = (time: Duration) => `${Math.max(1, Math.round(durationMs(time)))} ms`
 
 /** Returns how long something has taken, or nothing before its end. */
 export const tookOf = (start?: Timestamp, end?: Timestamp) => (start && end ? duration(timestampMs(end) - timestampMs(start)) : '')

@@ -29,6 +29,10 @@ message GetNetworkResponse {
   string authority = 7;
   // Absent unless Nodekeep keeps the record on the internet current.
   PublicRecord public_record = 8;
+  // The network at home that the node is in, such as "192.168.1.0/24". Empty if it is in none.
+  string home_network = 9;
+  // How many devices there the node has spoken to lately.
+  int32 home_devices = 10;
 }
 
 // Address is a route, and whether it works.
@@ -53,6 +57,8 @@ message Address {
   // Another one that the device shows now. The address leads nowhere until somebody accepts it, by
   // setting the route with it. Absent if there is none.
   DeviceCertificate other_certificate = 9;
+  // How long the last page took. Absent if there was none yet.
+  google.protobuf.Duration answer_time = 10;
 }
 
 // ServedCertificate is the one that a browser gets.

@@ -35,6 +35,8 @@ import (
 
 const (
 	kindFirewall = "firewall"
+	// factTally is what the firewall has counted in the last day.
+	factTally = "firewall-tally"
 	// maxFirewallRules bounds the rules of the user.
 	maxFirewallRules = 200
 	// maxRefused is how many refused visitors a page shows, and how many attackers.
@@ -47,6 +49,8 @@ const (
 	// sshPortsLifetime is how long the ports of the SSH server are used if its files stay the
 	// same.
 	sshPortsLifetime = 15 * time.Minute
+	// tallyInterval is how often the tally is written. More often would wear out an SD card.
+	tallyInterval = time.Hour
 )
 
 // firewallConfig is what the user has decided. The rules that Nodekeep needs are not in it.
@@ -92,6 +96,7 @@ func (s *service) registerFirewall() {
 	s.Changes.Handle("remove_firewall_rule", s.planRemoveFirewallRule)
 	s.Changes.Handle("set_attacker_blocking", s.planSetAttackerBlocking)
 	s.Changes.Handle("unblock_attacker", s.planUnblockAttacker)
+	s.Changes.Handle("block_attacker", s.planBlockAttacker)
 }
 
 // firewallState returns what the firewall has to do now, without rules that have ended.
@@ -250,6 +255,70 @@ func (s *service) refreshNetwork(ctx context.Context) error {
 	return err
 }
 
+// firewallTally is the tally of the firewall in memory.
+type firewallTally struct {
+	mu sync.Mutex
+	firewall.Tally
+	loaded bool
+	// saved is when the tally was written, and changed tells that the file lacks something.
+	saved   time.Time
+	changed bool
+}
+
+// count adds what read returns to the tally. Nobody else counts in between, because counters that
+// are older than the tally would look as if they had begun anew.
+func (s *service) count(ctx context.Context, read func(context.Context) (firewall.Counts, error)) (firewall.Tally, error) {
+	tally := &s.tally
+	tally.mu.Lock()
+	defer tally.mu.Unlock()
+	if !tally.loaded {
+		stored, err := store.OptionalFact[firewall.Tally](ctx, s.Store, factTally, nodeTarget)
+		if err != nil {
+			return firewall.Tally{}, err
+		}
+		tally.Tally, tally.loaded, tally.saved = stored, true, time.Now()
+	}
+	counts, err := read(ctx)
+	if err != nil {
+		return firewall.Tally{}, err
+	}
+	next, changed := tally.Add(counts, time.Now())
+	tally.Tally, tally.changed = next, tally.changed || changed
+	return next, nil
+}
+
+// CountFirewall remembers what the firewall has counted since the last time.
+func (s *service) CountFirewall(ctx context.Context) error {
+	if _, err := s.count(ctx, s.Firewall.Counts); err != nil {
+		return err
+	}
+	s.tally.mu.Lock()
+	defer s.tally.mu.Unlock()
+	if time.Since(s.tally.saved) < tallyInterval {
+		return nil
+	}
+	return s.saveTally(ctx)
+}
+
+// SaveCounts writes what the firewall has counted, before the agent stops.
+func (s *service) SaveCounts(ctx context.Context) error {
+	s.tally.mu.Lock()
+	defer s.tally.mu.Unlock()
+	return s.saveTally(ctx)
+}
+
+// saveTally needs the lock of the tally.
+func (s *service) saveTally(ctx context.Context) error {
+	if !s.tally.changed {
+		return nil
+	}
+	if err := s.Store.SaveFact(ctx, factTally, nodeTarget, s.tally.Tally); err != nil {
+		return err
+	}
+	s.tally.changed, s.tally.saved = false, time.Now()
+	return nil
+}
+
 func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1.GetFirewallRequest]) (*connect.Response[nodekeepv1.GetFirewallResponse], error) {
 	state, err := s.firewallState(ctx)
 	if err != nil {
@@ -259,10 +328,17 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	rules := state.all()
 	var (
 		seen     firewall.Seen
+		tally    firewall.Tally
 		problems [3]error
 		work     sync.WaitGroup
 	)
-	work.Go(func() { seen, problems[0] = s.Firewall.Seen(ctx) })
+	work.Go(func() {
+		tally, problems[0] = s.count(ctx, func(ctx context.Context) (firewall.Counts, error) {
+			var err error
+			seen, err = s.Firewall.Seen(ctx)
+			return seen.Counts, err
+		})
+	})
 	work.Go(func() { response.Ports, problems[1] = s.openPorts(ctx, state) })
 	if !state.On {
 		work.Go(func() { response.Others, problems[2] = s.Firewall.Others(ctx) })
@@ -271,9 +347,15 @@ func (s *service) GetFirewall(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err := errors.Join(problems[:]...); err != nil {
 		return nil, err
 	}
+	now := time.Now()
+	today := tally.Today(now)
+	response.BlockedToday = today.Refused
+	for _, hour := range tally.Day(now) {
+		response.BlockedHours = append(response.BlockedHours, &nodekeepv1.BlockedHour{StartTime: timestamppb.New(hour.Start), Connections: hour.Refused})
+	}
 	for i, rule := range rules {
 		item := ruleToProto(rule)
-		item.Own, item.Connections = i < len(state.needed), seen.Connections[rule.ID]
+		item.Own, item.ConnectionsToday = i < len(state.needed), today.Connections[rule.ID]
 		response.Rules = append(response.Rules, item)
 	}
 	for _, refused := range seen.Refused[:min(len(seen.Refused), maxRefused)] {

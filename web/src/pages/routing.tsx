@@ -1,22 +1,28 @@
+import type { Timestamp } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
 import { SubjectKind } from '../gen/nodekeep/v1/change_pb'
 import type { Address } from '../gen/nodekeep/v1/network_pb'
+import type { Group } from '../gen/nodekeep/v1/people_pb'
 import type { Route } from '../gen/nodekeep/v1/route_pb'
+import type { Workload } from '../gen/nodekeep/v1/workload_pb'
 import { Actions, ButtonLink, ChangeButton, Filters, ServerLink } from '../ui/action'
 import { useDraft } from '../ui/draft'
 import { Choice, Fields, type Option, SaveOrCancel, SelectField } from '../ui/form'
-import { dayOf, when } from '../ui/format'
+import { dayInText, milliseconds, when } from '../ui/format'
 import { Line, Load, LongName, Note, Page, Section, Status } from '../ui/parts'
 import { Table } from '../ui/table'
+import { FilterRow } from '../ui/table-parts'
 import { useForm } from '../ui/propose'
 import { useShow } from '../ui/way-back'
 import { AccessFields } from './access-fields'
 import { DeviceFields } from './device-fields'
 import { HowItWorks } from './how-it-works'
 import { NetworkFrame } from './network'
+import { changeOf, stateOfAddress } from './network-states'
 import { OtherCertificate } from './other-certificate'
 import { RouteFields } from './route-fields'
-import { acceptOf, accessOf, addressOf, draftOf, isAdded, type RouteDraft, routeOf, type Target, withContainer } from './routes'
+import { addressOf, draftOf, isAdded, openTo, type RouteDraft, routeOf, type Target, withContainer } from './routes'
+import { StateButton } from './state-button'
 import { useApp } from './use-app'
 import { useNetwork } from './use-network'
 import { useGroups } from './use-people'
@@ -33,99 +39,124 @@ export function AddressesPage() {
   const show = useShow<{ from: (typeof filters)[number]['from'] }>()
   const filter = filters.findIndex((filter) => filter.from === from)
   const groups = useGroups()
+  const network = useNetwork()
+  const workloads = useWorkloads()
   return (
     <NetworkFrame tab="Addresses" text="Which address leads to which app or device." actions={<ButtonLink word="Add address" to="/network/address" />}>
-      <Load from={useNetwork()}>{({ addresses }) => (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
-          </div>
-          <Table<Address>
-            label="Addresses"
-            rows={addresses.filter(({ route }) => filters[filter]?.matches(route))}
-            rowKey={({ route }) => route?.host ?? ''}
-            empty="There is none."
-            columns={[
-              {
-                title: 'Address',
-                cell: ({ route, certificate }) => (
-                  <span className="block xl:min-w-48">
-                    <LongName>{route?.host ?? ''}</LongName>
-                    <span className="second-line @max-[640px]:hidden">
-                      {certificate?.endTime ? `Certificate until ${dayOf(certificate.endTime)}` : 'No certificate yet'}
-                    </span>
-                  </span>
-                ),
-              },
-              {
-                title: 'Leads to',
-                cell: ({ title, route }) => (
-                  <>
-                    {route?.app ? (
-                      <Link to="/apps/$name" params={{ name: route.app }} className="link">
-                        {title}
-                      </Link>
-                    ) : (
-                      title
-                    )}
-                    <span className="type-mono text-bone-3 block">
-                      {route?.device?.address ?? route?.container}:{route?.port}
-                    </span>
-                  </>
-                ),
-              },
-              {
-                title: 'Who can open it',
-                cell: ({ route, tunnelTime, containerTime }) =>
-                  route && (
-                    <>
-                      {accessOf(route, groups.data?.groups)}
-                      <span className="text-bone-3 block">{route.internet ? 'Internet' : 'Home only'}</span>
-                      {tunnelTime && <Line mark="look">Refused a tunnel {when(tunnelTime)}</Line>}
-                      {containerTime && <Line mark="look">Refused a container {when(containerTime)}</Line>}
-                    </>
-                  ),
-              },
-              {
-                title: 'State',
-                stack: 'side',
-                cell: ({ route, running, problem, otherCertificate }) =>
-                  !running ? (
-                    <Status mark="wrong">does not run</Status>
-                  ) : otherCertificate ? (
-                    <Status mark="wrong">another certificate</Status>
-                  ) : problem ? (
-                    <Status mark="wrong">does not answer</Status>
-                  ) : (
-                    <Status mark="good">{route?.device ? 'answers' : 'runs'}</Status>
-                  ),
-              },
-              { title: '', cell: (address) => <AddressActions address={address} /> },
-            ]}
-          />
-        </>
-      )}</Load>
+      <Load from={network}>
+        {({ addresses }) => (
+          <Load from={workloads}>
+            {({ apps, platform }) => (
+              <>
+                <FilterRow>
+                  <Filters label="Reachable from" filters={filters.map(({ title, matches }) => ({ title, count: addresses.filter(({ route }) => matches(route)).length }))} chosen={filter} onChoose={(index) => show({ from: filters[index]?.from })} />
+                </FilterRow>
+                <Table<Address>
+                  label="Addresses"
+                  rows={addresses.filter(({ route }) => filters[filter]?.matches(route))}
+                  rowKey={({ route }) => route?.host ?? ''}
+                  empty="There is none."
+                  columns={[
+                    {
+                      title: 'Address',
+                      width: 320,
+                      cell: ({ route, certificate }) => (
+                        <>
+                          <LongName>{route?.host ?? ''}</LongName>
+                          <span className="second-line">{certificate?.endTime ? `Certificate until ${dayInText(certificate.endTime)}` : 'No certificate yet'}</span>
+                        </>
+                      ),
+                    },
+                    {
+                      title: 'Leads to',
+                      width: 210,
+                      cell: ({ title, route }) => (
+                        <>
+                          {route?.app ? (
+                            <Link to="/apps/$name" params={{ name: route.app }} className="link">
+                              {title}
+                            </Link>
+                          ) : (
+                            title
+                          )}
+                          <span className="type-mono-small text-bone-3 mt-0.5 block leading-4! break-words">
+                            {route?.device?.address ?? route?.container}:{route?.port}
+                          </span>
+                        </>
+                      ),
+                    },
+                    { title: 'Open to', width: 210, stack: 'line', cell: (address) => <OpenTo address={address} groups={groups.data?.groups} /> },
+                    { title: 'State', width: 160, stack: 'side', cell: (address) => <State address={address} workloads={[...apps, ...platform]} /> },
+                    { title: '', width: 150, cell: (address) => <AddressActions address={address} workloads={[...apps, ...platform]} /> },
+                  ]}
+                />
+              </>
+            )}
+          </Load>
+        )}
+      </Load>
     </NetworkFrame>
   )
 }
 
-function AddressActions({ address: { route, otherCertificate } }: { address: Address }) {
+function OpenTo({ address: { route, tunnelTime, containerTime }, groups }: { address: Address; groups?: Group[] }) {
+  if (!route) return null
+  return (
+    <>
+      <span className="text-bone-2">{openTo([route], groups)}</span>
+      <span className="second-line">
+        {route.internet ? 'Internet' : 'Home only'}
+        {route.appSignsIn && ', the app asks for the sign-in'}
+      </span>
+      {tunnelTime && <Refused what="a tunnel" at={tunnelTime} />}
+      {containerTime && <Refused what="a container" at={containerTime} />}
+    </>
+  )
+}
+
+const Refused = ({ what, at }: { what: string; at: Timestamp }) => (
+  <Line mark="look" className="mt-1">
+    Refused {what}
+    <span className="second-line">{when(at)}</span>
+  </Line>
+)
+
+interface StateProps {
+  address: Address
+  workloads: Workload[]
+}
+
+function State({ address, workloads }: StateProps) {
+  const { mark, text } = stateOfAddress(address, workloads)
+  return (
+    <>
+      <Status mark={mark}>{text}</Status>
+      {mark === 'good' && address.answerTime && <span className="second-line pl-4">in {milliseconds(address.answerTime)}</span>}
+    </>
+  )
+}
+
+function AddressActions({ address, workloads }: StateProps) {
+  const { route, tunnelTime, containerTime } = address
   if (!route) return null
   const { host } = route
-  const changeLink = isAdded(route) ? <ButtonLink word="Change" label={`Change ${host}`} to="/network/address" search={{ host }} /> : <ButtonLink word="Change" label={`Change ${host}`} to="/network/domain" />
+  const change = changeOf(route)
+  // The form says what to do for somebody who was refused.
+  const repair = stateOfAddress(address, workloads).action ?? (tunnelTime || containerTime ? change : undefined)
+  const open = host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />
   return (
     <Actions
       about={{ kind: SubjectKind.ROUTE, name: host }}
       of={host}
       more={
         <>
-          {otherCertificate && changeLink}
-          {host !== window.location.hostname && <ServerLink word="Open" href={addressOf(host)} label={`Open ${host}`} away />}
+          {repair && open}
+          {repair?.word !== 'Change' && <StateButton {...change} />}
           {isAdded(route) && <ChangeButton word="Remove" subject={host} change={{ case: 'removeRoute', value: { host } }} />}
         </>
       }
     >
-      {otherCertificate ? <ChangeButton word="Accept" subject={`the certificate of ${host}`} change={acceptOf(route, otherCertificate)} /> : changeLink}
+      {repair ? <StateButton {...repair} /> : open}
     </Actions>
   )
 }

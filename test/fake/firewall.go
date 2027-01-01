@@ -11,7 +11,7 @@ import (
 var (
 	definitionLine = regexp.MustCompile(`(?m)^\t(counter|set|map|chain) (\w+) `)
 	openLine       = regexp.MustCompile(`^add element inet nodekeep name[46]_`)
-	blockLine      = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) comment "(.*)" \}\n$`)
+	blockLine      = regexp.MustCompile(`^add element inet nodekeep attackers \{ (\S+) timeout \d+s comment "(.*)" \}\n$`)
 	unblockLine    = regexp.MustCompile(`\ndelete element inet nodekeep attackers \{ (\S+) \}\n$`)
 )
 
@@ -28,6 +28,13 @@ func (h *Host) Connect(connections ...Connection) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.connections = append(h.connections, connections...)
+}
+
+// Count lets each counter of nftables rise, for as long as the firewall is on.
+func (h *Host) Count(packets int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.packets += packets
 }
 
 // noticed returns the elements of the sets with the connections.
@@ -62,6 +69,7 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 		return nil, nil
 	case slices.Contains(args, "--file"):
 		if h.rules == "" {
+			h.packets = 0
 			h.attackers = map[string]string{"203.0.113.50": "probe photos.home.example.dev"}
 		}
 		if h.rules = script; !strings.Contains(script, "chain input") {
@@ -76,7 +84,7 @@ func (h *Host) nft(args []string, script string) ([]byte, error) {
 	type object = map[string]any
 	var objects []object
 	for _, definition := range definitionLine.FindAllStringSubmatch(h.rules, -1) {
-		objects = append(objects, object{definition[1]: object{"name": definition[2], "packets": 12}})
+		objects = append(objects, object{definition[1]: object{"name": definition[2], "packets": h.packets}})
 	}
 	if !slices.Contains(args, "--terse") {
 		refused := func(address, protocol string, port, attempts, left int) object {

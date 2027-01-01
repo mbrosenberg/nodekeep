@@ -115,12 +115,12 @@ func TestContainers(t *testing.T) {
 	rules := []Rule{
 		{ID: "web", Ports: []Range{{443, 443}}, Protocol: "tcp", Source: Home, Inside: true}, {ID: "ssh", Ports: []Range{{22, 22}}, Source: Home},
 		{ID: "one", Ports: []Range{{5432, 5432}}, Source: "172.18.0.5"}, {ID: "all", Ports: []Range{{8000, 8010}}, Source: Everyone},
-		{Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {Block: true, Ports: []Range{{25, 25}}, Source: Home}, visits,
+		{ID: "shut", Block: true, Ports: []Range{{8005, 8005}}, Source: Everyone}, {ID: "mail", Block: true, Ports: []Range{{25, 25}}, Source: Home}, visits,
 	}
 	got := chain(t, script(rules, bridges{}, nil, Limits{}, ""), "containers")
 	for text, want := range map[string]bool{
 		"\t\tip saddr { 172.18.0.2, 172.19.0.2 } meta l4proto tcp ct original proto-dst { 8123 } counter name rule_visits8123 goto noticed\n": true,
-		"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 } drop": false} {
+		"rule_web": true, "rule_ssh": false, "rule_one": true, "rule_all": true, "{ 25 }": false, "rule_mail": false} {
 		if strings.Contains(got, text) != want {
 			t.Errorf("containers: %q is there: %v, want %v\n%s", text, !want, want, got)
 		}
@@ -134,7 +134,7 @@ func TestContainers(t *testing.T) {
 	if !rules[4].Closes(8005, "tcp") || rules[4].Closes(8006, "tcp") || rules[5].Closes(25, "tcp") || visits.Closes(8123, "tcp") {
 		t.Error("Closes() is wrong")
 	}
-	if block := strings.Index(got, "{ 8005 } drop"); block < 0 || block > strings.Index(got, "rule_all") {
+	if block := strings.Index(got, "{ 8005 } counter name rule_shut drop"); block < 0 || block > strings.Index(got, "rule_all") {
 		t.Errorf("containers reach a port that is blocked:\n%s", got)
 	}
 }
@@ -296,7 +296,7 @@ func TestHold(t *testing.T) {
 
 func TestSeen(t *testing.T) {
 	n := &node{root: t.TempDir(), table: `{"nftables": [{"metainfo": {}}, {"table": {"family": "inet", "name": "nodekeep"}},
-		{"counter": {"family": "inet", "name": "rule_ssh", "packets": 6, "bytes": 360}}, {"counter": {"name": "rule_old", "packets": 1}},
+		{"counter": {"family": "inet", "name": "rule_ssh", "packets": 6, "bytes": 360}}, {"counter": {"name": "rule_old", "packets": 1}}, {"counter": {"name": "attempts", "packets": 11}},
 		{"set": {"name": "home4", "elem": [{"prefix": {"addr": "10.0.0.0", "len": 8}}]}},
 		{"set": {"name": "refused4", "elem": [{"elem": {"val": {"concat": ["203.0.113.7", "tcp", 23]}, "expires": 82800, "counter": {"packets": 9, "bytes": 1}}},
 			{"elem": {"val": {"concat": ["192.168.77.2", "udp", 161]}, "expires": 86398, "counter": {"packets": 2, "bytes": 1}}}]}},
@@ -308,6 +308,9 @@ func TestSeen(t *testing.T) {
 	}
 	if len(seen.Refused) != 2 || seen.Refused[0].Address != "192.168.77.2" || seen.Refused[1].Attempts != 9 || time.Since(seen.Refused[1].Last).Round(time.Minute) != time.Hour {
 		t.Errorf("refused = %+v", seen.Refused)
+	}
+	if seen.Attempts != 11 {
+		t.Errorf("attempts = %d", seen.Attempts)
 	}
 	if len(seen.Attackers) != 1 || seen.Attackers[0].Address.String() != "203.0.113.9" || seen.Attackers[0].Reason != "probe photos.home.example.dev" || seen.Attackers[0].Attempts != 4 || time.Until(seen.Attackers[0].Until).Round(time.Minute) != time.Hour {
 		t.Errorf("attackers = %+v", seen.Attackers)
@@ -334,11 +337,11 @@ func (o *orders) Output(_ context.Context, c command.Command) ([]byte, error) {
 func TestBlock(t *testing.T) {
 	kernel := &orders{}
 	f := &Firewall{Runner: kernel}
-	if err := f.Block(t.Context(), netip.MustParseAddr("203.0.113.9"), "guess "+strings.Repeat("long.", 40)+"example.dev"); err != nil || len(kernel.scripts[0]) > 200 {
+	if err := f.Block(t.Context(), netip.MustParseAddr("203.0.113.9"), "guess "+strings.Repeat("long.", 40)+"example.dev", time.Hour); err != nil || len(kernel.scripts[0]) > 200 {
 		t.Errorf("Block() with a long name = %v, %q", err, kernel.scripts)
 	}
 	for address, reason := range map[string]string{"203.0.113.7": `x" }; flush ruleset`, "2001:db8::1": "probe", "203.0.113.8": ""} {
-		if err := f.Block(t.Context(), netip.MustParseAddr(address), reason); err == nil {
+		if err := f.Block(t.Context(), netip.MustParseAddr(address), reason, time.Hour); err == nil {
 			t.Errorf("Block(%s, %q) works", address, reason)
 		}
 	}
@@ -367,7 +370,7 @@ func TestKernel(t *testing.T) {
 	orders := &orders{}
 	f := &Firewall{Runner: orders}
 	address := netip.MustParseAddr("203.0.113.7")
-	if err := errors.Join(f.Block(t.Context(), address, "guess "+strings.Repeat("long.", 40)), f.Unblock(t.Context(), address), f.UnblockAll(t.Context())); err != nil {
+	if err := errors.Join(f.Block(t.Context(), address, "guess "+strings.Repeat("long.", 40), time.Minute), f.Unblock(t.Context(), address), f.UnblockAll(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	for i, name := range []string{"add", "remove", "flush"} {

@@ -1,6 +1,7 @@
 import { create, type MessageInitShape } from '@bufbuild/protobuf'
 import type { AppService } from '../gen/nodekeep/v1/app_pb'
 import type { Group } from '../gen/nodekeep/v1/people_pb'
+import { listOf } from '../ui/format'
 import { Access, type DeviceCertificate, HomeDeviceSchema, type Route, type RouteSchema } from '../gen/nodekeep/v1/route_pb'
 
 /** What an address can lead to. */
@@ -14,13 +15,23 @@ const accesses = {
 
 export const accessOptions = Object.entries(accesses).map(([value, title]) => ({ value, title }))
 
-/** The titles of groups. Until the groups are loaded, it takes their names. */
-export const titlesOf = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name).join(', ')
+/** Until the groups are loaded, it takes their names. */
+const titles = (names: string[], groups: Group[] = []) => names.map((name) => groups.find((group) => group.name === name)?.title ?? name)
+
+/** The titles of groups, one after the other. */
+export const titlesOf = (names: string[], groups?: Group[]) => titles(names, groups).join(', ')
 
 /** Who can open an address, in words. */
 export function accessOf(route: Route, groups?: Group[]): string {
   const who = route.access === Access.GROUPS || route.access === Access.UNSPECIFIED ? titlesOf(route.groups, groups) : accesses[route.access]
   return route.appSignsIn ? `${who}. The app asks for the sign-in` : who
+}
+
+/** Who can open one of some addresses, in as few words as possible. */
+export function openTo(routes: Route[], groups?: Group[]): string {
+  if (routes.some(({ access }) => access === Access.PUBLIC)) return 'Everyone'
+  if (routes.some(({ access }) => access === Access.EVERYONE)) return 'Everyone with an account'
+  return listOf(titles([...new Set(routes.flatMap(({ groups }) => groups))], groups)) || 'Nobody yet'
 }
 
 /** Tells whether somebody has added the address. Nobody can change those of Nodekeep itself. */

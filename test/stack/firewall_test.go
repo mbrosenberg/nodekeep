@@ -6,13 +6,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/firewall"
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
+	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 )
 
@@ -71,7 +74,7 @@ func TestFirewall(t *testing.T) {
 		t.Fatalf("run = %v", run)
 	}
 	state := b.firewall()
-	if !state.GetOn() || len(state.GetRefused()) != 2 || state.GetRules()[0].GetConnections() != 12 || !strings.Contains(s.Host.Rules(), "ct original proto-dst { 22 }") {
+	if !state.GetOn() || len(state.GetRefused()) != 2 || !strings.Contains(s.Host.Rules(), "ct original proto-dst { 22 }") {
 		t.Errorf("firewall = %v", state)
 	}
 
@@ -113,7 +116,7 @@ func TestFirewall(t *testing.T) {
 
 	// A rule that keeps somebody out could be about the user.
 	block := saveRule(&nodekeepv1.FirewallRule{Title: "Camera", Block: true, Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "192.168.1.60"})
-	if run, _ := b.keep(b.begin(b.plan(block))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.60 drop") {
+	if run, _ := b.keep(b.begin(b.plan(block))); run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED || !strings.Contains(s.Host.Rules(), "ip saddr 192.168.1.60 counter name rule_") {
 		t.Errorf("run = %v, rules = %s", run, s.Host.Rules())
 	}
 
@@ -121,6 +124,68 @@ func TestFirewall(t *testing.T) {
 	if s.Host.Rules() != "" {
 		t.Error("the rules stay")
 	}
+}
+
+// TestFirewallCounts checks that the node knows what there was today, also if the counters of nftables
+// begin anew.
+func TestFirewallCounts(t *testing.T) {
+	s, b := admin(t)
+	count := func() {
+		t.Helper()
+		if err := s.Agent.CountFirewall(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want uint64) {
+		t.Helper()
+		state := b.firewall()
+		var hours uint64
+		for _, hour := range state.GetBlockedHours() {
+			hours += hour.GetConnections()
+		}
+		// The numbers of today begin at midnight, which can be in the middle of the test.
+		if hours != want || state.GetBlockedToday() > want || state.GetRules()[0].GetConnectionsToday() != state.GetBlockedToday() {
+			t.Errorf("%d in all hours, %d today, %d of a rule, want %d", hours, state.GetBlockedToday(), state.GetRules()[0].GetConnectionsToday(), want)
+		}
+	}
+	count()
+	check(0)
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	s.Host.Count(5)
+	check(5)
+	count()
+	check(5)
+	b.must(setFirewall(false))
+	check(5)
+	count()
+	b.keep(b.begin(b.plan(setFirewall(true))))
+	s.Host.Count(7)
+	check(12)
+
+	// Nothing is written each minute, but the agent does it before it stops.
+	count()
+	if stored, err := store.OptionalFact[firewall.Tally](t.Context(), s.Store, "firewall-tally", "@node"); err != nil || !stored.Since.IsZero() {
+		t.Errorf("stored = %v, %v", stored, err)
+	}
+	if err := s.Agent.SaveCounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.restart(t)
+	check(12)
+	s.Host.Count(3)
+	check(15)
+
+	// Many look while the agent counts, and nobody takes older counters for new ones.
+	var work sync.WaitGroup
+	for range 8 {
+		work.Go(func() {
+			s.Host.Count(1)
+			_ = s.Agent.CountFirewall(t.Context())
+		})
+		work.Go(func() { b.firewall() })
+	}
+	work.Wait()
+	check(23)
 }
 
 // TestFirewallFollowsAddresses checks that the internet reaches the node only if an address
@@ -256,11 +321,31 @@ func TestAttackers(t *testing.T) {
 	}
 
 	unblock := &nodekeepv1.Change{Change: &nodekeepv1.Change_UnblockAttacker{UnblockAttacker: &nodekeepv1.UnblockAttacker{Address: "203.0.113.2"}}}
-	b.must(unblock)
+	unblocked := b.must(unblock)
 	if attackers()["203.0.113.2"] != nil {
 		t.Error("the attacker is still blocked")
 	}
 	b.refused(unblock)
+	b.undo(unblocked)
+	if got := attackers()["203.0.113.2"]; got.GetKind() != nodekeepv1.AttackKind_ATTACK_KIND_GUESS || got.GetHost() != "photos.home.example.dev" {
+		t.Errorf("after the undo, the attacker is %v", got)
+	}
+	b.must(unblock)
+	block := func(address string, left time.Duration) *nodekeepv1.Change {
+		return &nodekeepv1.Change{Change: &nodekeepv1.Change_BlockAttacker{BlockAttacker: &nodekeepv1.BlockAttacker{Address: address, Kind: nodekeepv1.AttackKind_ATTACK_KIND_GUESS, EndTime: timestamppb.New(time.Now().Add(left))}}}
+	}
+	for want, change := range map[string]*nodekeepv1.Change{
+		"is not on the internet": block("192.168.1.20", time.Hour),
+		"address of your router": block("203.0.113.5", time.Hour),
+		"rule of yours allows":   block("198.51.100.7", time.Hour),
+		"time of 203.0.113.2":    block("203.0.113.2", -time.Minute),
+		"for a day at most":      block("203.0.113.2", 48*time.Hour),
+		"is not an address":      block("example.com", time.Hour),
+	} {
+		if got := b.refused(change); !strings.Contains(got, want) {
+			t.Errorf("refused with %q, want %q", got, want)
+		}
+	}
 	b.must(saveRule(&nodekeepv1.FirewallRule{Title: "Hotel", Ports: "443", Source: nodekeepv1.FirewallSource_FIREWALL_SOURCE_ADDRESS, Address: "192.0.2.101"}))
 	if attackers()["192.0.2.101"] != nil {
 		t.Error("an address that a rule allows is still blocked")

@@ -116,6 +116,7 @@ type service struct {
 	nodeTerminal  nodeTerminal
 	volumeSizes   volumeSizes
 	knownSSHPorts sshPorts
+	tally         firewallTally
 	// lastVisit is until when WatchVisitors has read the log of Traefik. It begins with the
 	// agent, so that nobody is blocked again for what they did before the user let them in.
 	lastVisit time.Time
@@ -173,6 +174,9 @@ type Server struct {
 	*http.Server
 	// HoldFirewall brings the firewall in line with the rules and the addresses of today.
 	HoldFirewall func(context.Context) error
+	// CountFirewall remembers what the firewall has let in and refused in each hour, and SaveCounts
+	// writes it before the agent stops.
+	CountFirewall, SaveCounts func(context.Context) error
 	// FollowNetworks notices new networks until Docker ends. It limits what apps connect to there,
 	// and tells Traefik that their containers are not at home.
 	FollowNetworks func(context.Context) error
@@ -265,7 +269,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.noteImages, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
+	return &Server{srv, s.HoldFirewall, s.CountFirewall, s.SaveCounts, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.noteImages, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

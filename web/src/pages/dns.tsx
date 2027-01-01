@@ -1,4 +1,3 @@
-import { durationMs } from '@bufbuild/protobuf/wkt'
 import { useMutation } from '@tanstack/react-query'
 import { Outlet, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -8,26 +7,27 @@ import type { Answer, GetNetworkResponse, Name } from '../gen/nodekeep/v1/networ
 import type { Settings } from '../gen/nodekeep/v1/settings_pb'
 import { Actions, Button, ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, SelectField, TextField } from '../ui/form'
+import { SelectField, TextField } from '../ui/form'
+import { milliseconds } from '../ui/format'
 import { PanelForm } from '../ui/panel-form'
-import { Columns, Facts, Item, Load, LongName, Note, Section } from '../ui/parts'
+import { Literals } from '../ui/literals'
+import { Facts, Item, Load, LongName, Note, Section } from '../ui/parts'
 import { Table } from '../ui/table'
 import { useForm } from '../ui/propose'
-import { NetworkFrame } from './network'
+import { FormLink, NetworkFrame } from './network'
 import { useNetwork } from './use-network'
 
 export function DnsPage() {
   const network = useNetwork()
   return (
-    <NetworkFrame tab="Names" text="Names for your apps and devices at home." actions={<ButtonLink word="Add name" to="/network/names/name" resetScroll={false} />}>
+    <NetworkFrame tab="Names" text={network.data?.settings && <Literals>{`Your router has to give out \`${network.data.settings.address}\` as DNS server.`}</Literals>} actions={<FormLink word="Add name" to="/network/names/name" />}>
       <Load from={network}>
         {(data) =>
           data.settings && (
             <>
-              <Names network={data} settings={data.settings} />
-              <Columns side={<Test />}>
-                <Others network={data} settings={data.settings} />
-              </Columns>
+              <Names names={data.names} />
+              <Others network={data} settings={data.settings} />
+              <Test />
             </>
           )
         }
@@ -37,30 +37,30 @@ export function DnsPage() {
   )
 }
 
-function Names({ network, settings }: { network: GetNetworkResponse; settings: Settings }) {
+function Names({ names }: { names: Name[] }) {
   return (
-    <Section title="Names at home" note={`Your router has to give out ${settings.address} as DNS server`}>
-      <Table
-        label="Names at home"
-        rows={network.names}
-        rowKey={({ name }) => name}
-        empty="There is none."
-        columns={[
-          { title: 'Name', cell: ({ name }) => <LongName>{name}</LongName> },
-          { title: 'Leads to', cell: ({ address }) => <LongName>{address}</LongName> },
-          { title: 'From', rank: 3, cell: ({ own }) => (own ? 'Nodekeep, for its addresses' : 'You') },
-          {
-            title: '',
-            cell: ({ name, own }) =>
-              !own && (
-                <Actions about={{ kind: SubjectKind.NAME, name }} of={name} more={<ChangeButton word="Remove" subject={name} change={{ case: 'removeName', value: { name } }} />}>
-                  <ButtonLink word="Change" label={`Change ${name}`} to="/network/names/name" search={{ old: name }} resetScroll={false} />
-                </Actions>
-              ),
-          },
-        ]}
-      />
-    </Section>
+    <Table<Name>
+      label="Names at home"
+      compact
+      rows={names}
+      rowKey={({ name }) => name}
+      empty="There is none."
+      columns={[
+        { title: 'Name', width: 310, cell: ({ name }) => <LongName>{name}</LongName> },
+        { title: 'Leads to', width: 180, cell: ({ address }) => <LongName className="text-bone-2">{address}</LongName> },
+        { title: 'From', width: 270, cell: ({ own }) => <span className="text-bone-3">{own ? 'Nodekeep, for its addresses' : 'You'}</span> },
+        {
+          title: '',
+          width: 140,
+          cell: ({ name, own }) =>
+            !own && (
+              <Actions about={{ kind: SubjectKind.NAME, name }} of={name} more={<ChangeButton word="Remove" subject={name} change={{ case: 'removeName', value: { name } }} />}>
+                <ButtonLink word="Change" label={`Change ${name}`} to="/network/names/name" search={{ old: name }} resetScroll={false} />
+              </Actions>
+            ),
+        },
+      ]}
+    />
   )
 }
 
@@ -80,7 +80,7 @@ function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
   return (
     <PanelForm title={entry ? `Change ${entry.name}` : 'Add name'} form={form} onSubmit={() => form.propose.mutate({ case: 'setName', value: { oldName: entry?.name, name: draft } })}>
       <TextField title="Name" value={draft.name} onChange={(name) => change({ name })} placeholder="camera" required hint={`A single word is a name below ${domain}`} />
-      <TextField title="Address of the device" value={draft.address} onChange={(address) => change({ address })} placeholder="192.168.1.40" required />
+      <TextField title="Address of the device" value={draft.address} onChange={(address) => change({ address })} placeholder="192.168.1.40" mono required />
     </PanelForm>
   )
 }
@@ -89,7 +89,7 @@ function NameForm({ entry, domain }: { entry?: Name; domain: string }) {
 function Others({ network: { resolvers }, settings: { resolver } }: { network: GetNetworkResponse; settings: Settings }) {
   const known = resolvers.find(({ id }) => id === resolver)
   return (
-    <Section title="Other names" note="CoreDNS asks this resolver">
+    <Section title="Other names" note="Who knows those on the internet">
       <Item title={known ? `${known.title}, encrypted` : resolver} action={<ButtonLink word="Change" label="Change the resolver" to="/network/names/resolver" resetScroll={false} />}>
         {!known && 'Without encryption'}
       </Item>
@@ -113,7 +113,7 @@ function ResolverForm({ network, settings }: { network: GetNetworkResponse; sett
   return (
     <PanelForm title="Change the resolver" form={form} disabled={resolver === settings.resolver} onSubmit={() => form.propose.mutate({ case: 'changeSettings', value: { settings: { ...settings, resolver } } })}>
       <SelectField title="DNS resolver" value={choice} onChange={(choice) => change({ choice })} options={[...network.resolvers.map(({ id, title }): [string, string] => [id, `${title}, encrypted`]), [other, 'Another one']]} />
-      {choice === other && <TextField title="Address of the resolver" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.1" required hint="Without encryption" />}
+      {choice === other && <TextField title="Address of the resolver" value={address} onChange={(address) => change({ address })} placeholder="192.168.1.1" mono required hint="Without encryption" />}
     </PanelForm>
   )
 }
@@ -124,16 +124,14 @@ function Test() {
   return (
     <Section title="Test a name">
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-wrap items-end gap-3 [&>div]:w-80 [&>div]:max-md:w-full"
         onSubmit={(event) => {
           event.preventDefault()
           test.mutate(name)
         }}
       >
-        <Fields>
-          <TextField title="Name to test" value={name} onChange={setName} placeholder="photos" required />
-        </Fields>
-        <Button word="Test" submit className="self-start" disabled={test.isPending} />
+        <TextField title="Name to test" value={name} onChange={setName} placeholder="photos" required />
+        <Button word="Test" submit className="md:min-h-9" disabled={test.isPending} />
       </form>
       {test.error && <Note title="This cannot be tested">{messageOf(test.error)}</Note>}
       {test.data && (
@@ -153,6 +151,6 @@ function Test() {
 
 function answerOf(answer?: Answer): string {
   if (!answer || answer.error) return answer?.error ?? ''
-  const time = answer.time ? `, ${Math.max(1, Math.round(durationMs(answer.time)))} ms` : ''
+  const time = answer.time ? `, ${milliseconds(answer.time)}` : ''
   return (answer.addresses.join(', ') || 'Nobody knows it') + time
 }

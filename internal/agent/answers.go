@@ -30,6 +30,8 @@ type answer struct {
 	// again tells that it was the same the time before. An app that has just started needs a
 	// moment, and a backup pauses its containers.
 	again bool
+	// took is how long the last page took. Nobody knows it for one that has not had any.
+	took time.Duration
 }
 
 // lasting is the problem if it is more than one of a moment.
@@ -40,12 +42,11 @@ func (a answer) lasting() string {
 	return a.problem
 }
 
-// of says why an address does not answer. It is empty if it does, or if nobody has asked yet where
-// it leads now.
-func (a *answers) of(route platform.Route) string {
+// of returns the last answer of an address. It is empty if nobody has asked yet where it leads now.
+func (a *answers) of(route platform.Route) answer {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return lastOf(a.last, route).lasting()
+	return lastOf(a.last, route)
 }
 
 // lastOf returns the last answer of the place to which an address leads now, or an empty one.
@@ -130,6 +131,7 @@ func (s *service) checkAnswers(ctx context.Context) error {
 			defer func() { <-slots }()
 			found[i] = answer{app: route.App, place: route.Place(), at: time.Now()}
 			var err error
+			asked := time.Now()
 			if route.Device != nil {
 				err = s.checkDevice(ctx, route, home, hadPage)
 			} else {
@@ -137,6 +139,8 @@ func (s *service) checkAnswers(ctx context.Context) error {
 			}
 			if err != nil {
 				found[i].problem, found[i].again = sentenceOf(err), last.problem != ""
+			} else if found[i].took = last.took; !hadPage || route.Device == nil {
+				found[i].took = time.Since(asked)
 			}
 		})
 	}
@@ -148,7 +152,7 @@ func (s *service) checkAnswers(ctx context.Context) error {
 	for i, route := range routes {
 		last[route.Host] = found[i]
 		then := lastOf(before, route)
-		news = news || found[i].problem != then.problem || found[i].again != then.again
+		news = news || found[i].problem != then.problem || found[i].took > 0 && then.took == 0 || found[i].again != then.again
 	}
 	if devices { // One can have another certificate than a minute ago.
 		if err := s.Platform.HoldHome(ctx); err != nil {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ended, keep, signIn } from './node'
+import { choose, ended, keep, signIn } from './node'
 
 test('signs the node in to the VPN, shows what is missing, and removes it', async ({ page }) => {
   await signIn(page, '/network/vpn')
@@ -24,20 +24,20 @@ test('signs the node in to the VPN, shows what is missing, and removes it', asyn
   await expect(page.getByRole('button', { name: 'Copy Nameserver' })).toBeVisible()
 
   await page.goto('/network')
-  const exposure = page.getByRole('region', { name: 'Exposure' })
-  await exposure.getByRole('link', { name: 'VPN 3 devices' }).click()
+  const picture = page.getByRole('region', { name: 'Who reaches what' })
+  await picture.getByRole('link', { name: 'VPN' }).click()
 
   await page.getByRole('button', { name: 'Turn off the VPN' }).click()
   await keep(page, 'Turn the VPN off')
   await page.goto('/network/vpn')
   await expect(page.getByRole('button', { name: 'Turn on the VPN' })).toBeVisible()
   await page.goto('/network')
-  await expect(exposure.getByRole('link', { name: /Traefik/ })).toBeVisible()
-  await expect(exposure.getByRole('link', { name: /^VPN/ })).toHaveCount(0)
+  await expect(picture.getByRole('link', { name: 'Traefik' })).toBeVisible()
+  await expect(picture.getByRole('link', { name: 'VPN' })).toHaveCount(0)
 
   // The next test begins without Tailscale.
   await page.goto('/network/vpn')
-  await page.getByRole('button', { name: 'Remove the VPN' }).click()
+  await choose(page, 'the VPN', 'Remove the VPN')
   await ended(page, 'Remove the VPN')
   await page.goto('/network/vpn')
   await expect(page.getByText('Your router needs no open port.')).toBeVisible()

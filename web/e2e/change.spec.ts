@@ -71,8 +71,8 @@ test('shows a run over the history for an address that leads to it', async ({ pa
 })
 
 test('shows the steps of a run in the history, without another page', async ({ page }) => {
-  await signIn(page, '/history')
-  await page.getByRole('searchbox', { name: 'Find in the history' }).fill('CoreDNS')
+  // What somebody types is looked for a moment later, and the new list would close the row again.
+  await signIn(page, '/history?text=CoreDNS')
   const details = page.getByRole('button', { name: 'Details: Restart CoreDNS', exact: true }).first()
   const history = page.getByRole('table', { name: 'History' })
   await details.click()

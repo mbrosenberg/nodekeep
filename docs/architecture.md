@@ -83,7 +83,8 @@ Each list is a `Table`, see [`table.tsx`](../web/src/ui/table.tsx). A page says 
 - **Above a table** is a `FilterRow`, with the search, the choices, and a sentence. What they choose belongs in the address, see `useShow`.
 - **What somebody has to know** is a `Note`: one line with its sign, and the button that helps. Nothing to show is one sentence, with the button for the first one. `Load` says what the page waits for, and what went wrong.
 - **The keyboard** has one stop for a table. The arrows go from row to row, `Enter` opens one, a space chooses it, and `Tab` goes on to its buttons. `Esc` closes the open row, and goes back to it.
-- **Names and values** of one thing are `Facts`, also inside an open row. Settings with a button each are an `Item`.
+- **Names and values** of one thing are `Facts`, also inside an open row. Settings with a button each are an `Item`. How each part of an area is, with one action at most, is a `Ledger`.
+- **How often something happened** in each hour of the last day is a `ColumnsChart`. What belongs to a picture as numbers is a `Strip` below it.
 
 ## Every change is a plan
 
@@ -266,6 +267,7 @@ Private addresses count as home, and so does the public IPv6 network that the no
 - Turning the firewall on, and each rule that blocks something, is on trial for a minute. It goes back unless you press `Keep`.
 - The rules are in `/var/lib/nodekeep/firewall.nft`. A small service loads them before the network starts, and the agent compares them every minute.
 - nftables itself remembers who was refused, for a day. The web interface shows it, and turns an entry into a rule.
+- nftables counts the connections that each rule lets in or keeps out, and the attempts that no rule allows. The agent reads the numbers once a minute, and keeps them for each hour of the last day. It writes them once an hour and when it stops, so a power failure can cost the last hour. Today begins at midnight on the clock of the node. What came in before the agent first looked is not in the numbers.
 
 ### What apps connect to
 

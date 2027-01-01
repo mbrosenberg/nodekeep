@@ -78,7 +78,8 @@ const (
 	tidyInterval = time.Hour
 	// filesInterval is how often the agent looks for files that nobody has finished to add or to move.
 	filesInterval = 10 * time.Minute
-	// firewallInterval is how often the agent looks whether the firewall is as it should be.
+	// firewallInterval is how often the agent looks whether the firewall is as it should be, and what
+	// it has counted.
 	firewallInterval = time.Minute
 	// networksInterval is how soon the agent listens to Docker again after it has ended.
 	networksInterval = 5 * time.Second
@@ -273,7 +274,13 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, copiesInterval, "cannot remove old recordings", srv.ForgetRecordings)
 	go every(ctx, tidyInterval, "cannot delete old copies of moved data", srv.TidyMoves)
 	go every(ctx, tidyInterval, "cannot note which images are in use", srv.NoteImages)
+	defer func() {
+		if err := srv.SaveCounts(context.WithoutCancel(ctx)); err != nil {
+			slog.Error("cannot save what the firewall has counted", "error", err)
+		}
+	}()
 	go every(ctx, firewallInterval, "cannot keep the firewall as it should be", srv.HoldFirewall)
+	go every(ctx, firewallInterval, "cannot count what the firewall does", srv.CountFirewall)
 	go every(ctx, networksInterval, "cannot follow the networks of Docker", srv.FollowNetworks)
 	go every(ctx, outgoingInterval, "cannot find out what apps connect to", srv.WatchOutgoing)
 	go every(ctx, outgoingInterval, "cannot learn the names of addresses", func(ctx context.Context) error { return known.Listen(ctx, firewall.NamesGroup) })
