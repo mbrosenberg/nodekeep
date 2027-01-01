@@ -186,8 +186,8 @@ func (x *ListKeptResponse) GetKept() []*Kept {
 //
 // A removed service of the node is not among these things. It stays for 30 days, see RemoveService.
 //
-// All other changes that remove something either have an exact undo without a time, or the plan is
-// final: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
+// All other changes that remove something either have an exact undo without a time, or nothing takes
+// them back: UseDisk that erases a disk, RemoveContainer, RemovePasskey, and RemoveVpn. Images do not
 // come back either, because the registry still has them.
 type Kept struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -398,8 +398,7 @@ func (x *RestoreKept) GetId() string {
 }
 
 // RemoveKept deletes something for good that was removed, for example because its disk is full.
-// Nothing can take that back. The plan is not final, because removing it was the first step. Of a
-// secret, the older versions of its path that have the value go too, with the other values in them.
+// Nothing can take that back. Of a secret, the older versions of its path that have the value go too, with the other values in them.
 type RemoveKept struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// From Kept.

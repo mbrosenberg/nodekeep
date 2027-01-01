@@ -212,7 +212,7 @@ func TestActivityOfChildren(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := engine.Apply(t.Context(), alex, plan.GetId(), false, engine.Running(parent.ID))
+	child, err := engine.Apply(t.Context(), alex, plan.GetId(), engine.Running(parent.ID))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -169,7 +169,6 @@ func (s *service) planRestartNode(ctx context.Context, _ store.User, _ *nodekeep
 
 func (s *service) planShutDownNode(ctx context.Context, _ store.User, _ *nodekeepv1.Change) (*change.Plan, error) {
 	plan := nodePlan("Shut down the node")
-	plan.Final = true
 	plan.Downtime, plan.Summary = "Nodekeep and all apps are not reachable until somebody turns the node on again.", "The node was off, and everything runs again."
 	plan.Warnings = []string{"Nodekeep cannot turn the node on. Somebody has to be at the computer, and connect it with the power again."}
 	return plan, s.addRestart(ctx, plan, true)

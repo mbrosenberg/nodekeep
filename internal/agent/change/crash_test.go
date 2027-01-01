@@ -129,7 +129,7 @@ func (r *tries) again(t *testing.T, id string) string {
 	if plan.GetTitle() != "Restart photos" {
 		t.Errorf("plan = %+v", plan)
 	}
-	run, err := r.engine.Apply(t.Context(), sam, plan.GetId(), false, nil)
+	run, err := r.engine.Apply(t.Context(), sam, plan.GetId(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

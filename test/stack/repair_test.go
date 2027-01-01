@@ -138,7 +138,7 @@ func (b *browser) between(change *nodekeepv1.Change) (plan *nodekeepv1.Plan, run
 			b.Fatal(err)
 		}
 		plan = planned.Msg.GetPlan()
-		applied, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId(), Agreed: plan.GetFinal()}))
+		applied, err := b.api.ApplyPlan(b.Context(), connect.NewRequest(&nodekeepv1.ApplyPlanRequest{PlanId: plan.GetId()}))
 		if err == nil {
 			run, _ = b.follow(applied.Msg.GetRun().GetId())
 		} else if connect.CodeOf(err) != connect.CodeAborted {
@@ -316,7 +316,7 @@ func TestStartWithoutRepair(t *testing.T) {
 		t.Errorf("run = %v", run)
 	}
 	plan, run := b.between(&nodekeepv1.Change{Change: &nodekeepv1.Change_Start{Start: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
-	if !plan.GetFinal() || len(plan.GetWarnings()) != 1 || run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
+	if len(plan.GetWarnings()) != 1 || run.GetStatus() != nodekeepv1.RunStatus_RUN_STATUS_SUCCEEDED {
 		t.Errorf("plan = %v, run = %v", plan, run)
 	}
 	if run := b.repaired(id); run.UndoneBy != "" || read(photo) != "half" {

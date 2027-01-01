@@ -295,7 +295,13 @@ func publicError(ctx context.Context, procedure string, err error) error {
 		if public.Code == connect.CodeUnavailable {
 			slog.Warn("a service does not answer", "procedure", procedure, "error", err)
 		}
-		return connect.NewError(public.Code, errors.New(text.Sentence(public.Error())))
+		answer := connect.NewError(public.Code, errors.New(text.Sentence(public.Error())))
+		if public.Detail != nil {
+			if detail, err := connect.NewErrorDetail(public.Detail); err == nil {
+				answer.AddDetail(detail)
+			}
+		}
+		return answer
 	}
 	slog.Error("a call has failed", "procedure", procedure, "error", err)
 	return connect.NewError(connect.CodeInternal, errors.New("Nodekeep could not do this. Its log has the details.")) //nolint:staticcheck // A sentence for users.

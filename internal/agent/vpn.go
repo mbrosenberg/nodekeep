@@ -442,7 +442,6 @@ func (s *service) planRemoveVPN(ctx context.Context, user store.User, _ *nodekee
 	}})
 	plan := s.vpnPlan("Remove the VPN", n, steps...)
 	plan.Locks = append(plan.Locks, packagesLock)
-	plan.Final = plan.Steps[0].Trial == nil // The trial asks the user as well.
 	plan.Summary = "Tailscale is gone. Your devices reach the node only at home."
 	plan.Warnings = append(plan.Warnings, "To turn the VPN on again, somebody has to sign the node in, and allow its route at Tailscale.")
 	return plan, nil

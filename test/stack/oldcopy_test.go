@@ -215,7 +215,7 @@ func TestOldCopyIsAllThatIsLeft(t *testing.T) {
 		t.Errorf("old data = %v", b.storage().GetOldData())
 	}
 	plan := b.plan(undo(run))
-	if warnings := strings.Join(plan.GetWarnings(), "\n"); !plan.GetFinal() || !strings.Contains(warnings, "The data is not on the disk films any more. What Photos has stored since") {
+	if warnings := strings.Join(plan.GetWarnings(), "\n"); !strings.Contains(warnings, "The data is not on the disk films any more. What Photos has stored since") {
 		t.Errorf("plan = %v", plan)
 	}
 	b.must(moveBack(disk.GetWaysBack()[0].GetBack()...))

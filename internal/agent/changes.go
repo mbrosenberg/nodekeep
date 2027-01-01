@@ -41,7 +41,7 @@ func (s *service) PlanChange(ctx context.Context, req *connect.Request[nodekeepv
 
 func (s *service) ApplyPlan(ctx context.Context, req *connect.Request[nodekeepv1.ApplyPlanRequest]) (*connect.Response[nodekeepv1.ApplyPlanResponse], error) {
 	who := callerFrom(ctx)
-	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), req.Msg.GetAgreed(), who.run)
+	run, err := s.Changes.Apply(ctx, who.User, req.Msg.GetPlanId(), who.run)
 	if err != nil {
 		return nil, err
 	}

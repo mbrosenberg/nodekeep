@@ -5,7 +5,6 @@ import { createRoot } from 'react-dom/client'
 import { queries } from './api'
 import './index.css'
 import { router } from './router'
-import { AskProvider } from './ui/ask'
 import { NoticeProvider } from './ui/notice'
 
 const root = document.getElementById('root')
@@ -15,9 +14,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queries}>
       <NoticeProvider>
-        <AskProvider>
-          <RouterProvider router={router} />
-        </AskProvider>
+        <RouterProvider router={router} />
       </NoticeProvider>
     </QueryClientProvider>
   </StrictMode>,

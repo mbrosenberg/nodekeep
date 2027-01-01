@@ -2,20 +2,18 @@ import type { MessageInitShape } from '@bufbuild/protobuf'
 import { useMutation } from '@tanstack/react-query'
 import { type AnyRouter, type LinkProps, useRouter } from '@tanstack/react-router'
 import { api, type Change, follow, isFinal, messageOf } from '../api'
-import { type Plan, type PlanChangeRequestSchema, type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
-import { useAsk } from './ask-context'
+import { type PlanChangeRequestSchema, type Run, RunStatus } from '../gen/nodekeep/v1/change_pb'
 import { forgetSaved, isSavedBy, moveSaved } from './draft'
 import { useNotice } from './notice-context'
 import { type Then, useLeave, type Way, wayTo } from './way-back'
 
 type Request = MessageInitShape<typeof PlanChangeRequestSchema>
 
-/** Plans something and applies it. agrees decides about what nothing can take back. Returns the ID of the run, if there is one. */
-export async function start(request: Request, agrees: (plan: Plan) => Promise<boolean>) {
+/** Plans something and applies it. Returns the ID of the run. */
+export async function start(request: Request) {
   const { plan } = await api.planChange(request)
   if (!plan) throw new Error('There is no plan')
-  if (plan.final && !(await agrees(plan))) return
-  const { run } = await api.applyPlan({ planId: plan.id, agreed: plan.final })
+  const { run } = await api.applyPlan({ planId: plan.id })
   if (!run) throw new Error('There is no run')
   return run.id
 }
@@ -57,13 +55,11 @@ async function forgetOnceSaved(id: string) {
 function useRuns<T>(request: (chosen: T) => Request, wayOf: (router: AnyRouter) => Way | undefined, savedBy?: (run: string, chosen: T) => void) {
   const router = useRouter()
   const notice = useNotice()
-  const ask = useAsk()
   return useMutation({
     mutationFn: async (chosen: T) => {
       const from = router.state.location
       const way = wayOf(router)
-      const id = await start(request(chosen), ask)
-      if (id === undefined) return
+      const id = await start(request(chosen))
       savedBy?.(id, chosen)
       if (isSavedBy(id)) void forgetOnceSaved(id)
       const link = { to: '/runs/$id', params: { id } } as const
@@ -78,7 +74,7 @@ function useRuns<T>(request: (chosen: T) => Request, wayOf: (router: AnyRouter) 
 }
 
 /**
- * Makes a change at once, and shows its run. It only asks before what nothing can take back.
+ * Makes a change at once, and shows its run.
  * The page of the run leads back to this one. then names another page for a run that has succeeded.
  * A form passes its savedBy, to begin with what is saved after that.
  */

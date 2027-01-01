@@ -93,7 +93,7 @@ func TestKeptVolume(t *testing.T) {
 	s, b := admin(t)
 	letter := filepath.Join(s.Engine.Folder("nobody_data"), "letter.txt")
 	put(t, letter, "Dear Sam")
-	if plan := b.plan(removeVolume("nobody_data")); plan.GetFinal() || len(plan.GetWarnings()) > 0 {
+	if plan := b.plan(removeVolume("nobody_data")); len(plan.GetWarnings()) > 0 {
 		t.Errorf("plan = %v", plan)
 	}
 	run := b.must(removeVolume("nobody_data"))

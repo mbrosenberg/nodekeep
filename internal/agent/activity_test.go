@@ -111,7 +111,7 @@ func TestActivityOfAnOpenPage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := engine.Apply(t.Context(), alex, plan.GetId(), false, parent)
+		run, err := engine.Apply(t.Context(), alex, plan.GetId(), parent)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,7 +182,7 @@ func TestActivityOfAnOpenPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := engine.Apply(t.Context(), alex, plan.GetId(), false, nil)
+	again, err := engine.Apply(t.Context(), alex, plan.GetId(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -327,7 +327,6 @@ func (s *service) planRemoveVolume(ctx context.Context, user store.User, c *node
 		plan.Warnings = []string{owner + " begins without data if it uses this volume again."}
 	}
 	if !canKeep(volume) {
-		plan.Final = true
 		plan.Warnings = append(plan.Warnings, "Nodekeep cannot keep its files, because the driver "+volume.Driver+" has them. Nobody can bring them back.")
 		plan.Steps = []change.Step{{Title: "Remove " + name, Do: func(ctx context.Context, _ *change.Run) error { return s.Docker.RemoveVolume(ctx, name) }}}
 		return plan, nil
@@ -372,7 +371,7 @@ func (s *service) planRemoveContainer(ctx context.Context, _ store.User, c *node
 		return nil, err
 	}
 	plan := workloadPlan("Remove "+name, w)
-	plan.Final, plan.Topics = true, append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
+	plan.Topics = append(plan.Topics, nodekeepv1.Topic_TOPIC_DOCKER)
 	plan.Warnings = []string{"Nodekeep does not know how it was started, so it cannot bring it back. Its volumes stay."}
 	plan.Steps = []change.Step{{Title: "Remove " + name, Do: s.control(s.Docker.Remove, w.containers[0])}}
 	plan.Summary = name + " is removed."
