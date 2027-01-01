@@ -248,7 +248,7 @@ message Run {
   bool recorded = 16;
   // Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
   // if nothing is kept, or not any more.
-  google.protobuf.Timestamp kept_until = 17;
+  google.protobuf.Timestamp kept_until = 21;
 }
 
 // Trial is a change that goes back by itself unless the user keeps it.

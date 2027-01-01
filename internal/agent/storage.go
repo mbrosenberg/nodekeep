@@ -337,17 +337,16 @@ func (s *service) planRemoveVolume(ctx context.Context, user store.User, c *node
 		return nil, err
 	}
 	plan.Undo, plan.Locks = restoreKept(id), append(plan.Locks, keptLock(id))
-	plan.Steps = []change.Step{s.keptStep(user, "Remove "+name, id, thing, func(ctx context.Context, _ *change.Run) (*keptSecrets, error) {
+	plan.Steps = []change.Step{s.keptStep(user, "Remove "+name, id, thing, func(ctx context.Context, run *change.Run) (*keptSecrets, error) {
 		volume, err := s.findVolume(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		kept, options, err := s.keepVolume(ctx, id, volume)
-		thing.Volumes = []keptVolume{kept}
+		options, err := s.keepVolumes(ctx, id, thing, []docker.Volume{volume}, run.Warn)
 		if err != nil || len(options) == 0 {
 			return nil, err
 		}
-		return &keptSecrets{Options: map[string]map[string]string{name: options}}, nil
+		return &keptSecrets{Options: options}, nil
 	}, func(ctx context.Context, _ *change.Run) error {
 		if err := s.volumesAside(ctx, user.Actor(), id, thing, used); err != nil {
 			return err

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ func (s *service) registerPeople() {
 type directory struct {
 	people []pocketid.User
 	groups []pocketid.Group
+	// removed are those who can come back, by the IDs of what is kept.
+	removed map[string]keptThing
 }
 
 func (s *service) directory(ctx context.Context) (directory, error) {
@@ -55,9 +58,17 @@ func (s *service) directory(ctx context.Context) (directory, error) {
 	if err != nil {
 		return directory{}, err
 	}
-	removed, _, err := s.removedPeople(ctx)
-	people = slices.DeleteFunc(people, func(user pocketid.User) bool { return removed[user.ID] != "" })
-	return directory{people, groups}, err
+	removed, err := s.kept(ctx)
+	maps.DeleteFunc(removed, func(_ string, thing keptThing) bool { return thing.Person == nil })
+	people = slices.DeleteFunc(people, func(user pocketid.User) bool {
+		for _, thing := range removed {
+			if thing.Person.ID == user.ID {
+				return true
+			}
+		}
+		return false
+	})
+	return directory{people, groups, removed}, err
 }
 
 // person finds somebody by their ID or user name.
@@ -164,12 +175,8 @@ func (s *service) ListPeople(ctx context.Context, _ *connect.Request[nodekeepv1.
 		}
 		response.People = append(response.People, person)
 	}
-	_, things, err := s.removedPeople(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for id, thing := range things {
-		if thing.Person != nil && thing.State != keptEnding && s.Changes.Running(thing.Run) == nil {
+	for id, thing := range all.removed {
+		if thing.State != keptEnding && s.Changes.Running(thing.Run) == nil {
 			response.People = append(response.People, thing.Person.toProto(id, thing))
 		}
 	}

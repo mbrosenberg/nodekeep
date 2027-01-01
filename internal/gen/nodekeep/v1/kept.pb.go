@@ -396,7 +396,8 @@ func (x *RestoreKept) GetId() string {
 }
 
 // RemoveKept deletes something for good that was removed, for example because its disk is full.
-// Nothing can take that back. The plan is not final, because removing it was the first step.
+// Nothing can take that back. The plan is not final, because removing it was the first step. Of a
+// secret, the older versions of its path that have the value go too, with the other values in them.
 type RemoveKept struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// From Kept.

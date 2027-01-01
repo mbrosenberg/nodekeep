@@ -337,7 +337,7 @@ The history says who has added, changed, moved, removed, and downloaded what. If
 
 `Remove` on the page **Configuration** of an app takes away its containers and its addresses. Its volumes and secrets stay, and an app with the same name uses them again. With **Remove its data and secrets too**, they go as well.
 
-In both cases, `Undo` on the page of the run brings the app back, with all that has gone. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups.
+In both cases, `Undo` on the page of the run brings the app back, with all that has gone. That works for 7 days, and only as long as no other app or volume has the name. After that, only a backup helps. The same is true for a volume, a secret, a person, a group, and the place of the backups. If you need the space earlier, the page Storage lists all that waits, with its size and with `Remove now`.
 
 ## When an app does not start
 

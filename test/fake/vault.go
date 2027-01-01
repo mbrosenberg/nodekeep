@@ -14,6 +14,8 @@ import (
 type vaultVersion struct {
 	values  map[string]string
 	created time.Time
+	// destroyed versions have no values any more.
+	destroyed bool
 }
 
 // Vault answers like OpenBao, for whoever asks. It does not check policies.
@@ -44,7 +46,7 @@ func NewVault() *Vault {
 func (v *Vault) Set(path string, values map[string]string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.secrets[path] = append(v.secrets[path], vaultVersion{maps.Clone(values), time.Now()})
+	v.secrets[path] = append(v.secrets[path], vaultVersion{values: maps.Clone(values), created: time.Now()})
 }
 
 // Get returns the newest values of a secret.
@@ -56,6 +58,22 @@ func (v *Vault) Get(path string) map[string]string {
 		return nil
 	}
 	return maps.Clone(versions[len(versions)-1].values)
+}
+
+// Has reports whether any version of any secret has a value, or a part of one.
+func (v *Vault) Has(value string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, versions := range v.secrets {
+		for _, version := range versions {
+			for _, other := range version.values {
+				if strings.Contains(other, value) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Paths returns the secrets whose path begins with a prefix.
@@ -159,6 +177,15 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	versions := v.secrets[name]
+	if kind == "destroy" {
+		var body struct{ Versions []int }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, number := range body.Versions {
+			versions[number-1].values, versions[number-1].destroyed = nil, true
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method == http.MethodPost {
 		var body struct {
 			Data    map[string]string
@@ -169,7 +196,7 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusBadRequest, map[string]any{"errors": []string{"check-and-set parameter did not match the current version"}})
 			return
 		}
-		v.secrets[name] = append(versions, vaultVersion{body.Data, time.Now()})
+		v.secrets[name] = append(versions, vaultVersion{values: body.Data, created: time.Now()})
 		data(map[string]int{"version": len(versions) + 1})
 		return
 	}
@@ -182,6 +209,10 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	version := versions[number-1]
+	if kind != "metadata" && version.destroyed {
+		respond(w, http.StatusNotFound, map[string]any{"data": map[string]any{"data": nil, "metadata": map[string]any{"version": number, "destroyed": true}}})
+		return
+	}
 	switch kind {
 	case "data":
 		data(map[string]any{"data": version.values, "metadata": map[string]int{"version": number}})
@@ -194,7 +225,7 @@ func (v *Vault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "metadata":
 		all := map[string]any{}
 		for i, version := range versions {
-			all[strconv.Itoa(i+1)] = map[string]any{"created_time": version.created, "deletion_time": "", "destroyed": false}
+			all[strconv.Itoa(i+1)] = map[string]any{"created_time": version.created, "deletion_time": "", "destroyed": version.destroyed}
 		}
 		data(map[string]any{"versions": all})
 	}

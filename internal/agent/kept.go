@@ -7,13 +7,16 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
@@ -22,6 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/fault"
 	"github.com/mbrosenberg/nodekeep/internal/agent/host"
 	"github.com/mbrosenberg/nodekeep/internal/agent/mirror"
+	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/system"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
@@ -32,6 +36,9 @@ import (
 const (
 	// factKept is a keptThing, by its ID.
 	factKept = "kept"
+	// factKeptName is the name of a file that an upload has replaced, by the ID of its keptThing and
+	// where it waits.
+	factKeptName = "kept-name"
 	// keepRemoved is how long a removed thing stays.
 	keepRemoved = 7 * 24 * time.Hour
 	// quickSize is how long a run counts how much space a removed thing takes. TidyMoves has more time.
@@ -121,6 +128,8 @@ type keptMove struct {
 	To   string `json:"to"`
 	// Whole tells that From is a whole disk.
 	Whole bool `json:"whole,omitempty"`
+	// Link tells that From is a link to a folder, which stays where it is.
+	Link bool `json:"link,omitempty"`
 }
 
 func (s *service) registerKept() {
@@ -153,6 +162,9 @@ func (k keptThing) locks() []string {
 		locks = append(locks, workloadLock(k.Key))
 	case nodekeepv1.KeptKind_KEPT_KIND_SECRET:
 		locks = append(locks, "secret/"+k.Key)
+		if app := vault.Name(k.Key); k.Key == vault.App(app) {
+			locks = append(locks, workloadLock(app))
+		}
 	case nodekeepv1.KeptKind_KEPT_KIND_PERSON, nodekeepv1.KeptKind_KEPT_KIND_GROUP:
 		locks = append(locks, peopleLock)
 	case nodekeepv1.KeptKind_KEPT_KIND_BACKUP_PLACE:
@@ -184,13 +196,80 @@ func (k keptThing) moves() []keptMove {
 	return moves
 }
 
+// ownersIn returns the apps whose volumes wait in a folder for moved volumes, or are still there. One that
+// is gone has no name, because another app can have that now.
+func (k keptThing) ownersIn(folder string) []string {
+	var owners []string
+	for _, volume := range k.Volumes {
+		place := volume.Placed
+		if volume.Files != nil {
+			place = volume.Files.To
+		}
+		if !host.Within(place, folder) {
+			continue
+		}
+		if k.App != nil && k.State == "" {
+			volume.App = ""
+		}
+		owners = append(owners, volume.App)
+	}
+	return owners
+}
+
 // kept returns all that somebody has removed, by ID.
 func (s *service) kept(ctx context.Context) (map[string]keptThing, error) {
-	return store.Facts[keptThing](ctx, s.Store, factKept)
+	things, err := store.Facts[keptThing](ctx, s.Store, factKept)
+	if err != nil {
+		return nil, err
+	}
+	for id, thing := range things {
+		if things[id], err = s.withNames(ctx, id, thing); err != nil {
+			return nil, err
+		}
+	}
+	return things, nil
+}
+
+// findKept returns one removed thing, or store.ErrNotFound.
+func (s *service) findKept(ctx context.Context, id string) (keptThing, error) {
+	thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+	if err != nil {
+		return thing, err
+	}
+	return s.withNames(ctx, id, thing)
+}
+
+// stillKept returns one removed thing that can come back, unless something is in its way.
+func (s *service) stillKept(ctx context.Context, id string) (keptThing, error) {
+	thing, err := s.findKept(ctx, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && thing.State == keptEnding {
+		return thing, errNotKept
+	}
+	return thing, err
+}
+
+// withNames adds the names of the files that are facts of their own.
+func (s *service) withNames(ctx context.Context, id string, thing keptThing) (keptThing, error) {
+	if thing.Files == nil || !thing.Files.Listed {
+		return thing, nil
+	}
+	names, err := store.FactsBelow[string](ctx, s.Store, factKeptName, id)
+	thing.Files.Names = slices.Sorted(maps.Values(names))
+	thing.Title = titleOfNames(thing.Files.Names)
+	return thing, err
 }
 
 func (s *service) saveKept(ctx context.Context, id string, thing keptThing) error {
-	return errors.Join(s.Store.SaveFact(ctx, factKept, id, thing), s.Store.Sync(ctx))
+	return errors.Join(s.storeKept(ctx, id, thing), s.Store.Sync(ctx))
+}
+
+// storeKept is saveKept for what a power failure may take back.
+func (s *service) storeKept(ctx context.Context, id string, thing keptThing) error {
+	if thing.Files != nil && thing.Files.Listed {
+		files := *thing.Files
+		files.Names, thing.Files = nil, &files
+	}
+	return s.Store.SaveFact(ctx, factKept, id, thing)
 }
 
 // keptStep sets something aside. Before anything happens, Nodekeep knows how all of it comes back, so a
@@ -209,23 +288,14 @@ func (s *service) keptStep(user store.User, title, id string, thing *keptThing, 
 					return err
 				}
 			}
-			thing.begin(run)
-			thing.State, thing.Secret = keptLeaving, hidden != nil
-			if err := s.saveKept(ctx, id, *thing); err != nil {
+			thing.Run = run.ID()
+			if err := s.beginKeep(ctx, id, thing, hidden, run); err != nil || away == nil {
 				return err
-			}
-			if hidden != nil { // The fact comes first. Without it, nobody would find the secret again.
-				if err := s.hide(ctx, id, *hidden); err != nil {
-					return err
-				}
-			}
-			if away == nil {
-				return nil
 			}
 			return away(ctx, run)
 		},
 		Undo: func(ctx context.Context, run *change.Run) error {
-			thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+			thing, err := s.findKept(ctx, id)
 			if errors.Is(err, store.ErrNotFound) {
 				return nil
 			}
@@ -242,10 +312,15 @@ func (s *service) keptStep(user store.User, title, id string, thing *keptThing, 
 	}
 }
 
-// begin notes who removes the thing, and when.
-func (k *keptThing) begin(run *change.Run) {
-	k.Actor, k.Run, k.At = run.State().Actor, run.ID(), time.Now()
-	k.Until = k.At.Add(keepRemoved)
+// beginKeep notes how a thing comes back, and who removes it. That is before anything happens to it.
+func (s *service) beginKeep(ctx context.Context, id string, thing *keptThing, hidden *keptSecrets, run *change.Run) error {
+	thing.Actor, thing.At = run.State().Actor, time.Now()
+	thing.Until, thing.State, thing.Secret = thing.At.Add(keepRemoved), keptLeaving, hidden != nil
+	// The fact comes first. Without it, nobody would find the secret again.
+	if err := s.saveKept(ctx, id, *thing); err != nil || hidden == nil {
+		return err
+	}
+	return s.hide(ctx, id, *hidden)
 }
 
 // isKept notes that all of a thing is aside.
@@ -320,9 +395,11 @@ func (s *service) newMove(ctx context.Context, id, name, path, docker string) (*
 	if err := s.works(ctx, used, disk); err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(s.System.Path(path)); errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Lstat(s.System.Path(path))
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil //nolint:nilnil // That is what a caller has to know.
-	} else if err != nil {
+	}
+	if err != nil {
 		return nil, err
 	}
 	table, err := s.System.MountTable()
@@ -331,7 +408,7 @@ func (s *service) newMove(ctx context.Context, id, name, path, docker string) (*
 	}
 	tops := []string{docker, folderOf(disk), s.Platform.Dir}
 	top := topFor(table, path, slices.DeleteFunc(tops, func(top string) bool { return !host.Within(path, top) }))
-	return &keptMove{Disk: disk, Top: top, From: path, To: filepath.Join(hidden(top, keptData, id), name)}, nil
+	return &keptMove{Disk: disk, Top: top, From: path, To: filepath.Join(hidden(top, keptData, id), name), Link: info.Mode()&fs.ModeSymlink != 0}, nil
 }
 
 // reach returns an error if the disk of removed files is not there.
@@ -395,6 +472,12 @@ func (s *service) moveBack(ctx context.Context, move keptMove) error {
 				return explainMove(move.From, err)
 			}
 			return top.flush()
+		}
+		// Whoever can change the disk could lead the volume to any folder of the node.
+		if info, err := top.root.Lstat(top.relative(move.To)); err != nil {
+			return err
+		} else if info.Mode()&fs.ModeSymlink != 0 && !move.Link {
+			return fault.Newf("Somebody has put a link in the place of what was in %s.", move.From)
 		}
 		_ = top.removeEmpty(move.From) // The next line finds out whether that was possible.
 		from := top.relative(move.From)
@@ -460,23 +543,55 @@ func (s *service) stepsBack(user store.User, id string, thing *keptThing) []chan
 	return steps
 }
 
-// beginReturn notes that a thing comes back, unless its time has run out this very moment.
+// beginReturn notes that a thing comes back, unless its time has run out this very moment. An upload can
+// have added files to it since the plan.
 func (s *service) beginReturn(ctx context.Context, id string, thing *keptThing) error {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
-	now, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-	if errors.Is(err, store.ErrNotFound) || now.State == keptEnding {
-		return errNotKept
-	}
-	if err != nil || thing.State != "" {
+	now, err := s.stillKept(ctx, id)
+	if err != nil {
 		return err
+	}
+	*thing = now
+	if thing.State != "" {
+		return nil
 	}
 	thing.State = keptReturning
 	return s.saveKept(ctx, id, *thing)
 }
 
-// mayReturn returns why a thing cannot come back right now, or nil. h is what is on the node.
-func (s *service) mayReturn(ctx context.Context, h holdings, id string, thing keptThing) error {
+// surroundings are what can be in the way of a removed thing. What only some of them need is read once,
+// and only then.
+type surroundings struct {
+	holdings
+	people func() ([]pocketid.User, error)
+	groups func() ([]pocketid.Group, error)
+	// values are the secrets at a path.
+	values func(path string) (map[string]string, error)
+}
+
+func (s *service) surroundings(ctx context.Context) (surroundings, error) {
+	h, err := s.holdings(ctx)
+	read := map[string]map[string]string{}
+	return surroundings{
+		holdings: h,
+		people:   sync.OnceValues(func() ([]pocketid.User, error) { return s.Platform.People.Users(ctx) }),
+		groups:   sync.OnceValues(func() ([]pocketid.Group, error) { return s.Platform.People.Groups(ctx) }),
+		values: func(path string) (map[string]string, error) {
+			if values, ok := read[path]; ok {
+				return values, nil
+			}
+			values, err := s.Platform.Vault.Values(ctx, path)
+			if err == nil {
+				read[path] = values
+			}
+			return values, err
+		},
+	}, err
+}
+
+// mayReturn returns why a thing cannot come back right now, or nil.
+func (s *service) mayReturn(ctx context.Context, h surroundings, id string, thing keptThing) error {
 	moves := thing.moves()
 	for _, move := range moves {
 		if err := s.works(ctx, h.disks, move.Disk); err != nil {
@@ -487,10 +602,13 @@ func (s *service) mayReturn(ctx context.Context, h holdings, id string, thing ke
 		}
 	}
 	if thing.Files != nil {
-		return s.freeForFiles(ctx, h, id, thing)
+		return s.freeForFiles(ctx, h.holdings, id, thing)
 	}
 	if thing.State == "" { // Otherwise, what has its name now is a part of it.
 		if err := s.nameIsFree(ctx, h, thing); err != nil {
+			return err
+		}
+		if err := h.safeFor(thing); err != nil {
 			return err
 		}
 	}
@@ -502,21 +620,34 @@ func (s *service) mayReturn(ctx context.Context, h holdings, id string, thing ke
 	return nil
 }
 
+// safeFor returns an error if an app has got a whole disk to which a volume of another one would come
+// back. places.volumesIn says why that must not be.
+func (h holdings) safeFor(thing keptThing) error {
+	for _, volume := range thing.Volumes {
+		for _, user := range h.users {
+			if user.app != "" && user.app != volume.App && !user.reads && user.folder != "/" && ownPlace(volume.Placed) && host.Within(volume.Placed, user.folder) {
+				return taken("%s can change all of %s now, so also the volume %s. Give it another folder first.", text.Capitalize(user.title), user.folder, volume.Name)
+			}
+		}
+	}
+	return nil
+}
+
 // nameIsFree returns an error if something else has the name of a removed thing.
-func (s *service) nameIsFree(ctx context.Context, h holdings, thing keptThing) error {
+func (s *service) nameIsFree(ctx context.Context, h surroundings, thing keptThing) error {
 	switch thing.Kind {
 	case nodekeepv1.KeptKind_KEPT_KIND_VOLUME:
-		return freeVolumes(h, thing)
+		return freeVolumes(h.holdings, thing)
 	case nodekeepv1.KeptKind_KEPT_KIND_APP:
 		return s.freeForApp(ctx, h, thing)
 	case nodekeepv1.KeptKind_KEPT_KIND_SECRET:
-		return s.freeForSecret(ctx, thing)
+		return freeForSecret(h, thing)
 	case nodekeepv1.KeptKind_KEPT_KIND_PERSON:
-		return s.freeForPerson(ctx, *thing.Person)
+		return freeForPerson(h, *thing.Person)
 	case nodekeepv1.KeptKind_KEPT_KIND_GROUP:
-		return s.freeForGroup(ctx, thing)
+		return freeForGroup(h, *thing.Group)
 	case nodekeepv1.KeptKind_KEPT_KIND_BACKUP_PLACE:
-		return freeForPlace(h, *thing.Backups)
+		return freeForPlace(h.holdings, *thing.Backups)
 	}
 	return nil
 }
@@ -524,15 +655,9 @@ func (s *service) nameIsFree(ctx context.Context, h holdings, thing keptThing) e
 func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	id := c.GetRestoreKept().GetId()
 	repairs := s.owedAs(func(item change.Owed) bool { return item.Change.GetRestoreKept().GetId() == id })
-	thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-	if err == nil && thing.State == keptEnding {
-		return nil, errNotKept
-	}
-	if errors.Is(err, store.ErrNotFound) {
-		if repairs != nil { // The run has not come so far, or all of it is back.
-			return nil, change.ErrNothing
-		}
-		return nil, errNotKept
+	thing, err := s.stillKept(ctx, id)
+	if errors.Is(err, errNotKept) && repairs != nil { // The run has not come so far, or all of it is back.
+		return nil, change.ErrNothing
 	}
 	if err != nil {
 		return nil, err
@@ -541,7 +666,7 @@ func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodek
 		Title: "Bring back " + thing.Title, Summary: thing.Title + " is back.", Repairs: repairs, Completes: thing.State == keptReturning,
 		Locks: append(thing.locks(), keptLock(id)), Topics: thing.topics(), Undo: thing.again(),
 	}
-	h, err := s.holdings(ctx)
+	h, err := s.surroundings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -563,7 +688,7 @@ func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodek
 		first.Guard = func(context.Context) (*nodekeepv1.Change, error) { return restoreKept(id), nil }
 		first.Undo = func(ctx context.Context, _ *change.Run) error {
 			// A part of it can be in use already. So the rest follows, instead of all of it going away again.
-			if _, err := store.Fact[keptThing](ctx, s.Store, factKept, id); !errors.Is(err, store.ErrNotFound) {
+			if _, err := s.findKept(ctx, id); !errors.Is(err, store.ErrNotFound) {
 				return cmp.Or(err, errHalfBack)
 			}
 			return nil
@@ -576,14 +701,11 @@ func (s *service) planRestoreKept(ctx context.Context, user store.User, c *nodek
 	}
 	plan.Expect(func(ctx context.Context) error {
 		// Another run can have brought it back since the plan, or removed it for good.
-		now, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-		if errors.Is(err, store.ErrNotFound) {
-			return errNotKept
-		}
+		now, err := s.stillKept(ctx, id)
 		if err != nil {
 			return err
 		}
-		h, err := s.holdings(ctx)
+		h, err := s.surroundings(ctx)
 		if err != nil {
 			return err
 		}
@@ -640,7 +762,7 @@ func (k keptThing) topics() []nodekeepv1.Topic {
 func (s *service) planRemoveKept(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {
 	id := c.GetRemoveKept().GetId()
 	find := func(ctx context.Context) (keptThing, error) {
-		thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+		thing, err := s.findKept(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return thing, errNotKept
 		}
@@ -678,9 +800,17 @@ func (s *service) endKept(ctx context.Context, id string, thing keptThing) error
 			return err
 		}
 	}
+	if thing.Kind == nodekeepv1.KeptKind_KEPT_KIND_SECRET && s.owed(vault.Name(thing.Key)) != nil {
+		return fault.New("Its app has to be repaired first, and that can need the secret.")
+	}
 	thing, ok, err := s.beginEnd(ctx, id)
 	if err != nil || !ok {
 		return err
+	}
+	if thing.Kind == nodekeepv1.KeptKind_KEPT_KIND_SECRET {
+		if err := s.forgetSecret(ctx, id, thing); err != nil {
+			return err
+		}
 	}
 	if thing.Person != nil {
 		if err := s.forgetPerson(ctx, id, *thing.Person); err != nil {
@@ -694,7 +824,7 @@ func (s *service) endKept(ctx context.Context, id string, thing keptThing) error
 func (s *service) beginEnd(ctx context.Context, id string) (thing keptThing, ok bool, err error) {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
-	thing, err = store.Fact[keptThing](ctx, s.Store, factKept, id)
+	thing, err = s.findKept(ctx, id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && thing.State == keptReturning {
 		return thing, false, nil
 	}
@@ -723,6 +853,9 @@ func (s *service) dropKept(ctx context.Context, id string, thing keptThing, by s
 		if err := s.Platform.Vault.Delete(ctx, vault.Kept(id)); err != nil && !errors.Is(err, vault.ErrNotFound) {
 			return err
 		}
+	}
+	if err := s.Store.RemoveFactsBelow(ctx, factKeptName, id); err != nil {
+		return err
 	}
 	if err := errors.Join(s.Store.RemoveFact(ctx, factKept, id), s.Store.Sync(ctx)); err != nil {
 		return err
@@ -781,15 +914,17 @@ func (s *service) tidyKept(ctx context.Context) error {
 			away = away || s.reach(ctx, move) != nil
 			there = there || s.isThere(move)
 		}
+		secret := thing.Kind == nodekeepv1.KeptKind_KEPT_KIND_SECRET
 		switch over := thing.State == keptEnding || time.Now().After(thing.Until); {
+		case secret && s.owed(vault.Name(thing.Key)) != nil: // The repair can need the secret.
+		case secret && thing.State == keptLeaving:
+			problems = append(problems, s.settleSecret(ctx, id, thing))
 		case away && over && s.lostDisk(ctx, moves):
 			// Its files are on a disk that the node does not use any more.
 			problems = append(problems, s.forgetKept(ctx, id, thing))
 		case away:
 		case over || len(moves) > 0 && !there && thing.App == nil && time.Since(thing.At) > settleTime:
 			slog.Info("delete what was removed", "title", thing.Title, "until", thing.Until)
-			problems = append(problems, s.endKept(ctx, id, thing))
-		case s.unusedSecret(ctx, id, thing):
 			problems = append(problems, s.endKept(ctx, id, thing))
 		case !thing.Counted:
 			if thing.Size, thing.Counted = s.sizeOfKept(ctx, thing); thing.Counted {
@@ -804,14 +939,14 @@ func (s *service) tidyKept(ctx context.Context) error {
 func (s *service) saveCounted(ctx context.Context, id string, thing keptThing) error {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
-	now, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+	now, err := s.findKept(ctx, id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && (now.State != thing.State || !now.At.Equal(thing.At)) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return s.Store.SaveFact(ctx, factKept, id, thing)
+	return s.storeKept(ctx, id, thing)
 }
 
 // lostDisk reports whether files are on a disk that the node does not use any more.
@@ -888,13 +1023,16 @@ func (s *service) ListKept(ctx context.Context, _ *connect.Request[nodekeepv1.Li
 	if err != nil {
 		return nil, err
 	}
-	h, err := s.holdings(ctx)
+	h, err := s.surroundings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	response := &nodekeepv1.ListKeptResponse{}
 	for id, thing := range things {
 		if thing.State == keptEnding || thing.State == keptLeaving && s.Changes.Running(thing.Run) != nil {
+			continue
+		}
+		if thing.Files != nil && len(thing.Files.Names) == 0 { // The upload has not come so far.
 			continue
 		}
 		item := &nodekeepv1.Kept{
@@ -936,16 +1074,30 @@ func (k keptThing) disks() []string {
 	return unique(disks)
 }
 
-// keptUntil returns until when the runs keep what they have removed, by the ID of the run.
-func (s *service) keptUntil(ctx context.Context) (map[string]time.Time, error) {
-	things, err := s.kept(ctx)
-	if err != nil {
+// keptUntil returns until when a run can bring back what it has removed, or nil.
+func (s *service) keptUntil(ctx context.Context, run store.Run) (*timestamppb.Timestamp, error) {
+	if !change.CanUndo(run) {
+		return nil, nil //nolint:nilnil // That is what the contract says of all other runs.
+	}
+	undo := &nodekeepv1.Change{}
+	if err := protojson.Unmarshal([]byte(run.Undo), undo); err != nil {
 		return nil, err
 	}
-	until := map[string]time.Time{}
-	for _, thing := range things {
-		if at, ok := until[thing.Run]; thing.State == "" && (!ok || thing.Until.Before(at)) {
-			until[thing.Run] = thing.Until
+	var until *timestamppb.Timestamp
+	for _, item := range append(undo.GetSeveral().GetChanges(), undo) {
+		id := item.GetRestoreKept().GetId()
+		if id == "" {
+			continue
+		}
+		thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
+		if errors.Is(err, store.ErrNotFound) || err == nil && thing.State != "" {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if until == nil || thing.Until.Before(until.AsTime()) {
+			until = timestamppb.New(thing.Until)
 		}
 	}
 	return until, nil

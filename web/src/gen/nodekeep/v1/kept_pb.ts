@@ -194,7 +194,8 @@ export const RestoreKeptSchema: GenMessage<RestoreKept> = /*@__PURE__*/
 
 /**
  * RemoveKept deletes something for good that was removed, for example because its disk is full.
- * Nothing can take that back. The plan is not final, because removing it was the first step.
+ * Nothing can take that back. The plan is not final, because removing it was the first step. Of a
+ * secret, the older versions of its path that have the value go too, with the other values in them.
  *
  * @generated from message nodekeep.v1.RemoveKept
  */

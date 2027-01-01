@@ -394,7 +394,6 @@ func TestMove(t *testing.T) {
 	}
 }
 
-// TestOwners moves the files of an app into the folder of another one, and back.
 func TestLink(t *testing.T) {
 	from, to := t.TempDir(), t.TempDir()
 	write(t, from, "letter", "Dear Sam")
@@ -413,6 +412,7 @@ func TestLink(t *testing.T) {
 	same(t, "to", namesIn(t, to), "kept")
 }
 
+// TestOwners moves the files of an app into the folder of another one, and back.
 func TestOwners(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("only root can give files to somebody")

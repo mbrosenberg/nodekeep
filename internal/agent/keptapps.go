@@ -63,6 +63,53 @@ var unnamedVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // files of one with another driver are.
 func canKeep(volume docker.Volume) bool { return volume.Driver == "" || volume.Driver == "local" }
 
+// stays returns why the files of a volume stay where they are although the volume itself goes, or why all
+// of it stays, which kept tells. It is empty for all others.
+func (s *service) stays(ctx context.Context, used map[string]usedDisk, volume docker.Volume) (why string, kept bool) {
+	if !canKeep(volume) {
+		return "The volume " + volume.Name + " stays, because Docker does not keep its files itself.", false
+	}
+	if !volume.Moved() {
+		return "", true
+	}
+	if err := s.works(ctx, used, diskAt(used, volume.Device)); err != nil {
+		return "The files of the volume " + volume.Name + " stay at " + volume.Device + ". " + text.Sentence(err.Error()), true
+	}
+	return "", true
+}
+
+// keepVolumes notes in a thing how volumes go aside. It returns what only OpenBao may know about them,
+// by their names. warn hears about what stays.
+func (s *service) keepVolumes(ctx context.Context, id string, thing *keptThing, volumes []docker.Volume, warn func(string)) (map[string]map[string]string, error) {
+	used, err := s.usedDisks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden := map[string]map[string]string{}
+	for _, volume := range volumes {
+		why, ok := s.stays(ctx, used, volume)
+		if why != "" {
+			warn(why)
+		}
+		if !ok {
+			continue
+		}
+		if why != "" { // An undo makes the volume again, and finds the files if their disk is back.
+			thing.Volumes = append(thing.Volumes, keptVolume{Name: volume.Name, App: volume.Project, Labels: volume.Labels, Placed: volume.Device})
+			continue
+		}
+		kept, options, err := s.keepVolume(ctx, id, volume)
+		if err != nil {
+			return nil, err
+		}
+		thing.Volumes = append(thing.Volumes, kept)
+		if len(options) > 0 {
+			hidden[volume.Name] = options
+		}
+	}
+	return hidden, nil
+}
+
 // keepVolume returns how a volume goes aside. options are what only OpenBao may know about it.
 func (s *service) keepVolume(ctx context.Context, id string, volume docker.Volume) (kept keptVolume, options map[string]string, err error) {
 	kept = keptVolume{Name: volume.Name, App: volume.Project, Labels: volume.Labels}
@@ -99,10 +146,7 @@ func (s *service) volumesAside(ctx context.Context, actor, id string, thing *kep
 		}
 	}
 	thing.Volumes = kept
-	if err := s.disownCopies(ctx, thing); err != nil {
-		return err
-	}
-	if err := s.saveKept(ctx, id, *thing); err != nil {
+	if err := s.disownCopies(ctx, id, thing); err != nil {
 		return err
 	}
 	for _, volume := range thing.Volumes {
@@ -129,32 +173,20 @@ func (s *service) volumesAside(ctx context.Context, actor, id string, thing *kep
 func (s *service) dataAside(ctx context.Context, title, place string, volumes []string, folder string, run *change.Run) error {
 	id := change.NewID()
 	thing := &keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_VOLUME, Title: title, Place: place}
-	thing.begin(run)
-	thing.Run, thing.State = "", keptLeaving
-	options := map[string]map[string]string{}
+	var found []docker.Volume
 	for _, name := range volumes {
 		volume, err := s.Docker.Volume(ctx, name)
-		if errors.Is(err, docker.ErrNotFound) {
-			continue
-		}
-		if err != nil {
+		if err == nil {
+			found = append(found, volume)
+		} else if !errors.Is(err, docker.ErrNotFound) {
 			return err
-		}
-		if !canKeep(volume) {
-			run.Warn(notKept(name))
-			continue
-		}
-		kept, private, err := s.keepVolume(ctx, id, volume)
-		if err != nil {
-			return err
-		}
-		thing.Volumes = append(thing.Volumes, kept)
-		if len(private) > 0 {
-			thing.Secret, options[name] = true, private
 		}
 	}
+	options, err := s.keepVolumes(ctx, id, thing, found, run.Warn)
+	if err != nil {
+		return err
+	}
 	if folder != "" {
-		var err error
 		if thing.Folder, err = s.newMove(ctx, id, folderName, folder, ""); err != nil {
 			return err
 		}
@@ -162,13 +194,12 @@ func (s *service) dataAside(ctx context.Context, title, place string, volumes []
 	if len(thing.Volumes) == 0 && thing.Folder == nil {
 		return nil
 	}
-	if err := s.saveKept(ctx, id, *thing); err != nil {
-		return err
+	var hidden *keptSecrets
+	if len(options) > 0 {
+		hidden = &keptSecrets{Options: options}
 	}
-	if thing.Secret {
-		if err := s.hide(ctx, id, keptSecrets{Options: options}); err != nil {
-			return err
-		}
+	if err := s.beginKeep(ctx, id, thing, hidden, run); err != nil {
+		return err
 	}
 	if err := s.volumesAside(ctx, thing.Actor, id, thing, func(volume, container string) error {
 		return fault.Newf("%s uses the volume %s.", container, volume)
@@ -184,10 +215,6 @@ func (s *service) dataAside(ctx context.Context, title, place string, volumes []
 	return s.isKept(ctx, id, thing)
 }
 
-func notKept(volume string) string {
-	return "The volume " + volume + " stays, because Docker does not keep its files itself."
-}
-
 // placeVolume notes where Nodekeep has brought the files of a volume, or that they are at no such place.
 func (s *service) placeVolume(ctx context.Context, actor string, volume keptVolume, folder string) error {
 	placement, err := s.Apps.Placement(ctx, volume.App)
@@ -197,9 +224,9 @@ func (s *service) placeVolume(ctx context.Context, actor string, volume keptVolu
 	return s.Apps.SavePlacement(ctx, actor, volume.App, placement.With(volume.Name, "", folder))
 }
 
-// disownCopies lets the old copies of volumes belong to nobody. Another app with the same name must not
-// get them, and they go away after a while.
-func (s *service) disownCopies(ctx context.Context, thing *keptThing) error {
+// disownCopies stores a thing with the old copies of its volumes, and lets these belong to nobody then.
+// Another app with the same name must not get them, and they go away after a while.
+func (s *service) disownCopies(ctx context.Context, id string, thing *keptThing) error {
 	copies, err := s.oldData(ctx)
 	if err != nil {
 		return err
@@ -212,6 +239,9 @@ func (s *service) disownCopies(ctx context.Context, thing *keptThing) error {
 			thing.Copies = oldCopies{}
 		}
 		thing.Copies[key] = old
+	}
+	if err := s.saveKept(ctx, id, *thing); err != nil {
+		return err
 	}
 	for key, old := range thing.Copies {
 		old.App, old.Only, old.At = "", false, time.Now()
@@ -280,8 +310,8 @@ func (s *service) returnVolumes(ctx context.Context, actor, id string, thing kep
 	return nil
 }
 
-// lookAtApp completes what brings an app back.
-func (s *service) lookAtApp(ctx context.Context, id string, thing *keptThing, run *change.Run) (*keptSecrets, error) {
+// lookAtApp completes what brings an app back. warn hears about what stays.
+func (s *service) lookAtApp(ctx context.Context, id string, thing *keptThing, warn func(string)) (*keptSecrets, error) {
 	name, data := thing.Key, thing.App.Data
 	app, _, err := s.loadApp(ctx, name)
 	if err != nil {
@@ -332,22 +362,8 @@ func (s *service) lookAtApp(ctx context.Context, id string, thing *keptThing, ru
 	if err != nil {
 		return nil, err
 	}
-	hidden.Options = map[string]map[string]string{}
-	for _, volume := range volumes {
-		if !canKeep(volume) {
-			run.Warn(notKept(volume.Name))
-			continue
-		}
-		kept, options, err := s.keepVolume(ctx, id, volume)
-		if err != nil {
-			return nil, err
-		}
-		thing.Volumes = append(thing.Volumes, kept)
-		if len(options) > 0 {
-			hidden.Options[volume.Name] = options
-		}
-	}
-	return hidden, nil
+	hidden.Options, err = s.keepVolumes(ctx, id, thing, volumes, warn)
+	return hidden, err
 }
 
 // volumesOf returns the volumes that an app has made, with those without a name of its containers.
@@ -390,8 +406,15 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 		if err != nil {
 			return nil, err
 		}
+		used, err := s.usedDisks(ctx)
+		if err != nil {
+			return nil, err
+		}
 		for _, volume := range volumes {
 			plan.Locks = append(plan.Locks, volumeLock(volume.Name))
+			if why, _ := s.stays(ctx, used, volume); why != "" {
+				plan.Warnings = append(plan.Warnings, why)
+			}
 		}
 		if file, err := apps.Parse(app.Compose); err == nil {
 			if external := file.ExternalVolumes(); len(external) > 0 {
@@ -410,7 +433,11 @@ func (s *service) planRemoveApp(ctx context.Context, user store.User, c *nodekee
 	}
 	plan.Steps = []change.Step{
 		s.keptStep(user, "Keep what brings it back", id, thing, func(ctx context.Context, run *change.Run) (*keptSecrets, error) {
-			return s.lookAtApp(ctx, id, thing, run)
+			return s.lookAtApp(ctx, id, thing, func(line string) {
+				if !slices.Contains(plan.Warnings, line) { // The log begins with those.
+					run.Warn(line)
+				}
+			})
 		}, nil),
 		{Title: "Remove its addresses, and end its single sign-on", Do: func(ctx context.Context, _ *change.Run) error { return s.closeApp(ctx, user, thing) }},
 		{Title: "Remove the containers", Do: func(ctx context.Context, run *change.Run) error {
@@ -480,17 +507,17 @@ func (s *service) closeApp(ctx context.Context, user store.User, thing *keptThin
 }
 
 // freeForApp returns an error if something else has the name of a removed app.
-func (s *service) freeForApp(ctx context.Context, h holdings, thing keptThing) error {
+func (s *service) freeForApp(ctx context.Context, h surroundings, thing keptThing) error {
 	if err := s.freeName(ctx, thing.Key); err != nil {
 		if public := (*fault.Error)(nil); errors.As(err, &public) {
 			return takenError{err}
 		}
 		return err
 	}
-	if err := freeVolumes(h, thing); err != nil || !thing.App.Data {
+	if err := freeVolumes(h.holdings, thing); err != nil || !thing.App.Data {
 		return err
 	}
-	values, err := s.Apps.Values(ctx, thing.Key)
+	values, err := h.values(vault.App(thing.Key))
 	if err == nil && len(values) > 0 {
 		return taken("There are secrets of another %s already. Remove them first.", thing.Key)
 	}

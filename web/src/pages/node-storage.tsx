@@ -2,7 +2,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { Link, useSearch } from '@tanstack/react-router'
 import { type AppSize, type Disk, DiskHealth, type OldData, type StorageUse } from '../gen/nodekeep/v1/node_pb'
 import { Actions, ButtonLink, ChangeButton } from '../ui/action'
-import { bytes, count, listOf, part, sum, when } from '../ui/format'
+import { bytes, count, listOf, nearDay, part, sum, when } from '../ui/format'
 import { Empty, Lines, Load, Meter, Section, Status, Table } from '../ui/parts'
 import type { Tone } from '../ui/tone'
 import { useNow } from '../ui/use-now'
@@ -10,6 +10,7 @@ import { keyOf, titleOf } from './disks'
 import { CleanUpNode } from './health-notes'
 import { NodeFrame } from './node'
 import { useAppSizes } from './use-app-sizes'
+import { useKept } from './use-kept'
 import { UseDisk } from './use-disk'
 import { useStorage } from './use-storage'
 
@@ -28,6 +29,7 @@ export function StoragePage() {
               <Uses uses={uses} disks={disks} />
               <CleanUp removable={removable} />
               {oldData.length > 0 && <OldCopies copies={oldData} />}
+              <Removed />
             </>
           )
         }}
@@ -250,6 +252,46 @@ function OldCopies({ copies }: { copies: OldData[] }) {
             cell: ({ key, title }) => (
               <Actions>
                 <ChangeButton word="Remove" subject={`the old data of ${title}`} change={{ case: 'cleanUp', value: { oldData: key } }} />
+              </Actions>
+            ),
+          },
+        ]}
+      />
+    </Section>
+  )
+}
+
+/** What can still come back. On a full disk, somebody can need its space before the 7 days are over. */
+function Removed() {
+  const { data, error } = useKept()
+  const kept = data?.kept ?? []
+  if (kept.length === 0 && !error) return null
+  return (
+    <Section title="Removed, and kept for 7 days" note={error ? 'Nodekeep cannot read the list' : kept.length}>
+      <Table
+        label="Removed, and kept for 7 days"
+        rows={kept}
+        rowKey={({ id }) => id}
+        empty=""
+        columns={[
+          {
+            title: 'What',
+            cell: ({ title, place, blocked }) => (
+              <>
+                <span className="break-all">{title}</span>
+                {place && <span className="text-muted block font-sans break-all">{place}</span>}
+                {blocked && <span className="text-muted block font-sans">{blocked}</span>}
+              </>
+            ),
+          },
+          { title: 'Size', cell: ({ sizeBytes, disks }) => sizeBytes !== undefined && `${bytes(sizeBytes)} on ${listOf(disks)}` },
+          { title: 'Kept until', cell: ({ endTime }) => endTime && nearDay(endTime) },
+          {
+            title: '',
+            cell: ({ id, title, blocked }) => (
+              <Actions>
+                {!blocked && <ChangeButton compact word="Undo" subject={title} change={{ case: 'restoreKept', value: { id } }} />}
+                <ChangeButton compact word="Remove now" subject={title} change={{ case: 'removeKept', value: { id } }} />
               </Actions>
             ),
           },

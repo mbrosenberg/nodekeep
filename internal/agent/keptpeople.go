@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/pocketid"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
@@ -43,18 +45,6 @@ type keptPlace struct {
 	Second *backup.Target `json:"second,omitempty"`
 }
 
-// removedPeople returns what is kept of people, by the ID of their account.
-func (s *service) removedPeople(ctx context.Context) (map[string]string, map[string]keptThing, error) {
-	things, err := s.kept(ctx)
-	ids := map[string]string{}
-	for id, thing := range things {
-		if thing.Person != nil {
-			ids[thing.Person.ID] = id
-		}
-	}
-	return ids, things, err
-}
-
 func (p keptPerson) toProto(id string, thing keptThing) *nodekeepv1.Person {
 	return &nodekeepv1.Person{
 		Id: p.ID, Name: p.Name, Username: p.Username, Email: p.Email, Blocked: p.Blocked, Groups: p.Groups,
@@ -76,8 +66,8 @@ func (s *service) personAside(ctx context.Context, id string, person keptPerson)
 	return errors.Join(people.SetGroups(ctx, person.ID, []string{}), s.signOut(ctx, person.ID))
 }
 
-func (s *service) freeForPerson(ctx context.Context, person keptPerson) error {
-	users, err := s.Platform.People.Users(ctx)
+func freeForPerson(h surroundings, person keptPerson) error {
+	users, err := h.people()
 	if err != nil {
 		return err
 	}
@@ -128,10 +118,10 @@ func (s *service) forgetPerson(ctx context.Context, id string, person keptPerson
 	return s.Store.ForgetDevicesOf(ctx, person.ID)
 }
 
-func (s *service) freeForGroup(ctx context.Context, thing keptThing) error {
-	groups, err := s.Platform.People.Groups(ctx)
-	if err == nil && slices.ContainsFunc(groups, func(group pocketid.Group) bool { return group.Name == thing.Group.Name }) {
-		err = taken("There is a group %s already.", thing.Group.Name)
+func freeForGroup(h surroundings, kept keptGroup) error {
+	groups, err := h.groups()
+	if err == nil && slices.ContainsFunc(groups, func(group pocketid.Group) bool { return group.Name == kept.Name }) {
+		err = taken("There is a group %s already.", kept.Name)
 	}
 	return err
 }
@@ -222,34 +212,70 @@ func (s *service) planRemoveSecret(ctx context.Context, _ store.User, c *nodekee
 		return nil, err
 	}
 	id := change.NewID()
-	thing := keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_SECRET, Title: name, Place: owners[path].title, Key: path, Secret: true, Counted: true}
+	thing := &keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_SECRET, Title: name, Place: owners[path].title, Key: path, Counted: true}
 	plan.Undo, plan.Summary, plan.Locks = restoreKept(id), name+" is removed.", append(plan.Locks, keptLock(id))
+	last := &plan.Steps[len(plan.Steps)-1]
+	remove := last.Do
+	last.Do = func(ctx context.Context, run *change.Run) error {
+		if err := remove(ctx, run); err != nil {
+			return err
+		}
+		return s.isKept(ctx, id, thing)
+	}
+	// The other steps bring the value back by themselves, also after an interruption. settleSecret does
+	// the rest then.
 	plan.Steps = append([]change.Step{{Title: "Keep the value", Check: plan.Steps[0].Check, Do: func(ctx context.Context, run *change.Run) error {
-		thing.begin(run)
-		return errors.Join(s.saveKept(ctx, id, thing), s.hide(ctx, id, keptSecrets{Values: map[string]string{name: value}}))
+		thing.Run = run.ID()
+		return s.beginKeep(ctx, id, thing, &keptSecrets{Values: map[string]string{name: value}}, run)
 	}, Undo: func(ctx context.Context, run *change.Run) error {
-		return s.dropKept(ctx, id, thing, run.ID())
+		return s.dropKept(ctx, id, *thing, run.ID())
 	}}}, plan.Steps...)
 	return plan, nil
-}
-
-// secretNow returns the value that a removed secret has today, if there is one.
-func (s *service) secretNow(ctx context.Context, thing keptThing) (value string, exists bool, err error) {
-	values, err := s.Platform.Vault.Values(ctx, thing.Key)
-	value, exists = values[thing.Title]
-	return value, exists, err
 }
 
 func errSecretThere(name string) error {
 	return taken("There is a secret named %s already. Remove it first.", name)
 }
 
-func (s *service) freeForSecret(ctx context.Context, thing keptThing) error {
-	_, exists, err := s.secretNow(ctx, thing)
-	if err == nil && exists {
-		err = errSecretThere(thing.Title)
+func freeForSecret(h surroundings, thing keptThing) error {
+	values, err := h.values(thing.Key)
+	if err != nil {
+		return err
 	}
-	return err
+	if _, exists := values[thing.Title]; exists {
+		return errSecretThere(thing.Title)
+	}
+	return nil
+}
+
+// settleSecret finds out whether an interrupted run has removed a secret. If it is still there, or there
+// again, nobody needs the kept value.
+func (s *service) settleSecret(ctx context.Context, id string, thing keptThing) error {
+	values, err := s.Platform.Vault.Values(ctx, thing.Key)
+	if err != nil {
+		return err
+	}
+	if _, exists := values[thing.Title]; exists {
+		return s.dropKept(ctx, id, thing, thing.Run)
+	}
+	return s.isKept(ctx, id, &thing)
+}
+
+// forgetSecret deletes the older versions in OpenBao that still have a removed value. The app could read
+// them, and an undo of an older run would bring the value back. The other values in them are lost too.
+func (s *service) forgetSecret(ctx context.Context, id string, thing keptThing) error {
+	values, err := s.Platform.Vault.Values(ctx, vault.Kept(id))
+	if err != nil || values[keptValue] == "" { // The last attempt has come further than this.
+		return err
+	}
+	var hidden keptSecrets
+	if err := json.Unmarshal([]byte(values[keptValue]), &hidden); err != nil {
+		return err
+	}
+	return s.Platform.Vault.Destroy(ctx, thing.Key, func(version vault.Values) bool {
+		value, ok := version.Data[thing.Title]
+		return ok && (version.Version.Created.Before(thing.At) || value == hidden.Values[thing.Title])
+	})
 }
 
 // planReturnSecret plans to save a removed value again. The containers that use it start again.
@@ -273,31 +299,10 @@ func (s *service) planReturnSecret(ctx context.Context, id string, thing keptThi
 		return s.dropKept(ctx, id, thing, run.ID())
 	}})
 	plan.Expect(func(ctx context.Context) error {
-		_, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
-		if errors.Is(err, store.ErrNotFound) {
-			return errNotKept
-		}
+		_, err := s.stillKept(ctx, id)
 		return err
 	})
 	return plan, nil
-}
-
-// unusedSecret reports whether a secret is still there although it is kept too: the run that should have
-// removed it did not get to its end.
-func (s *service) unusedSecret(ctx context.Context, id string, thing keptThing) bool {
-	if thing.Kind != nodekeepv1.KeptKind_KEPT_KIND_SECRET {
-		return false
-	}
-	run, err := s.Store.Run(ctx, thing.Run)
-	if err != nil || run.Status == store.RunSucceeded {
-		return false
-	}
-	now, exists, err := s.secretNow(ctx, thing)
-	if err != nil || !exists {
-		return false
-	}
-	hidden, err := s.hiddenOf(ctx, id, thing)
-	return err == nil && hidden.Values[thing.Title] == now
 }
 
 // planRemovePerson plans to take the account from somebody. Apps know them again after an undo, because

@@ -91,11 +91,10 @@ func (s *service) StreamRun(ctx context.Context, req *connect.Request[nodekeepv1
 			return err
 		}
 		sent += len(lines)
-		until, err := s.keptUntil(ctx)
-		if err != nil {
+		response := &nodekeepv1.StreamRunResponse{Run: runToProto(run)}
+		if response.Run.KeptUntil, err = s.keptUntil(ctx, run); err != nil {
 			return err
 		}
-		response := &nodekeepv1.StreamRunResponse{Run: keptRun(run, until)}
 		response.Run.Terminal = s.terminals.has(id)
 		_, missing := s.Changes.Result(callerFrom(ctx).User, id)
 		response.Run.HasResult = missing == nil
@@ -173,10 +172,6 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 	if err != nil {
 		return nil, err
 	}
-	until, err := s.keptUntil(ctx)
-	if err != nil {
-		return nil, err
-	}
 	response := &nodekeepv1.ListHistoryResponse{}
 	if len(entries) > size {
 		entries = entries[:size]
@@ -198,7 +193,10 @@ func (s *service) ListHistory(ctx context.Context, req *connect.Request[nodekeep
 			Denied: entry.Outcome == store.OutcomeDenied,
 		}
 		if run, ok := runs[entry.RunID]; ok {
-			item.Run = keptRun(run, until)
+			item.Run = runToProto(run)
+			if item.Run.KeptUntil, err = s.keptUntil(ctx, run); err != nil {
+				return nil, err
+			}
 		}
 		response.Entries = append(response.Entries, item)
 	}
@@ -243,15 +241,6 @@ func runToProto(run store.Run) *nodekeepv1.Run {
 			item.Took = durationpb.New(step.Took)
 		}
 		result.Steps = append(result.Steps, item)
-	}
-	return result
-}
-
-// keptRun is runToProto with the time until which the run can bring back what it has removed.
-func keptRun(run store.Run, until map[string]time.Time) *nodekeepv1.Run {
-	result := runToProto(run)
-	if at, ok := until[run.ID]; ok && result.GetCanUndo() {
-		result.KeptUntil = timestamppb.New(at)
 	}
 	return result
 }

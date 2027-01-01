@@ -2669,7 +2669,7 @@ type Run struct {
 	Recorded bool `protobuf:"varint,16,opt,name=recorded,proto3" json:"recorded,omitempty"`
 	// Until when Nodekeep keeps what the run has removed. Until then, UndoRun brings it back. Absent
 	// if nothing is kept, or not any more.
-	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
+	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,21,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3617,7 +3617,7 @@ const file_nodekeep_v1_change_proto_rawDesc = "" +
 	"\tcan_retry\x18\x0f \x01(\bR\bcanRetry\x12\x1a\n" +
 	"\brecorded\x18\x10 \x01(\bR\brecorded\x129\n" +
 	"\n" +
-	"kept_until\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\"Z\n" +
+	"kept_until\x18\x15 \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\"Z\n" +
 	"\x05Trial\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x125\n" +
 	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"\xb4\x01\n" +

@@ -70,7 +70,7 @@ function BatchCard({ batch, away }: { batch: Batch; away: boolean }) {
           </>
         }
       >
-        {existing.length > 1 && `${some(existing)}. `}Whoever replaces a file cannot get the old one back, except from a backup.{where}
+        {existing.length > 1 && `${some(existing)}. `}Nodekeep keeps {existing.length === 1 ? 'the replaced file' : 'the replaced files'} for 7 days.{where}
       </Note>
     )
   }

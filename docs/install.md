@@ -221,7 +221,7 @@ All volumes of an app move, and the folders below `/srv` that only this app uses
 4. It stops the apps, copies what has changed meanwhile, and compares every file with its original.
 5. It starts the apps with the data in the new place. If one of them does not work there, all of them go back to the old place, with what they have written meanwhile.
 
-The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier. Neither of them touches a copy that can be the only one, for example because the disk with the data is missing. Under **Old data of apps**, the page Storage lists what never goes by itself, each with the reason and with `Remove`.
+The old copy stays for 7 days, and then goes away by itself. `Clean up` removes it earlier. Neither of them touches a copy that can be the only one, for example because the disk with the data is missing. Under **Old data of apps**, the page Storage lists what never goes by itself, each with the reason and with `Remove`. Below that are the things that you have removed in the last 7 days, with `Undo` and `Remove now`.
 
 **`Undo`** brings the data back, together with everything that the apps have written since then. With the old copy, only what has changed has to be copied.
 

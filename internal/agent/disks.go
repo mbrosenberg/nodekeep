@@ -247,7 +247,7 @@ func (s *service) backupFolders(ctx context.Context) ([]apps.BackupFolder, error
 }
 
 // volumesFolders returns the folders for moved volumes on all disks for apps, also of volumes that
-// are on their way.
+// are on their way, or removed.
 func (s *service) volumesFolders(ctx context.Context) ([]apps.VolumesFolder, error) {
 	used, err := s.usedDisks(ctx)
 	if err != nil {
@@ -258,6 +258,10 @@ func (s *service) volumesFolders(ctx context.Context) ([]apps.VolumesFolder, err
 		return nil, err
 	}
 	moves, err := store.Facts[dataMove](ctx, s.Store, factMove)
+	if err != nil {
+		return nil, err
+	}
+	things, err := s.kept(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +278,15 @@ func (s *service) volumesFolders(ctx context.Context) ([]apps.VolumesFolder, err
 			for _, item := range move.Items {
 				if item.Volume != "" && (host.Within(item.From, folder.Path) || host.Within(item.Staged, folder.Path)) {
 					folder.Apps = append(folder.Apps, item.App)
+				}
+			}
+		}
+		for _, thing := range things {
+			for _, app := range thing.ownersIn(folder.Path) {
+				if app == "" {
+					folder.Removed = true
+				} else {
+					folder.Apps = append(folder.Apps, app)
 				}
 			}
 		}

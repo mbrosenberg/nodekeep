@@ -35,6 +35,12 @@ func Access(app string) string { return ref(ScopePlatform, accessPrefix+app) }
 // Kept returns the path of what a removed thing needs to come back. id is that of the thing.
 func Kept(id string) string { return ref(ScopePlatform, keptPrefix+id) }
 
+// Hidden reports whether a path belongs to Nodekeep alone: the credentials of an app, or what was
+// removed. The user does not see it.
+func Hidden(path string) bool {
+	return strings.HasPrefix(path, Access("")) || strings.HasPrefix(path, Kept(""))
+}
+
 // DataPath returns where OpenBao has the values of a secret.
 func DataPath(path string) string { return mount + "/data/" + path }
 
@@ -62,8 +68,7 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, name := range data.Keys {
-			// The credentials of apps are not secrets of the user, and what was removed is not there for them.
-			if path := ref(scope, name); checkPath(path) == nil && !strings.HasPrefix(path, Access("")) && !strings.HasPrefix(path, Kept("")) {
+			if path := ref(scope, name); checkPath(path) == nil && !Hidden(path) {
 				paths = append(paths, path)
 			}
 		}
@@ -224,6 +229,46 @@ func (c *Client) Replace(ctx context.Context, path string, values map[string]str
 	}
 	_, err = c.Write(ctx, path, values, version)
 	return err
+}
+
+// Destroy deletes the older versions of a secret for good that match. The newest one stays.
+func (c *Client) Destroy(ctx context.Context, path string, match func(Values) bool) error {
+	versions, err := c.Versions(ctx, path)
+	if errors.Is(err, ErrNotFound) || err == nil && len(versions) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var numbers []int
+	for _, version := range versions[1:] {
+		if version.Deleted {
+			continue
+		}
+		values, err := c.Read(ctx, path, version.Number)
+		if errors.Is(err, ErrNotFound) { // It is gone in the meantime.
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if values.Version = version; match(values) {
+			numbers = append(numbers, version.Number)
+		}
+	}
+	if len(numbers) == 0 {
+		return nil
+	}
+	destroy := func() error {
+		return c.fetch(ctx, http.MethodPost, mount+"/destroy/"+path, map[string]any{"versions": numbers}, nil)
+	}
+	if err := destroy(); !errors.Is(err, ErrDenied) {
+		return err
+	}
+	if err := c.updatePolicy(ctx); err != nil {
+		return err
+	}
+	return destroy()
 }
 
 // Delete removes a secret with all its versions.

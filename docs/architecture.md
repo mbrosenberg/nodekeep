@@ -56,10 +56,12 @@ An app, a volume, files, a secret, a person, a group, a place for backups, and a
 
 - **Files move on their own file system**, into `nodekeep-volumes/.removed`, where only root gets. So this takes no time and no space, also on a full disk. A volume keeps its labels and options, and Docker makes it again with them.
 - **The name is free at once.** If something else has it when the old thing should come back, the agent refuses that and says what is in the way. It never replaces or mixes anything, and the old thing stays aside.
-- **Secrets stay in OpenBao**, under a path of their own that no app can read. The database has only where everything belongs.
+- **Secrets stay in OpenBao**, under a path of their own that no app can read and that no page shows. The database has only where everything belongs. At the end, the older versions that OpenBao has of the value go away too. Until then, an app that asks OpenBao itself can read them.
 - **A person** loses the sign-in, all sessions, and all groups at once. Pocket ID keeps the account under another user name, because apps know the person by its ID, and a new account would be somebody else to them.
 - **An interruption** of a removal brings everything back. An interruption of the return goes on until all of it is back.
-- **The space** counts until the 7 days are over. `RemoveKept` frees it at once. The agent looks once an hour for what is due. If a disk is missing, its files wait for it.
+- **The space** counts until the 7 days are over. `RemoveKept` frees it at once. The agent looks once an hour for what is due. If a disk is missing, its files wait for it. The page Storage lists all that is aside, and its `Remove now` is for a disk that is full.
+- **A disk that does not work** does not hold up the removal of an app. The files of its volumes stay on the disk then, and the run says where.
+- **No other app gets the files.** An app cannot have a folder that it can write to and that has volumes of a removed app in it, such as a whole disk.
 - **Backups** do not have the files that are aside. OpenBao and Pocket ID are in a backup as a whole.
 - **Uploads** also keep the file that they replace. For the text of a file, there is a copy for 30 days.
 

@@ -28,7 +28,9 @@ import (
 type keptFiles struct {
 	// From is this folder, and Names are paths below it.
 	From  location `json:"from"`
-	Names []string `json:"names"`
+	Names []string `json:"names,omitempty"`
+	// Listed tells that each of the names is a fact of its own, because an upload adds one after the other.
+	Listed bool `json:"listed,omitempty"`
 	// Folder is where From was on the node, also for a volume.
 	Folder string `json:"folder"`
 	// Disk, Top and To are those of a keptMove.
@@ -59,9 +61,13 @@ func (k keptFiles) locks() []string {
 
 // at returns where a file waits, as a path below Top. Its own name can have folders in it.
 func (k keptFiles) at(name string) string {
-	sum := sha256.Sum256([]byte(name))
 	relative, _ := filepath.Rel(k.Top, k.To)
-	return path.Join(relative, hex.EncodeToString(sum[:16]))
+	return path.Join(relative, shortHash(name))
+}
+
+func shortHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:16])
 }
 
 // explainMove says in simple words why a folder cannot go to another place on its disk.
@@ -264,6 +270,12 @@ func (s *service) returnFiles(ctx context.Context, id string, thing keptThing, r
 			if _, waits, err := room.Find(thing.Files.at(name)); err != nil {
 				return err
 			} else if !waits {
+				// Another attempt has brought it back, or an upload did not come so far as to replace it.
+				if _, exists, err := p.Find(path.Join(folder, name)); err != nil {
+					return err
+				} else if !exists {
+					run.Warn(name + " is not there any more.")
+				}
 				continue
 			}
 			if err := s.returnFile(ctx, p, room, id, thing.Files.at(name), path.Join(folder, name)); err != nil {
@@ -318,23 +330,20 @@ func (s *service) returnFile(ctx context.Context, p *place, room files.Place, id
 func (s *service) keepReplaced(ctx context.Context, p *place, folder string, u upload) error {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
-	sum := sha256.Sum256([]byte(u.Group + "\x00" + p.folder + "\x00" + folder))
-	id := hex.EncodeToString(sum[:16])
+	id := shortHash(u.Group + "\x00" + p.folder + "\x00" + folder)
 	thing, err := store.Fact[keptThing](ctx, s.Store, factKept, id)
 	if errors.Is(err, store.ErrNotFound) {
 		kept, ok, err := s.aside(p, folder, nil, id)
 		if err != nil || !ok {
 			return err
 		}
+		kept.Listed = true
 		thing = keptThing{Kind: nodekeepv1.KeptKind_KEPT_KIND_FILES, Place: p.name(folder), Actor: u.Actor, Files: kept}
 	} else if err != nil {
 		return err
 	}
 	if thing.State != "" {
 		return fault.Of(connect.CodeAborted, "Nodekeep brings back or deletes what this upload has replaced. Add the file again afterwards.")
-	}
-	if slices.Contains(thing.Files.Names, u.Name) {
-		return nil // The same upload has replaced it before, so the older one is there already.
 	}
 	if err := s.makeAside(thing.Files.Top, id); err != nil {
 		return explainMove(p.name(folder), err)
@@ -344,13 +353,16 @@ func (s *service) keepReplaced(ctx context.Context, p *place, folder string, u u
 		return err
 	}
 	defer room.Close()
-	thing.Files.Names = append(thing.Files.Names, u.Name)
-	thing.Title, thing.Counted, thing.At = titleOfNames(thing.Files.Names), false, time.Now()
-	thing.Until = thing.At.Add(keepRemoved)
-	if err := s.saveKept(ctx, id, thing); err != nil {
+	at := thing.Files.at(u.Name)
+	if _, waits, err := room.Find(at); err != nil || waits { // The same upload has replaced it before.
 		return err
 	}
-	return p.Link(path.Join(folder, u.Name), room, thing.Files.at(u.Name))
+	thing.Counted, thing.At = false, time.Now()
+	thing.Until = thing.At.Add(keepRemoved)
+	if err := errors.Join(s.storeKept(ctx, id, thing), s.Store.SaveFact(ctx, factKeptName, id+"/"+shortHash(u.Name), u.Name), s.Store.Sync(ctx)); err != nil {
+		return err
+	}
+	return p.Link(path.Join(folder, u.Name), room, at)
 }
 
 // lookAtOld returns how one old copy of moved data goes aside.
