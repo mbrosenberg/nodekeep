@@ -1,12 +1,12 @@
+import { Link } from '@tanstack/react-router'
 import { api, Topic, useCall } from '../api'
+import type { MyApp } from '../gen/nodekeep/v1/people_pb'
+import type { User } from '../gen/nodekeep/v1/session_pb'
 import { Account } from '../ui/account'
 import { dayInText } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Name } from '../ui/logo'
 import { Empty, Load, Page, Rows } from '../ui/parts'
-import { Link } from '@tanstack/react-router'
-import type { MyApp } from '../gen/nodekeep/v1/people_pb'
-import type { User } from '../gen/nodekeep/v1/session_pb'
 import { addressOf } from './routes'
 
 /** The apps that whoever is signed in can open. It is all that somebody sees who is no administrator. */
@@ -21,7 +21,7 @@ export function StartPage({ user }: { user?: User }) {
       ) : (
         <Name />
       )}
-      <main id="content" className="flex flex-col gap-6 pt-10">
+      <main id="content" className="flex flex-col gap-6 pt-12">
         <Page title="Your apps" text={`Everything you can open at ${window.location.hostname}.`}>
           <Load from={apps}>{({ apps }) => (apps.length === 0 ? <Empty>There is none that you can open yet.</Empty> : <Rows label="Your apps">{sorted(apps).map((app) => <App key={app.host} app={app} />)}</Rows>)}</Load>
         </Page>
