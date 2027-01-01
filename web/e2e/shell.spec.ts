@@ -2,18 +2,20 @@ import { expect, test } from '@playwright/test'
 import { choose, ended, panelOf, signIn, tell } from './node'
 
 const entries = ['Overview', 'Apps', 'Network', 'People', 'Secrets', 'Security', 'Backups', 'Automation', 'History', 'Storage', 'Nodes', 'Settings', 'Your apps']
+/** An entry can have a sign, which has words of its own. */
+const named = (name: string) => new RegExp(`^${name}( \\(.+\\))?$`)
 
 test('has one menu, and says in it where the open page belongs', async ({ page }) => {
   await signIn(page)
   const menu = page.getByRole('navigation', { name: 'Main' })
-  await expect(menu.getByRole('link')).toHaveText(entries)
+  await expect(menu.getByRole('link')).toHaveText(entries.map(named))
   const current = menu.locator('[aria-current=page]')
   for (const [path, name] of [
     ['/', 'Overview'], ['/add-app', 'Apps'], ['/containers/photos-web', 'Apps'], ['/containers/traefik', 'Nodes'], ['/network/firewall/rule', 'Network'], ['/people/groups', 'People'], ['/secrets/add', 'Secrets'],
     ['/security/cves/CVE-2099-0101', 'Security'], ['/storage/files', 'Storage'], ['/nodes/services/ssh', 'Nodes'], ['/settings/email', 'Settings'],
   ] as const) {
     await page.goto(path)
-    await expect(current, path).toHaveText(name)
+    await expect(current, path).toHaveText(named(name))
   }
 })
 
@@ -159,8 +161,8 @@ test('has the menu in a sheet on a phone', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
   await button.click()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-  await expect(sheet.getByRole('link')).toHaveText(entries)
-  await expect(sheet.locator('[aria-current=page]')).toHaveText('Network')
+  await expect(sheet.getByRole('link')).toHaveText(entries.map(named))
+  await expect(sheet.locator('[aria-current=page]')).toHaveText(named('Network'))
   await expect(bottom).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Escape')
   await expect(sheet).toHaveCount(0)

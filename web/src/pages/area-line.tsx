@@ -5,7 +5,7 @@ import { Button, ButtonLink, ChangeButton } from '../ui/action'
 import { LedgerLine, LevelMeter } from '../ui/ledger'
 import { useRetry } from '../ui/propose'
 
-const looks = { strong: 'font-semibold text-bone-1', mono: 'type-mono', red: 'font-semibold text-red', orange: 'font-semibold text-orange', yellow: 'font-semibold text-yellow' }
+const looks = { strong: 'font-semibold text-bone-1', mono: 'type-mono inline-block max-w-full', red: 'font-semibold text-red', orange: 'font-semibold text-orange', yellow: 'font-semibold text-yellow' }
 
 const Words = ({ sentence }: { sentence: Sentence }) => sentence.map((piece, index) => (typeof piece === 'string' ? piece : <span key={index} className={looks[piece.look]}>{piece.text}</span>))
 
@@ -16,7 +16,7 @@ function Retry({ run, subject }: { run: string; subject: string }) {
 
 function ActionButton({ action }: { action: Action }) {
   const { word, subject } = action
-  if ('change' in action) return <ChangeButton word={word} subject={subject} change={action.change} />
+  if ('change' in action) return <ChangeButton word={word} subject={subject} kind="outlined" change={action.change} />
   if ('retry' in action) return <Retry run={action.retry} subject={subject} />
   return <ButtonLink word={word} label={[word, subject].filter(Boolean).join(' ')} {...action.link} />
 }

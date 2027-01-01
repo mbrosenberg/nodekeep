@@ -39,7 +39,7 @@ const minute = 60_000
 const plot = 150
 const row = 18
 /** How many rows of labels there are, without the one of now. */
-const rows = 3
+const rows = 4
 const top = (rows + 1) * row + 8
 /** The title and the number stand at the left of all rows but the lowest one. */
 const taken = 180
@@ -66,7 +66,11 @@ export function DayPicture({ title, unit, points, events, now }: DayPictureProps
     () => placesOf(shown.map(({ key, time, label, rank, mark }) => ({ key, time, rank, width: label.length * letter + (mark ? 14 : 0) })), { from, to: now, width: space, rows, taken }),
     [shown, from, now, space],
   )
-  const curve = useMemo(() => pieces(calm(points.filter(([time]) => time >= from && time <= now), 10 * minute), 45 * minute), [points, from, now])
+  const curve = useMemo(() => {
+    const measured = points.filter(([time]) => time >= from && time <= now)
+    // It ends at the value of now, and not at a mean.
+    return pieces([...calm(measured.slice(0, -1), 10 * minute), ...measured.slice(-1)], 45 * minute)
+  }, [points, from, now])
   const highest = ceilingOf(Math.max(0, ...curve.flatMap((piece) => piece.map(([, value]) => value))))
   const y = (value: number) => (1 - value / highest) * plot
   const last = points.at(-1)

@@ -72,7 +72,7 @@ function LastDay({ node, happenings }: { node?: NodeOverview; happenings: Happen
   const events = useMemo(() => happenings.filter(({ time }) => time > now - day), [happenings, now])
   return (
     <Section title="The last 24 hours">
-      <Load from={samples} waiting={<div className="plate h-[320px]" />}>
+      <Load from={samples} waiting={<div className="plate h-[338px]" />}>
         {() => <DayPicture title={`Load of ${node?.hostName ?? 'the node'}`} unit={node ? `of ${count(node.cpuCount, 'core')}` : ''} points={points} events={events} now={now} />}
       </Load>
     </Section>

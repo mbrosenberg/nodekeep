@@ -37,7 +37,7 @@ export function WarningMark({ of, className }: { of?: Warning; className?: strin
   if (!of) return null
   return (
     <>
-      <span className="sr-only">, {warnings[of]}</span>
+      <span className="sr-only"> ({warnings[of]})</span>
       <Mark kind={of} className={className} />
     </>
   )
