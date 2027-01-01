@@ -34,7 +34,7 @@ Nodekeep turns a new Debian 13, such as a Raspberry Pi with 2 GB of memory, into
 - **Always a way back.** A change that fails is taken back, and the history shows who did what.
 
 <p align="center">
-  <img alt="Security: how high the risk is and why, what all patches change, and the vulnerabilities of the node, the platform, and each app" src="assets/security.png">
+  <img alt="Security: how high the risk is, what each patch takes away, where the vulnerabilities are, and what else protects the node" src="assets/security.png">
 </p>
 
 ## Install
