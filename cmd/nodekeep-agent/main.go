@@ -73,7 +73,8 @@ const (
 	rotateInterval = time.Hour
 	// copiesInterval is how often the agent looks for copies of files that are too old.
 	copiesInterval = 24 * time.Hour
-	// tidyInterval is how often the agent looks for old copies of data that has moved.
+	// tidyInterval is how often the agent looks for old copies of data that has moved, and which images
+	// are in use.
 	tidyInterval = time.Hour
 	// filesInterval is how often the agent looks for files that nobody has finished to add or to move.
 	filesInterval = 10 * time.Minute
@@ -272,6 +273,7 @@ func run(ctx context.Context, cfg config) error {
 	go every(ctx, filesInterval, "cannot clean up files that nobody has finished", srv.CleanFiles)
 	go every(ctx, copiesInterval, "cannot remove old recordings", srv.ForgetRecordings)
 	go every(ctx, tidyInterval, "cannot delete old copies of moved data", srv.TidyMoves)
+	go every(ctx, tidyInterval, "cannot note which images are in use", srv.NoteImages)
 	defer func() {
 		if err := srv.SaveCounts(context.WithoutCancel(ctx)); err != nil {
 			slog.Error("cannot save what the firewall has counted", "error", err)

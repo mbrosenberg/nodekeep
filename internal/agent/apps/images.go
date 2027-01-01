@@ -14,7 +14,7 @@ import (
 
 // imagePart matches the variables in the name of an image. One without braces ends where the name
 // of the variable does.
-var imagePart = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^${}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+var imagePart = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^${}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
 
 // part is a piece of the name of an image: either as it is, or a variable.
 type part struct {
@@ -46,12 +46,12 @@ func partsOf(raw string, values map[string]string) []part {
 		end = match[1]
 		found := part{raw: group(0), variable: group(1) + group(4)}
 		value, ok := values[found.variable]
-		if operator := group(2); ok && (value != "" || operator != ":-") {
+		if operator := group(2); ok && (value != "" || !strings.HasPrefix(operator, ":")) {
 			found.value, found.stored = value, true
-		} else if operator == "" {
-			return nil
-		} else {
+		} else if strings.HasSuffix(operator, "-") {
 			found.value = group(3)
+		} else {
+			return nil
 		}
 		parts = append(parts, found)
 	}
@@ -68,6 +68,46 @@ func valueOf(parts []part) string {
 		text.WriteString(part.value)
 	}
 	return text.String()
+}
+
+// ImageName returns what an image of a Compose file is called with the values of its app. stored tells
+// that one of these has a part in the name, so that it can have been another one before. ok is false if
+// Nodekeep does not know the name.
+func ImageName(raw string, values map[string]string) (name string, stored, ok bool) {
+	parts := partsOf(raw, values)
+	name = valueOf(parts)
+	return name, slices.ContainsFunc(parts, func(p part) bool { return p.stored }), name != ""
+}
+
+var (
+	// innerVariable matches a variable without another one in it, and bareVariable one without braces.
+	innerVariable = regexp.MustCompile(`\$\{[^{}]*\}`)
+	bareVariable  = regexp.MustCompile(`\$[A-Za-z0-9_]*`)
+	tagOfDigest   = regexp.MustCompile(`:[^:@/]*@`)
+	openTag       = regexp.MustCompile(`:([^:@/]*\x00[^:@/]*)$`)
+)
+
+// ImagePattern matches all names that an image of a Compose file can have, whatever its variables stand
+// for. The names are as Docker shows them.
+func ImagePattern(raw string) *regexp.Regexp {
+	const variable = "\x00"
+	name := strings.ToValidUTF8(raw, variable)
+	for innerVariable.MatchString(name) {
+		name = innerVariable.ReplaceAllString(name, variable)
+	}
+	name = bareVariable.ReplaceAllString(name, variable)
+	for _, prefix := range []string{"index.docker.io/", "docker.io/", "library/"} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	name = tagOfDigest.ReplaceAllString(name, "@") // Docker ignores the tag then.
+	if last := name[strings.LastIndex(name, "/")+1:]; !strings.ContainsAny(last, ":@"+variable) {
+		name += ":latest"
+	}
+	pattern := openTag.ReplaceAllString(regexp.QuoteMeta(name), "(:$1|@.*)") // One that has lost its tag only has a digest.
+	if rest, ok := strings.CutPrefix(pattern, variable+"/"); ok {
+		pattern = "(.*/)?" + rest // Docker leaves out its own registry.
+	}
+	return regexp.MustCompile("^" + strings.ReplaceAll(pattern, variable, ".*") + "$")
 }
 
 // changeOne returns the only part that can change so that the name becomes another one, and what

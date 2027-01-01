@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -104,6 +105,16 @@ func TestRequest(t *testing.T) {
 	}
 }
 
+// threadTime returns how long this thread has computed. Other programs on a busy machine do not count.
+func threadTime(t *testing.T) time.Duration {
+	t.Helper()
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_THREAD, &usage); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
+}
+
 // A container decides what it writes, and the app does not work while Nodekeep reads it. The race
 // detector makes this many times slower.
 func TestDescribeCrashIsFast(t *testing.T) {
@@ -111,9 +122,11 @@ func TestDescribeCrashIsFast(t *testing.T) {
 	for range maxCrashLines {
 		c.lines = append(c.lines, docker.LogLine{Message: strings.Repeat("A_B ", 4000)})
 	}
-	start := time.Now()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	start := threadTime(t)
 	c.describe(t.Context(), command.NewRedactor([]string{"fake-password"}))
-	if took := time.Since(start); took > 20*time.Second {
+	if took := threadTime(t) - start; took > 20*time.Second {
 		t.Errorf("describe() took %s", took)
 	}
 

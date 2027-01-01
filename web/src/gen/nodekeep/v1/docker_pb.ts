@@ -2,8 +2,8 @@
 // @generated from file nodekeep/v1/docker.proto (package nodekeep.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/docker.proto.
  */
 export const file_nodekeep_v1_docker: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9kb2NrZXIucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjgKEkxpc3RJbWFnZXNSZXNwb25zZRIiCgZpbWFnZXMYASADKAsyEi5ub2Rla2VlcC52MS5JbWFnZSKgAQoFSW1hZ2USCgoCaWQYASABKAkSDQoFbmFtZXMYAiADKAkSLwoLY3JlYXRlX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNpemVfYnl0ZXMYBCABKAQSEQoJb3duX2J5dGVzGAUgASgEEhIKCmNvbnRhaW5lcnMYBiADKAkSEAoIa2VwdF9mb3IYByADKAkiFAoSTGlzdFZvbHVtZXNSZXF1ZXN0IjsKE0xpc3RWb2x1bWVzUmVzcG9uc2USJAoHdm9sdW1lcxgBIAMoCzITLm5vZGVrZWVwLnYxLlZvbHVtZSJKCgZWb2x1bWUSDAoEbmFtZRgBIAEoCRILCgNhcHAYAiABKAkSEgoKY29udGFpbmVycxgDIAMoCRIRCgloYXNfZmlsZXMYBCABKAgiFwoVR2V0Vm9sdW1lU2l6ZXNSZXF1ZXN0IoUBChZHZXRWb2x1bWVTaXplc1Jlc3BvbnNlEj0KBXNpemVzGAEgAygLMi4ubm9kZWtlZXAudjEuR2V0Vm9sdW1lU2l6ZXNSZXNwb25zZS5TaXplc0VudHJ5GiwKClNpemVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgEOgI4ASIZCgtSZW1vdmVJbWFnZRIKCgJpZBgBIAEoCSIcCgxSZW1vdmVWb2x1bWUSDAoEbmFtZRgBIAEoCSIfCg9SZW1vdmVDb250YWluZXISDAoEbmFtZRgBIAEoCUJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chhub2Rla2VlcC92MS9kb2NrZXIucHJvdG8SC25vZGVrZWVwLnYxIhMKEUxpc3RJbWFnZXNSZXF1ZXN0Ip4BChJMaXN0SW1hZ2VzUmVzcG9uc2USIgoGaW1hZ2VzGAEgAygLMhIubm9kZWtlZXAudjEuSW1hZ2USEgoKc2l6ZV9ieXRlcxgCIAEoBBIRCglvbGRfYnl0ZXMYAyABKAQSFAoMdW51c2VkX2J5dGVzGAQgASgEEicKBmdyb3VwcxgFIAMoCzIXLm5vZGVrZWVwLnYxLkltYWdlR3JvdXAiXAoKSW1hZ2VHcm91cBINCgVvd25lchgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEhcKD3JlbW92YWJsZV9ieXRlcxgDIAEoBBISCgpidWlsdF9oZXJlGAQgASgIIvkCCgVJbWFnZRIKCgJpZBgBIAEoCRINCgVuYW1lcxgCIAMoCRIvCgtjcmVhdGVfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKc2l6ZV9ieXRlcxgEIAEoBBIRCglvd25fYnl0ZXMYBSABKAQSEgoKY29udGFpbmVycxgGIAMoCRIQCghrZXB0X2ZvchgHIAMoCRIkCgRyb2xlGAggASgOMhYubm9kZWtlZXAudjEuSW1hZ2VSb2xlEg0KBW93bmVyGAkgASgJEjEKDWxhc3RfdXNlX3RpbWUYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmtlZXBfdW50aWwYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBmRpZ2VzdBgMIAEoCRIPCgdzaWduZXJzGA0gAygJEg0KBXRpdGxlGA4gASgJEg8KB3BhdGNoZWQYDyABKAgiFAoSTGlzdFZvbHVtZXNSZXF1ZXN0IjsKE0xpc3RWb2x1bWVzUmVzcG9uc2USJAoHdm9sdW1lcxgBIAMoCzITLm5vZGVrZWVwLnYxLlZvbHVtZSJKCgZWb2x1bWUSDAoEbmFtZRgBIAEoCRILCgNhcHAYAiABKAkSEgoKY29udGFpbmVycxgDIAMoCRIRCgloYXNfZmlsZXMYBCABKAgiFwoVR2V0Vm9sdW1lU2l6ZXNSZXF1ZXN0IoUBChZHZXRWb2x1bWVTaXplc1Jlc3BvbnNlEj0KBXNpemVzGAEgAygLMi4ubm9kZWtlZXAudjEuR2V0Vm9sdW1lU2l6ZXNSZXNwb25zZS5TaXplc0VudHJ5GiwKClNpemVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgEOgI4ASIZCgtSZW1vdmVJbWFnZRIKCgJpZBgBIAEoCSIcCgxSZW1vdmVWb2x1bWUSDAoEbmFtZRgBIAEoCSIfCg9SZW1vdmVDb250YWluZXISDAoEbmFtZRgBIAEoCSqdAQoJSW1hZ2VSb2xlEhoKFklNQUdFX1JPTEVfVU5TUEVDSUZJRUQQABIVChFJTUFHRV9ST0xFX0lOX1VTRRABEhcKE0lNQUdFX1JPTEVfT05FX0JBQ0sQAhISCg5JTUFHRV9ST0xFX09MRBADEhUKEUlNQUdFX1JPTEVfVU5VU0VEEAQSGQoVSU1BR0VfUk9MRV9CVUlMVF9IRVJFEAVCRVpDZ2l0aHViLmNvbS9tYnJvc2VuYmVyZy9ub2Rla2VlcC9pbnRlcm5hbC9nZW4vbm9kZWtlZXAvdjE7bm9kZWtlZXB2MWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.ListImagesRequest
@@ -37,6 +37,33 @@ export type ListImagesResponse = Message<"nodekeep.v1.ListImagesResponse"> & {
    * @generated from field: repeated nodekeep.v1.Image images = 1;
    */
   images: Image[];
+
+  /**
+   * How much space all of them take together. Images share layers, so the sizes of the images add up
+   * to more.
+   *
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * What a clean-up frees with the old versions, and then also with those that nothing uses.
+   *
+   * @generated from field: uint64 old_bytes = 3;
+   */
+  oldBytes: bigint;
+
+  /**
+   * @generated from field: uint64 unused_bytes = 4;
+   */
+  unusedBytes: bigint;
+
+  /**
+   * What the images of each owner take together. The one of which a clean-up frees most is the first.
+   *
+   * @generated from field: repeated nodekeep.v1.ImageGroup groups = 5;
+   */
+  groups: ImageGroup[];
 };
 
 /**
@@ -45,6 +72,44 @@ export type ListImagesResponse = Message<"nodekeep.v1.ListImagesResponse"> & {
  */
 export const ListImagesResponseSchema: GenMessage<ListImagesResponse> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_docker, 1);
+
+/**
+ * @generated from message nodekeep.v1.ImageGroup
+ */
+export type ImageGroup = Message<"nodekeep.v1.ImageGroup"> & {
+  /**
+   * That of the images. Empty for those that belong to nothing.
+   *
+   * @generated from field: string owner = 1;
+   */
+  owner: string;
+
+  /**
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * What a clean-up frees of it.
+   *
+   * @generated from field: uint64 removable_bytes = 3;
+   */
+  removableBytes: bigint;
+
+  /**
+   * They were built on the node, and no registry has them. These are a group of their own.
+   *
+   * @generated from field: bool built_here = 4;
+   */
+  builtHere: boolean;
+};
+
+/**
+ * Describes the message nodekeep.v1.ImageGroup.
+ * Use `create(ImageGroupSchema)` to create a new message.
+ */
+export const ImageGroupSchema: GenMessage<ImageGroup> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_docker, 2);
 
 /**
  * @generated from message nodekeep.v1.Image
@@ -87,11 +152,67 @@ export type Image = Message<"nodekeep.v1.Image"> & {
   containers: string[];
 
   /**
-   * Titles of the apps that could go back to it. Empty if a container uses it.
+   * Titles of the apps and services that can go back to it with Undo, or that start with it. Empty if
+   * a container uses it, or if only an update of Nodekeep that fails goes back to it.
    *
    * @generated from field: repeated string kept_for = 7;
    */
   keptFor: string[];
+
+  /**
+   * @generated from field: nodekeep.v1.ImageRole role = 8;
+   */
+  role: ImageRole;
+
+  /**
+   * The title of the app or the service that it belongs to, or the name of a container that Nodekeep
+   * does not manage. Empty if it belongs to nothing.
+   *
+   * @generated from field: string owner = 9;
+   */
+  owner: string;
+
+  /**
+   * When something has used it last. Absent if it is in use, or if nobody knows.
+   *
+   * @generated from field: google.protobuf.Timestamp last_use_time = 10;
+   */
+  lastUseTime?: Timestamp | undefined;
+
+  /**
+   * Until when Undo can bring back the removed app that needs it. Absent for all others.
+   *
+   * @generated from field: google.protobuf.Timestamp keep_until = 11;
+   */
+  keepUntil?: Timestamp | undefined;
+
+  /**
+   * What the registry calls it, such as "sha256:...". Empty if no registry has it.
+   *
+   * @generated from field: string digest = 12;
+   */
+  digest: string;
+
+  /**
+   * Who has signed it.
+   *
+   * @generated from field: repeated string signers = 13;
+   */
+  signers: string[];
+
+  /**
+   * What the user calls it, such as "ghcr.io/example/photos:2.4.1", also if it has no name any more.
+   *
+   * @generated from field: string title = 14;
+   */
+  title: string;
+
+  /**
+   * The node has made it, with newer packages than the one of the registry.
+   *
+   * @generated from field: bool patched = 15;
+   */
+  patched: boolean;
 };
 
 /**
@@ -99,7 +220,7 @@ export type Image = Message<"nodekeep.v1.Image"> & {
  * Use `create(ImageSchema)` to create a new message.
  */
 export const ImageSchema: GenMessage<Image> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 2);
+  messageDesc(file_nodekeep_v1_docker, 3);
 
 /**
  * @generated from message nodekeep.v1.ListVolumesRequest
@@ -112,7 +233,7 @@ export type ListVolumesRequest = Message<"nodekeep.v1.ListVolumesRequest"> & {
  * Use `create(ListVolumesRequestSchema)` to create a new message.
  */
 export const ListVolumesRequestSchema: GenMessage<ListVolumesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 3);
+  messageDesc(file_nodekeep_v1_docker, 4);
 
 /**
  * @generated from message nodekeep.v1.ListVolumesResponse
@@ -129,7 +250,7 @@ export type ListVolumesResponse = Message<"nodekeep.v1.ListVolumesResponse"> & {
  * Use `create(ListVolumesResponseSchema)` to create a new message.
  */
 export const ListVolumesResponseSchema: GenMessage<ListVolumesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 4);
+  messageDesc(file_nodekeep_v1_docker, 5);
 
 /**
  * @generated from message nodekeep.v1.Volume
@@ -167,7 +288,7 @@ export type Volume = Message<"nodekeep.v1.Volume"> & {
  * Use `create(VolumeSchema)` to create a new message.
  */
 export const VolumeSchema: GenMessage<Volume> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 5);
+  messageDesc(file_nodekeep_v1_docker, 6);
 
 /**
  * @generated from message nodekeep.v1.GetVolumeSizesRequest
@@ -180,7 +301,7 @@ export type GetVolumeSizesRequest = Message<"nodekeep.v1.GetVolumeSizesRequest">
  * Use `create(GetVolumeSizesRequestSchema)` to create a new message.
  */
 export const GetVolumeSizesRequestSchema: GenMessage<GetVolumeSizesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 6);
+  messageDesc(file_nodekeep_v1_docker, 7);
 
 /**
  * @generated from message nodekeep.v1.GetVolumeSizesResponse
@@ -199,10 +320,10 @@ export type GetVolumeSizesResponse = Message<"nodekeep.v1.GetVolumeSizesResponse
  * Use `create(GetVolumeSizesResponseSchema)` to create a new message.
  */
 export const GetVolumeSizesResponseSchema: GenMessage<GetVolumeSizesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 7);
+  messageDesc(file_nodekeep_v1_docker, 8);
 
 /**
- * RemoveImage removes an image that no container uses. It is not kept: that would free no space, and
+ * RemoveImage removes an image that no container uses, and that no Undo needs. It is not kept: that would free no space, and
  * the registry still has it.
  *
  * @generated from message nodekeep.v1.RemoveImage
@@ -219,7 +340,7 @@ export type RemoveImage = Message<"nodekeep.v1.RemoveImage"> & {
  * Use `create(RemoveImageSchema)` to create a new message.
  */
 export const RemoveImageSchema: GenMessage<RemoveImage> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 8);
+  messageDesc(file_nodekeep_v1_docker, 9);
 
 /**
  * RemoveVolume removes a volume, and keeps its data for 7 days. A volume of another driver than the one
@@ -239,7 +360,7 @@ export type RemoveVolume = Message<"nodekeep.v1.RemoveVolume"> & {
  * Use `create(RemoveVolumeSchema)` to create a new message.
  */
 export const RemoveVolumeSchema: GenMessage<RemoveVolume> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 9);
+  messageDesc(file_nodekeep_v1_docker, 10);
 
 /**
  * RemoveContainer removes a container that Nodekeep does not manage. Its volumes stay, but nothing
@@ -259,5 +380,56 @@ export type RemoveContainer = Message<"nodekeep.v1.RemoveContainer"> & {
  * Use `create(RemoveContainerSchema)` to create a new message.
  */
 export const RemoveContainerSchema: GenMessage<RemoveContainer> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_docker, 10);
+  messageDesc(file_nodekeep_v1_docker, 11);
+
+/**
+ * @generated from enum nodekeep.v1.ImageRole
+ */
+export enum ImageRole {
+  /**
+   * @generated from enum value: IMAGE_ROLE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A container uses it, also one that is stopped, or an app needs it to start. It stays.
+   *
+   * @generated from enum value: IMAGE_ROLE_IN_USE = 1;
+   */
+  IN_USE = 1,
+
+  /**
+   * Undo of the last change needs it. It stays.
+   *
+   * @generated from enum value: IMAGE_ROLE_ONE_BACK = 2;
+   */
+  ONE_BACK = 2,
+
+  /**
+   * An app or a service has used it before that. A clean-up removes it.
+   *
+   * @generated from enum value: IMAGE_ROLE_OLD = 3;
+   */
+  OLD = 3,
+
+  /**
+   * It belongs to nothing. A clean-up removes it.
+   *
+   * @generated from enum value: IMAGE_ROLE_UNUSED = 4;
+   */
+  UNUSED = 4,
+
+  /**
+   * It was built on the node, and no registry has it. It stays until somebody removes it.
+   *
+   * @generated from enum value: IMAGE_ROLE_BUILT_HERE = 5;
+   */
+  BUILT_HERE = 5,
+}
+
+/**
+ * Describes the enum nodekeep.v1.ImageRole.
+ */
+export const ImageRoleSchema: GenEnum<ImageRole> = /*@__PURE__*/
+  enumDesc(file_nodekeep_v1_docker, 0);
 

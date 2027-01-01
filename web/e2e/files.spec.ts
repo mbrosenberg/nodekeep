@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { ended, ok, signIn, undo } from './node'
+import { choose, ended, ok, receipt, signIn, undo } from './node'
 
 const films = '/storage/files?folder=/srv&path=library/films'
 const file = (page: Page, name: string) => page.getByRole('checkbox', { name: `Choose ${name}`, exact: true })
@@ -20,7 +20,7 @@ test('leads through the files of the disks and the apps', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Storage' }).click()
   await page.getByRole('navigation', { name: 'Storage' }).getByRole('link', { name: 'Files' }).click()
   const places = page.getByRole('navigation', { name: 'Places' })
-  await expect(places.getByRole('link', { name: 'System 237 GB' })).toHaveAttribute('aria-current', 'true')
+  await expect(places.getByRole('link', { name: /^System \d+ GB$/ })).toHaveAttribute('aria-current', 'true')
   await page.getByRole('link', { name: 'library' }).click()
   await page.getByRole('link', { name: 'films' }).click()
   await expect(path(page)).toContainText('films')
@@ -38,8 +38,8 @@ test('leads through the files of the disks and the apps', async ({ page }) => {
 
 test('changes a file of a volume, and takes it back', async ({ page }) => {
   await signIn(page, '/storage/volumes')
-  await page.getByRole('link', { name: 'recipes_data' }).click()
-  await page.getByRole('link', { name: 'Write text' }).click()
+  await page.getByRole('link', { name: 'Show files of recipes_data' }).click()
+  await choose(page, 'this folder', 'Write text')
   await page.getByRole('textbox', { name: 'Name' }).fill('settings.json')
   const content = page.getByRole('textbox', { name: 'Content' })
   await content.fill('{"trash_days": 30}')
@@ -47,9 +47,8 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
   await ended(page, 'Save settings.json in recipes_data')
   await ok(page)
 
-  await page.getByRole('button', { name: 'Show settings.json' }).click()
-  await ended(page, 'Show settings.json of recipes_data')
-  await page.getByRole('link', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'settings.json', exact: true }).click()
+  await expect(content).toHaveValue('{"trash_days": 30}')
   await content.fill((await content.inputValue()).replace('30', '60'))
   await page.getByRole('navigation').first().getByRole('link', { name: 'Secrets' }).click()
   await expect(page.getByRole('heading', { name: 'Secrets', level: 1 })).toBeVisible()
@@ -64,9 +63,7 @@ test('changes a file of a volume, and takes it back', async ({ page }) => {
 test('does not save a file over a newer version', async ({ page, context }) => {
   const open = async (page: Page, text: string) => {
     await page.goto('/storage/files?folder=/srv&path=library/films/Holidays 2026')
-    await page.getByRole('button', { name: 'Show beach.txt' }).click()
-    await ended(page, 'Show beach.txt of System/library/films/Holidays 2026')
-    await page.getByRole('link', { name: 'Change' }).click()
+    await page.getByRole('button', { name: 'beach.txt', exact: true }).click()
     const content = page.getByRole('textbox', { name: 'Content' })
     await content.fill(text)
     return content
@@ -99,8 +96,8 @@ test('adds, renames, moves, and removes files', async ({ page }) => {
   await addFile(page, text('one.txt', 'another'))
   await expect(page.getByText('one.txt exists already')).toBeVisible()
   await page.getByRole('button', { name: 'Keep both' }).click()
-  await file(page, 'one (2).txt').check()
-  await page.getByRole('button', { name: 'Rename' }).click()
+  await expect(file(page, 'one (2).txt')).toBeVisible()
+  await choose(page, 'one (2).txt', 'Rename')
   await page.getByRole('textbox', { name: 'New name for one (2).txt' }).fill('three.txt')
   await page.getByRole('button', { name: 'Rename' }).click()
   await ended(page, 'Rename one (2).txt to three.txt')
@@ -202,7 +199,7 @@ test('goes on with a file after a break', async ({ page, context }) => {
   await third.goto(films)
   await third.route('**/WriteUpload', (route) => (route.request().postDataBuffer()?.length ?? 0) < 1000 || pieces++ < 1 ? route.continue() : route.abort())
   let chooser = third.waitForEvent('filechooser')
-  await third.getByRole('button', { name: 'Choose folder' }).click()
+  await choose(third, 'this folder', 'Choose folder')
   await (await chooser).setFiles(folder)
   await expect(third.getByText(/There is no connection/)).toBeVisible()
   await third.close({ runBeforeUnload: false })
@@ -227,16 +224,19 @@ test('goes on with a file after a break', async ({ page, context }) => {
 
 test('takes files that somebody drops on the page', async ({ page }) => {
   await signIn(page, '/storage/files?volume=recipes_data')
-  await expect(page.getByText('Drop files or whole folders here.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Drop files or whole folders anywhere on this list.', { exact: false })).toBeVisible()
   const files = await page.evaluateHandle(() => {
     const files = new DataTransfer()
     files.items.add(new File(['dropped'], 'dropped.txt'))
     return files
   })
-  await page.getByText('Drop files or whole folders here.', { exact: false }).dispatchEvent('drop', { dataTransfer: files })
+  const last = page.getByText('Drop files or whole folders anywhere on this list.', { exact: false })
+  await last.dispatchEvent('dragenter', { dataTransfer: files })
+  await expect(page.getByText('Drop to add to recipes_data')).toBeVisible()
+  await page.getByText('Drop to add to recipes_data').dispatchEvent('drop', { dataTransfer: files })
   await expect(file(page, 'dropped.txt')).toBeVisible()
   const chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Choose folder' }).click()
+  await choose(page, 'this folder', 'Choose folder')
   await (await chooser).setFiles('src/ui')
   await expect(page.getByRole('link', { name: 'ui', exact: true })).toBeVisible()
   await page.getByRole('checkbox', { name: 'Choose all' }).check()
@@ -267,6 +267,8 @@ test('only shows the files of a database that runs', async ({ page }) => {
   await file(page, 'settings.json').check()
   await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'settings.json', exact: true }).click()
+  await ended(page, 'Show settings.json of photos_data')
 })
 
 test('says why the files of a disk are not there', async ({ page }) => {
@@ -284,13 +286,25 @@ test('says why the files of a disk are not there', async ({ page }) => {
   await expect(page).toHaveURL('/storage')
 })
 
-test('shows the places first on a phone', async ({ page }) => {
+test('shows the sizes of folders, and removes one from its row', async ({ page }) => {
+  await signIn(page, films)
+  await expect(page.getByRole('row', { name: /Documentaries/ })).toContainText('30 MB')
+  await choose(page, 'Documentaries', 'Remove')
+  await receipt(page, 'Removed')
+  await expect(file(page, 'Documentaries')).toHaveCount(0)
+  await page.locator('[data-receipt]').getByRole('button', { name: /^Undo/ }).click()
+  await expect(file(page, 'Documentaries')).toBeVisible()
+})
+
+test('has the places in one field on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await signIn(page, '/storage/files')
-  await expect(page.getByRole('table', { name: 'Files' })).toHaveCount(0)
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('link', { name: 'Recipes' }).click()
-  await expect(page.getByRole('listitem').or(page.getByRole('row', { name: /recipes\.db/ })).first()).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Places' })).toBeHidden()
-  await path(page).getByRole('link', { name: 'All places' }).click()
-  await expect(page.getByRole('navigation', { name: 'Places' })).toBeVisible()
+  const place = page.getByRole('combobox', { name: 'Place' })
+  await expect(place.locator('option:checked')).toHaveText('System')
+  await place.selectOption('Recipes')
+  await expect(page.getByRole('row', { name: /recipes\.db/ })).toBeVisible()
+  await expect(place.locator('option:checked')).toHaveText('Recipes')
+  await place.selectOption('System')
+  await expect(page.getByRole('link', { name: 'library' })).toBeVisible()
 })

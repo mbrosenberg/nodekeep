@@ -328,7 +328,7 @@ async function takeDisk(page: Page, serial: string) {
   await ended(page, /^Erase the .* and use it as media$/)
   await expect(node.panelOf(page)).toContainText(serial)
   await page.goto(storage)
-  await page.getByRole('button', { name: 'Remove Media' }).click()
+  await node.choose(page, 'Media', 'Remove Media')
   await ended(page, 'Remove the disk media')
   await take(/^Keep what is on it.*“media”.*ext4/)
   await ended(page, /^Use the .* as media$/)
@@ -342,7 +342,7 @@ async function takeDisk(page: Page, serial: string) {
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Add Films')
   await page.goto(storage)
-  await expect(page.getByRole('row', { name: /^Media/ })).toContainText('Films')
+  await expect(page.getByRole('row', { name: /^(Details of )?Media/ })).toContainText('Films')
 }
 
 /** Lets an app connect to one name only. guest.sh tests what it reaches. */

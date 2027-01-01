@@ -1,5 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { ended, ok, signIn } from './node'
+
+/** Waits until the page of a job has led back to all jobs, which would stop the next step of the test. */
+const left = (page: Page) => expect(page).toHaveURL(/\/automation(\?.*)?$/)
 
 test('writes a playbook, checks it, runs it, and lets a job run it', async ({ page }) => {
   await page.route('**/ListPlaybooks', (route) => route.fulfill({ json: {} }))
@@ -20,6 +23,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await expect(page.getByText('The playbook can run.')).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the playbook update-photos')
+  await expect(page).toHaveURL(/\/automation\/playbook\?.*name=update-photos/)
 
   await page.goto('/automation/playbooks')
   await expect(page.getByRole('row', { name: /^update-photos/ })).toContainText('Not checked')
@@ -40,6 +44,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']) await page.getByRole('checkbox', { name: day }).uncheck()
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Save the job Photos on Sunday')
+  await left(page)
   await page.goto('/automation')
   await expect(page.getByRole('row', { name: /^Photos on Sunday/ })).toContainText('Sundays at 02:00')
   await page.getByRole('button', { name: 'Run Photos on Sunday' }).click()
@@ -50,6 +55,7 @@ test('writes a playbook, checks it, runs it, and lets a job run it', async ({ pa
   await page.getByRole('link', { name: 'Photos on Sunday' }).click()
   await page.getByRole('button', { name: 'Remove Photos on Sunday' }).click()
   await ended(page, 'Remove the job Photos on Sunday')
+  await left(page)
   await page.goto('/automation/playbook?name=update-photos')
   await page.getByRole('button', { name: 'Remove update-photos' }).click()
   await ended(page, 'Remove the playbook update-photos')
@@ -128,6 +134,7 @@ test('turns a job of Nodekeep off, and on again', async ({ page }) => {
     await page.getByRole('checkbox', { name: /^On/ }).setChecked(state === 'on')
     await page.getByRole('button', { name: 'Save' }).click()
     await ended(page, 'Save the job New versions')
+    await left(page)
     await page.goto('/automation')
     await expect(row).toContainText(starts)
   }

@@ -151,9 +151,13 @@ type service struct {
 	diskWatch   diskWatch
 	appSizes    appSizes
 	folderSizes folderSizes
-	relay       relayState
-	overview    overview
-	uploads     uploads
+	// counted are the folders that the page with the files shows.
+	counted       folderSizes
+	imageVersions imageVersions
+	imageLayers   imageLayers
+	relay         relayState
+	overview      overview
+	uploads       uploads
 	// found are the playbooks in repositories that somebody has looked at, and secretLimits what
 	// those that run may read.
 	found        foundPlaybooks
@@ -202,6 +206,8 @@ type Server struct {
 	WatchDisks, HoldDisks func(context.Context) error
 	// TidyMoves deletes the old copies of moved data and the removed things that are too old.
 	TidyMoves func(context.Context) error
+	// NoteImages remembers when something has used each image last.
+	NoteImages func(context.Context) error
 	// SignOfLife calls the service that tells the user if the whole node is down.
 	SignOfLife func(context.Context) error
 	// EndShells ends the shells of root that another agent has left, and completes their
@@ -264,7 +270,7 @@ func NewServer(opts Options) *Server {
 	srv.Protocols = new(http.Protocols)
 	srv.Protocols.SetHTTP1(true)
 	srv.Protocols.SetUnencryptedHTTP2(true)
-	return &Server{srv, s.HoldFirewall, s.CountFirewall, s.SaveCounts, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
+	return &Server{srv, s.HoldFirewall, s.CountFirewall, s.SaveCounts, s.FollowNetworks, s.WatchOutgoing, s.WatchVisitors, s.holdVPN, s.FollowAddress, s.StartJobs, s.FollowVersion, s.findRelease, s.WatchNode, s.FollowAlarms, s.WatchDisks, s.HoldDisks, s.TidyMoves, s.noteImages, s.SignOfLife, s.EndShells, s.ForgetRecordings, s.HoldEmail, s.CleanFiles, s.LearnServices}
 }
 
 // errorInterceptor gives errors the code that fits, and hides those that are not meant

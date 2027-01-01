@@ -179,7 +179,7 @@ Under Nodes, you change its name, time zone, and address, add keys for SSH, rest
 
 The Overview has a line for each part of Nodekeep, which says how that part is, with the button that helps if something is not right. The menu has the same signs: a red square is something that does not work or is dangerous now, and an orange triangle is something to look at soon. The line of Storage tells of a disk that is about to fail or nearly full. That of Nodes tells of heat, too little memory, a weak power supply, or a service that has failed. Above the lines is the last day: how busy the node was, and what happened at the same time.
 
-Storage, Disks shows the health of the disks, and makes space. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
+Storage, Disks shows the health of the disks, and what uses the space. `Clean up` frees what nobody needs: old images, what builds have left, downloads of installed packages, and old parts of the log. The page says before how much that is. If a disk is about to fail, [move its data](#move-data-to-another-disk) to another one, or make a backup if it is the disk of the system. Then replace it. Its serial number is there too, and is printed on the disk.
 
 ### Remove a service that you do not need
 

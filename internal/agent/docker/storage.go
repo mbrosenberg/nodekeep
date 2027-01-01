@@ -3,7 +3,6 @@ package docker
 import (
 	"cmp"
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -58,10 +57,24 @@ func (v Volume) Remote() bool {
 	return v.Driver == "local" && strings.HasPrefix(v.Options["type"], "nfs")
 }
 
-// Images returns the images on this node, the largest first.
-func (c *Client) Images(ctx context.Context) ([]Image, error) {
+// ImageIDs returns the IDs of the images on this node.
+func (c *Client) ImageIDs(ctx context.Context) ([]string, error) {
+	var images []struct {
+		ID string `json:"Id"`
+	}
+	err := c.getJSON(ctx, "/images/json", nil, &images)
+	ids := make([]string, 0, len(images))
+	for _, image := range images {
+		ids = append(ids, image.ID)
+	}
+	return ids, err
+}
+
+// Images returns the images on this node, the largest first, and how much space they need together.
+func (c *Client) Images(ctx context.Context) ([]Image, uint64, error) {
 	var usage struct {
-		Images []struct {
+		LayersSize int64
+		Images     []struct {
 			ID               string `json:"Id"`
 			RepoTags         []string
 			RepoDigests      []string
@@ -70,7 +83,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		}
 	}
 	if err := c.usage(ctx, "image", &usage); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	images := make([]Image, 0, len(usage.Images))
 	for _, item := range usage.Images {
@@ -82,7 +95,7 @@ func (c *Client) Images(ctx context.Context) ([]Image, error) {
 		})
 	}
 	slices.SortFunc(images, func(a, b Image) int { return cmp.Compare(b.Size, a.Size) })
-	return images, nil
+	return images, uint64(max(0, usage.LayersSize)), nil
 }
 
 // ImageDetail is what an image says about itself.
@@ -119,6 +132,18 @@ func (c *Client) Image(ctx context.Context, name string) (ImageDetail, error) {
 		}
 	}
 	return detail, nil
+}
+
+// BuiltHere reports whether an image was built on this node, and is in no registry.
+func (c *Client) BuiltHere(ctx context.Context, image Image) (bool, error) {
+	if len(image.Digests) == 0 {
+		return true, nil
+	}
+	// Where containerd stores the images, each one has its own ID as a digest, also without a registry.
+	if slices.ContainsFunc(image.Digests, func(name string) bool { return !strings.HasSuffix(name, "@"+image.ID) }) {
+		return false, nil
+	}
+	return c.builtHere(ctx, image.ID)
 }
 
 // builtHere reports whether an image was built on this node, and is in no registry. An older engine
@@ -193,37 +218,6 @@ func (c *Client) VolumeSizes(ctx context.Context) (map[string]uint64, error) {
 		sizes[item.Name] = uint64(max(0, item.UsageData.Size))
 	}
 	return sizes, nil
-}
-
-// BuildCache returns how much space builds have left behind that no build needs right now.
-func (c *Client) BuildCache(ctx context.Context) (uint64, error) {
-	var usage struct {
-		BuildCache []struct {
-			Size          int64
-			InUse, Shared bool
-		}
-	}
-	if err := c.usage(ctx, "build-cache", &usage); err != nil {
-		return 0, err
-	}
-	var size uint64
-	for _, item := range usage.BuildCache {
-		if !item.InUse && !item.Shared {
-			size += uint64(max(0, item.Size))
-		}
-	}
-	return size, nil
-}
-
-// RemoveBuildCache deletes it.
-func (c *Client) RemoveBuildCache(ctx context.Context) error {
-	resp, err := accepted(send(ctx, c.slow, http.MethodPost, "/build/prune", url.Values{"all": {"1"}}, nil))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	_, err = io.Copy(io.Discard, resp.Body)
-	return err
 }
 
 // LayersSize returns how much space all images need together.

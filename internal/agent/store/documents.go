@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -122,8 +123,17 @@ func (s *Store) latest(ctx context.Context, condition string, args ...any) ([]Do
 // Versions returns the versions of a document, newest first. What was before it was removed
 // belongs to another life of the name.
 func (s *Store) Versions(ctx context.Context, kind, name string, limit int) ([]Document, error) {
+	return s.versions(ctx, documentColumns, kind, name, limit)
+}
+
+// VersionNumbers is Versions for all of them, without their content.
+func (s *Store) VersionNumbers(ctx context.Context, kind, name string) ([]Document, error) {
+	return s.versions(ctx, strings.Replace(documentColumns, "content", "''", 1), kind, name, -1)
+}
+
+func (s *Store) versions(ctx context.Context, columns, kind, name string, limit int) ([]Document, error) {
 	return query(ctx, s.db, scanDocument,
-		`SELECT `+documentColumns+` FROM documents WHERE kind = ?1 AND name = ?2
+		`SELECT `+columns+` FROM documents WHERE kind = ?1 AND name = ?2
 		AND version > (SELECT COALESCE(MAX(version), 0) FROM documents WHERE kind = ?1 AND name = ?2 AND removed = 1)
 		ORDER BY version DESC LIMIT ?3`, kind, name, limit)
 }

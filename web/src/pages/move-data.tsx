@@ -13,14 +13,14 @@ import { useBackups } from './use-backups'
 import { useMoveOptions, useMoveSizes } from './use-move-options'
 
 export function MoveDataPage() {
-  const { disk = '' } = useSearch({ from: '/storage/move' })
+  const { disk = '', app = '' } = useSearch({ from: '/storage/move' })
   return (
     <Page
       title="Move data"
       text="Apps keep their addresses, settings and versions."
       path={[{ title: 'Storage', link: { to: '/storage' } }]}
     >
-      <Load from={useMoveOptions()}>{(options) => <MoveForm key={disk} from={disk} options={options} />}</Load>
+      <Load from={useMoveOptions()}>{(options) => <MoveForm key={`${disk} ${app}`} from={disk} app={app} options={options} />}</Load>
     </Page>
   )
 }
@@ -32,18 +32,18 @@ const healths: Record<DiskHealth, string> = {
   [DiskHealth.FAILING]: ', about to fail',
 }
 
-/** from is the name of the disk whose data moves. It is empty for that with the system. */
-function MoveForm({ from, options: { apps, targets, backups } }: { from: string; options: GetMoveOptionsResponse }) {
+/** from is the name of the disk whose data moves. It is empty for that with the system. app is the one to begin with, if there is one. */
+function MoveForm({ from, app: first, options: { apps, targets, backups } }: { from: string; app: string; options: GetMoveOptionsResponse }) {
   const here = apps.filter((app) => app.parts.some(({ disk }) => disk === from))
   const fixed = from ? apps.filter((app) => !here.includes(app) && app.stays.some(({ disk }) => disk === from)) : []
   const others = targets.filter(({ name }) => name !== from)
   const usable = others.filter(({ blocked }) => !blocked)
   const source = targets.find(({ name }) => name === from)
   const leaves = source?.health === DiskHealth.WEAK || source?.health === DiskHealth.FAILING
-  const { draft, change, savedBy } = useDraft<{ apps?: string[]; disk?: string }>(`move ${from}`, { apps: undefined, disk: undefined })
+  const { draft, change, savedBy } = useDraft<{ apps?: string[]; disk?: string }>(`move ${from} ${first}`, { apps: undefined, disk: undefined })
   const { propose, cancel } = useForm({ to: '/storage' }, { savedBy })
   // Until somebody chooses, this follows what the node says.
-  const names = draft.apps ?? (leaves || here.length === 1 ? here.map(({ name }) => name) : [])
+  const names = draft.apps ?? (first ? [first] : leaves || here.length === 1 ? here.map(({ name }) => name) : [])
   const chosen = here.filter(({ name }) => names.includes(name))
   const target = usable.length === 1 ? usable[0] : usable.find(({ name }) => name === draft.disk)
   const measured = useMoveSizes(apps.flatMap(({ parts }) => parts.map(({ path }) => path)))

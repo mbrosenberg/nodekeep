@@ -916,6 +916,9 @@ func (s *service) GetMoveOptions(ctx context.Context, _ *connect.Request[nodekee
 
 // folderSizes remembers for a while how large folders are.
 type folderSizes struct {
+	// turn is locked while somebody counts. A disk reads one folder after the other best.
+	turn sync.Mutex
+	// mu protects known, by the paths of the folders.
 	mu    sync.Mutex
 	known map[string]folderSize
 }
@@ -923,7 +926,42 @@ type folderSizes struct {
 type folderSize struct {
 	bytes uint64
 	err   error
-	at    time.Time
+	until time.Time
+}
+
+// get returns what is known about a folder.
+func (f *folderSizes) get(path string) (folderSize, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	maps.DeleteFunc(f.known, func(_ string, size folderSize) bool { return time.Now().After(size.until) })
+	size, ok := f.known[path]
+	return size, ok
+}
+
+// of returns how large a folder is, and remembers it for at least age. What takes long to count counts for
+// longer. It does not begin to count after the end of ctx, and returns an error then.
+func (f *folderSizes) of(ctx context.Context, path string, age time.Duration, count func(context.Context) (uint64, error)) (uint64, error) {
+	if size, ok := f.get(path); ok {
+		return size.bytes, size.err
+	}
+	f.turn.Lock()
+	defer f.turn.Unlock()
+	if size, ok := f.get(path); ok { // Somebody else has counted it in the meantime.
+		return size.bytes, size.err
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	began := time.Now()
+	// It goes on if the user does not wait, so that it is there the next time.
+	bytes, err := count(context.WithoutCancel(ctx))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.known == nil {
+		f.known = map[string]folderSize{}
+	}
+	f.known[path] = folderSize{bytes, err, time.Now().Add(max(age, 20*time.Since(began)))}
+	return bytes, err
 }
 
 func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv1.GetMoveSizesRequest]) (*connect.Response[nodekeepv1.GetMoveSizesResponse], error) {
@@ -936,13 +974,6 @@ func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv
 	if err != nil {
 		return nil, err
 	}
-	folders := &s.folderSizes
-	folders.mu.Lock()
-	defer folders.mu.Unlock()
-	maps.DeleteFunc(folders.known, func(_ string, size folderSize) bool { return time.Since(size.at) > volumeSizesAge })
-	if folders.known == nil {
-		folders.known = map[string]folderSize{}
-	}
 	sizes := map[string]uint64{}
 	for _, parts := range look.parts {
 		for _, part := range parts {
@@ -950,14 +981,9 @@ func (s *service) GetMoveSizes(ctx context.Context, _ *connect.Request[nodekeepv
 				sizes[part.path] = size
 				continue
 			}
-			size, ok := folders.known[part.path]
-			if !ok {
-				size.bytes, size.err = s.sizeOf(ctx, part.path)
-				size.at = time.Now()
-				folders.known[part.path] = size
-			}
-			if size.err == nil {
-				sizes[part.path] = size.bytes
+			size, err := s.folderSizes.of(ctx, part.path, volumeSizesAge, func(ctx context.Context) (uint64, error) { return s.sizeOf(ctx, part.path) })
+			if err == nil {
+				sizes[part.path] = size
 			}
 		}
 	}

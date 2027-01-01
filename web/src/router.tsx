@@ -11,7 +11,6 @@ import { BackupTargetPage } from './pages/backup-target'
 import { BackupsPage } from './pages/backups'
 import { ComposePage } from './pages/compose'
 import { ContainerLogsPage, ContainerOverviewPage, ContainerTerminalPage } from './pages/container'
-import { ImagesPage, VolumesPage } from './pages/docker'
 import { FirewallPage } from './pages/firewall'
 import { RulePanel } from './pages/firewall-rule'
 import { FilesPage } from './pages/files'
@@ -33,6 +32,9 @@ import { NetworkPage } from './pages/network'
 import { NodeLogPage, NodePage } from './pages/node'
 import { ServicePage, ServicesPage } from './pages/node-services'
 import { StoragePage } from './pages/node-storage'
+import { isRole, type RoleName } from './pages/images'
+import { ImagesPage } from './pages/images-page'
+import { VolumesPage } from './pages/volumes'
 import { AddKey, SystemPage } from './pages/node-system'
 import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
@@ -153,7 +155,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/containers/$name/logs', component: ContainerLogsPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/containers/$name/terminal', component: ContainerTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/platform', component: PlatformPage }),
-  createRoute({ getParentRoute: () => root, path: '/storage/images', component: ImagesPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text) }) }),
+  createRoute({ getParentRoute: () => root, path: '/storage/images', component: ImagesPage, validateSearch: (search: Record<string, unknown>): { text?: string; role?: RoleName } => ({ text: searchText(search.text), role: isRole(search.role) ? search.role : undefined }) }),
   createRoute({ getParentRoute: () => root, path: '/storage/volumes', component: VolumesPage }),
   createRoute({
     getParentRoute: () => root,
@@ -203,7 +205,7 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/storage', component: StoragePage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal', component: NodeTerminalPage }),
   createRoute({ getParentRoute: () => root, path: '/nodes/terminal/$id', component: RecordingPage }),
-  createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk) }) }),
+  createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk), app: text(search.app) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: readHistoryFilter }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),

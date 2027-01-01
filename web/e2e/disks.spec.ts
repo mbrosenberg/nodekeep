@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { ended, ok, signIn } from './node'
+import { choose, ended, ok, signIn } from './node'
 
 test('uses a disk with what is on it, for backups too, and removes it', async ({ page }) => {
   await signIn(page, '/storage')
   const films = page.getByRole('row', { name: /Example Films/ })
-  await expect(films).toContainText('Nobody uses it')
+  await expect(films).toContainText('Not in use')
   await films.getByRole('link', { name: 'Use disk Example Films' }).click()
   const form = page.getByRole('form', { name: 'Use USB disk Example Films, 2.0 TB' })
   await expect(form).toBeInViewport({ ratio: 1 })
@@ -17,7 +17,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
   await ended(page, 'Use the USB disk as media')
   await ok(page)
   await expect(form).toHaveCount(0)
-  await expect(films).toContainText(/^Media/)
+  await expect(films).toContainText('Media')
   await expect(films).toContainText('340 GB of 2.0 TB')
 
   await page.goto('/backups/target')
@@ -25,7 +25,7 @@ test('uses a disk with what is on it, for backups too, and removes it', async ({
   await expect(page.getByRole('combobox', { name: 'Disk' })).toContainText('Media, 2.0 TB')
 
   await page.goto('/storage')
-  await films.getByRole('button', { name: 'Remove Media' }).click()
+  await choose(page, 'Media', 'Remove Media')
   await ended(page, 'Remove the disk media')
   await ok(page)
   await expect(films.getByRole('link', { name: 'Use disk Example Films' })).toBeVisible()
@@ -47,7 +47,7 @@ test('erases a disk, and keeps the form until it has a good name', async ({ page
   await expect(panel).toContainText('This is the SD card, 30 GB, with the serial number 0x1f2e3d4c.')
   await expect(panel.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
   await ok(page)
-  await page.getByRole('button', { name: 'Remove Archive' }).click()
+  await choose(page, 'Archive', 'Remove Archive')
   await ended(page, 'Remove the disk archive')
 })
 
@@ -67,13 +67,36 @@ test('says that a disk is missing', async ({ page }) => {
   const now = page.getByRole('list', { name: 'Now' })
   await expect(now).toContainText('The disk media is missing. Connect it again.')
   await now.getByRole('link', { name: 'Show the disks' }).click()
-  await expect(page.getByRole('row', { name: /^Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
+  await expect(page.getByRole('row', { name: /^(Details of )?Media/ })).toContainText(/It is not connected\..*Photos.*Missing/)
 
   // Another disk can take its place.
   await page.getByRole('link', { name: 'Use disk SD card, 30 GB' }).click()
   await expect(page.getByText('To replace a missing disk, use its name: media.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Name' }).fill('media')
   await expect(page.getByText('It takes the place of the missing disk media.')).toBeVisible()
+})
+
+test('a disk for backups that is full or weak leads to what helps', async ({ page }) => {
+  await signIn(page)
+  let health = 'DISK_HEALTH_GOOD'
+  await page.route('**/GetStorage', async (route) => {
+    const response = await route.fetch()
+    const storage = await response.json()
+    // Before the disks of other tests, because the page begins with the first one that needs a look.
+    storage.disks.unshift({ title: 'USB disk', model: 'Example Safe', sizeBytes: '1000000000000', displayName: 'Safe', name: 'safe', uses: ['Backups'], health, mounts: [{ path: '/srv/safe', usedBytes: '920000000000', totalBytes: '1000000000000' }] })
+    await route.fulfill({ response, json: storage })
+  })
+  await page.goto('/storage')
+  // A clean-up does not help this disk.
+  await expect(page.getByText(/Safe is 92 % full: .*Clean up frees .* on System\./)).toBeVisible()
+  const safe = page.getByRole('row', { name: /^(Details of )?Safe/ })
+  await expect(safe).toContainText('Nearly full')
+  await safe.getByRole('link', { name: 'Show the backups on Safe' }).click()
+  await expect(page).toHaveURL(/\/backups$/)
+  health = 'DISK_HEALTH_WEAK'
+  await page.goto('/storage')
+  await expect(safe).toContainText('Weak, replace it soon')
+  await expect(safe.getByRole('link', { name: 'Show the backups on Safe' })).toBeVisible()
 })
 
 test('fixes a disk that the node cannot mount', async ({ page }) => {
@@ -85,7 +108,7 @@ test('fixes a disk that the node cannot mount', async ({ page }) => {
     await route.fulfill({ response, json: storage })
   })
   await page.goto('/storage')
-  const media = page.getByRole('row', { name: /^Media/ })
+  const media = page.getByRole('row', { name: /^(Details of )?Media/ })
   await expect(media).toContainText(/may be damaged.*Photos.*Does not work/)
   await expect(media).not.toContainText('Good')
   const request = page.waitForRequest('**/PlanChange')

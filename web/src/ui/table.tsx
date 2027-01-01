@@ -3,6 +3,7 @@ import { type MouseEvent, type ReactNode, type RefCallback, useEffect, useEffect
 import { LinkButton } from './action'
 import { CheckBox } from './form'
 import { number } from './format'
+import { Hint } from './hint'
 import { Icon } from './icons'
 import { Empty, Waiting } from './parts'
 import { RowContext } from './row-context'
@@ -37,6 +38,8 @@ export interface Column<T> {
   /** Keeps that width where there is less space. */
   keep?: boolean
   align?: 'right'
+  /** What its values mean. Its head says that to whoever points at it. */
+  hint?: ReactNode
   /** Lets somebody sort by it. */
   order?: (a: T, b: T) => number
 }
@@ -49,6 +52,8 @@ export interface Group<T> {
   facts?: Record<string, ReactNode>
   /** One without rows only has its title and its note. */
   rows: readonly T[]
+  /** Stands in place of the title, for some groups together that nobody has to see one by one. */
+  line?: ReactNode
   /** Whether somebody has to open it first. */
   folded?: boolean
 }
@@ -213,6 +218,8 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
   // Groups without open rows are lines next to each other.
   const hasSpace = (at: number) => (parts[at]?.rows.length ?? 0) > 0 && !isFoldedAt(at)
 
+  const isApart = (at: number) => hasSpace(at - 1) || parts[at - 1]?.line !== undefined
+
   const showMore = () => {
     reach(length + pageLength)
     if (length + pageLength > total) more?.()
@@ -288,7 +295,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
                   )}
                 </th>
               )}
-              {columns.map(({ title, width, keep, align, order }) => (
+              {columns.map(({ title, width, keep, align, order, hint }) => (
                 <th key={title} scope="col" style={width ? { width: `${shareOf(width, keep) * 100}%` } : undefined} aria-sort={sort === title && order ? 'ascending' : sort === `-${title}` && order ? 'descending' : undefined} className={`${head} ${choice ? '@max-[640px]:hidden' : ''} ${align === 'right' ? 'text-right' : 'text-left'} pr-5 last:pr-0`}>
                   {title === '' ? (
                     <span className="sr-only">Actions</span>
@@ -297,6 +304,8 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
                       {title}
                       {byTitle?.title === title && <Icon name="chevron" size={10} className={turned < 0 ? 'rotate-90' : '-rotate-90'} />}
                     </button>
+                  ) : hint ? (
+                    <Hint text={hint}>{title}</Hint>
                   ) : (
                     title
                   )}
@@ -315,6 +324,17 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
           ) : (
             parts.map((part, index) => {
               if (part.title === '') return <tbody key={part.key} className="@max-[640px]:block">{rowsOf(part)}</tbody>
+              if (part.line) {
+                return (
+                  <tbody key={part.key} className="@max-[640px]:block">
+                    <tr className="@max-[640px]:block">
+                      <td colSpan={span} className={`@max-[640px]:block ${isApart(index) ? 'pt-6' : ''}`}>
+                        <div className={`border-rule-2 border-b py-2 ${isApart(index) ? 'border-t' : ''}`}>{part.line}</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                )
+              }
               const hides = isFoldedAt(index)
               const toggleGroup = () => {
                 if (isLater(index)) reach(startOf(index) + 1)
@@ -338,7 +358,7 @@ export function Table<T>({ label, columns: all, rows, groups, onFold, rowKey, em
               return (
                 <tbody key={part.key} className={`@max-[640px]:block ${hides || index === parts.length - 1 ? '' : ending}`}>
                   <tr className="@max-[640px]:block">
-                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${index > 0 && hasSpace(index - 1) ? 'pt-6' : ''}`}>
+                    <th scope="rowgroup" colSpan={span} className={`text-left font-normal @max-[640px]:block ${isApart(index) ? 'pt-6' : ''}`}>
                       <div className="border-rule-2 flex min-h-9 items-center border-b">
                         {choice && <span className="flex w-7 flex-none">{chooser(`Choose all of ${part.title}`, part.rows)}</span>}
                         {part.rows.length === 0 ? (

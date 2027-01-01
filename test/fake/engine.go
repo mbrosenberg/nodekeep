@@ -73,7 +73,8 @@ var begun = time.Now()
 // ID returns the ID of the container, which a new name does not change.
 func (c *Container) ID() string { return cmp.Or(c.id, identifier(c.Name)) }
 
-func imageID(name string) string {
+// ImageID returns the ID that the engine gives an image with this name.
+func ImageID(name string) string {
 	hash := fnv.New128a()
 	hash.Write([]byte(name))
 	return fmt.Sprintf("sha256:%x%x", hash.Sum(nil), hash.Sum(nil))
@@ -180,6 +181,10 @@ type Engine struct {
 	Images []string
 	// Built are the names of images that were built on the node.
 	Built []string
+	// Sizes are those of images by their name, in bytes. The others have one that depends on their name.
+	Sizes map[string]uint64
+	// Made is when images were made, by their name.
+	Made map[string]time.Time
 	// Volumes is a folder with one folder for each volume.
 	Volumes string
 	// Root has the files of the node.
@@ -488,6 +493,9 @@ func (e *Engine) up(project string, wanted []*Container, inactive, only []string
 		image, _, _ := strings.Cut(c.Image, "@")
 		c.Broken = c.Broken || image == e.broken
 		c.create()
+		if !slices.Contains(e.Images, c.Image) { // It stays when the container gets another one.
+			e.Images = append(e.Images, c.Image)
+		}
 		if starts {
 			e.start(c)
 		}
@@ -581,14 +589,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"message": "the engine is busy"})
 	case parts[0] == "build":
 		e.pruned = true
-		respond(w, http.StatusOK, map[string]any{"SpaceReclaimed": 310 << 20})
+		respond(w, http.StatusOK, map[string]any{"CachesDeleted": []string{"build"}, "SpaceReclaimed": 310 << 20})
 	case parts[0] == "system":
 		e.usage(w, r.URL.Query().Get("type"))
 	case parts[0] == "volumes":
 		e.volume(w, r, parts[1])
 	case r.Method == http.MethodDelete && parts[0] == "images":
 		name := strings.TrimPrefix(r.URL.Path, "/images/")
-		same := func(image string) bool { return image == name || imageID(image) == name }
+		same := func(image string) bool { return image == name || ImageID(image) == name }
 		if slices.ContainsFunc(e.Containers, func(c *Container) bool { return same(c.Image) }) {
 			respond(w, http.StatusConflict, map[string]string{"message": "image is in use"})
 			return
@@ -600,21 +608,40 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case parts[0] == "info":
 		respond(w, http.StatusOK, map[string]any{"SecurityOptions": []string{"name=seccomp,profile=builtin", "name=no-new-privileges"}})
+	case parts[0] == "images" && parts[1] == "json":
+		images := []map[string]string{}
+		for _, name := range e.images() {
+			images = append(images, map[string]string{"Id": ImageID(name)})
+		}
+		respond(w, http.StatusOK, images)
 	case parts[0] == "images":
-		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/json")
-		i := slices.IndexFunc(e.images(), func(image string) bool { return image == name || imageID(image) == name })
+		name, history := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/history")
+		name = strings.TrimSuffix(name, "/json")
+		i := slices.IndexFunc(e.images(), func(image string) bool { return image == name || ImageID(image) == name })
 		if i < 0 {
 			respond(w, http.StatusNotFound, map[string]string{"message": "no such image"})
 			return
 		}
 		image := e.images()[i]
+		if history {
+			steps := []map[string]any{{"CreatedBy": `CMD ["serve"]`, "Size": 0}}
+			for _, layer := range slices.Backward(e.layers(image)) {
+				steps = append(steps, map[string]any{"CreatedBy": "COPY " + layer.name, "Size": layer.size})
+			}
+			respond(w, http.StatusOK, steps)
+			return
+		}
+		contents := []string{}
+		for _, layer := range e.layers(image) {
+			contents = append(contents, ImageID(layer.name))
+		}
 		digests, origin := []string{}, "Pull"
 		if slices.Contains(e.Built, image) { // Like where containerd stores the images.
-			digests, origin = append(digests, "example/image@"+imageID(image)), "Build"
+			digests, origin = append(digests, "example/image@"+ImageID(image)), "Build"
 		} else if !strings.HasPrefix(image, "nodekeep") { // The others come from a registry.
 			digests = append(digests, "example/image@"+imageDigest(image))
 		}
-		respond(w, http.StatusOK, map[string]any{"Id": imageID(image), "Architecture": cmp.Or(e.failures[image].Architecture, runtime.GOARCH), "Identity": map[string]any{origin: []any{map[string]string{}}}, "RepoTags": tagsOf(image), "RepoDigests": digests, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
+		respond(w, http.StatusOK, map[string]any{"Id": ImageID(image), "Architecture": cmp.Or(e.failures[image].Architecture, runtime.GOARCH), "Identity": map[string]any{origin: []any{map[string]string{}}}, "RepoTags": tagsOf(image), "RepoDigests": digests, "RootFS": map[string]any{"Layers": contents}, "Config": map[string]any{"Env": []string{"PATH=/usr/bin"}}})
 	case parts[0] == "networks":
 		e.network(w, r, parts[1], parts[2])
 	case parts[0] == "exec" && parts[2] == "json":
@@ -669,7 +696,7 @@ func (e *Engine) list() []map[string]any {
 			networks[name] = map[string]string{"NetworkID": networkID(name), "IPAddress": e.addressOf(c), "MacAddress": "02:42:ac:14:00:01"}
 		}
 		list = append(list, map[string]any{
-			"ImageID": imageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network}, "NetworkSettings": map[string]any{"Networks": networks},
+			"ImageID": ImageID(c.Image), "Mounts": mounts, "Ports": ports, "HostConfig": map[string]string{"NetworkMode": network}, "NetworkSettings": map[string]any{"Networks": networks},
 			"Id": c.ID(), "Names": []string{"/" + c.Name}, "Image": c.Image, "Created": 1790000000, "State": c.state(), "Status": status, "Labels": labels,
 		})
 	}
@@ -694,6 +721,37 @@ func tagsOf(image string) []string {
 	return []string{image}
 }
 
+// layer is a part of an image. Images share those with the same name.
+type layer struct {
+	name string
+	size uint64
+}
+
+const (
+	baseSize   = 8 << 20
+	commonSize = 24 << 20
+)
+
+// layers returns the parts of an image: one that all images have, one that all versions of it have, and
+// its own.
+func (e *Engine) layers(image string) []layer {
+	size, known := e.Sizes[image]
+	if !known {
+		hash := fnv.New32a()
+		hash.Write([]byte(image))
+		size = uint64(60+hash.Sum32()%400) << 20
+	}
+	return []layer{{"base", baseSize}, {repositoryOf(image), commonSize}, {image, size - min(size, baseSize+commonSize)}}
+}
+
+func repositoryOf(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		return image[:i]
+	}
+	return image
+}
+
 // add stores an image that a program has downloaded or built.
 func (e *Engine) add(image string) {
 	e.mu.Lock()
@@ -708,7 +766,7 @@ func (e *Engine) image(id string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, image := range e.images() {
-		if imageID(image) == id {
+		if ImageID(image) == id {
 			return image
 		}
 	}
@@ -717,9 +775,34 @@ func (e *Engine) image(id string) string {
 
 func (e *Engine) usage(w http.ResponseWriter, kind string) {
 	images, volumes := []map[string]any{}, []map[string]any{}
+	held, total := map[string]int{}, uint64(0)
+	for _, name := range e.images() {
+		for _, layer := range e.layers(name) {
+			if held[layer.name]++; held[layer.name] == 1 {
+				total += layer.size
+			}
+		}
+	}
 	if kind == "image" {
-		for i, name := range e.images() {
-			images = append(images, map[string]any{"Id": imageID(name), "RepoTags": tagsOf(name), "Created": 1790000000, "Size": (60 + 37*i) << 20, "SharedSize": 8 << 20})
+		for _, name := range e.images() {
+			var size, shared uint64
+			for _, layer := range e.layers(name) {
+				size += layer.size
+				if held[layer.name] > 1 {
+					shared += layer.size
+				}
+			}
+			created := int64(1790000000)
+			if made, ok := e.Made[name]; ok {
+				created = made.Unix()
+			}
+			digests := []string{}
+			if slices.Contains(e.Built, name) {
+				digests = append(digests, repositoryOf(name)+"@"+ImageID(name))
+			} else if !strings.HasPrefix(name, "nodekeep") {
+				digests = append(digests, repositoryOf(name)+"@"+imageDigest(name))
+			}
+			images = append(images, map[string]any{"Id": ImageID(name), "RepoTags": tagsOf(name), "RepoDigests": digests, "Created": created, "Size": size, "SharedSize": shared})
 		}
 	} else if entries, err := os.ReadDir(e.Volumes); err == nil {
 		for i, entry := range entries {
@@ -734,9 +817,9 @@ func (e *Engine) usage(w http.ResponseWriter, kind string) {
 	}
 	builds := []map[string]any{}
 	if !e.pruned {
-		builds = append(builds, map[string]any{"Size": 310 << 20})
+		builds = append(builds, map[string]any{"ID": "build", "Size": 310 << 20})
 	}
-	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes, "BuildCache": builds, "LayersSize": len(e.images()) * 60 << 20})
+	respond(w, http.StatusOK, map[string]any{"Images": images, "Volumes": volumes, "BuildCache": builds, "LayersSize": total})
 }
 
 // projectOf returns the project that has made a volume.
@@ -812,7 +895,7 @@ func (e *Engine) volume(w http.ResponseWriter, r *http.Request, name string) {
 	respond(w, http.StatusOK, e.describe(name))
 }
 
-func networkID(name string) string { return strings.TrimPrefix(imageID(name), "sha256:") }
+func networkID(name string) string { return strings.TrimPrefix(ImageID(name), "sha256:") }
 
 // Place returns the interface of the network that an app has for itself, and the address of
 // one of its containers there.
@@ -924,7 +1007,7 @@ func (e *Engine) container(w http.ResponseWriter, r *http.Request, c *Container,
 			checks = append(checks, map[string]any{"End": time.Now(), "Output": e.checks})
 		}
 		respond(w, http.StatusOK, map[string]any{
-			"Name": "/" + c.Name, "Image": imageID(c.Image), "RestartCount": 0,
+			"Name": "/" + c.Name, "Image": ImageID(c.Image), "RestartCount": 0,
 			"State":           map[string]any{"Status": c.state(), "ExitCode": c.exitCode(), "OOMKilled": c.OutOfMemory, "Error": c.refused, "StartedAt": c.started, "FinishedAt": cmp.Or(c.stopped, time.Now()), "Health": map[string]any{"Status": c.health(), "FailingStreak": failures, "Log": checks}},
 			"Config":          map[string]any{"Image": c.Image, "User": "1000", "Env": environment, "Labels": map[string]string{"com.docker.compose.project": c.Project, "com.docker.compose.service": c.Service}},
 			"HostConfig":      map[string]any{"Memory": c.Limit, "RestartPolicy": map[string]string{"Name": restart}, "PortBindings": bindings, "NetworkMode": "bridge"},

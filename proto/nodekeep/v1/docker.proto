@@ -11,6 +11,38 @@ message ListImagesRequest {}
 message ListImagesResponse {
   // The largest first.
   repeated Image images = 1;
+  // How much space all of them take together. Images share layers, so the sizes of the images add up
+  // to more.
+  uint64 size_bytes = 2;
+  // What a clean-up frees with the old versions, and then also with those that nothing uses.
+  uint64 old_bytes = 3;
+  uint64 unused_bytes = 4;
+  // What the images of each owner take together. The one of which a clean-up frees most is the first.
+  repeated ImageGroup groups = 5;
+}
+
+message ImageGroup {
+  // That of the images. Empty for those that belong to nothing.
+  string owner = 1;
+  uint64 size_bytes = 2;
+  // What a clean-up frees of it.
+  uint64 removable_bytes = 3;
+  // They were built on the node, and no registry has them. These are a group of their own.
+  bool built_here = 4;
+}
+
+enum ImageRole {
+  IMAGE_ROLE_UNSPECIFIED = 0;
+  // A container uses it, also one that is stopped, or an app needs it to start. It stays.
+  IMAGE_ROLE_IN_USE = 1;
+  // Undo of the last change needs it. It stays.
+  IMAGE_ROLE_ONE_BACK = 2;
+  // An app or a service has used it before that. A clean-up removes it.
+  IMAGE_ROLE_OLD = 3;
+  // It belongs to nothing. A clean-up removes it.
+  IMAGE_ROLE_UNUSED = 4;
+  // It was built on the node, and no registry has it. It stays until somebody removes it.
+  IMAGE_ROLE_BUILT_HERE = 5;
 }
 
 message Image {
@@ -23,8 +55,25 @@ message Image {
   uint64 own_bytes = 5;
   // Names of the containers that use it.
   repeated string containers = 6;
-  // Titles of the apps that could go back to it. Empty if a container uses it.
+  // Titles of the apps and services that can go back to it with Undo, or that start with it. Empty if
+  // a container uses it, or if only an update of Nodekeep that fails goes back to it.
   repeated string kept_for = 7;
+  ImageRole role = 8;
+  // The title of the app or the service that it belongs to, or the name of a container that Nodekeep
+  // does not manage. Empty if it belongs to nothing.
+  string owner = 9;
+  // When something has used it last. Absent if it is in use, or if nobody knows.
+  google.protobuf.Timestamp last_use_time = 10;
+  // Until when Undo can bring back the removed app that needs it. Absent for all others.
+  google.protobuf.Timestamp keep_until = 11;
+  // What the registry calls it, such as "sha256:...". Empty if no registry has it.
+  string digest = 12;
+  // Who has signed it.
+  repeated string signers = 13;
+  // What the user calls it, such as "ghcr.io/example/photos:2.4.1", also if it has no name any more.
+  string title = 14;
+  // The node has made it, with newer packages than the one of the registry.
+  bool patched = 15;
 }
 
 message ListVolumesRequest {}
@@ -50,7 +99,7 @@ message GetVolumeSizesResponse {
   map<string, uint64> sizes = 1;
 }
 
-// RemoveImage removes an image that no container uses. It is not kept: that would free no space, and
+// RemoveImage removes an image that no container uses, and that no Undo needs. It is not kept: that would free no space, and
 // the registry still has it.
 message RemoveImage {
   string id = 1;

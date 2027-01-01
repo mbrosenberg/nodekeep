@@ -347,20 +347,23 @@ func (s *service) TidyMoves(ctx context.Context) error {
 
 // oldRest are the old copies that nobody needs, and that can go right now.
 func (s *service) oldRest(olds oldCopies) rest {
-	all := rest{title: "Old copies of moved data", remove: func(ctx context.Context, run *change.Run) error {
+	all := rest{title: "Old copies of moved data", kind: nodekeepv1.StorageUseKind_STORAGE_USE_KIND_OLD_DATA, remove: func(ctx context.Context, run *change.Run) (uint64, error) {
+		var freed uint64
 		m, err := s.movedData(ctx)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		for _, key := range slices.Sorted(maps.Keys(olds)) {
 			old, ok := m.old[key]
 			if ok && (!s.reachable(ctx, m, old) || !s.loose(ctx, m, old)) {
 				run.Warn("The old data of " + old.Title + " stays, because something needs it now.")
 			} else if err := s.dropOld(ctx, key); err != nil {
-				return err
+				return freed, err
+			} else {
+				freed += olds[key].Size
 			}
 		}
-		return nil
+		return freed, nil
 	}}
 	for _, old := range olds {
 		all.size += old.Size

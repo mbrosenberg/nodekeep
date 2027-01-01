@@ -331,6 +331,8 @@ func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekee
 		item := &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: system.DiskFolder(name)}, Title: titleOf(name), SizeBytes: disk.Size}
 		if trouble := s.troubleOf(ctx, name, disk); trouble != nil {
 			item.Blocked = trouble.reason
+		} else if space, err := s.System.Measure(system.DiskFolder(name)); err == nil {
+			item.UsedBytes = space.Used
 		}
 		response.Disks = append(response.Disks, item)
 	}
@@ -340,7 +342,7 @@ func (s *service) ListFilePlaces(ctx context.Context, _ *connect.Request[nodekee
 		if err != nil {
 			return nil, err
 		}
-		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: systemFolder}, Title: "System", SizeBytes: own.Total})
+		response.Disks = append(response.Disks, &nodekeepv1.FilePlace{Path: &nodekeepv1.FilePath{Folder: systemFolder}, Title: "System", SizeBytes: own.Total, UsedBytes: own.Used})
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.apps)) {
 		app := &nodekeepv1.FileApp{Name: name, Title: h.apps[name].Title}
@@ -441,6 +443,62 @@ func (s *service) ListFiles(ctx context.Context, req *connect.Request[nodekeepv1
 	}
 	response.Uploads, err = s.uploadsIn(ctx, p, folder)
 	return connect.NewResponse(response), err
+}
+
+const (
+	// countTime is how long an answer waits for the sizes of folders, and countAge how long they count
+	// at least.
+	countTime = 5 * time.Second
+	countAge  = time.Minute
+)
+
+func (s *service) GetFolderSizes(ctx context.Context, req *connect.Request[nodekeepv1.GetFolderSizesRequest]) (*connect.Response[nodekeepv1.GetFolderSizesResponse], error) {
+	p, folder, err := s.openPlace(ctx, req.Msg.GetFolder())
+	if err != nil {
+		return nil, err
+	}
+	at := func(name string) string { return path.Join(p.folder, folder, name) }
+	response := &nodekeepv1.GetFolderSizesResponse{Sizes: map[string]uint64{}}
+	var names []string
+	for _, name := range req.Msg.GetNames()[:min(len(req.Msg.GetNames()), maxListed)] {
+		if files.CheckName(name) != nil || folder == "" && slices.Contains(p.hidden, name) {
+			continue
+		}
+		if size, ok := s.counted.get(at(name)); !ok {
+			names = append(names, name)
+		} else if size.err == nil {
+			response.Sizes[name] = size.bytes
+		}
+	}
+	counted := make(chan struct{})
+	ctx, cancel := context.WithTimeout(ctx, countTime)
+	defer cancel()
+	// One folder can have so many files that nobody waits for it. The agent completes it for the next
+	// request, but begins with no other one.
+	go func() {
+		defer close(counted)
+		defer p.close()
+		for _, name := range names {
+			_, _ = s.counted.of(ctx, at(name), countAge, func(ctx context.Context) (uint64, error) {
+				ctx, cancel := context.WithTimeout(ctx, sizeTimeout)
+				defer cancel()
+				amount, err := p.Measure(ctx, path.Join(folder, name), false)
+				return uint64(amount.Bytes), err //nolint:gosec // It is never negative.
+			})
+		}
+	}()
+	select {
+	case <-counted:
+	case <-ctx.Done():
+	}
+	for _, name := range names {
+		if size, ok := s.counted.get(at(name)); !ok {
+			response.Counting = true
+		} else if size.err == nil {
+			response.Sizes[name] = size.bytes
+		}
+	}
+	return connect.NewResponse(response), nil
 }
 
 func (s *service) planShowFile(ctx context.Context, _ store.User, c *nodekeepv1.Change) (*change.Plan, error) {

@@ -69,16 +69,28 @@ export function roughly(milliseconds: number): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
-const units = ['B', 'KB', 'MB', 'GB', 'TB']
+export const units = ['B', 'KB', 'MB', 'GB', 'TB']
 
-export function bytes(value: bigint | number): string {
-  let number = Number(value)
+/** Returns an amount in the unit that suits it, and the place of that unit in the list. */
+export function inUnit(amount: number): [amount: number, unit: number] {
   let unit = 0
-  while (number >= 1000 && unit < units.length - 1) {
-    number /= 1024
+  while (amount >= 1000 && unit < units.length - 1) {
+    amount /= 1024
     unit++
   }
+  return [amount, unit]
+}
+
+export function bytes(value: bigint | number): string {
+  const [number, unit] = inUnit(Number(value))
   return `${number < 10 && unit > 0 ? number.toFixed(1) : Math.round(number)} ${units[unit]}`
+}
+
+/** Returns for example "13.5 GB", where somebody adds up or compares amounts. Small ones have as many digits as are wanted. */
+export function exactBytes(value: bigint | number, digits = 1): string {
+  const [amount, unit] = inUnit(Number(value))
+  const decimals = unit < 3 || amount >= 100 ? 0 : amount >= 10 ? 1 : digits
+  return `${amount.toFixed(decimals)} ${units[unit]}`
 }
 
 /** Returns for example "152 of 238 GB". */

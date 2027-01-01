@@ -260,6 +260,73 @@ func (DiskHealth) EnumDescriptor() ([]byte, []int) {
 	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{3}
 }
 
+type StorageUseKind int32
+
+const (
+	StorageUseKind_STORAGE_USE_KIND_UNSPECIFIED StorageUseKind = 0
+	StorageUseKind_STORAGE_USE_KIND_IMAGES      StorageUseKind = 1
+	// Nodekeep and its services.
+	StorageUseKind_STORAGE_USE_KIND_SERVICES StorageUseKind = 2
+	StorageUseKind_STORAGE_USE_KIND_LOG      StorageUseKind = 3
+	// What was removed, and is kept for 7 days.
+	StorageUseKind_STORAGE_USE_KIND_KEPT      StorageUseKind = 4
+	StorageUseKind_STORAGE_USE_KIND_BUILDS    StorageUseKind = 5
+	StorageUseKind_STORAGE_USE_KIND_DOWNLOADS StorageUseKind = 6
+	// Old copies of moved data.
+	StorageUseKind_STORAGE_USE_KIND_OLD_DATA StorageUseKind = 7
+)
+
+// Enum value maps for StorageUseKind.
+var (
+	StorageUseKind_name = map[int32]string{
+		0: "STORAGE_USE_KIND_UNSPECIFIED",
+		1: "STORAGE_USE_KIND_IMAGES",
+		2: "STORAGE_USE_KIND_SERVICES",
+		3: "STORAGE_USE_KIND_LOG",
+		4: "STORAGE_USE_KIND_KEPT",
+		5: "STORAGE_USE_KIND_BUILDS",
+		6: "STORAGE_USE_KIND_DOWNLOADS",
+		7: "STORAGE_USE_KIND_OLD_DATA",
+	}
+	StorageUseKind_value = map[string]int32{
+		"STORAGE_USE_KIND_UNSPECIFIED": 0,
+		"STORAGE_USE_KIND_IMAGES":      1,
+		"STORAGE_USE_KIND_SERVICES":    2,
+		"STORAGE_USE_KIND_LOG":         3,
+		"STORAGE_USE_KIND_KEPT":        4,
+		"STORAGE_USE_KIND_BUILDS":      5,
+		"STORAGE_USE_KIND_DOWNLOADS":   6,
+		"STORAGE_USE_KIND_OLD_DATA":    7,
+	}
+)
+
+func (x StorageUseKind) Enum() *StorageUseKind {
+	p := new(StorageUseKind)
+	*p = x
+	return p
+}
+
+func (x StorageUseKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (StorageUseKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_nodekeep_v1_node_proto_enumTypes[4].Descriptor()
+}
+
+func (StorageUseKind) Type() protoreflect.EnumType {
+	return &file_nodekeep_v1_node_proto_enumTypes[4]
+}
+
+func (x StorageUseKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use StorageUseKind.Descriptor instead.
+func (StorageUseKind) EnumDescriptor() ([]byte, []int) {
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{4}
+}
+
 type ServiceAction int32
 
 const (
@@ -297,11 +364,11 @@ func (x ServiceAction) String() string {
 }
 
 func (ServiceAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_nodekeep_v1_node_proto_enumTypes[4].Descriptor()
+	return file_nodekeep_v1_node_proto_enumTypes[5].Descriptor()
 }
 
 func (ServiceAction) Type() protoreflect.EnumType {
-	return &file_nodekeep_v1_node_proto_enumTypes[4]
+	return &file_nodekeep_v1_node_proto_enumTypes[5]
 }
 
 func (x ServiceAction) Number() protoreflect.EnumNumber {
@@ -310,7 +377,7 @@ func (x ServiceAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ServiceAction.Descriptor instead.
 func (ServiceAction) EnumDescriptor() ([]byte, []int) {
-	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{4}
+	return file_nodekeep_v1_node_proto_rawDescGZIP(), []int{5}
 }
 
 type GetNodeRequest struct {
@@ -1487,9 +1554,11 @@ type GetStorageResponse struct {
 	// What a clean-up removes.
 	Removable []*StorageUse `protobuf:"bytes,3,rep,name=removable,proto3" json:"removable,omitempty"`
 	// Old copies of moved data that only go one by one, because each can be the only one.
-	OldData       []*OldData `protobuf:"bytes,4,rep,name=old_data,json=oldData,proto3" json:"old_data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OldData []*OldData `protobuf:"bytes,4,rep,name=old_data,json=oldData,proto3" json:"old_data,omitempty"`
+	// How much a clean-up frees on the disk with the system. Old copies can be on others.
+	RemovableOnSystemBytes uint64 `protobuf:"varint,5,opt,name=removable_on_system_bytes,json=removableOnSystemBytes,proto3" json:"removable_on_system_bytes,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *GetStorageResponse) Reset() {
@@ -1548,6 +1617,13 @@ func (x *GetStorageResponse) GetOldData() []*OldData {
 		return x.OldData
 	}
 	return nil
+}
+
+func (x *GetStorageResponse) GetRemovableOnSystemBytes() uint64 {
+	if x != nil {
+		return x.RemovableOnSystemBytes
+	}
+	return 0
 }
 
 // OldData is a copy of data of an app that the app does not use any more.
@@ -2072,6 +2148,7 @@ type StorageUse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	SizeBytes     uint64                 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Kind          StorageUseKind         `protobuf:"varint,3,opt,name=kind,proto3,enum=nodekeep.v1.StorageUseKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2118,6 +2195,13 @@ func (x *StorageUse) GetSizeBytes() uint64 {
 		return x.SizeBytes
 	}
 	return 0
+}
+
+func (x *StorageUse) GetKind() StorageUseKind {
+	if x != nil {
+		return x.Kind
+	}
+	return StorageUseKind_STORAGE_USE_KIND_UNSPECIFIED
 }
 
 type GetAppSizesRequest struct {
@@ -3388,8 +3472,8 @@ func (x *RestoreService) GetCompletes() bool {
 	return false
 }
 
-// CleanUp removes what nobody needs: old images, what remains of builds and downloads, and
-// old lines of the log.
+// CleanUp removes what nobody needs: old versions of images, what remains of builds and downloads,
+// and old lines of the log. Images in use, and those that an Undo needs, stay.
 type CleanUp struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Leaves everything but the images as it is.
@@ -3737,12 +3821,13 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1a\n" +
 	"\bsubjects\x18\x04 \x03(\tR\bsubjects\"\x13\n" +
-	"\x11GetStorageRequest\"\xd2\x01\n" +
+	"\x11GetStorageRequest\"\x8d\x02\n" +
 	"\x12GetStorageResponse\x12'\n" +
 	"\x05disks\x18\x01 \x03(\v2\x11.nodekeep.v1.DiskR\x05disks\x12+\n" +
 	"\x04uses\x18\x02 \x03(\v2\x17.nodekeep.v1.StorageUseR\x04uses\x125\n" +
 	"\tremovable\x18\x03 \x03(\v2\x17.nodekeep.v1.StorageUseR\tremovable\x12/\n" +
-	"\bold_data\x18\x04 \x03(\v2\x14.nodekeep.v1.OldDataR\aoldData\"\xac\x01\n" +
+	"\bold_data\x18\x04 \x03(\v2\x14.nodekeep.v1.OldDataR\aoldData\x129\n" +
+	"\x19removable_on_system_bytes\x18\x05 \x01(\x04R\x16removableOnSystemBytes\"\xac\x01\n" +
 	"\aOldData\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -3798,12 +3883,13 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"used_bytes\x18\x02 \x01(\x04R\tusedBytes\x12\x1f\n" +
 	"\vtotal_bytes\x18\x03 \x01(\x04R\n" +
-	"totalBytes\"A\n" +
+	"totalBytes\"r\n" +
 	"\n" +
 	"StorageUse\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\"\x14\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12/\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1b.nodekeep.v1.StorageUseKindR\x04kind\"\x14\n" +
 	"\x12GetAppSizesRequest\"A\n" +
 	"\x13GetAppSizesResponse\x12*\n" +
 	"\x05sizes\x18\x01 \x03(\v2\x14.nodekeep.v1.AppSizeR\x05sizes\"\xb2\x01\n" +
@@ -3936,7 +4022,16 @@ const file_nodekeep_v1_node_proto_rawDesc = "" +
 	"\x17DISK_HEALTH_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DISK_HEALTH_GOOD\x10\x01\x12\x17\n" +
 	"\x13DISK_HEALTH_FAILING\x10\x02\x12\x14\n" +
-	"\x10DISK_HEALTH_WEAK\x10\x03*~\n" +
+	"\x10DISK_HEALTH_WEAK\x10\x03*\xff\x01\n" +
+	"\x0eStorageUseKind\x12 \n" +
+	"\x1cSTORAGE_USE_KIND_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17STORAGE_USE_KIND_IMAGES\x10\x01\x12\x1d\n" +
+	"\x19STORAGE_USE_KIND_SERVICES\x10\x02\x12\x18\n" +
+	"\x14STORAGE_USE_KIND_LOG\x10\x03\x12\x19\n" +
+	"\x15STORAGE_USE_KIND_KEPT\x10\x04\x12\x1b\n" +
+	"\x17STORAGE_USE_KIND_BUILDS\x10\x05\x12\x1e\n" +
+	"\x1aSTORAGE_USE_KIND_DOWNLOADS\x10\x06\x12\x1d\n" +
+	"\x19STORAGE_USE_KIND_OLD_DATA\x10\a*~\n" +
 	"\rServiceAction\x12\x1e\n" +
 	"\x1aSERVICE_ACTION_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16SERVICE_ACTION_RESTART\x10\x01\x12\x17\n" +
@@ -3955,117 +4050,119 @@ func file_nodekeep_v1_node_proto_rawDescGZIP() []byte {
 	return file_nodekeep_v1_node_proto_rawDescData
 }
 
-var file_nodekeep_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_nodekeep_v1_node_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
 var file_nodekeep_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_nodekeep_v1_node_proto_goTypes = []any{
 	(ServiceVerdict)(0),            // 0: nodekeep.v1.ServiceVerdict
 	(ServiceState)(0),              // 1: nodekeep.v1.ServiceState
 	(HealthProblemKind)(0),         // 2: nodekeep.v1.HealthProblemKind
 	(DiskHealth)(0),                // 3: nodekeep.v1.DiskHealth
-	(ServiceAction)(0),             // 4: nodekeep.v1.ServiceAction
-	(*GetNodeRequest)(nil),         // 5: nodekeep.v1.GetNodeRequest
-	(*GetNodeResponse)(nil),        // 6: nodekeep.v1.GetNodeResponse
-	(*NodeNetwork)(nil),            // 7: nodekeep.v1.NodeNetwork
-	(*NodeAddressing)(nil),         // 8: nodekeep.v1.NodeAddressing
-	(*NodeUser)(nil),               // 9: nodekeep.v1.NodeUser
-	(*SshKey)(nil),                 // 10: nodekeep.v1.SshKey
-	(*ListServicesRequest)(nil),    // 11: nodekeep.v1.ListServicesRequest
-	(*ListServicesResponse)(nil),   // 12: nodekeep.v1.ListServicesResponse
-	(*NodeService)(nil),            // 13: nodekeep.v1.NodeService
-	(*ServicePort)(nil),            // 14: nodekeep.v1.ServicePort
-	(*ServiceRemoval)(nil),         // 15: nodekeep.v1.ServiceRemoval
-	(*RemovedService)(nil),         // 16: nodekeep.v1.RemovedService
-	(*GetHealthRequest)(nil),       // 17: nodekeep.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),      // 18: nodekeep.v1.GetHealthResponse
-	(*HealthProblem)(nil),          // 19: nodekeep.v1.HealthProblem
-	(*GetStorageRequest)(nil),      // 20: nodekeep.v1.GetStorageRequest
-	(*GetStorageResponse)(nil),     // 21: nodekeep.v1.GetStorageResponse
-	(*OldData)(nil),                // 22: nodekeep.v1.OldData
-	(*Disk)(nil),                   // 23: nodekeep.v1.Disk
-	(*WayBack)(nil),                // 24: nodekeep.v1.WayBack
-	(*DiskPart)(nil),               // 25: nodekeep.v1.DiskPart
-	(*DiskMount)(nil),              // 26: nodekeep.v1.DiskMount
-	(*StorageUse)(nil),             // 27: nodekeep.v1.StorageUse
-	(*GetAppSizesRequest)(nil),     // 28: nodekeep.v1.GetAppSizesRequest
-	(*GetAppSizesResponse)(nil),    // 29: nodekeep.v1.GetAppSizesResponse
-	(*AppSize)(nil),                // 30: nodekeep.v1.AppSize
-	(*GetMoveOptionsRequest)(nil),  // 31: nodekeep.v1.GetMoveOptionsRequest
-	(*GetMoveOptionsResponse)(nil), // 32: nodekeep.v1.GetMoveOptionsResponse
-	(*MovableApp)(nil),             // 33: nodekeep.v1.MovableApp
-	(*StayingPart)(nil),            // 34: nodekeep.v1.StayingPart
-	(*MovablePart)(nil),            // 35: nodekeep.v1.MovablePart
-	(*GetMoveSizesRequest)(nil),    // 36: nodekeep.v1.GetMoveSizesRequest
-	(*GetMoveSizesResponse)(nil),   // 37: nodekeep.v1.GetMoveSizesResponse
-	(*MoveTarget)(nil),             // 38: nodekeep.v1.MoveTarget
-	(*MoveData)(nil),               // 39: nodekeep.v1.MoveData
-	(*MovedData)(nil),              // 40: nodekeep.v1.MovedData
-	(*RestartNode)(nil),            // 41: nodekeep.v1.RestartNode
-	(*ShutDownNode)(nil),           // 42: nodekeep.v1.ShutDownNode
-	(*ChangeNode)(nil),             // 43: nodekeep.v1.ChangeNode
-	(*ChangeNodeAddress)(nil),      // 44: nodekeep.v1.ChangeNodeAddress
-	(*AddSshKey)(nil),              // 45: nodekeep.v1.AddSshKey
-	(*RemoveSshKey)(nil),           // 46: nodekeep.v1.RemoveSshKey
-	(*ControlService)(nil),         // 47: nodekeep.v1.ControlService
-	(*RemoveService)(nil),          // 48: nodekeep.v1.RemoveService
-	(*RestoreService)(nil),         // 49: nodekeep.v1.RestoreService
-	(*CleanUp)(nil),                // 50: nodekeep.v1.CleanUp
-	(*UseDisk)(nil),                // 51: nodekeep.v1.UseDisk
-	(*EraseDisk)(nil),              // 52: nodekeep.v1.EraseDisk
-	(*RemoveDisk)(nil),             // 53: nodekeep.v1.RemoveDisk
-	nil,                            // 54: nodekeep.v1.GetMoveSizesResponse.SizesEntry
-	(*timestamppb.Timestamp)(nil),  // 55: google.protobuf.Timestamp
-	(PortProtocol)(0),              // 56: nodekeep.v1.PortProtocol
-	(Reach)(0),                     // 57: nodekeep.v1.Reach
+	(StorageUseKind)(0),            // 4: nodekeep.v1.StorageUseKind
+	(ServiceAction)(0),             // 5: nodekeep.v1.ServiceAction
+	(*GetNodeRequest)(nil),         // 6: nodekeep.v1.GetNodeRequest
+	(*GetNodeResponse)(nil),        // 7: nodekeep.v1.GetNodeResponse
+	(*NodeNetwork)(nil),            // 8: nodekeep.v1.NodeNetwork
+	(*NodeAddressing)(nil),         // 9: nodekeep.v1.NodeAddressing
+	(*NodeUser)(nil),               // 10: nodekeep.v1.NodeUser
+	(*SshKey)(nil),                 // 11: nodekeep.v1.SshKey
+	(*ListServicesRequest)(nil),    // 12: nodekeep.v1.ListServicesRequest
+	(*ListServicesResponse)(nil),   // 13: nodekeep.v1.ListServicesResponse
+	(*NodeService)(nil),            // 14: nodekeep.v1.NodeService
+	(*ServicePort)(nil),            // 15: nodekeep.v1.ServicePort
+	(*ServiceRemoval)(nil),         // 16: nodekeep.v1.ServiceRemoval
+	(*RemovedService)(nil),         // 17: nodekeep.v1.RemovedService
+	(*GetHealthRequest)(nil),       // 18: nodekeep.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),      // 19: nodekeep.v1.GetHealthResponse
+	(*HealthProblem)(nil),          // 20: nodekeep.v1.HealthProblem
+	(*GetStorageRequest)(nil),      // 21: nodekeep.v1.GetStorageRequest
+	(*GetStorageResponse)(nil),     // 22: nodekeep.v1.GetStorageResponse
+	(*OldData)(nil),                // 23: nodekeep.v1.OldData
+	(*Disk)(nil),                   // 24: nodekeep.v1.Disk
+	(*WayBack)(nil),                // 25: nodekeep.v1.WayBack
+	(*DiskPart)(nil),               // 26: nodekeep.v1.DiskPart
+	(*DiskMount)(nil),              // 27: nodekeep.v1.DiskMount
+	(*StorageUse)(nil),             // 28: nodekeep.v1.StorageUse
+	(*GetAppSizesRequest)(nil),     // 29: nodekeep.v1.GetAppSizesRequest
+	(*GetAppSizesResponse)(nil),    // 30: nodekeep.v1.GetAppSizesResponse
+	(*AppSize)(nil),                // 31: nodekeep.v1.AppSize
+	(*GetMoveOptionsRequest)(nil),  // 32: nodekeep.v1.GetMoveOptionsRequest
+	(*GetMoveOptionsResponse)(nil), // 33: nodekeep.v1.GetMoveOptionsResponse
+	(*MovableApp)(nil),             // 34: nodekeep.v1.MovableApp
+	(*StayingPart)(nil),            // 35: nodekeep.v1.StayingPart
+	(*MovablePart)(nil),            // 36: nodekeep.v1.MovablePart
+	(*GetMoveSizesRequest)(nil),    // 37: nodekeep.v1.GetMoveSizesRequest
+	(*GetMoveSizesResponse)(nil),   // 38: nodekeep.v1.GetMoveSizesResponse
+	(*MoveTarget)(nil),             // 39: nodekeep.v1.MoveTarget
+	(*MoveData)(nil),               // 40: nodekeep.v1.MoveData
+	(*MovedData)(nil),              // 41: nodekeep.v1.MovedData
+	(*RestartNode)(nil),            // 42: nodekeep.v1.RestartNode
+	(*ShutDownNode)(nil),           // 43: nodekeep.v1.ShutDownNode
+	(*ChangeNode)(nil),             // 44: nodekeep.v1.ChangeNode
+	(*ChangeNodeAddress)(nil),      // 45: nodekeep.v1.ChangeNodeAddress
+	(*AddSshKey)(nil),              // 46: nodekeep.v1.AddSshKey
+	(*RemoveSshKey)(nil),           // 47: nodekeep.v1.RemoveSshKey
+	(*ControlService)(nil),         // 48: nodekeep.v1.ControlService
+	(*RemoveService)(nil),          // 49: nodekeep.v1.RemoveService
+	(*RestoreService)(nil),         // 50: nodekeep.v1.RestoreService
+	(*CleanUp)(nil),                // 51: nodekeep.v1.CleanUp
+	(*UseDisk)(nil),                // 52: nodekeep.v1.UseDisk
+	(*EraseDisk)(nil),              // 53: nodekeep.v1.EraseDisk
+	(*RemoveDisk)(nil),             // 54: nodekeep.v1.RemoveDisk
+	nil,                            // 55: nodekeep.v1.GetMoveSizesResponse.SizesEntry
+	(*timestamppb.Timestamp)(nil),  // 56: google.protobuf.Timestamp
+	(PortProtocol)(0),              // 57: nodekeep.v1.PortProtocol
+	(Reach)(0),                     // 58: nodekeep.v1.Reach
 }
 var file_nodekeep_v1_node_proto_depIdxs = []int32{
-	55, // 0: nodekeep.v1.GetNodeResponse.boot_time:type_name -> google.protobuf.Timestamp
-	7,  // 1: nodekeep.v1.GetNodeResponse.network:type_name -> nodekeep.v1.NodeNetwork
-	9,  // 2: nodekeep.v1.GetNodeResponse.users:type_name -> nodekeep.v1.NodeUser
-	8,  // 3: nodekeep.v1.NodeNetwork.now:type_name -> nodekeep.v1.NodeAddressing
-	8,  // 4: nodekeep.v1.NodeNetwork.next:type_name -> nodekeep.v1.NodeAddressing
-	10, // 5: nodekeep.v1.NodeUser.keys:type_name -> nodekeep.v1.SshKey
-	13, // 6: nodekeep.v1.ListServicesResponse.services:type_name -> nodekeep.v1.NodeService
-	16, // 7: nodekeep.v1.ListServicesResponse.removed:type_name -> nodekeep.v1.RemovedService
+	56, // 0: nodekeep.v1.GetNodeResponse.boot_time:type_name -> google.protobuf.Timestamp
+	8,  // 1: nodekeep.v1.GetNodeResponse.network:type_name -> nodekeep.v1.NodeNetwork
+	10, // 2: nodekeep.v1.GetNodeResponse.users:type_name -> nodekeep.v1.NodeUser
+	9,  // 3: nodekeep.v1.NodeNetwork.now:type_name -> nodekeep.v1.NodeAddressing
+	9,  // 4: nodekeep.v1.NodeNetwork.next:type_name -> nodekeep.v1.NodeAddressing
+	11, // 5: nodekeep.v1.NodeUser.keys:type_name -> nodekeep.v1.SshKey
+	14, // 6: nodekeep.v1.ListServicesResponse.services:type_name -> nodekeep.v1.NodeService
+	17, // 7: nodekeep.v1.ListServicesResponse.removed:type_name -> nodekeep.v1.RemovedService
 	1,  // 8: nodekeep.v1.NodeService.state:type_name -> nodekeep.v1.ServiceState
-	55, // 9: nodekeep.v1.NodeService.since:type_name -> google.protobuf.Timestamp
-	14, // 10: nodekeep.v1.NodeService.ports:type_name -> nodekeep.v1.ServicePort
-	55, // 11: nodekeep.v1.NodeService.installed_time:type_name -> google.protobuf.Timestamp
+	56, // 9: nodekeep.v1.NodeService.since:type_name -> google.protobuf.Timestamp
+	15, // 10: nodekeep.v1.NodeService.ports:type_name -> nodekeep.v1.ServicePort
+	56, // 11: nodekeep.v1.NodeService.installed_time:type_name -> google.protobuf.Timestamp
 	0,  // 12: nodekeep.v1.NodeService.verdict:type_name -> nodekeep.v1.ServiceVerdict
-	15, // 13: nodekeep.v1.NodeService.removal:type_name -> nodekeep.v1.ServiceRemoval
-	56, // 14: nodekeep.v1.ServicePort.protocol:type_name -> nodekeep.v1.PortProtocol
-	57, // 15: nodekeep.v1.ServicePort.reach:type_name -> nodekeep.v1.Reach
-	55, // 16: nodekeep.v1.RemovedService.removed_time:type_name -> google.protobuf.Timestamp
-	55, // 17: nodekeep.v1.RemovedService.until_time:type_name -> google.protobuf.Timestamp
-	19, // 18: nodekeep.v1.GetHealthResponse.problems:type_name -> nodekeep.v1.HealthProblem
+	16, // 13: nodekeep.v1.NodeService.removal:type_name -> nodekeep.v1.ServiceRemoval
+	57, // 14: nodekeep.v1.ServicePort.protocol:type_name -> nodekeep.v1.PortProtocol
+	58, // 15: nodekeep.v1.ServicePort.reach:type_name -> nodekeep.v1.Reach
+	56, // 16: nodekeep.v1.RemovedService.removed_time:type_name -> google.protobuf.Timestamp
+	56, // 17: nodekeep.v1.RemovedService.until_time:type_name -> google.protobuf.Timestamp
+	20, // 18: nodekeep.v1.GetHealthResponse.problems:type_name -> nodekeep.v1.HealthProblem
 	2,  // 19: nodekeep.v1.HealthProblem.kind:type_name -> nodekeep.v1.HealthProblemKind
-	23, // 20: nodekeep.v1.GetStorageResponse.disks:type_name -> nodekeep.v1.Disk
-	27, // 21: nodekeep.v1.GetStorageResponse.uses:type_name -> nodekeep.v1.StorageUse
-	27, // 22: nodekeep.v1.GetStorageResponse.removable:type_name -> nodekeep.v1.StorageUse
-	22, // 23: nodekeep.v1.GetStorageResponse.old_data:type_name -> nodekeep.v1.OldData
-	55, // 24: nodekeep.v1.OldData.time:type_name -> google.protobuf.Timestamp
-	26, // 25: nodekeep.v1.Disk.mounts:type_name -> nodekeep.v1.DiskMount
+	24, // 20: nodekeep.v1.GetStorageResponse.disks:type_name -> nodekeep.v1.Disk
+	28, // 21: nodekeep.v1.GetStorageResponse.uses:type_name -> nodekeep.v1.StorageUse
+	28, // 22: nodekeep.v1.GetStorageResponse.removable:type_name -> nodekeep.v1.StorageUse
+	23, // 23: nodekeep.v1.GetStorageResponse.old_data:type_name -> nodekeep.v1.OldData
+	56, // 24: nodekeep.v1.OldData.time:type_name -> google.protobuf.Timestamp
+	27, // 25: nodekeep.v1.Disk.mounts:type_name -> nodekeep.v1.DiskMount
 	3,  // 26: nodekeep.v1.Disk.health:type_name -> nodekeep.v1.DiskHealth
-	55, // 27: nodekeep.v1.Disk.health_time:type_name -> google.protobuf.Timestamp
-	25, // 28: nodekeep.v1.Disk.parts:type_name -> nodekeep.v1.DiskPart
-	24, // 29: nodekeep.v1.Disk.ways_back:type_name -> nodekeep.v1.WayBack
-	55, // 30: nodekeep.v1.WayBack.time:type_name -> google.protobuf.Timestamp
-	40, // 31: nodekeep.v1.WayBack.back:type_name -> nodekeep.v1.MovedData
-	30, // 32: nodekeep.v1.GetAppSizesResponse.sizes:type_name -> nodekeep.v1.AppSize
-	33, // 33: nodekeep.v1.GetMoveOptionsResponse.apps:type_name -> nodekeep.v1.MovableApp
-	38, // 34: nodekeep.v1.GetMoveOptionsResponse.targets:type_name -> nodekeep.v1.MoveTarget
-	35, // 35: nodekeep.v1.MovableApp.parts:type_name -> nodekeep.v1.MovablePart
-	34, // 36: nodekeep.v1.MovableApp.stays:type_name -> nodekeep.v1.StayingPart
-	54, // 37: nodekeep.v1.GetMoveSizesResponse.sizes:type_name -> nodekeep.v1.GetMoveSizesResponse.SizesEntry
-	3,  // 38: nodekeep.v1.MoveTarget.health:type_name -> nodekeep.v1.DiskHealth
-	40, // 39: nodekeep.v1.MoveData.back:type_name -> nodekeep.v1.MovedData
-	8,  // 40: nodekeep.v1.ChangeNodeAddress.addressing:type_name -> nodekeep.v1.NodeAddressing
-	4,  // 41: nodekeep.v1.ControlService.action:type_name -> nodekeep.v1.ServiceAction
-	52, // 42: nodekeep.v1.UseDisk.erase:type_name -> nodekeep.v1.EraseDisk
-	43, // [43:43] is the sub-list for method output_type
-	43, // [43:43] is the sub-list for method input_type
-	43, // [43:43] is the sub-list for extension type_name
-	43, // [43:43] is the sub-list for extension extendee
-	0,  // [0:43] is the sub-list for field type_name
+	56, // 27: nodekeep.v1.Disk.health_time:type_name -> google.protobuf.Timestamp
+	26, // 28: nodekeep.v1.Disk.parts:type_name -> nodekeep.v1.DiskPart
+	25, // 29: nodekeep.v1.Disk.ways_back:type_name -> nodekeep.v1.WayBack
+	56, // 30: nodekeep.v1.WayBack.time:type_name -> google.protobuf.Timestamp
+	41, // 31: nodekeep.v1.WayBack.back:type_name -> nodekeep.v1.MovedData
+	4,  // 32: nodekeep.v1.StorageUse.kind:type_name -> nodekeep.v1.StorageUseKind
+	31, // 33: nodekeep.v1.GetAppSizesResponse.sizes:type_name -> nodekeep.v1.AppSize
+	34, // 34: nodekeep.v1.GetMoveOptionsResponse.apps:type_name -> nodekeep.v1.MovableApp
+	39, // 35: nodekeep.v1.GetMoveOptionsResponse.targets:type_name -> nodekeep.v1.MoveTarget
+	36, // 36: nodekeep.v1.MovableApp.parts:type_name -> nodekeep.v1.MovablePart
+	35, // 37: nodekeep.v1.MovableApp.stays:type_name -> nodekeep.v1.StayingPart
+	55, // 38: nodekeep.v1.GetMoveSizesResponse.sizes:type_name -> nodekeep.v1.GetMoveSizesResponse.SizesEntry
+	3,  // 39: nodekeep.v1.MoveTarget.health:type_name -> nodekeep.v1.DiskHealth
+	41, // 40: nodekeep.v1.MoveData.back:type_name -> nodekeep.v1.MovedData
+	9,  // 41: nodekeep.v1.ChangeNodeAddress.addressing:type_name -> nodekeep.v1.NodeAddressing
+	5,  // 42: nodekeep.v1.ControlService.action:type_name -> nodekeep.v1.ServiceAction
+	53, // 43: nodekeep.v1.UseDisk.erase:type_name -> nodekeep.v1.EraseDisk
+	44, // [44:44] is the sub-list for method output_type
+	44, // [44:44] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_nodekeep_v1_node_proto_init() }
@@ -4088,7 +4185,7 @@ func file_nodekeep_v1_node_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_nodekeep_v1_node_proto_rawDesc), len(file_nodekeep_v1_node_proto_rawDesc)),
-			NumEnums:      5,
+			NumEnums:      6,
 			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   0,

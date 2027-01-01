@@ -39,7 +39,7 @@ test('the outline of a control can be seen', () => {
 
 test('every class with a color names one that is there', () => {
   // Tailwind makes nothing of a color that it does not know, and says nothing.
-  const others = /^(transparent|left|right|center|nowrap|balance|ellipsis|collapse|none|no-repeat|inherit|dashed|separate|spacing-\d|[trblxy](-\d+)?|\d+)$/
+  const others = /^(transparent|left|right|center|nowrap|balance|ellipsis|collapse|none|no-repeat|inherit|dashed|dotted|separate|spacing-\d|offset-\d|[trblxy](-\d+)?|\d+)$/
   const root = new URL('..', import.meta.url).pathname
   const unknown = globSync('**/*.{ts,tsx,css}', { cwd: root, exclude: (name) => name === 'gen' || name.includes('.test.') }).flatMap((file) =>
     [...readFileSync(`${root}/${file}`, 'utf8').matchAll(/(?<=[\s'"`:])(?:bg|text|border(?:-[trblxy])?|fill|stroke|decoration|outline|accent|caret)-([a-z][a-z0-9-]*)(?=[\s'"`!/;])/g)]

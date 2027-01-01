@@ -39,7 +39,7 @@ const known: Known = {
     ],
   }),
   volumes: create(ListVolumesResponseSchema, { volumes: [{ name: 'photos_data', app: 'Photos', hasFiles: true }] }),
-  images: create(ListImagesResponseSchema, { images: [{ id: 'sha256:0123456789abcdef', names: ['ghcr.io/example/photos:2.4.0'] }] }),
+  images: create(ListImagesResponseSchema, { images: [{ id: 'sha256:0123456789abcdef', title: 'ghcr.io/example/photos:2.4.0', names: ['ghcr.io/example/photos:2.4.0'] }] }),
   backups: create(GetBackupsResponseSchema, { target: {}, items: [{ name: 'photos', title: 'Photos', present: true }, { name: 'shop', title: 'Shop' }] }),
   security: create(ListVulnerabilitiesResponseSchema, {
     targets: [

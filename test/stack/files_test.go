@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -1060,5 +1061,33 @@ func TestDownload(t *testing.T) {
 	s.again(b)
 	if status, _, _ := b.get(address, nil); status != http.StatusOK {
 		t.Errorf("after a restart of the agent, the status is %d", status)
+	}
+}
+
+func TestFolderSizes(t *testing.T) {
+	_, b, folder := withArchive(t)
+	put(t, filepath.Join(folder, "holidays", "2026", "lake.txt"), "water")
+	sizes := func(at *nodekeepv1.FilePath, names ...string) (map[string]uint64, error) {
+		response, err := b.api.GetFolderSizes(t.Context(), connect.NewRequest(&nodekeepv1.GetFolderSizesRequest{Folder: at, Names: names}))
+		if err != nil {
+			return nil, err
+		}
+		return response.Msg.GetSizes(), nil
+	}
+	got, err := sizes(inFolder("/srv/films", ""), "holidays", "missing", "..", "nodekeep-volumes")
+	if want := map[string]uint64{"holidays": 9}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("sizes = %v, %v; want %v", got, err, want)
+	}
+	if _, err := sizes(inFolder("/etc", ""), "ssh"); err == nil {
+		t.Error("somebody can look into folders that are not for files")
+	}
+	places, err := b.api.ListFilePlaces(t.Context(), connect.NewRequest(&nodekeepv1.ListFilePlacesRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, disk := range places.Msg.GetDisks() {
+		if disk.GetUsedBytes() == 0 || disk.GetUsedBytes() > disk.GetSizeBytes() {
+			t.Errorf("disk = %v", disk)
+		}
 	}
 }
