@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { ended, logOf, ok, panelOf, scan, undo } from './node'
+import { ended, logOf, ok, panelOf, receipt, scan, undo } from './node'
 
 /** What opens the row of a CVE in the list. */
 const cve = (page: Page, id: string) => page.getByRole('table', { name: 'CVEs' }).getByRole('button', { name: id, exact: true })
@@ -61,6 +61,13 @@ test('shows one place only, and patches just that', async ({ page }) => {
   await page.goto('/security/place?id=ghcr.io%2Fexample%2Fphotos%3A2.4.0')
   await expect(page.getByRole('main').getByText('release@example.com (accounts.example.com)')).toBeVisible()
 
+  // A newer image comes in place of the patches for packages in the older one, and the button counts that.
+  await page.goto('/security/patches?where=app/photos')
+  await page.getByRole('checkbox', { name: 'Choose Photos', exact: true }).check()
+  await page.getByRole('checkbox', { name: 'Choose zlib' }).check()
+  await expect(page.getByText('2 chosen')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply 1 patch of your choice' })).toBeVisible()
+
   // Everything that the list shows can be chosen at once.
   await page.goto('/security/patches?where=node')
   await page.getByRole('checkbox', { name: 'Choose all', exact: true }).check()
@@ -96,8 +103,8 @@ test('installs a version that may be from somebody else only on the page that sa
   // What the agent says about it, without the packages in the image that have patches of their own.
   await page.route(/\/(ListVulnerabilities|GetSecuritySummary|GetVulnerability)$/, async (route) => {
     const response = await route.fetch()
-    const text = (await response.text()).replaceAll(/("id":\s*"image\/ghcr\.io\/example\/photos:2\.4\.0)"/g, `$1@sha256:1","doubt":${JSON.stringify(doubt)}`)
-    const answer = JSON.parse(text, (_, value) => (value?.doubt ? { ...value, harmless: false } : value))
+    const text = (await response.text()).replaceAll(/("(?:id|patchId)":\s*"image\/ghcr\.io\/example\/photos:2\.4\.0)"/g, `$1@sha256:1"`)
+    const answer = JSON.parse(text, (_, value) => (value?.id?.endsWith?.('@sha256:1') ? { ...value, harmless: false, doubt } : value))
     await route.fulfill({ response, json: answer })
   })
   await page.goto('/security/patches')
@@ -117,7 +124,7 @@ test('installs a version that may be from somebody else only on the page that sa
 
   await page.goto('/security/cves/CVE-2099-0101')
   await expect(page.getByText(doubt)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Show Photos' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Show Photos' }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply patch Photos' })).toHaveCount(0)
 })
 
@@ -177,6 +184,7 @@ test('accepts several vulnerabilities at once, and takes it back', async ({ page
   await page.getByRole('link', { name: 'Accept the chosen CVEs' }).click()
   await panelOf(page).getByRole('textbox', { name: 'Reason' }).fill('Nobody reaches it from outside.')
   await panelOf(page).getByRole('button', { name: 'Accept' }).click()
+  await receipt(page, 'Accepted')
   await ended(page, 'Accept 2 CVEs')
   await expect(cve(page, 'CVE-2099-0201')).toHaveCount(0)
   const run = page.url()
@@ -190,6 +198,52 @@ test('accepts several vulnerabilities at once, and takes it back', async ({ page
   await undo(page)
   await ended(page, 'Undo: Accept 2 CVEs')
   await expect(cve(page, 'CVE-2099-0201')).toBeVisible()
+})
+
+test('accepts only in the places that the list shows', async ({ page }) => {
+  await scan(page)
+  // Two of the node are in Recipes too.
+  const recipes = 'ghcr.io/example/recipes:1.9.2'
+  await page.route(/\/ListVulnerabilities$/, async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    const others = answer.vulnerabilities.filter(({ id }: { id: string }) => ['CVE-2099-0801', 'CVE-2099-0202'].includes(id))
+    await route.fulfill({ response, json: { ...answer, vulnerabilities: [...answer.vulnerabilities, ...others.map((item: object) => ({ ...item, target: recipes, patchId: '' }))] } })
+  })
+  await page.goto('/security/cves?where=app/recipes')
+  const where = panelOf(page).getByRole('combobox', { name: 'Where' })
+  await page.getByRole('link', { name: 'Accept CVE-2099-0801' }).click()
+  await expect(where.locator('option:checked')).toHaveText('Recipes')
+  await panelOf(page).getByRole('button', { name: 'Cancel' }).click()
+
+  await page.getByRole('checkbox', { name: 'Choose CVE-2099-0801' }).check()
+  await page.getByRole('checkbox', { name: 'Choose CVE-2099-0202' }).check()
+  await page.getByRole('link', { name: 'Accept the chosen CVEs' }).click()
+  await expect(where.locator('option:checked')).toHaveText('Recipes')
+  await expect(panelOf(page).getByText('In Recipes', { exact: true })).toHaveCount(2)
+  await panelOf(page).getByRole('textbox', { name: 'Reason' }).fill('Only at home.')
+  const request = page.waitForRequest((request) => request.postData()?.includes('acceptVulnerabilities') ?? false)
+  await panelOf(page).getByRole('button', { name: 'Accept' }).click()
+  const sent = (await request).postData() ?? ''
+  expect(sent).toContain(recipes)
+  expect(sent).not.toContain('@node')
+})
+
+test('offers a patch of each place that the button of the row leaves out', async ({ page }) => {
+  await scan(page)
+  const doubt = 'Nobody has signed this one.'
+  await page.route(/\/GetVulnerability$/, async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    const [place] = answer.places
+    const wiki = { ...place, target: { ...place.target, id: 'wiki', title: 'Wiki' }, patch: { ...place.patch, id: 'image/wiki', title: 'Wiki', target: 'wiki', harmless: false, doubt } }
+    await route.fulfill({ response, json: { ...answer, places: [place, wiki] } })
+  })
+  await page.goto('/security/cves?open=CVE-2099-0104')
+  await expect(page.getByText(doubt)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply patch Wiki' })).toBeVisible()
+  // That of the row does not stand there twice.
+  await expect(page.getByRole('button', { name: 'Apply patch zlib' })).toHaveCount(1)
 })
 
 test('opens a vulnerability in the list with the keyboard, and keeps it in the address', async ({ page }) => {

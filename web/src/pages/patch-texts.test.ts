@@ -11,7 +11,7 @@ const openssl = patch({ title: 'openssl', kind: PatchKind.PACKAGE, high: 1 })
 test.each([
   ['a patch that closes some', target(), [patch()], 'Photos 2.4.1 closes 2 of 3', 'Its risk goes to 21'],
   ['a patch that closes the only one', target({ high: 1, low: 0 }), [patch({ high: 1 })], 'Photos 2.4.1 closes it', undefined],
-  ['several patches', target(), [openssl, patch({ title: 'sudo', kind: PatchKind.PACKAGE, high: 1, low: 1 })], '2 patches close all 3', 'openssl, sudo'],
+  ['several patches', target(), [openssl, patch({ title: 'sudo', kind: PatchKind.PACKAGE, high: 1, low: 1 })], '2 patches close all 3', 'openssl and sudo'],
   ['a doubt', target(), [patch({ harmless: false, doubt: 'x' })], 'Photos 2.4.1 closes 2 of 3', 'It may be from somebody else'],
   ['a new first number', target(), [patch({ harmless: false, major: true })], 'Photos 2.4.1 closes 2 of 3', 'It has a new first number'],
   ['a version that closes nothing', target(), [patch({ harmless: false, high: 0 })], 'No patch yet', 'Photos 2.4.1 is only newer'],
@@ -25,7 +25,7 @@ test.each([
 })
 
 test('names some, and not one less than all', () => {
-  expect(someOf(['a', 'b', 'c', 'd'])).toBe('a, b, c, d')
+  expect(someOf(['a', 'b', 'c', 'd'])).toBe('a, b, c and d')
   expect(someOf(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c and 2 more')
 })
 

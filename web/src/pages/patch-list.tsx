@@ -1,11 +1,11 @@
 import { type ReactNode, useCallback, useMemo } from 'react'
 import { type ListVulnerabilitiesResponse, type Patch, Reach } from '../gen/nodekeep/v1/security_pb'
-import { Actions, ChangeButton, Slot } from '../ui/action'
+import { Actions, Slot } from '../ui/action'
 import { count } from '../ui/format'
 import { Icon } from '../ui/icons'
 import { Facts as FactGrid, Line } from '../ui/parts'
 import { type Column, Table } from '../ui/table'
-import { PatchButton } from './patch-button'
+import { ApplyChosen, PatchButton } from './patch-button'
 import { indexOf, versionsOf } from './patches'
 import { VersionNote } from './release-notes'
 import { RiskMark } from './risk'
@@ -36,12 +36,6 @@ export function PatchesPage() {
 /** Each patch is a row of its own. */
 const same = (patches: Patch[]) => patches
 const keyOf = ({ id }: Patch) => id
-
-/** The button for the patches that somebody has chosen. */
-function ApplyChosen({ patches }: { patches: Patch[] }) {
-  const ids = patches.map(keyOf)
-  return <ChangeButton word={`Apply ${ids.length} ${ids.length === 1 ? 'patch' : 'patches'}`} subject="of your choice" change={{ case: 'applyPatches', value: { patchIds: ids } }} />
-}
 
 function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
   const { targets } = useMemo(() => indexOf(data), [data])
@@ -96,7 +90,7 @@ function Patches({ data }: { data: ListVulnerabilitiesResponse }) {
     },
   ]
   return (
-    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} rowsOf={same} rowKey={keyOf} none="All patches" only={only} search="Package, image or app" actionsFor={(patches) => <ApplyChosen patches={patches} />}>
+    <Filtered items={data.patches} targets={data.targets} factsOf={factsOf} rowsOf={same} rowKey={keyOf} none="All patches" only={only} search="Package, image or app" actionsFor={(patches) => <ApplyChosen subject="of your choice" patches={patches} />}>
       {(rows, choice) => {
         const [close, newer] = [closing(rows), rows.filter((patch) => totalOf(patch) === 0)]
         return (

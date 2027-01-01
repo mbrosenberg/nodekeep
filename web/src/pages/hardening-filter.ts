@@ -1,7 +1,7 @@
 import { type HardeningRule, HardeningState } from '../gen/nodekeep/v1/hardening_pb'
 import { finds, searchText, wordsOf } from './security-filter'
 
-/** The rule that containers cannot harm the node. Its problems begin with the names of those that can. */
+/** The rule that containers cannot harm the node. */
 export const containerRule = 'docker-power'
 
 /** Whether a rule waits for a fix or a decision. */

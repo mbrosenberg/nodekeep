@@ -58,17 +58,17 @@ export function RiskPlate({ of, risk, patched, facts, note }: RiskPlateProps) {
   const isBetter = patched < risk
   return (
     <section aria-label="Risk" className="plate @container px-4 pt-6 md:px-8 md:pt-8">
-      <div className="flex flex-col gap-y-8 @min-[920px]:flex-row">
-        <div className="flex flex-none items-center gap-7 @min-[920px]:w-81 @min-[920px]:items-start">
+      <div className="flex flex-col gap-y-8 @min-[800px]:flex-row">
+        <div className="flex flex-none items-center gap-7 @min-[800px]:w-81 @min-[800px]:items-start">
           <Figure title="Risk now" risk={risk} />
           {isBetter && (
             <>
-              <Icon name="arrow" size={20} className="text-bone-3 @min-[920px]:mt-16.5" />
+              <Icon name="arrow" size={20} className="text-bone-3 @min-[800px]:mt-16.5" />
               <Figure title="With all patches" risk={patched} plain />
             </>
           )}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[920px]:ml-8">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 @min-[800px]:ml-8">
           <p className="type-small text-bone-3">{isBetter ? 'What each patch takes away' : 'Where that is between 0 and 100'}</p>
           <div className="mt-auto">
             <Scale label={riskSentence(segments, risk)} total={100} segments={segments} bands={bands} />

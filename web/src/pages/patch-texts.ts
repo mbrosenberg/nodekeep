@@ -1,15 +1,15 @@
 import { timestampMs } from '@bufbuild/protobuf/wkt'
 import { type AcceptedVulnerability, type Patch, PatchKind, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
-import { count, nearDay, sum } from '../ui/format'
+import { count, listOf, nearDay, sum } from '../ui/format'
 import { stepFor } from './patches'
 import { totalOf } from './severity-names'
 
 /** Names a patch by what it brings, such as "Photos 2.4.1" or "openssl". */
 export const nameOfPatch = ({ kind, title, to }: Patch) => (kind === PatchKind.VERSION ? `${title} ${to}` : title)
 
-/** Names a few things, and says how many others there are. */
+/** Names some things in a sentence. If there are more, it says how many others there are. */
 export function someOf(names: string[], most = 3) {
-  return names.length > most + 1 ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', ')
+  return names.length > most + 1 ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : listOf(names)
 }
 
 const closes = (closed: number, all: number) => (closed < all ? `${closed} of ${all}` : all === 1 ? 'it' : `all ${all}`)

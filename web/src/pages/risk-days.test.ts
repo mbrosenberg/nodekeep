@@ -12,8 +12,8 @@ const entry = (days: number, risk: number, others: { found?: string; patched?: s
 const causes = (...days: Parameters<typeof riskDays>[0]) => riskDays(days, 30, undefined, now).steps.map(({ event }) => event && `${event.code ?? ''}${event.text}`)
 
 test('says why the risk is another one', () => {
-  expect(causes(entry(9, 61), entry(8, 55, { patched: ['openssl', 'sudo'] }), entry(7, 40, { patched: ['openssl'] }), entry(6, 21, { patched: ['Photos 2.4.1'] }), entry(5, 42, { found: 'CVE-2099-0201' }))).toEqual([
-    undefined, '2 patches applied', 'openssl patched', 'Photos 2.4.1 applied', 'CVE-2099-0201 found',
+  expect(causes(entry(9, 61), entry(8, 55, { patched: ['openssl', 'sudo'] }), entry(7, 40, { patched: ['openssl'] }), entry(6, 21, { patched: ['Photos 2'] }), entry(5, 42, { found: 'CVE-2099-0201' }))).toEqual([
+    undefined, '2 patches applied', 'openssl patched', 'Photos 2 patched', 'CVE-2099-0201 found',
   ])
   expect(causes(entry(1, 42), entry(0, 78, { found: 'CVE-2099-0101' })).at(-1)).toBe('CVE-2099-0101 found')
 })

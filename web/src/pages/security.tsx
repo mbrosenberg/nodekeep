@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { ListVulnerabilitiesResponse } from '../gen/nodekeep/v1/security_pb'
 import { ChangeButton } from '../ui/action'
 import { Empty, EntryPage, Load, Note } from '../ui/parts'
-import { PatchButton, ScanButton } from './patch-button'
+import { PatchAll, ScanButton } from './patch-button'
 import { harmless } from './patches'
 import { RestartNote } from './restart-note'
 import { closing } from './risk-steps'
@@ -37,7 +37,6 @@ export function SecurityPage({ tab, textOf, children }: SecurityPageProps) {
   const isScanned = data?.scanTime !== undefined
   const failed = data?.targets.filter((target) => target.problem) ?? []
   const all = harmless(data?.patches ?? [])
-  const [only, ...others] = all
   return (
     <SecurityFrame
       tab={tab}
@@ -46,9 +45,9 @@ export function SecurityPage({ tab, textOf, children }: SecurityPageProps) {
         isScanned && (
           <>
             <ChangeButton word="Scan" subject="everything" change={scan} />
-            {only && (
+            {all.length > 0 && (
               <span data-takes className="contents">
-                {others.length > 0 ? <ChangeButton word="Apply all patches" subject="everywhere" change={{ case: 'applyPatches', value: { patchIds: all.map(({ id }) => id) } }} /> : <PatchButton patch={only} />}
+                <PatchAll subject="everywhere" patches={all} />
               </span>
             )}
           </>

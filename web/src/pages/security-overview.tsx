@@ -1,5 +1,5 @@
 import { Link, useSearch } from '@tanstack/react-router'
-import { HardeningState } from '../gen/nodekeep/v1/hardening_pb'
+import { type HardeningRule, HardeningState, type ListHardeningResponse } from '../gen/nodekeep/v1/hardening_pb'
 import { ServiceState, ServiceVerdict } from '../gen/nodekeep/v1/node_pb'
 import { type ListVulnerabilitiesResponse, type ScanTarget, TargetKind } from '../gen/nodekeep/v1/security_pb'
 import { Actions, Button, ButtonLink, ChangeButton, Filters } from '../ui/action'
@@ -8,6 +8,7 @@ import { Icon } from '../ui/icons'
 import { Ledger, type LedgerLine } from '../ui/ledger'
 import { Literals } from '../ui/literals'
 import { Empty, LongName, Section } from '../ui/parts'
+import { Strong } from '../ui/strip'
 import { StepChart } from '../ui/step-chart'
 import { Table } from '../ui/table'
 import { FoldLine, NameLink } from '../ui/table-parts'
@@ -200,7 +201,7 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
           {clean.length > 0 && (
             <FoldLine mark="good" first={listed.length === 0} action={<Button word={showsClean ? 'Hide' : 'Show'} label={showsClean ? 'Hide the clean ones' : 'Show the clean ones'} kind="link" onClick={() => show({ clean: showsClean ? undefined : true })} />}>
               {clean.length === targets.length ? 'All' : clean.length} {clean.length < targets.length && listed.length > 0 && !showsClean && 'more '}
-              {clean.length === 1 ? 'is' : 'are'} clean{showsClean ? '.' : `: ${namesOf(clean)}.`}
+              {clean.length === 1 ? 'is' : 'are'} clean{showsClean ? '.' : `: ${someOf(clean.map(({ title }) => title), 12)}.`}
             </FoldLine>
           )}
         </>
@@ -209,19 +210,11 @@ function Places({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
-/** How many names a sentence can have. */
-const mostNames = 12
-
-const namesOf = (targets: ScanTarget[]) => {
-  const titles = targets.map(({ title }) => title)
-  return titles.length > mostNames ? someOf(titles, mostNames) : listOf(titles)
-}
-
 /** What else protects the node. Each line is a fact of another page. */
 function OtherProtection({ data }: { data: ListVulnerabilitiesResponse }) {
   const hardening = useHardening().data
   const services = useServices().data?.services
-  const lines: (LedgerLine | false | undefined)[] = [hardening && hardeningLine(hardening.checkTime ? hardening.rules : undefined), services && servicesLine(services), isolationLine(data.targets, hardening?.rules), signatureLine(data.targets), acceptedLine(data)]
+  const lines: (LedgerLine | false | undefined)[] = [hardening && hardeningLine(hardening.checkTime ? hardening.rules : undefined), services && servicesLine(services), hardening && isolationLine(hardening), signatureLine(data.targets), acceptedLine(data)]
   return (
     <Section title="Other protection">
       <Ledger label="Other protection" lines={lines.filter((line) => line !== undefined && line !== false)} />
@@ -229,12 +222,9 @@ function OtherProtection({ data }: { data: ListVulnerabilitiesResponse }) {
   )
 }
 
-type Rules = NonNullable<ReturnType<typeof useHardening>['data']>['rules']
 type Services = NonNullable<ReturnType<typeof useServices>['data']>['services']
 
-const strong = (value: number | string) => <strong className="text-bone-1 font-semibold">{value}</strong>
-
-function hardeningLine(rules?: Rules): LedgerLine {
+function hardeningLine(rules?: HardeningRule[]): LedgerLine {
   const line = { title: 'Hardening', link: { to: '/security/hardening' } } as const
   if (!rules) return { ...line, mark: 'better', text: 'Nobody has compared the node with the rules yet.', action: <ChangeButton word="Check" subject="the hardening" change={{ case: 'checkHardening', value: {} }} /> }
   const { hold, of } = holding(rules)
@@ -246,7 +236,7 @@ function hardeningLine(rules?: Rules): LedgerLine {
     mark: 'better',
     text: (
       <>
-        {hold} of {of} rules hold. {strong(open)} {open === 1 ? 'is' : 'are'} open{fixable > 0 && `, and Nodekeep can fix ${open === 1 ? 'it' : `${fixable === open ? 'all' : fixable} of them`}`}.
+        {hold} of {of} rules hold. <Strong>{open}</Strong> {open === 1 ? 'is' : 'are'} open{fixable > 0 && `, and Nodekeep can fix ${open === 1 ? 'it' : `${fixable === open ? 'all' : fixable} of them`}`}.
       </>
     ),
     action: <ButtonLink word="Show" label="Show the open rules" to="/security/hardening" />,
@@ -260,24 +250,24 @@ function servicesLine(services: Services): LedgerLine {
   return {
     ...line,
     mark: 'better',
-    text: <Literals>{`${names.length > 4 ? someOf(names) : listOf(names)} ${names.length === 1 ? 'runs, and nothing here needs it' : 'run, and nothing here needs them'}.`}</Literals>,
+    text: <Literals>{`${someOf(names)} ${names.length === 1 ? 'runs, and nothing here needs it' : 'run, and nothing here needs them'}.`}</Literals>,
     action: <ButtonLink word="Show" label="Show the services" to="/nodes/services" />,
   }
 }
 
-/** The rule of the hardening about containers says whether one of them can harm the node. */
-function isolationLine(targets: ScanTarget[], rules: Rules = []): LedgerLine | undefined {
-  const rule = rules.find(({ id }) => id === containerRule)
-  if (!rule) return
+/** Says which containers could harm the node, as they are now. The rule about them is where somebody sees what to do. */
+function isolationLine({ containers, rules }: ListHardeningResponse): LedgerLine | undefined {
+  if (containers.length === 0) return
   const line = { title: 'Isolation', link: { to: '/apps' } } as const
-  const containers = new Set(targets.flatMap((target) => target.containers)).size
-  if (rule.state === HardeningState.FULFILLED) return { ...line, mark: 'good', text: containers === 1 ? 'The only container is shut off from the node.' : `All ${containers} containers are shut off from the node.` }
-  const names = [...new Set(rule.problems.map((problem) => problem.split(': ')[0] ?? ''))]
+  const names = containers.filter(({ powers }) => powers.length > 0).map(({ name }) => name)
+  if (names.length === 0) return { ...line, mark: 'good', text: containers.length === 1 ? 'The only container next to the platform is shut off from the node.' : `All ${containers.length} containers next to the platform are shut off from the node.` }
+  const rule = rules.find(({ id }) => id === containerRule)
+  const isAccepted = rule?.state === HardeningState.ACCEPTED
   return {
     ...line,
-    mark: isOpen(rule) ? 'better' : 'off',
-    text: `${names.length > 0 ? listOf(names) : 'Some containers'} ${names.length === 1 ? 'has' : 'have'} more rights on the node than an app needs.`,
-    action: <ButtonLink word="Show" label="Show the rule for containers" to="/security/hardening" search={{ state: isOpen(rule) ? undefined : 'all', open: rule.id }} />,
+    mark: isAccepted ? 'off' : 'better',
+    text: `${listOf(names)} ${names.length === 1 ? 'has' : 'have'} more rights on the node than an app needs.`,
+    action: rule && <ButtonLink word="Show" label="Show the rule for containers" to="/security/hardening" search={{ state: isAccepted ? 'all' : undefined, open: rule.id }} />,
   }
 }
 

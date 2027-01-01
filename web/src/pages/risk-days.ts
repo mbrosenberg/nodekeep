@@ -10,8 +10,7 @@ function causeOf({ found, patched, risk }: Pick<SecurityDay, 'found' | 'patched'
   if (risk > before) return found ? { code: found, text: ' found' } : undefined
   if (risk === before || patched.length === 0) return
   const [only = '', ...others] = patched
-  // A version such as "Photos 2.4.1" is a patch itself, and a package gets one.
-  return { text: others.length > 0 ? `${patched.length} patches applied` : `${only} ${/ v?\d/.test(only) ? 'applied' : 'patched'}` }
+  return { text: others.length > 0 ? `${patched.length} patches applied` : `${only} patched` }
 }
 
 /** The steps of the risk within the last days, with what was before them at the beginning. This day begins to count with its scan. */

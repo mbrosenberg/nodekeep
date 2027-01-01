@@ -20,9 +20,15 @@ export function PlaceLink({ target }: { target: ScanTarget }) {
   )
 }
 
+interface AcceptLinkProps {
+  ids: string[]
+  /** The places that somebody sees next to the button. */
+  targets: string[]
+}
+
 /** Opens the panel that accepts the risk of some vulnerabilities. What a list of them shows stays. */
-export function AcceptLink({ ids }: { ids: string[] }) {
+export function AcceptLink({ ids, targets }: AcceptLinkProps) {
   const shown = useSearch({ from: '/security/cves', shouldThrow: false })
   const [only = '', ...others] = ids
-  return <ButtonLink word="Accept" label={`Accept ${others.length > 0 ? 'the chosen CVEs' : only}`} to="/security/cves/accept" search={{ ...shown, ids }} resetScroll={false} />
+  return <ButtonLink word="Accept" label={`Accept ${others.length > 0 ? 'the chosen CVEs' : only}`} to="/security/cves/accept" search={{ ...shown, ids, targets }} resetScroll={false} />
 }

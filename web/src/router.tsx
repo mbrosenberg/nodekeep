@@ -130,7 +130,7 @@ const routes = root.addChildren([
     }),
   ]),
   vulnerabilities.addChildren([
-    createRoute({ getParentRoute: () => vulnerabilities, path: 'accept', component: AcceptVulnerabilities, validateSearch: (search: Record<string, unknown>) => ({ ids: texts(search.ids) }) }),
+    createRoute({ getParentRoute: () => vulnerabilities, path: 'accept', component: AcceptVulnerabilities, validateSearch: (search: Record<string, unknown>) => ({ ids: texts(search.ids), targets: texts(search.targets) }) }),
   ]),
   hardening.addChildren([
     createRoute({ getParentRoute: () => hardening, path: 'accept', component: AcceptHardening, validateSearch: (search: Record<string, unknown>) => ({ rules: texts(search.rules) }) }),

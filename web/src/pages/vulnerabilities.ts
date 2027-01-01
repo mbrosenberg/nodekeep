@@ -16,5 +16,5 @@ export const useScanTargets = () => useSecuritySummary()
 /** What was scanned of some containers. */
 export const useTargetsOf = (containers: string[]) => targetsOf(useScanTargets().data?.targets ?? [], containers)
 
-/** The rules for the node, and which of them it fulfills. */
-export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING] })
+/** The rules for the node, and which of them it fulfills. One of them is about the containers of now. */
+export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING, Topic.WORKLOADS] })

@@ -7,7 +7,7 @@ import { count, nearDay, when } from '../ui/format'
 import type { MarkKind } from '../ui/mark'
 import { Difference, Empty, Facts, Load, Status } from '../ui/parts'
 import { Scale } from '../ui/scale'
-import { Strip } from '../ui/strip'
+import { Strip, Strong } from '../ui/strip'
 import { type Column, type Group, Table } from '../ui/table'
 import { FilterRow } from '../ui/table-parts'
 import { useShow } from '../ui/way-back'
@@ -121,8 +121,6 @@ function Rules({ data }: { data: ListHardeningResponse }) {
     </>
   )
 }
-
-const Strong = ({ children }: { children: ReactNode }) => <strong className="text-bone-1 font-semibold">{children}</strong>
 
 /** How many rules hold, and how many more could. */
 function Plate({ rules, selected }: { rules: HardeningRule[]; selected: HardeningRule[] }) {

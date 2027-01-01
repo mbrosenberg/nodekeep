@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
 
+/** A number that matters in such a fact, or in a sentence. */
+export const Strong = ({ children }: { children: ReactNode }) => <strong className="text-bone-1 font-semibold">{children}</strong>
+
 /** The end of a plate: short facts next to each other, and a sentence at their side. */
 export function Strip({ facts = [], note }: { facts?: ReactNode[]; note?: ReactNode }) {
   const shown = facts.filter(Boolean)

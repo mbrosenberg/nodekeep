@@ -4,6 +4,7 @@ import { type ListVulnerabilitiesResponse, type Patch, type ScanTarget, type Vul
 import { Actions, Button, ChangeButton } from '../ui/action'
 import { count, when } from '../ui/format'
 import { Columns, Empty, Facts, Load, Note, Page, Rows, Section, Status } from '../ui/parts'
+import { Strong } from '../ui/strip'
 import { type Column, Table } from '../ui/table'
 import { NodeFrame } from './node'
 import { PatchButton, PlaceAction, ScanButton } from './patch-button'
@@ -125,7 +126,7 @@ function Place({ data, target }: { data: ListVulnerabilitiesResponse; target: Sc
           worst
             ? [
                 <>
-                  <strong className="text-bone-1 font-semibold">{ids.size}</strong> {ids.size === 1 ? 'CVE' : 'CVEs'} in {count(packages.length, 'package')}
+                  <Strong>{ids.size}</Strong> {ids.size === 1 ? 'CVE' : 'CVEs'} in {count(packages.length, 'package')}
                 </>,
               ]
             : ['No vulnerability is known.']
@@ -228,7 +229,7 @@ function CveRow({ item }: { item: Vulnerability }) {
         {item.exploited ? <Status mark="wrong">Attacks are known</Status> : <span className="type-small text-bone-3">{likelihood(item) && `${likelihood(item)} in 30 days`}</span>}
       </span>
       <span className="flex shrink-0 justify-end md:w-20">
-        {!item.patchId && <AcceptLink ids={[item.id]} />}
+        {!item.patchId && <AcceptLink ids={[item.id]} targets={[item.target]} />}
       </span>
     </li>
   )

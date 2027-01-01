@@ -2,7 +2,7 @@ import type { Patch, ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
 import type { Then } from '../ui/way-back'
 import { linkToPlace } from './place-link'
-import { offered, stepFor } from './patches'
+import { offered, stepFor, together } from './patches'
 import { totalOf } from './severity-names'
 
 interface PatchButtonProps {
@@ -34,6 +34,12 @@ export function PatchAll({ patches, subject }: PatchAllProps) {
   const [only] = all
   if (all.length > 1) return <ChangeButton word="Apply all patches" subject={subject} change={{ case: 'applyPatches', value: { patchIds: all.map((patch) => patch.id) } }} />
   return only && <PatchButton patch={only} />
+}
+
+/** Applies the patches that somebody has chosen, and says how many that are. */
+export function ApplyChosen({ patches, subject }: PatchAllProps) {
+  const ids = together(patches).map(({ id }) => id)
+  return ids.length > 0 && <ChangeButton word={`Apply ${ids.length} ${ids.length === 1 ? 'patch' : 'patches'}`} subject={subject} change={{ case: 'applyPatches', value: { patchIds: ids } }} />
 }
 
 /** What to do about the vulnerabilities of a place. */
