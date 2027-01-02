@@ -69,14 +69,14 @@ export function ActivityLine() {
   const { show } = usePanel()
   if (receipt) {
     return (
-      <div className={line}>
+      <div data-run-line className={line}>
         <Receipt doing={receipt} />
       </div>
     )
   }
   if (!words) return null
   return (
-    <button type="button" onClick={() => show(words.only?.id ?? allRuns)} className={line}>
+    <button type="button" data-run-line onClick={() => show(words.only?.id ?? allRuns)} className={line}>
       {words.only && <StepScale run={words.only} className="absolute inset-x-0 top-0" />}
       <span className="sr-only">Activity:</span>
       <Mark kind={words.mark} turning={words.mark === 'running'} />
@@ -155,7 +155,7 @@ export function ActivityPanel() {
             ))}
           </Group>
         )}
-        <Link to="/history" search={{ run: undefined }} className="link self-start">
+        <Link to="/history" search={{ run: undefined }} className="link target self-start">
           Show all in History
         </Link>
       </div>

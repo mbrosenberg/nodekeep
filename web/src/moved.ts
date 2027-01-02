@@ -38,7 +38,7 @@ const partsOfApp: Record<string, string> = { configuration: 'settings', connecti
 const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
 
 /** Returns where an address leads that no page has any more. What it asks for stays. */
-export function newPlaceOf(pathname: string, search: Record<string, unknown>): Place | undefined {
+export function newPlaceOf(pathname: string, search: Record<string, unknown>, hash = ''): Place | undefined {
   // The page of the node has what a scan has found in it.
   if (pathname === '/security/place' && search.id === nodeTarget) return { to: '/nodes/security', search: {} }
   // How busy the node was over a longer time belongs to the node.
@@ -54,9 +54,14 @@ export function newPlaceOf(pathname: string, search: Record<string, unknown>): P
   // A run is in the panel, over the history that has it too. Messages have such links.
   const [, run] = /^\/runs\/([^/]+)\/?$/.exec(pathname) ?? []
   if (run) return { to: '/history', search: { run: decodeURIComponent(run) } }
+  // The tokens open in the panel. Messages have such links too.
+  if (pathname === '/settings' && hash === 'github') return { to: '/settings/github', search }
   // What an app had on other pages is on its own one.
   const [, app = '', part = ''] = /^\/apps\/([^/]+)\/(configuration|connections|versions)\/?$/.exec(pathname) ?? /^\/settings\/email\/([^/]+)()\/?$/.exec(pathname) ?? []
   if (app) return { to: `/apps/${app}/${partsOfApp[part] ?? 'network'}`, search, ...(part ? {} : { hash: 'email' }) }
+  // The files of a volume are among all files.
+  const [, volume, file] = /^\/docker\/volumes\/([^/]+)(\/file)?\/?$/.exec(pathname) ?? []
+  if (volume) return { to: file ? '/storage/files/text' : '/storage/files', search: { ...search, volume: decodeURIComponent(volume) } }
   // A service opens in the list of all of them.
   const [, service] = /^\/nodes\/services\/([^/]+)\/?$/.exec(pathname) ?? []
   if (service) return { to: '/nodes/services', search: { open: decodeURIComponent(service) } }

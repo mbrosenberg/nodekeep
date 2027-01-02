@@ -88,12 +88,16 @@ func removeApp(name string, data bool) *nodekeepv1.Change {
 // it again.
 func TestAddAppFromGitHub(t *testing.T) {
 	s, b := admin(t)
-	list := func() *nodekeepv1.ListRepositoriesResponse {
-		response, err := b.api.ListRepositories(t.Context(), connect.NewRequest(&nodekeepv1.ListRepositoriesRequest{}))
+	ask := func(request *nodekeepv1.ListRepositoriesRequest) *nodekeepv1.ListRepositoriesResponse {
+		response, err := b.api.ListRepositories(t.Context(), connect.NewRequest(request))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return response.Msg
+	}
+	list := func() *nodekeepv1.ListRepositoriesResponse { return ask(&nodekeepv1.ListRepositoriesRequest{}) }
+	account := func() *nodekeepv1.ListRepositoriesResponse {
+		return ask(&nodekeepv1.ListRepositoriesRequest{Account: true})
 	}
 	if got := list(); got.GetConnected() || got.GetImagesConnected() {
 		t.Errorf("GitHub is connected without a token: %v", got)
@@ -116,9 +120,14 @@ func TestAddAppFromGitHub(t *testing.T) {
 	if got := list(); !got.GetConnected() || got.GetImagesConnected() || len(got.GetRepositories()) != 3 {
 		t.Errorf("repositories = %v", got)
 	}
+	if got := account(); !got.GetConnected() || len(got.GetRepositories()) != 0 || got.GetLogin() != "example" {
+		t.Errorf("account = %v", got)
+	}
 	s.Internet.Revoked = true
-	if got := list(); !got.GetConnected() || !got.GetRefused() || got.GetProblem() != "GitHub does not accept the access of Nodekeep." {
-		t.Errorf("repositories with a revoked token = %v", got)
+	for _, got := range []*nodekeepv1.ListRepositoriesResponse{list(), account()} {
+		if !got.GetConnected() || !got.GetRefused() || got.GetProblem() != "GitHub does not accept the access of Nodekeep." {
+			t.Errorf("with a revoked token: %v", got)
+		}
 	}
 	s.Internet.Revoked = false
 
@@ -545,6 +554,59 @@ func TestSecrets(t *testing.T) {
 	reads, err = b.api.ListSecretReads(t.Context(), connect.NewRequest(&nodekeepv1.ListSecretReadsRequest{}))
 	if err != nil || len(reads.Msg.GetReads()) != 2 || reads.Msg.GetReads()[0].GetTarget() != "The recovery key" || !strings.HasPrefix(reads.Msg.GetReads()[0].GetActor(), fake.Alex.Name) {
 		t.Errorf("reads = %v, %v", reads, err)
+	}
+}
+
+// TestChangeSecretLater checks that the containers of an app can keep an old value until somebody starts them again.
+func TestChangeSecretLater(t *testing.T) {
+	s, b := admin(t)
+	later := func(name, value string) *nodekeepv1.Change {
+		change := setSecret("apps/photos", name, value)
+		change.GetSetSecrets().Later = true
+		return change
+	}
+	get := func(name string) *nodekeepv1.GetSecretResponse {
+		response, err := b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Msg
+	}
+	// The database would have another password than what signs in to it.
+	if got := b.refused(later("DB_PASSWORD", "new")); !strings.Contains(got, "start again now") {
+		t.Errorf("the refusal = %q", got)
+	}
+	if !slices.ContainsFunc(get("DB_PASSWORD").GetUses(), func(use *nodekeepv1.SecretUse) bool {
+		return use.GetContainer() == "photos-db" && use.GetSetsPassword()
+	}) {
+		t.Errorf("uses = %v", get("DB_PASSWORD").GetUses())
+	}
+
+	b.must(setSecret("apps/photos", "API_KEY", "first"))
+	app := b.app("photos")
+	b.must(editApp(app, strings.Replace(app.GetCompose(), "DATABASE_URL:", "API_KEY: ${API_KEY}\n      DATABASE_URL:", 1)))
+	key := func() string { return s.Engine.Find("photos-web").Environment["API_KEY"] }
+	run := b.must(later("API_KEY", "second"))
+	if secret := get("API_KEY").GetSecret(); key() != "first" || !slices.Equal(secret.GetOutdatedContainers(), []string{"photos-web"}) {
+		t.Errorf("the container has %q, and the secret is %v", key(), secret)
+	}
+	b.must(&nodekeepv1.Change{Change: &nodekeepv1.Change_Restart{Restart: &nodekeepv1.WorkloadTarget{Workload: "photos"}}})
+	if secret := get("API_KEY").GetSecret(); key() != "second" || len(secret.GetOutdatedContainers()) != 0 {
+		t.Errorf("after the restart, the container has %q, and the secret is %v", key(), secret)
+	}
+	// What has not restarted the app does not do so when it goes back either.
+	b.undo(run)
+	if got := s.Vault.Get("apps/photos")["API_KEY"]; got != "first" || key() != "second" {
+		t.Errorf("after the undo, OpenBao has %q and the container %q", got, key())
+	}
+
+	// Another password of the database needs the restart, and an undo cannot ask for it.
+	run = b.must(later("API_KEY", "third"))
+	password := s.Vault.Get("apps/photos")["DB_PASSWORD"]
+	b.must(setSecret("apps/photos", "DB_PASSWORD", "another"))
+	b.undo(run)
+	if values := s.Vault.Get("apps/photos"); values["API_KEY"] != "first" || values["DB_PASSWORD"] != password || key() != "first" || s.Engine.Find("photos-db").Environment["POSTGRES_PASSWORD"] != password {
+		t.Errorf("after the undo of both, OpenBao has %v, and the container %q", values, key())
 	}
 }
 

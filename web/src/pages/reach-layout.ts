@@ -20,7 +20,7 @@ export interface Line {
   worst?: boolean
 }
 
-export interface Layout {
+interface Layout {
   stops: Placed[]
   lines: Line[]
   width: number

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** A value that lives outside of the components, and tells them when it is another one. */
-export interface Store<T> {
+interface Store<T> {
   get: () => T
   set: (value: T) => void
   listen: (listener: () => void) => () => void

@@ -72,7 +72,9 @@ const (
 type pass struct {
 	*service
 	problems func() ([]*nodekeepv1.HealthProblem, error)
-	hosted   func() (hosted, error)
+	// changed tells that this look has found other problems of the node than the one before.
+	changed bool
+	hosted  func() (hosted, error)
 }
 
 // hosted are the containers by what they belong to, and why some of them have ended.
@@ -85,9 +87,8 @@ type hosted struct {
 }
 
 func (s *service) newPass(ctx context.Context) *pass {
-	return &pass{
-		service:  s,
-		problems: sync.OnceValues(func() ([]*nodekeepv1.HealthProblem, error) { return s.healthNow(ctx) }),
+	p := &pass{
+		service: s,
 		hosted: sync.OnceValues(func() (found hosted, err error) {
 			containers, err := s.Docker.List(ctx)
 			if err != nil {
@@ -101,6 +102,11 @@ func (s *service) newPass(ctx context.Context) *pass {
 			return found, nil
 		}),
 	}
+	p.problems = sync.OnceValues(func() (found []*nodekeepv1.HealthProblem, err error) {
+		found, p.changed, err = s.healthNow(ctx)
+		return found, err
+	})
+	return p
 }
 
 // overview remembers how each area is. The zero value knows nothing yet.
@@ -138,12 +144,12 @@ func (s *service) overviewNow(ctx context.Context) (*nodekeepv1.GetOverviewRespo
 	looking, cancel := context.WithTimeout(context.WithoutCancel(ctx), overviewTimeout)
 	defer cancel()
 	pass := s.newPass(looking)
-	found := make([]knownArea, len(areas))
+	found, old := make([]knownArea, len(areas)), make([]bool, len(areas))
 	var looks sync.WaitGroup
 	for i, area := range areas {
 		known, ok := s.overview.known[area.name]
 		if ok && now.Sub(known.at) < area.keep && !slices.ContainsFunc(area.topics, func(topic nodekeepv1.Topic) bool { return slices.Contains(changed, topic) }) {
-			found[i] = known
+			found[i], old[i] = known, true
 			continue
 		}
 		delete(s.overview.known, area.name)
@@ -165,6 +171,10 @@ func (s *service) overviewNow(ctx context.Context) (*nodekeepv1.GetOverviewRespo
 			continue
 		}
 		s.overview.known[area.name] = part
+		// It may not know of the new problem yet. Those that were looked at now do.
+		if pass.changed && old[i] && slices.Contains(area.topics, nodekeepv1.Topic_TOPIC_NODE) {
+			delete(s.overview.known, area.name)
+		}
 		proto.Merge(response, part.GetOverviewResponse)
 		if part.at.After(last) {
 			last = part.at
@@ -399,11 +409,14 @@ func (v *securityView) worstNeedsLook(risk int32) bool {
 }
 
 func (s *pass) lookAtBackups(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
-	response, err := s.GetBackups(ctx, connect.NewRequest(&nodekeepv1.GetBackupsRequest{}))
+	status, err := s.Backups.Status(ctx)
 	if err != nil {
 		return err
 	}
-	answer := response.Msg
+	answer, err := s.describeBackups(ctx, status)
+	if err != nil {
+		return err
+	}
 	backups := &nodekeepv1.BackupsOverview{Problem: answer.GetProblem(), SecondProblem: answer.GetSecond().GetProblem(), OnOneDisk: answer.GetTarget().GetWithApps()}
 	if answer.GetTarget() != nil {
 		backups.Places++
@@ -536,8 +549,7 @@ func (s *pass) lookAtStorage(ctx context.Context, found *nodekeepv1.GetOverviewR
 }
 
 func (s *pass) lookAtNode(ctx context.Context, found *nodekeepv1.GetOverviewResponse) error {
-	name, _ := s.Host.Name()
-	node := &nodekeepv1.NodeOverview{HostName: cmp.Or(s.System.Name(), name), BootTime: optionalTimestamp(s.System.Started()), CpuCount: int32(runtime.NumCPU())} //nolint:gosec // No computer has that many.
+	node := &nodekeepv1.NodeOverview{HostName: s.nodeName(), BootTime: optionalTimestamp(s.System.Started()), CpuCount: int32(runtime.NumCPU())} //nolint:gosec // No computer has that many.
 	problems, err := s.problems()
 	if err != nil {
 		return err

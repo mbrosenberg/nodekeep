@@ -309,7 +309,6 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 	if err != nil {
 		return nil, err
 	}
-	hostname, _ := s.Host.Name()
 	open := settings.FacesInternet(routes)
 	hosted, err := s.hostReach(ctx, firewall)
 	if err != nil {
@@ -361,7 +360,7 @@ func (s *service) scanTargets(ctx context.Context) ([]*target, error) {
 		found.title = titleOfImage(found)
 	}
 	slices.SortStableFunc(images, func(a, b *target) int { return cmp.Or(cmp.Compare(a.title, b.title), cmp.Compare(a.id, b.id)) })
-	node := &target{id: nodeTarget, title: cmp.Or(hostname, "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE, reach: hosted}
+	node := &target{id: nodeTarget, title: cmp.Or(s.nodeName(), "The node"), kind: nodekeepv1.TargetKind_TARGET_KIND_NODE, reach: hosted}
 	return append([]*target{node}, images...), nil
 }
 
@@ -704,22 +703,14 @@ func (s *service) GetSecuritySummary(ctx context.Context, _ *connect.Request[nod
 	if err != nil {
 		return nil, err
 	}
-	response := &nodekeepv1.GetSecuritySummaryResponse{Totals: view.totals()}
-	if response.ScanTime, err = s.scanTime(ctx); err != nil {
-		return nil, err
-	}
+	response := &nodekeepv1.GetSecuritySummaryResponse{}
 	for _, target := range view.targets {
 		response.Targets = append(response.Targets, target.proto())
 	}
 	for _, patch := range view.patches {
-		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE {
-			response.NodePatches++
-			if patch.harmless() {
-				response.NodeClosingPatches++
-				response.NodeClosed += int32(len(patch.closes)) //nolint:gosec // A report has far fewer.
-			}
-		} else {
-			response.ContainerPatches++
+		if patch.kind == nodekeepv1.PatchKind_PATCH_KIND_PACKAGE && patch.harmless() {
+			response.NodeClosingPatches++
+			response.NodeClosed += int32(len(patch.closes)) //nolint:gosec // A report has far fewer.
 		}
 	}
 	return connect.NewResponse(response), nil

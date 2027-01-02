@@ -67,7 +67,7 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
             {test ? <Tried test={test} newer={newer} /> : <Empty>A test moves a copy of the data. It shows whether all of it fits, and how long that takes. {appTitle} goes on meanwhile.</Empty>}
           </Section>
           {!backup && (
-            <Note mark="look" title={`There is no backup of ${appTitle}`} action={<ButtonLink word="Add place" label="Add a place for backups" to="/backups" />}>
+            <Note mark="look" title={`There is no backup of ${appTitle}`} action={<ButtonLink word="Add place" label="Add a place for backups" to="/backups/target" />}>
               The old data stays on this node, but Nodekeep has no place for a backup before the update.
             </Note>
           )}
@@ -75,7 +75,7 @@ function Upgrade({ app, upgrade, container }: { app: string; upgrade: GetDatabas
         </>
       )}
       <div className="flex gap-2">
-        {!problem && !test?.problem && <Button word="Update" label={`Update ${container} to ${newer.title}`} kind={test ? 'filled' : 'outlined'} disabled={propose.isPending} onClick={() => propose.mutate({ case: 'upgradeDatabase', value: change })} />}
+        {!problem && !test?.problem && <Button word="Update" label={`Update ${container} to ${newer.title}`} kind={test ? 'filled' : 'outlined'} busy={propose.isPending} onClick={() => propose.mutate({ case: 'upgradeDatabase', value: change })} />}
         <Button word="Cancel" onClick={cancel} />
       </div>
     </>
@@ -170,7 +170,16 @@ function WhatHappens({ upgrade }: { upgrade: GetDatabaseUpgradeResponse }) {
         columns={[
           { title: 'Step', cell: (step) => step.title },
           ...(timed ? [{ title: 'Takes about', cell: ({ seconds }: (typeof steps)[number]) => seconds !== undefined && duration(seconds * 1000) }] : []),
-          { title: upgrade.appTitle, cell: (step) => (step.runs ? 'runs' : 'stands still') },
+          {
+            title: upgrade.appTitle,
+            cell: (step) => (
+              <>
+                {/* Without the heads of the columns, it says what it is about. */}
+                <span className="@min-[640px]:hidden">{upgrade.appTitle} </span>
+                {step.runs ? 'runs' : 'stands still'}
+              </>
+            ),
+          },
         ]}
       />
     </Section>

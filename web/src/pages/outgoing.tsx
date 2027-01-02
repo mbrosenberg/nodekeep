@@ -89,7 +89,7 @@ function Limit({ app, data }: { app: App; data: GetOutgoingResponse }) {
         )}
         {(draft.mode !== saved || (only && draft.text !== start.text)) && (
           <div className="flex gap-2">
-            <Button word="Save" submit disabled={propose.isPending || (only && draft.text.trim() === '')} />
+            <Button word="Save" submit disabled={only && draft.text.trim() === ''} busy={propose.isPending} />
           </div>
         )}
       </form>

@@ -55,7 +55,7 @@ export const storage: Area = {
         if (kind === Kind.DISK_MISSING) return { ...state, action: show }
         if (disk) return { ...state, action: { word: 'Move data', subject: `away from ${disk}`, link: { to: '/storage/move', search: { disk } } } }
         if (kind === Kind.DISK_WEAK) return { ...state, action: show }
-        return { ...state, action: backups?.places ? { word: 'Back up', subject: 'everything', change: { case: 'backUp', value: {} } } : { word: 'Add place', subject: 'for backups', link: { to: '/backups' } } }
+        return { ...state, action: backups?.places ? { word: 'Back up', subject: 'everything', change: { case: 'backUp', value: {} } } : { word: 'Add place', subject: 'for backups', link: { to: '/backups/target' } } }
       }),
     }
   },

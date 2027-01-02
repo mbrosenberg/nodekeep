@@ -6,6 +6,7 @@ test('moves through a table with the keyboard, and opens a row in place', async 
   const secrets = page.getByRole('table', { name: 'Secrets' })
   const first = secrets.getByRole('button', { name: 'DB_PASSWORD of Photos', exact: true })
   const rows = secrets.locator('tr[data-row] [aria-expanded]')
+  await expect(first).toBeVisible()
   const at = (await rows.evaluateAll((buttons) => buttons.map((button) => button.ariaLabel))).indexOf('DB_PASSWORD of Photos')
   const next = rows.nth(at + 1)
   await first.focus()

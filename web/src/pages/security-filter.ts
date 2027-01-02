@@ -26,7 +26,7 @@ export const traits = {
 export type Trait = keyof typeof traits
 
 /** Reads a text that says something. */
-export const presentText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+const presentText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
 
 /** Reads what somebody looks for. An address can have a number there. */
 export const searchText = (value: unknown) => presentText(typeof value === 'number' ? String(value) : value)

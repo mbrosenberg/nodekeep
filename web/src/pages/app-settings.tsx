@@ -86,11 +86,11 @@ function valueOfUse({ name, text, variables }: VariableUse, secrets: Secret[], o
   const [only] = used
   if (only && (text === `\${${only.name}}` || text === `$${only.name}`)) {
     return only.name === name ? (
-      <Link {...linkTo(only)} className="link">
+      <Link {...linkTo(only)} className="link target">
         A secret{only.changeTime && `, changed ${dayInText(only.changeTime)}`}
       </Link>
     ) : (
-      <Link {...linkTo(only)} className="link">
+      <Link {...linkTo(only)} className="link target">
         The secret <span className="type-mono">{only.name}</span>
       </Link>
     )

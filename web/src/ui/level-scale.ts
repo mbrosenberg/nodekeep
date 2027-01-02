@@ -4,14 +4,14 @@ import { bytes, clock, shortDay } from './format'
 
 const day = 86_400_000
 
-/** The times below a chart: every six hours of a day, or else the days for which there is space. The name of a day needs dayWidth pixels. */
-export function ticksOf(from: number, to: number, width: number, dayWidth = 56): { time: number; label: string }[] {
+/** The times below a chart: every six hours of a day, or else the days for which there is space. */
+export function ticksOf(from: number, to: number, width: number): { time: number; label: string }[] {
   const all = hoursOf(from, to)
   // The edges have no space for the half of a word.
   const fits = (time: number) => ((time - from) / (to - from)) * width >= 16 && ((to - time) / (to - from)) * width >= 16
   if (to - from <= 1.5 * day) return all.filter(fits).map((time) => ({ time, label: clock(timestampFromMs(time)) }))
   const midnights = all.filter((time) => new Date(time).getHours() === 0)
-  const step = Math.ceil((midnights.length * dayWidth) / width)
+  const step = Math.ceil((midnights.length * 56) / width)
   return midnights.filter((time, index) => (midnights.length - 1 - index) % step === 0 && fits(time)).map((time) => ({ time, label: shortDay(timestampFromMs(time)) }))
 }
 

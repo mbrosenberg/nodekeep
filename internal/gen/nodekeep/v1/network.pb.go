@@ -63,9 +63,6 @@ func (*GetNetworkRequest) Descriptor() ([]byte, []int) {
 type GetNetworkResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Settings *Settings              `protobuf:"bytes,1,opt,name=settings,proto3" json:"settings,omitempty"`
-	// The IPv4 address that the node has right now. If it is not that of the settings, the
-	// router has given it another one.
-	Address string `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
 	// First those of Nodekeep itself, without an app. Then those of the apps, by host.
 	Addresses []*Address `protobuf:"bytes,3,rep,name=addresses,proto3" json:"addresses,omitempty"`
 	// Names at home.
@@ -121,13 +118,6 @@ func (x *GetNetworkResponse) GetSettings() *Settings {
 		return x.Settings
 	}
 	return nil
-}
-
-func (x *GetNetworkResponse) GetAddress() string {
-	if x != nil {
-		return x.Address
-	}
-	return ""
 }
 
 func (x *GetNetworkResponse) GetAddresses() []*Address {
@@ -1106,10 +1096,9 @@ var File_nodekeep_v1_network_proto protoreflect.FileDescriptor
 const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\n" +
 	"\x19nodekeep/v1/network.proto\x12\vnodekeep.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17nodekeep/v1/route.proto\x1a\x1anodekeep/v1/settings.proto\"\x13\n" +
-	"\x11GetNetworkRequest\"\xcf\x03\n" +
+	"\x11GetNetworkRequest\"\xbb\x03\n" +
 	"\x12GetNetworkResponse\x121\n" +
-	"\bsettings\x18\x01 \x01(\v2\x15.nodekeep.v1.SettingsR\bsettings\x12\x18\n" +
-	"\aaddress\x18\x02 \x01(\tR\aaddress\x122\n" +
+	"\bsettings\x18\x01 \x01(\v2\x15.nodekeep.v1.SettingsR\bsettings\x122\n" +
 	"\taddresses\x18\x03 \x03(\v2\x14.nodekeep.v1.AddressR\taddresses\x12'\n" +
 	"\x05names\x18\x04 \x03(\v2\x11.nodekeep.v1.NameR\x05names\x128\n" +
 	"\rdns_providers\x18\x05 \x03(\v2\x13.nodekeep.v1.OptionR\fdnsProviders\x121\n" +
@@ -1118,7 +1107,7 @@ const file_nodekeep_v1_network_proto_rawDesc = "" +
 	"\rpublic_record\x18\b \x01(\v2\x19.nodekeep.v1.PublicRecordR\fpublicRecord\x12!\n" +
 	"\fhome_network\x18\t \x01(\tR\vhomeNetwork\x12!\n" +
 	"\fhome_devices\x18\n" +
-	" \x01(\x05R\vhomeDevices\"\x97\x04\n" +
+	" \x01(\x05R\vhomeDevicesJ\x04\b\x02\x10\x03\"\x97\x04\n" +
 	"\aAddress\x12(\n" +
 	"\x05route\x18\x01 \x01(\v2\x12.nodekeep.v1.RouteR\x05route\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12@\n" +

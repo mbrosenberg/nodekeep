@@ -75,3 +75,9 @@ func databaseOf(image string) *Database {
 	}
 	return databases[i]
 }
+
+// SetsPassword reports whether one of the variables is the password of a PostgreSQL database that the
+// image runs. Nodekeep changes it inside of the database too.
+func SetsPassword(image string, variables []string) bool {
+	return databaseOf(image) == Postgres && slices.ContainsFunc(Postgres.Passwords, func(name string) bool { return slices.Contains(variables, name) })
+}

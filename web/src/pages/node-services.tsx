@@ -48,20 +48,18 @@ function Services({ services, removed }: { services: NodeService[]; removed: Rem
         )}
         .
       </p>
-      <div className="flex flex-col gap-2">
-        <FilterRow>
-          <SearchField title="Find a service" value={text} onChange={(text) => show({ text: text || undefined })} />
-          <Filters label="Show" filters={serviceParts.map(({ title, has }) => ({ title, count: found.filter(has).length }))} chosen={serviceParts.indexOf(part)} onChoose={(index) => show({ only: serviceParts[index]?.only })} />
-        </FilterRow>
-        <Table
-          label="Services"
-          columns={columns}
-          rows={byVerdict(found.filter(part.has))}
-          rowKey={({ name }) => name}
-          empty={text ? 'No service has these words.' : only === 'unneeded' ? 'Nodekeep has found no service that nobody needs.' : 'No service is there.'}
-          detail={{ of: (service) => <Analysis service={service} />, label: ({ name }) => name }}
-        />
-      </div>
+      <FilterRow>
+        <SearchField title="Find a service" value={text} onChange={(text) => show({ text: text || undefined })} />
+        <Filters label="Show" filters={serviceParts.map(({ title, has }) => ({ title, count: found.filter(has).length }))} chosen={serviceParts.indexOf(part)} onChoose={(index) => show({ only: serviceParts[index]?.only })} />
+      </FilterRow>
+      <Table
+        label="Services"
+        columns={columns}
+        rows={byVerdict(found.filter(part.has))}
+        rowKey={({ name }) => name}
+        empty={text ? 'No service has these words.' : only === 'unneeded' ? 'Nodekeep has found no service that nobody needs.' : 'No service is there.'}
+        detail={{ of: (service) => <Analysis service={service} />, label: ({ name }) => name }}
+      />
       {removed.length > 0 && <Removed services={removed} />}
     </>
   )

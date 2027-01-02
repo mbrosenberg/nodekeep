@@ -4,7 +4,7 @@ import { sum } from './format'
 import { fieldsOf } from './tree-map-fields'
 import { useWidth } from './use-width'
 
-export interface TreeMapField {
+interface TreeMapField {
   id: string
   link: LinkProps
   size: number

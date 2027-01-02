@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -607,6 +608,11 @@ func TestPlaybookReadsOnlyItsSecrets(t *testing.T) {
 	history, err := b.api.ListHistory(t.Context(), connect.NewRequest(&nodekeepv1.ListHistoryRequest{Query: "does not name this secret"}))
 	if err != nil || len(history.Msg.GetEntries()) == 0 || !history.Msg.GetEntries()[0].GetDenied() {
 		t.Errorf("history = %v, %v", history, err)
+	}
+	// The secret itself says who reads it.
+	secret, err := b.api.GetSecret(t.Context(), connect.NewRequest(&nodekeepv1.GetSecretRequest{Path: "apps/photos", Name: "DB_PASSWORD"}))
+	if err != nil || !slices.Equal(secret.Msg.GetSecret().GetPlaybooks(), []string{"named"}) {
+		t.Errorf("secret = %v, %v", secret, err)
 	}
 	// What somebody has written here has no limit.
 	b.must(savePlaybook("own", read("'apps/' ~ app ~ '/DB_PASSWORD'")))

@@ -141,6 +141,19 @@ func (c *Client) Check(ctx context.Context, token string) error {
 	return err
 }
 
+// Login returns the name of the account that a token belongs to.
+func (c *Client) Login(ctx context.Context, token string) (string, error) {
+	body, err := c.get(ctx, "/user", asJSON, token)
+	if err != nil {
+		return "", err
+	}
+	var user struct {
+		Login string `json:"login"`
+	}
+	err = decode(body, &user)
+	return user.Login, err
+}
+
 // Repository describes a repository.
 type Repository struct {
 	Name          string    `json:"full_name"`
@@ -150,13 +163,8 @@ type Repository struct {
 	DefaultBranch string    `json:"default_branch"`
 }
 
-// Repositories returns what the token gives access to, the last changed first. There are 500 at
-// most.
-func (c *Client) Repositories(ctx context.Context) ([]Repository, error) {
-	token, err := c.Token(ctx)
-	if err != nil {
-		return nil, err
-	}
+// Repositories returns what a token gives access to, the last changed first. There are 500 at most.
+func (c *Client) Repositories(ctx context.Context, token string) ([]Repository, error) {
 	var all []Repository
 	for page := 1; page <= 5 && len(all) == (page-1)*perPage; page++ {
 		body, err := c.get(ctx, fmt.Sprintf("/user/repos?per_page=%d&sort=pushed&page=%d", perPage, page), asJSON, token)

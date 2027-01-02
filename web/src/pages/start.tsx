@@ -17,7 +17,7 @@ export function StartPage({ session: { user, waitingRun } }: { session: GetSessi
   return (
     <div className="mx-auto flex w-full max-w-[592px] flex-col px-4 pt-6 pb-16 md:pt-16">
       {user?.admin ? (
-        <Link to="/" aria-label="Nodekeep" className="self-start">
+        <Link to="/" aria-label="Nodekeep" className="target self-start">
           <Name />
         </Link>
       ) : (

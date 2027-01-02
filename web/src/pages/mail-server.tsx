@@ -14,7 +14,7 @@ export function MailServerPage() {
     { title: 'Email', link: { to: '/settings/email' as const } },
   ]
   return (
-    <Load from={useEmail()}>
+    <Load from={useEmail()} page={{ title: 'Mail server', path }}>
       {(email) => (
         <Page
           title="Mail server"

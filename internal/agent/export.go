@@ -50,9 +50,8 @@ func (s *service) ExportSettings(ctx context.Context, _ *connect.Request[nodekee
 		slices.Sort(groups)
 		all["people"][person.Username] = map[string]any{"name": person.DisplayName, "email": person.Email, "groups": groups, "blocked": person.Disabled}
 	}
-	name, _ := s.Host.Name()
 	var content strings.Builder
-	content.WriteString("# The settings of " + name + ", without secrets. Nodekeep " + s.Version.Version + " has made this file.\n")
+	content.WriteString("# The settings of " + s.nodeName() + ", without secrets. Nodekeep " + s.Version.Version + " has made this file.\n")
 	encoder := yaml.NewEncoder(&content)
 	encoder.SetIndent(2)
 	if err := errors.Join(encoder.Encode(all), encoder.Close()); err != nil {

@@ -269,7 +269,7 @@ func (s *service) ListAppVersions(ctx context.Context, req *connect.Request[node
 	return connect.NewResponse(response), nil
 }
 
-func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodekeepv1.ListRepositoriesRequest]) (*connect.Response[nodekeepv1.ListRepositoriesResponse], error) {
+func (s *service) ListRepositories(ctx context.Context, req *connect.Request[nodekeepv1.ListRepositoriesRequest]) (*connect.Response[nodekeepv1.ListRepositoriesResponse], error) {
 	token, err := s.Apps.GitHub.Token(ctx)
 	if err != nil {
 		return nil, err
@@ -282,7 +282,12 @@ func (s *service) ListRepositories(ctx context.Context, _ *connect.Request[nodek
 	if !response.GetConnected() {
 		return connect.NewResponse(response), nil
 	}
-	repositories, err := s.Apps.GitHub.Repositories(ctx)
+	var repositories []github.Repository
+	if req.Msg.GetAccount() {
+		response.Login, err = s.Apps.GitHub.Login(ctx, token)
+	} else {
+		repositories, err = s.Apps.GitHub.Repositories(ctx, token)
+	}
 	var public *fault.Error
 	if errors.As(err, &public) { // The user can still change the tokens.
 		response.Problem, response.Refused = text.Sentence(public.Error()), public.Code == connect.CodePermissionDenied

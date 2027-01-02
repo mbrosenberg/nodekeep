@@ -6,7 +6,7 @@ import { updatable } from './offers'
 import { newest } from './patches'
 import { VersionNote } from './release-notes'
 import { newestVersionOf } from './versions'
-import { useScanTargets, useTargetsOf } from './vulnerabilities'
+import { useSecuritySummary, useTargetsOf } from './vulnerabilities'
 
 interface NewestVersionProps {
   workload: string
@@ -65,7 +65,7 @@ export function ChangeVersion({ workload, container }: { workload: string; conta
   const [target] = useTargetsOf([container])
   switch (target && newestVersionOf(target, workload)?.remedy) {
     case 'token':
-      return <ButtonLink word="Change" label={`Change the access to GitHub for ${container}`} to="/settings" hash="github" />
+      return <ButtonLink word="Change" label={`Change the access to GitHub for ${container}`} to="/settings/github" />
     case 'tag':
       return <ButtonLink word="Change" label={`Change the version of ${container}`} to="/containers/$name/version" params={{ name: container }} />
     case 'database':
@@ -84,7 +84,7 @@ export function CheckVersions({ containers, of }: { containers?: string[]; of?: 
 
 /** Gives all of some workloads that run the newer versions of their images, if there are at least two. */
 export function UpdateAll({ workloads }: { workloads: Workload[] }) {
-  const names = updatable(workloads, useScanTargets().data?.targets ?? []).map(({ name }) => name)
+  const names = updatable(workloads, useSecuritySummary().data?.targets ?? []).map(({ name }) => name)
   if (names.length < 2) return null
   return <ChangeButton word="Update all" subject="with a newer version" change={{ case: 'updateWorkloads', value: { names } }} />
 }

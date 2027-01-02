@@ -31,8 +31,9 @@ export function FirewallPage() {
       }
       actions={
         <>
-          {on !== undefined && <ChangeButton word={on ? 'Turn off' : 'Turn on'} subject="the firewall" change={{ case: 'setFirewall', value: { on: !on } }} kind={on ? 'plain' : 'filled'} />}
+          {on && <ChangeButton word="Turn off" subject="the firewall" change={{ case: 'setFirewall', value: { on: false } }} kind="plain" />}
           <FormLink word="Add rule" kind={on ? 'filled' : 'outlined'} to="/network/firewall/rule" />
+          {on === false && <ChangeButton word="Turn on" subject="the firewall" change={{ case: 'setFirewall', value: { on: true } }} />}
         </>
       }
     >
@@ -197,7 +198,7 @@ function Ports({ ports, on }: { ports: OpenPort[]; on: boolean }) {
             stack: 'side',
             cell: ({ owner, container }) =>
               container ? (
-                <Link to="/containers/$name" params={{ name: owner }} className="type-mono text-bone-2 decoration-bone-3 break-words underline-offset-3 hover:underline">
+                <Link to="/containers/$name" params={{ name: owner }} className="target type-mono text-bone-2 decoration-bone-3 break-words underline-offset-3 hover:underline">
                   {owner}
                 </Link>
               ) : owner ? (

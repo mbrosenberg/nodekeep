@@ -434,14 +434,14 @@ func SameDisk(one, two *Target) (bool, error) {
 	return !other, err
 }
 
-// free returns the space that is left at a target, or nil if it does not say it.
-func (r repository) free() *uint64 {
+// space returns what is left at a target and what it has in all, or nil if it does not say that.
+func (r repository) space() (free, total *uint64) {
 	if !filepath.IsAbs(r.address) {
-		return nil
+		return nil, nil
 	}
 	disk, err := host.Statfs(r.address)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return &disk.Available
+	return &disk.Available, &disk.Total
 }

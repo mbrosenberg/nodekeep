@@ -20,7 +20,7 @@ import { totalOf } from './severity-names'
 import { useNode } from './use-node'
 import { useRelease } from './use-session'
 import { useWorkloads } from './use-workloads'
-import { useScanTargets } from './vulnerabilities'
+import { useSecuritySummary } from './vulnerabilities'
 
 const about = { kind: SubjectKind.NODE, name: '' }
 
@@ -95,7 +95,7 @@ const lineOf = ({ value, more, mark }: NodeFact): Partial<LineFact> => ({ value,
 /** The services of Nodekeep. They run in containers, and the others do not. */
 function usePlatformFact(): Partial<LineFact> {
   const platform = useWorkloads().data?.platform
-  const targets = useScanTargets().data?.targets
+  const targets = useSecuritySummary().data?.targets
   const newer = useRelease().data?.newer
   if (!platform) return {}
   const fact = platformFact(platform)
@@ -116,7 +116,7 @@ function useServicesFact(): Partial<LineFact> {
 }
 
 function useSecurityFact(): Partial<LineFact> {
-  const { data } = useScanTargets()
+  const { data } = useSecuritySummary()
   if (!data) return {}
   const target = data.targets.find(({ id }) => id === nodeTarget)
   if (!target?.scanTime) return { value: 'Not scanned' }
@@ -154,6 +154,7 @@ function NodeFacts({ name }: { name: string }) {
   const services = useServicesFact()
   const security = useSecurityFact()
   const disk = useDiskFact()
+  const { isError } = useOverview()
   const facts: [string, string, Partial<LineFact>][] = [
     ['Address', '/nodes/system', node?.network ? addressFact(node.network) : node ? { value: 'None' } : {}],
     ['Platform', '/nodes/platform', platform],
@@ -161,5 +162,5 @@ function NodeFacts({ name }: { name: string }) {
     ['Security', '/nodes/security', security],
     ['Disk', '/storage', disk],
   ]
-  return <FactLine label={`About ${name}`} facts={facts.map(([label, to, fact]) => ({ label, link: { to }, value: '…', ...fact }))} />
+  return <FactLine label={`About ${name}`} facts={facts.map(([label, to, fact]) => ({ label, link: { to }, value: isError ? 'Unknown' : '…', ...fact }))} />
 }

@@ -23,7 +23,8 @@ export function Ledger({ label, children }: { label: string; children: ReactNode
 interface LedgerLineProps {
   mark: MarkKind
   title: string
-  link: LinkProps
+  /** Where the name leads, if there is more to see than the line says. */
+  link?: LinkProps
   /** The one button or link that ends what the sentence says. */
   action?: ReactNode
   /** What the line is about. While a run changes that, its button is not there. */
@@ -39,11 +40,15 @@ export function LedgerLine({ mark, title, link, action, about, meter, children }
       <Mark kind={mark} className="mt-1.5 max-md:mt-[7px]" />
       <h3 className="type-heading contents">
         {/* On a narrow page, the name takes the whole line. */}
-        <Link {...link} className="group/name flex items-center justify-between font-semibold @min-[600px]:hover:underline @min-[600px]:hover:underline-offset-[3px]">
-          {says[mark] && <span className="sr-only">{says[mark]}: </span>}
-          {title}
-          <Icon name="chevron" size={12} className="text-bone-3 group-hover/name:text-bone-1 ml-auto @min-[600px]:hidden" />
-        </Link>
+        {link ? (
+          <Link {...link} className="group/name target flex items-center justify-between font-semibold @min-[600px]:hover:underline @min-[600px]:hover:underline-offset-[3px]">
+            {says[mark] && <span className="sr-only">{says[mark]}: </span>}
+            {title}
+            <Icon name="chevron" size={12} className="text-bone-3 group-hover/name:text-bone-1 ml-auto @min-[600px]:hidden" />
+          </Link>
+        ) : (
+          <span className="font-semibold">{title}</span>
+        )}
       </h3>
       <div className="col-start-2 min-w-0 @max-[600px]:mt-0.5 @min-[600px]:col-start-3 @min-[600px]:-ml-1">
         <p className="text-bone-2 break-words @min-[600px]:text-balance">{children}</p>
@@ -71,13 +76,13 @@ export function LevelMeter({ label, value, after = value, ink }: { label: string
   return (
     <div role="meter" aria-label={label} aria-valuenow={Math.round(now)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${Math.round(now)} %${hasMore ? `, and ${Math.round(then)} % afterwards` : ''}`} className="bg-ground-3 relative mt-3 mb-1 h-1.5 w-full rounded-xs @min-[600px]:max-w-60">
       <span
-        className={`absolute inset-y-0 left-0 rounded-xs transition-[width,opacity] duration-600 motion-reduce:transition-none group-has-[button:hover]/line:opacity-35 group-has-[button:focus-visible]/line:opacity-35 group-has-[button:hover]/line:duration-160 ${inks[ink]}`}
+        className={`absolute inset-y-0 left-0 rounded-xs transition-[width,opacity] duration-600 group-has-[button:hover]/line:opacity-35 group-has-[button:focus-visible]/line:opacity-35 group-has-[button:hover]/line:duration-160 ${inks[ink]}`}
         style={{ width: `${now}%` }}
       />
       {hasMore && (
         <>
-          <span className="bg-ash absolute inset-y-0 left-0 rounded-l-xs transition-[width] duration-600 motion-reduce:transition-none" style={{ width: `${then}%` }} />
-          <span className="bg-bone-1 absolute -inset-y-[3px] w-0.5 -translate-x-1/2 transition-[left] duration-600 motion-reduce:transition-none" style={{ left: `${then}%` }} />
+          <span className="bg-ash absolute inset-y-0 left-0 rounded-l-xs transition-[width] duration-600" style={{ width: `${then}%` }} />
+          <span className="bg-bone-1 absolute -inset-y-[3px] w-0.5 -translate-x-1/2 transition-[left] duration-600" style={{ left: `${then}%` }} />
         </>
       )}
     </div>

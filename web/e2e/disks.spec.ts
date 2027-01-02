@@ -91,6 +91,16 @@ test('a disk for backups that is full or weak leads to what helps', async ({ pag
   await expect(page.getByText(/Safe is 92 % full: .*Clean up frees .* on System\./)).toBeVisible()
   const safe = page.getByRole('row', { name: /^(Details of )?Safe/ })
   await expect(safe).toContainText('Nearly full')
+  // A cell that is too narrow for all of it must not write over the next one.
+  for (const width of [1440, 1280, 1180, 1024]) {
+    await page.setViewportSize({ width, height: 800 })
+    const [used, next] = [safe.getByRole('cell').nth(0), safe.getByRole('cell').nth(1)]
+    await expect(async () => {
+      const ends = await used.locator('*').evaluateAll((parts) => Math.max(...parts.map((part) => part.getBoundingClientRect().right)))
+      expect(ends, `${width}`).toBeLessThanOrEqual((await next.boundingBox())?.x ?? 0)
+    }).toPass({ timeout: 5000 })
+    expect((await safe.getByRole('meter').boundingBox())?.width, `${width}`).toBeGreaterThan(40)
+  }
   await safe.getByRole('link', { name: 'Show the backups on Safe' }).click()
   await expect(page).toHaveURL(/\/backups$/)
   health = 'DISK_HEALTH_WEAK'

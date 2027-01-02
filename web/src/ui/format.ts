@@ -116,6 +116,9 @@ const names = new Intl.ListFormat('en-GB')
 /** Returns for example "Films, Photos and Wiki". */
 export const listOf = (values: string[]) => names.format(values)
 
+/** Returns a text with a large first letter, for the start of a sentence. */
+export const asStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 /** The history records the subject of a user too. Nobody has to read it. */
 export const nameOf = (actor: string) => actor.replace(/ \([^()]*\)$/, '')
 

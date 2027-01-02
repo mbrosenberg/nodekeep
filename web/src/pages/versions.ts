@@ -5,7 +5,7 @@ import type { MarkKind } from '../ui/mark'
 import { newVersionOf } from './patches'
 
 /** What somebody can do to know the newest version, or to get it. */
-export type Remedy = 'token' | 'tag' | 'database'
+type Remedy = 'token' | 'tag' | 'database'
 
 export interface NewestVersion {
   title: string

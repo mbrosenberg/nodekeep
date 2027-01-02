@@ -11,7 +11,7 @@ export interface Labeled {
 }
 
 /** Where a label stands: in which row above the picture, from the lowest one, and on which side of its line. */
-export interface LabelPlace {
+interface LabelPlace {
   row: number
   side: 'left' | 'right'
 }

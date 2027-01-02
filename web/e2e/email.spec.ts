@@ -34,10 +34,10 @@ test('sends the emails of Nodekeep and of the apps through one mail server', asy
   await page.getByRole('button', { name: 'Save' }).click()
   await ended(page, 'Change the messages')
   await page.goto('/settings')
-  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('alex@example.com')
+  await expect(page.getByRole('list', { name: 'Settings', exact: true })).toContainText('On. Email to alex@example.com.')
 
   // Nodekeep does not know what Photos needs.
-  await page.getByRole('link', { name: 'Show the mail server and its apps' }).click()
+  await page.getByRole('link', { name: 'Change email' }).click()
   await expect(row(page, 'Photos')).toContainText('photos@home.example.dev')
   await expect(row(page, 'Photos')).toContainText('sends nothing')
   await row(page, 'Photos').getByRole('link', { name: 'Turn on the emails of Photos' }).click()
@@ -98,6 +98,6 @@ test('sends the emails of Nodekeep and of the apps through one mail server', asy
   await page.getByRole('button', { name: 'Remove the mail server' }).click()
   await ended(page, 'Remove the mail server')
   await page.goto('/settings')
-  await expect(page.getByRole('region', { name: 'Email' })).toContainText('No mail server')
+  await expect(page.getByRole('link', { name: 'Add mail server' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Turn on messages' })).toBeVisible()
 })

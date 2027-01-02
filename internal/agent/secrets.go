@@ -25,6 +25,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
 	"github.com/mbrosenberg/nodekeep/internal/agent/vault"
 	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
+	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
 // platformSecret describes a secret that Nodekeep itself needs.
@@ -169,6 +170,10 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
+	playbooks, err := s.playbooksReading(ctx)
+	if err != nil {
+		return nil, err
+	}
 	response := &nodekeepv1.ListSecretsResponse{}
 	if reads.known {
 		refused := int32(reads.refused) //nolint:gosec // The log has an end.
@@ -182,7 +187,7 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 		if err != nil {
 			return nil, err
 		}
-		response.Secrets = append(response.Secrets, describeSecrets(path, values, owners[path], containers, reads)...)
+		response.Secrets = append(response.Secrets, describeSecrets(path, values, owners[path], containers, reads, playbooks)...)
 	}
 	for path, owner := range owners {
 		if owner.app != nil {
@@ -204,10 +209,29 @@ func (s *service) ListSecrets(ctx context.Context, _ *connect.Request[nodekeepv1
 	return connect.NewResponse(response), nil
 }
 
-func describeSecrets(path string, values vault.Values, of owner, containers []docker.Container, reads secretReads) []*nodekeepv1.Secret {
+// playbooksReading returns the names of the playbooks that name a secret in their file, by its path and name.
+func (s *service) playbooksReading(ctx context.Context) (map[string][]string, error) {
+	documents, err := s.Store.Documents(ctx, kindPlaybook)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string][]string{}
+	for _, document := range documents {
+		file, err := store.Decode[playbookFile](document)
+		if err != nil {
+			return nil, err
+		}
+		for _, secret := range file.reads() {
+			found[secret] = append(found[secret], document.Name)
+		}
+	}
+	return found, nil
+}
+
+func describeSecrets(path string, values vault.Values, of owner, containers []docker.Container, reads secretReads, playbooks map[string][]string) []*nodekeepv1.Secret {
 	var list []*nodekeepv1.Secret
 	for _, name := range slices.Sorted(maps.Keys(values.Data)) {
-		secret := &nodekeepv1.Secret{Path: path, Name: name, Owner: cmp.Or(of.title, titleOf(vault.Name(path))), Editable: true, ChangeTime: timestamppb.New(values.Version.Created)}
+		secret := &nodekeepv1.Secret{Path: path, Name: name, Owner: cmp.Or(of.title, titleOf(vault.Name(path))), Editable: true, ChangeTime: timestamppb.New(values.Version.Created), Playbooks: playbooks[path+"/"+name]}
 		last := newer(reads.asked[path], reads.shown[path+"/"+name])
 		if strings.HasPrefix(path, vault.ScopePlatform) {
 			secret.Editable = false
@@ -273,6 +297,10 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 	if err != nil {
 		return nil, err
 	}
+	playbooks, err := s.playbooksReading(ctx)
+	if err != nil {
+		return nil, err
+	}
 	response := &nodekeepv1.GetSecretResponse{Reads: int32(reads.count[path]), RefusedReads: int32(reads.refusedAt[path])} //nolint:gosec // The log has an end.
 	if !reads.start.IsZero() {
 		response.ReadStartTime = timestamppb.New(reads.start)
@@ -298,7 +326,7 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 			if !ok {
 				return nil, fault.Missing("There is no such secret.")
 			}
-			for _, secret := range describeSecrets(path, values, owners[path], containers, reads) {
+			for _, secret := range describeSecrets(path, values, owners[path], containers, reads, playbooks) {
 				if secret.GetName() == name {
 					response.Secret = secret
 				}
@@ -325,7 +353,8 @@ func (s *service) GetSecret(ctx context.Context, req *connect.Request[nodekeepv1
 		}
 		for _, container := range containers {
 			if container.Stack == vault.Name(path) && slices.Contains(response.Secret.GetContainers(), container.Name) {
-				response.Uses = append(response.Uses, &nodekeepv1.SecretUse{Container: container.Name, Variables: file.VariablesFrom(container.Service, name)})
+				variables := file.VariablesFrom(container.Service, name)
+				response.Uses = append(response.Uses, &nodekeepv1.SecretUse{Container: container.Name, Variables: variables, SetsPassword: apps.SetsPassword(container.Image, variables)})
 			}
 		}
 	}
@@ -380,7 +409,7 @@ func (s *service) registerSecrets() {
 		for _, value := range request.GetValues() {
 			names = append(names, value.GetName())
 		}
-		return s.planSecrets(ctx, request.GetPath(), "Save "+strings.Join(names, ", "), func(values map[string]string) error {
+		return s.planSecrets(ctx, request.GetPath(), "Save "+strings.Join(names, ", "), request.GetLater(), func(values map[string]string) error {
 			return addValues(values, request.GetValues())
 		})
 	})
@@ -389,7 +418,7 @@ func (s *service) registerSecrets() {
 		request := c.GetRestoreSecret()
 		title := cmp.Or(request.GetName(), "the secrets")
 		var differences []*nodekeepv1.Difference
-		plan, err := s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, func(values map[string]string) error {
+		plan, err := s.planSecrets(ctx, request.GetPath(), "Go back to an older value of "+title, request.GetLater(), func(values map[string]string) error {
 			old := map[string]string{} // of version zero, before there were any
 			if version := int(request.GetVersion()); version > 0 {
 				values, err := s.Platform.Vault.Read(ctx, request.GetPath(), version)
@@ -471,8 +500,9 @@ func olderSecrets(now, old map[string]string) []*nodekeepv1.Difference {
 }
 
 // planSecrets plans new values for an app or a service, which edit makes of the current
-// ones, and starts the containers again that use them.
-func (s *service) planSecrets(ctx context.Context, path, title string, edit func(map[string]string) error) (*change.Plan, error) {
+// ones, and starts the containers again that use them. With later, those of an app keep the
+// values that they have until they start the next time.
+func (s *service) planSecrets(ctx context.Context, path, title string, later bool, edit func(map[string]string) error) (*change.Plan, error) {
 	if vault.Hidden(path) {
 		return nil, vault.ErrNotFound
 	}
@@ -583,6 +613,17 @@ func (s *service) planSecrets(ctx context.Context, path, title string, edit func
 	steps, databases, err := s.databaseSteps(ctx, plan, name, file, before, after)
 	if err != nil {
 		return nil, err
+	}
+	// Somebody can have changed the password of a database since then. An undo cannot ask again, so it
+	// then does what the password needs.
+	if later && (len(databases) == 0 || !change.IsUndo(ctx)) {
+		if len(databases) > 0 {
+			return nil, fault.Newf("%s gets the new password at once, so %s has to start again now.", text.List(databases), app.Title)
+		}
+		undo.Later = true
+		plan.Summary = app.Title + " gets it when it starts again."
+		plan.Expect(unchanged)
+		return plan, nil
 	}
 	plan.Steps = append(plan.Steps, steps...)
 	plan.Steps = append(plan.Steps, s.appStep("Start "+app.Title+" again, and test it", name, app, nil))

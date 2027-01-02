@@ -85,7 +85,7 @@ Many apps need to know their own address. Write `${NODEKEEP_HOST}` for it, such 
 
 ## Secrets
 
-Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**. The app then starts again with the new value. The Compose file, the history, and the logs of Nodekeep never contain it.
+Write `${NAME}` wherever the file needs a secret. Nodekeep asks for the value when you add the app, or makes a random one, and keeps it in OpenBao. Change it later under **Secrets**. The app then starts again with the new value, or keeps the old one until its next start if you turn off `Restart`. The password of a PostgreSQL database always changes at once. The page also says who uses each secret: containers, Nodekeep, and the playbooks that name it. The Compose file, the history, and the logs of Nodekeep never contain it.
 
 An app can also read its secrets from OpenBao itself. Turn it on at **Apps → the app → Settings → Secrets**, for each container that needs it. That container then gets three variables, and signs in with [AppRole](https://openbao.org/docs/auth/approle/):
 
@@ -312,7 +312,7 @@ Nodekeep only offers a tag of the same form, with the same variant. So `17.4-alp
 If it does not know the newest version, it says that too, and leads to what helps:
 
 - **Cannot compare** means that the tag names no version, such as `nightly` or `main`, that the newer versions have another form, or that the image names a digest for which its tag no longer stands. `Change` shows the tags of the registry, with the newest version at the top, and without those for another processor. The one that you choose is an update like any other.
-- **Not checked since** means that the registry gives no answer about the image. If GitHub refuses the token for images, or does not show the image, `Change` leads to the tokens under Settings. A registry that is silent, or that takes no more requests, shows up after a day. Until then, the last answer counts, and you see when that was.
+- **Not checked since** means that the registry gives no answer about the image. If GitHub refuses the token for images, or does not show the image, `Change` leads to the tokens under Settings, GitHub. A registry that is silent, or that takes no more requests, shows up after a day. Until then, the last answer counts, and you see when that was.
 - **Built on this node** means that no registry has the image. Build it again to update it.
 
 ### A new Compose file in the repository

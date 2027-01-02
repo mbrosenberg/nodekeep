@@ -21,6 +21,8 @@ message GetBackupsResponse {
   string problem = 5;
   // Absent if there is only one place.
   SecondBackupPlace second = 6;
+  // How much space the target has in all. Absent if it does not say it.
+  optional uint64 total_bytes = 7;
 }
 
 // SecondBackupPlace gets a copy of every backup.
@@ -32,6 +34,10 @@ message SecondBackupPlace {
   string problem = 3;
   // Absent if the place does not say it.
   optional uint64 free_bytes = 4;
+  // How much space the place has in all. Absent if it does not say it.
+  optional uint64 total_bytes = 5;
+  // How much space all copies need together. Zero if nobody has measured it yet.
+  uint64 stored_bytes = 6;
 }
 
 // BackupTarget is where backups go.
@@ -55,6 +61,8 @@ message BackupFolder {
   string disk = 1;
   // Path on the disk, or on the node.
   string path = 2;
+  // What the disk is called, such as "USB disk Example Portable". Only in answers, and empty if nobody knows it.
+  string disk_name = 3;
 }
 
 // BackupServer is a computer that speaks SFTP, as part of SSH.
@@ -93,6 +101,31 @@ message BackupItem {
   // How many of the planned backups of the last two weeks are missing. Absent if the job for the
   // backups is off.
   optional int32 missed = 8;
+  // Every backup of the last 31 days, and each one that has failed, the oldest first. It also has
+  // those that are gone because they were too old.
+  repeated BackupAttempt attempts = 9;
+  // What the last backup of an app has. Absent for the node, and if nobody knows it yet.
+  BackupContents contents = 10;
+}
+
+// BackupAttempt is a backup that was made, or one that has failed.
+message BackupAttempt {
+  google.protobuf.Timestamp time = 1;
+  // Whether it was made before a change of the app.
+  bool before_change = 2;
+  // Why there is no backup. Empty if there is one.
+  string problem = 3;
+  // When Nodekeep has tested that it can be restored. Absent if it has not.
+  google.protobuf.Timestamp test_time = 4;
+  // What the test has found. Empty if the backup works.
+  string test_problem = 5;
+}
+
+// BackupContents is what a backup of an app has, next to the settings of the app.
+message BackupContents {
+  int32 volumes = 1;
+  int32 folders = 2;
+  int32 secrets = 3;
 }
 
 message Backup {

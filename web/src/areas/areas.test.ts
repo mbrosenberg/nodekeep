@@ -8,7 +8,7 @@ import { GetOverviewResponseSchema } from '../gen/nodekeep/v1/overview_pb'
 import { Origin } from '../gen/nodekeep/v1/people_pb'
 import { VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import { areaNames, areas, type AreaName } from '.'
-import { lineOf, markOf, plain } from './area'
+import { lineOf, markOf, type Sentence } from './area'
 
 const today = new Date()
 today.setHours(0, 5, 0, 0)
@@ -33,6 +33,8 @@ const fine: Facts = {
   storage: { mounts: [{ path: '/', usedBytes: 41n, totalBytes: 100n }] },
   node: { hostName: 'pi5', bootTime: timestampFromDate(new Date(Date.now() - 41.5 * 86_400_000)) },
 }
+
+const plain = (sentence: Sentence) => sentence.map((piece) => (typeof piece === 'string' ? piece : piece.text)).join('')
 
 const overview = (different: Facts = {}) => create(GetOverviewResponseSchema, { ...fine, ...different })
 

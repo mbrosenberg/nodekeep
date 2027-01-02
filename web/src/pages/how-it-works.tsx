@@ -39,7 +39,7 @@ export function HowItWorks({ route, app, address }: HowItWorksProps) {
   const announced = !!today?.otherCertificate && !failed && (!result || !!other)
   const port = `${route.https ? 'HTTPS' : 'HTTP'} on port ${route.port || '…'}`
   return (
-    <Section title="How it works" actions={<Button word="Test" onClick={() => test.mutate(place)} disabled={test.isPending || !route.port || !(isDevice ? wanted.device?.address : wanted.container)} />}>
+    <Section title="How it works" actions={<Button word="Test" onClick={() => test.mutate(place)} busy={test.isPending} disabled={!route.port || !(isDevice ? wanted.device?.address : wanted.container)} />}>
       <div className="plate flex items-center gap-3 p-4 max-md:flex-col max-md:items-stretch">
         <Step icon="person" title={route.access === Access.GROUPS ? titlesOf(route.groups, groups) || 'Nobody yet' : route.access === Access.EVERYONE ? 'Everyone who has an account' : 'Everyone'}>
           {route.access === Access.PUBLIC ? 'does not have to sign in' : wanted.appSignsIn ? 'signs in to the app' : 'signs in with a passkey'}

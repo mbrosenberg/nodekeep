@@ -358,7 +358,7 @@ func (s *service) versionProblems(ctx context.Context, prefix string, workloads 
 			failing[key][image] = check.Since
 			titles[key][check.Problem] = append(titles[key][check.Problem], w.title)
 			if check.Why == failedRefused {
-				link[key] = "/settings"
+				link[key] = "/settings/github"
 			}
 		}
 	}

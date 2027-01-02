@@ -1,22 +1,34 @@
 import type { FormEvent } from 'react'
 import type { GetMessagesResponse } from '../gen/nodekeep/v1/message_pb'
-import { Button, ButtonLink, ChangeButton } from '../ui/action'
+import { ButtonLink, ChangeButton } from '../ui/action'
 import { useDraft } from '../ui/draft'
-import { Fields, TextField, Toggle } from '../ui/form'
+import { Fields, SaveOrCancel, TextField, Toggle } from '../ui/form'
 import { when } from '../ui/format'
 import { Item, Rows, Load, Note, Page, Section } from '../ui/parts'
 import { useForm } from '../ui/propose'
 import { goesAnywhere, useMessages } from './use-messages'
 
+const page = { title: 'Messages', path: [{ title: 'Settings', link: { to: '/settings' as const } }] }
+
 export function MessagesPage() {
   return (
-    <Load from={useMessages()}>
+    <Load from={useMessages()} page={page}>
       {(messages) => (
         <Page
-          title="Messages"
-          path={[{ title: 'Settings', link: { to: '/settings' } }]}
-          actions={messages.settings && goesAnywhere(messages.settings) && <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: { settings: { signOfLifeAddress: messages.settings.signOfLifeAddress } } }} then={{ leave: { to: '/settings' } }} />}
+          {...page}
+          text="Nodekeep tells you when something does not work, or when there is a patch for a vulnerability."
+          actions={messages.settings && goesAnywhere(messages.settings) && (
+            <>
+              <ChangeButton word="Test" subject="messages" change={{ case: 'sendMessage', value: { title: 'A test', text: 'Messages from Nodekeep arrive here.' } }} />
+              <ChangeButton word="Turn off" subject="messages" change={{ case: 'setMessages', value: { settings: { signOfLifeAddress: messages.settings.signOfLifeAddress } } }} then={{ leave: { to: '/settings' } }} />
+            </>
+          )}
         >
+          {messages.problem && (
+            <Note mark="look" title={`A message has not arrived${messages.problemTime ? ` ${when(messages.problemTime)}` : ''}`}>
+              {messages.problem}
+            </Note>
+          )}
           <MessagesForm key={JSON.stringify(messages.settings)} messages={messages} />
         </Page>
       )}
@@ -24,24 +36,23 @@ export function MessagesPage() {
   )
 }
 
-function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer, freePushAddress, signOfLifeProblem, signOfLifeProblemTime } }: { messages: GetMessagesResponse }) {
+function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer, freePushAddress } }: { messages: GetMessagesResponse }) {
   const { draft, change, savedBy } = useDraft('messages', {
-    push: Boolean(settings?.pushAddress) || !(settings?.emailTo || settings?.signOfLifeAddress),
+    push: Boolean(settings?.pushAddress) || !settings?.emailTo,
     address: settings?.pushAddress || freePushAddress,
     token: '',
     byEmail: Boolean(settings?.emailTo),
     emailTo: settings?.emailTo ?? '',
     muted: settings?.muted ?? [],
-    sign: settings?.signOfLifeAddress ?? '',
   })
-  const { push, address, token, byEmail, emailTo, muted, sign } = draft
-  const { propose } = useForm({ to: '/settings' }, { savedBy })
+  const { push, address, token, byEmail, emailTo, muted } = draft
+  const { propose, cancel } = useForm({ to: '/settings' }, { savedBy })
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     propose.mutate({
       case: 'setMessages',
-      value: { settings: { pushAddress: push ? address : '', emailTo: byEmail ? emailTo : '', muted, signOfLifeAddress: sign }, pushToken: push ? token : '' },
+      value: { settings: { pushAddress: push ? address : '', emailTo: byEmail ? emailTo : '', muted, signOfLifeAddress: settings?.signOfLifeAddress ?? '' }, pushToken: push ? token : '' },
     })
   }
   return (
@@ -80,18 +91,7 @@ function MessagesForm({ messages: { settings, kinds, hasPushToken, hasMailServer
           ))}
         </Rows>
       </Section>
-      <Section title="Sign of life">
-        <p className="type-sentence text-bone-2">
-          If the whole node is down, it cannot send a message. A service somewhere else can, such as Healthchecks.io or Uptime Kuma. Nodekeep calls its address every 5 minutes, and the service tells you when the calls stop.
-        </p>
-        {signOfLifeProblem && signOfLifeProblemTime && (
-          <Note mark="look" title={`This has not worked since ${when(signOfLifeProblemTime)}`}>
-            {signOfLifeProblem} Nodekeep goes on trying.
-          </Note>
-        )}
-        <TextField title="Address of the service" value={sign} onChange={(sign) => change({ sign })} hint="Leave it empty for no sign of life. Whoever knows the address can give one too." />
-      </Section>
-      <Button word="Save" submit className="self-start" disabled={propose.isPending || !(push || byEmail || sign || settings?.signOfLifeAddress)} />
+      <SaveOrCancel cancel={cancel} pending={propose.isPending} disabled={!(push || byEmail)} />
     </form>
   )
 }

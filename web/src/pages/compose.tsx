@@ -55,7 +55,8 @@ function Editor({ current, repository }: EditorProps) {
         <>
           <Button
             word="Save"
-            disabled={(text === app.compose && !news) || propose.isPending}
+            disabled={text === app.compose && !news}
+            busy={propose.isPending}
             onClick={() => propose.mutate({ case: 'editApp', value: { name: app.name, compose: text, version: app.version, sourceChange: news?.id } })}
           />
           <Button word="Cancel" onClick={cancel} />

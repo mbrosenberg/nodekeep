@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mbrosenberg/nodekeep/internal/agent/backup"
 	"github.com/mbrosenberg/nodekeep/internal/agent/change"
 	"github.com/mbrosenberg/nodekeep/internal/agent/daemons"
 	"github.com/mbrosenberg/nodekeep/internal/agent/debian"
@@ -55,7 +56,7 @@ func run(ctx context.Context, address string, slow time.Duration) error {
 		return err
 	}
 	defer running.Close()
-	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addAutomation(ctx, running), addCounts(ctx, running.Store), addRisk(ctx, running.Store), addFiles(running), addImages(ctx, running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
+	if err := errors.Join(addSudoer(running.Host.Root), addDevices(ctx, running.Store), addHome(ctx, running), addAutomation(ctx, running), addCounts(ctx, running.Store), addRisk(ctx, running.Store), addNights(ctx, running.Store), addFiles(running), addImages(ctx, running), addRemoved(ctx, running), removeService(ctx, running, filepath.Join(dir, "state", "copies")), running.Host.Plug(fake.Disk{
 		Name: "sdb", Model: "Example Films", Bus: "usb", Serial: "EX-2000-01", Size: 2 << 40, FileSystem: "ext4", Label: "films", UUID: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9", Used: 340 << 30,
 	})); err != nil {
 		return err
@@ -96,6 +97,29 @@ func addRisk(ctx context.Context, state *store.Store) error {
 		day(8, 42, 7, map[string]any{"found": "CVE-2099-0201"}),
 		day(1, 42, 7, map[string]any{}),
 	})
+}
+
+// addNights has an example of the backups of the last nights. It shows once somebody has chosen a place for them.
+func addNights(ctx context.Context, state *store.Store) error {
+	now := time.Now()
+	var attempts []backup.Attempt
+	for ago := 29; ago > 0; ago-- {
+		night := time.Date(now.Year(), now.Month(), now.Day()-ago, 3, 0, 0, 0, now.Location())
+		for i, item := range []string{"photos", "recipes", backup.Node} {
+			attempt := backup.Attempt{Item: item, At: night.Add(time.Duration(i) * time.Minute)}
+			switch {
+			case ago == 18 && item == "recipes":
+				attempt.Problem = "The disk with the backups is not there. Connect it."
+			case (ago+i)%3 == 0:
+				attempt.Test = &backup.Test{At: night.Add(20 * time.Minute)}
+			}
+			attempts = append(attempts, attempt)
+		}
+		if ago == 11 {
+			attempts = append(attempts, backup.Attempt{Item: "photos", At: night.Add(11*time.Hour + 35*time.Minute), BeforeChange: true})
+		}
+	}
+	return state.SaveFact(ctx, "backup", "attempts", attempts)
 }
 
 // addFiles puts films on the disk of the system, which an app can read.

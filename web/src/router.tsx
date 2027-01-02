@@ -47,6 +47,7 @@ import { VolumesPage } from './pages/volumes'
 import { AddKey, AddressPanel, NamePanel as NodeNamePanel, SystemPage } from './pages/node-system'
 import { NodeTerminalPage, RecordingPage } from './pages/node-terminal'
 import { OverviewPage } from './pages/overview'
+import { GitHubPanel } from './pages/github'
 import { AddGroup, ChangeGroup, GroupsPage } from './pages/groups'
 import { AddPerson, PeoplePage, PersonPage } from './pages/people'
 import { PatchesPage } from './pages/patch-list'
@@ -61,6 +62,7 @@ import { SecurityOverviewPage } from './pages/security-overview'
 import { NodeSecurityPage } from './pages/node-security'
 import { PlacePage } from './pages/security-place'
 import { SettingsPage } from './pages/settings'
+import { SignOfLife } from './pages/sign-of-life'
 import { SignInPage } from './pages/sign-in'
 import { TextFilePage } from './pages/text-file'
 import { readSpan } from './pages/usage-span'
@@ -80,8 +82,8 @@ const root = createRootRoute({
   // The panel stays open from page to page. It has the run, and the tables have what is open in them, and their order.
   validateSearch: (search: Record<string, unknown>): { run?: string; open?: string; sort?: string } => ({ run: text(search.run), open: text(search.open), sort: text(search.sort) }),
   search: { middlewares: [retainSearchParams(['run'])] },
-  beforeLoad: ({ location: { pathname, search } }) => {
-    const place = newPlaceOf(pathname, search)
+  beforeLoad: ({ location: { pathname, search, hash } }) => {
+    const place = newPlaceOf(pathname, search, hash)
     // Only known addresses have types, and the other ones are not among them.
     if (place) throw redirect({ ...place, replace: true } as never)
   },
@@ -96,6 +98,7 @@ const names = createRoute({ getParentRoute: () => root, path: '/network/names', 
 const firewall = createRoute({ getParentRoute: () => root, path: '/network/firewall', component: FirewallPage })
 const people = createRoute({ getParentRoute: () => root, path: '/people', component: PeoplePage })
 const groups = createRoute({ getParentRoute: () => root, path: '/people/groups', component: GroupsPage })
+const settings = createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage })
 const secrets = createRoute({ getParentRoute: () => root, path: '/secrets', component: SecretsPage, validateSearch: (search: Record<string, unknown>) => ({ text: searchText(search.text), of: search.of === 'apps' || search.of === 'platform' ? (search.of as 'apps' | 'platform') : undefined }) })
 const vulnerabilities = createRoute({ getParentRoute: () => root, path: '/security/cves', component: VulnerabilitiesPage, validateSearch: readFilter })
 const hardening = createRoute({ getParentRoute: () => root, path: '/security/hardening', component: HardeningPage, validateSearch: readHardeningFilter })
@@ -240,7 +243,10 @@ const routes = root.addChildren([
   createRoute({ getParentRoute: () => root, path: '/storage/move', component: MoveDataPage, validateSearch: (search: Record<string, unknown>) => ({ disk: text(search.disk), app: text(search.app) }) }),
   createRoute({ getParentRoute: () => root, path: '/nodes/log', component: NodeLogPage, validateSearch: readNodeLogFilter }),
   createRoute({ getParentRoute: () => root, path: '/history', component: HistoryPage, validateSearch: readHistoryFilter }),
-  createRoute({ getParentRoute: () => root, path: '/settings', component: SettingsPage }),
+  settings.addChildren([
+    createRoute({ getParentRoute: () => settings, path: 'github', component: GitHubPanel }),
+    createRoute({ getParentRoute: () => settings, path: 'sign-of-life', component: SignOfLife }),
+  ]),
   createRoute({ getParentRoute: () => root, path: '/settings/messages', component: MessagesPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/email', component: EmailPage }),
   createRoute({ getParentRoute: () => root, path: '/settings/mail-server', component: MailServerPage }),

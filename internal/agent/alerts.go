@@ -325,7 +325,7 @@ func (s *service) newLimited(ctx context.Context, known *toldSecurity) ([]news, 
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, securityMessage(app.Title+" sends too many emails", "It has sent as many as it may in a day, so Nodekeep refuses more. If you do not know why, somebody may have taken over the app. Turn off its emails then.", "/settings/email/"+name, func() {
+		found = append(found, securityMessage(app.Title+" sends too many emails", "It has sent as many as it may in a day, so Nodekeep refuses more. If you do not know why, somebody may have taken over the app. Turn off its emails then.", "/apps/"+name+"/network#email", func() {
 			known.Limited[name] = now[name]
 		}))
 	}

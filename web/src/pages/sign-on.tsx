@@ -72,7 +72,7 @@ export function SingleSignOn({ app }: { app: App }) {
           <CallbacksField value={text} onChange={(text) => change({ text })} />
           {(!signOn || text !== before) && (
             <div className="flex gap-2">
-              <Button word={signOn ? 'Save' : 'Turn on'} label={signOn ? 'Save the callbacks' : 'Turn on the single sign-on'} submit disabled={callbacks.length === 0 || propose.isPending} />
+              <Button word={signOn ? 'Save' : 'Turn on'} label={signOn ? 'Save the callbacks' : 'Turn on the single sign-on'} submit disabled={callbacks.length === 0} busy={propose.isPending} />
             </div>
           )}
         </form>

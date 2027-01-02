@@ -6,7 +6,7 @@ import { linkToTarget } from './place-link'
 /** Leads to the row of a vulnerability in the list, and opens it. */
 export function CveLink({ id }: { id: string }) {
   return (
-    <Link to="/security/cves" search={{ open: id }} className="link type-mono whitespace-nowrap">
+    <Link to="/security/cves" search={{ open: id }} className="link target type-mono whitespace-nowrap">
       {id}
     </Link>
   )
@@ -14,7 +14,7 @@ export function CveLink({ id }: { id: string }) {
 
 export function PlaceLink({ target }: { target: ScanTarget }) {
   return (
-    <Link {...linkToTarget(target)} className="decoration-bone-3 font-medium wrap-anywhere underline-offset-3 hover:underline">
+    <Link {...linkToTarget(target)} className="target decoration-bone-3 font-medium wrap-anywhere underline-offset-3 hover:underline">
       {target.title}
     </Link>
   )

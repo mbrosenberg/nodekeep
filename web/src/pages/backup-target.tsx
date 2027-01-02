@@ -3,13 +3,13 @@ import { useSearch } from '@tanstack/react-router'
 import type { FormEvent } from 'react'
 import { api, useCall } from '../api'
 import { type BackupTarget, BackupBucketSchema, BackupFolderSchema, BackupServerSchema, type GetBackupOptionsResponse } from '../gen/nodekeep/v1/backup_pb'
-import { Button, ChangeButton } from '../ui/action'
+import { ChangeButton } from '../ui/action'
 import { CopyText } from '../ui/copy-text'
 import { useDraft } from '../ui/draft'
-import { Choice, Fields, SelectField, TextField, Toggle } from '../ui/form'
+import { Choice, Fields, SaveOrCancel, SelectField, TextField, Toggle } from '../ui/form'
 import { bytes } from '../ui/format'
-import { Load, Page, Section } from '../ui/parts'
-import { usePropose } from '../ui/propose'
+import { Item, Load, Page, Section } from '../ui/parts'
+import { useForm } from '../ui/propose'
 import { useBackups } from './use-backups'
 
 const path = [{ title: 'Backups', link: { to: '/backups' } }]
@@ -17,17 +17,15 @@ const path = [{ title: 'Backups', link: { to: '/backups' } }]
 export function BackupTargetPage() {
   const { second } = useSearch({ from: '/backups/target' })
   return (
-    <Load from={useBackups()}>
+    <Load from={useBackups()} page={{ title: second ? 'Second place for backups' : 'Place for backups', path }}>
       {(backups) => {
         const target = second ? backups.second?.target : backups.target
         if (second) {
           return (
             <Page
               title="Second place for backups"
-              name="Second place"
               text="Nodekeep copies every backup there. If the first place breaks, you can restore from this one."
               path={path}
-              actions={target && <ChangeButton word="Remove" subject="the second place" change={{ case: 'setBackupTarget', value: { second } }} then={{ leave: { to: '/backups' } }} />}
             >
               <BackupTargetForm target={target} second />
             </Page>
@@ -35,10 +33,9 @@ export function BackupTargetPage() {
         }
         return (
           <Page
-            title="Where the backups go"
-            name="Change"
+            title={target ? 'First place for backups' : 'Place for backups'}
+            text="Nodekeep encrypts everything before it leaves this node."
             path={path}
-            actions={target && <ChangeButton word="Turn off" subject="backups" change={{ case: 'setBackupTarget', value: {} }} then={{ leave: { to: '/backups' } }} />}
           >
             <BackupTargetForm target={target} />
           </Page>
@@ -55,7 +52,7 @@ interface FormProps {
   second?: boolean
 }
 
-export function BackupTargetForm({ target, second }: FormProps) {
+function BackupTargetForm({ target, second }: FormProps) {
   return <Load from={useCall(['backup-options'], (signal) => api.getBackupOptions({}, { signal }))}>{(options) => <TargetForm key={JSON.stringify(target)} target={target} second={second} options={options} />}</Load>
 }
 
@@ -81,8 +78,7 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
   const changeBucket = (part: Partial<typeof bucket>) => change({ bucket: { ...bucket, ...part } })
   // The list can still change, and the form shows its first disk.
   const disk = draft.disk || (disks[0]?.id ?? '')
-  // The first place has no page of its own.
-  const propose = usePropose(target || second ? { leave: { to: '/backups' } } : { to: { to: '/backups' } }, savedBy)
+  const { propose, cancel } = useForm({ to: '/backups' }, { savedBy })
   const choices = disks.map(({ id, title, sizeBytes }): [string, string] => [id, `${title}, ${bytes(sizeBytes)}`])
   // The backups must not go somewhere else only because nobody has connected their disk.
   if (disk && !disks.some(({ id }) => id === disk)) choices.unshift([disk, 'The disk of today, which is not connected'])
@@ -155,9 +151,13 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
       </Section>
       <Section title="Encryption">
         <div className="flex flex-col gap-2">
-          <p className="type-sentence text-bone-2">
-            {second ? 'The recovery key of this node opens the copies too.' : 'Nodekeep encrypts the backups with a recovery key that it has made itself. It shows you the key once you have saved.'}
-          </p>
+          {second ? (
+            <p className="type-sentence text-bone-2">The recovery key of this node opens the copies too.</p>
+          ) : (
+            <Item title="The recovery key of this node" action={<ChangeButton word="Show value" subject="of the recovery key" change={{ case: 'showRecoveryKey', value: {} }} />}>
+              Nodekeep shows it to you once you have saved. Without it, nobody can open the backups once this node is broken.
+            </Item>
+          )}
           <Toggle title="Another Nodekeep has made backups in this place" text="This node can read them with its recovery key, and adds its own." checked={recoveryKey !== undefined} onChange={(on) => change({ recoveryKey: on ? '' : undefined })} />
         </div>
         {recoveryKey !== undefined && (
@@ -166,7 +166,7 @@ function TargetForm({ target, second, options: { disks, publicKey } }: FormProps
           </Fields>
         )}
       </Section>
-      <Button word="Save" submit className="self-start" disabled={propose.isPending} />
+      <SaveOrCancel cancel={cancel} pending={propose.isPending} />
     </form>
   )
 }

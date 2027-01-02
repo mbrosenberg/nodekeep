@@ -84,8 +84,7 @@ func (s *service) GetNetwork(ctx context.Context, _ *connect.Request[nodekeepv1.
 		return nil, err
 	}
 	response := &nodekeepv1.GetNetworkResponse{Settings: settingsToProto(settings), Authority: s.Platform.Authority()}
-	response.Address = addressNow(settings)
-	if network := homenet.Around(response.Address, homenet.Local(nil)); network.IsValid() {
+	if network := homenet.Around(addressNow(settings), homenet.Local(nil)); network.IsValid() {
 		response.HomeNetwork, response.HomeDevices = network.String(), int32(homenet.Neighbours(s.Firewall.Root, network)) //nolint:gosec // The kernel knows a few thousand at most.
 	}
 	if settings.PublicRecord {

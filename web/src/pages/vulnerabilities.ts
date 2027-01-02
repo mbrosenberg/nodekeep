@@ -10,11 +10,8 @@ export const useVulnerability = (id: string) => useCall(['vulnerability', id], (
 /** How much the last scan has found. */
 export const useSecuritySummary = () => useCall(['security', 'summary'], (signal) => api.getSecuritySummary({}, { signal }), { topics: [Topic.SECURITY, Topic.WORKLOADS] })
 
-/** What can be scanned, with numbers of vulnerabilities. */
-export const useScanTargets = () => useSecuritySummary()
-
 /** What was scanned of some containers. */
-export const useTargetsOf = (containers: string[]) => targetsOf(useScanTargets().data?.targets ?? [], containers)
+export const useTargetsOf = (containers: string[]) => targetsOf(useSecuritySummary().data?.targets ?? [], containers)
 
 /** The rules for the node, and which of them it fulfills. One of them is about the containers of now. */
 export const useHardening = () => useCall(['hardening'], (signal) => api.listHardening({}, { signal }), { topics: [Topic.HARDENING, Topic.WORKLOADS] })

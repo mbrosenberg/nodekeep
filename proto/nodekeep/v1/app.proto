@@ -226,7 +226,10 @@ message AppVersion {
   repeated string changes = 5;
 }
 
-message ListRepositoriesRequest {}
+message ListRepositoriesRequest {
+  // Whether to ask GitHub whose token it is, in place of its repositories.
+  bool account = 1;
+}
 
 message ListRepositoriesResponse {
   // Whether Nodekeep has a token for private repositories on GitHub.
@@ -234,10 +237,12 @@ message ListRepositoriesResponse {
   repeated Repository repositories = 2;
   // Whether it has one for private images on ghcr.io.
   bool images_connected = 3;
-  // Why GitHub does not tell the repositories, although there is a token. Empty if it does.
+  // Why GitHub does not tell what it was asked, although there is a token. Empty if it does.
   string problem = 4;
   // Whether that is because it does not accept the token.
   bool refused = 5;
+  // Whose token it is. Only if the request asks for the account.
+  string login = 6;
 }
 
 // Repository is a repository on GitHub.

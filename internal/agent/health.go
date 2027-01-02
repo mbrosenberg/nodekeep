@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mbrosenberg/nodekeep/internal/agent/docker"
@@ -137,17 +136,17 @@ func lasts(since *time.Time, is bool, now time.Time, long time.Duration) bool {
 }
 
 // checkHealth looks at how the node itself does. What it cannot find out is an error, but the
-// rest is known.
-func (s *service) checkHealth(ctx context.Context) error {
+// rest is known. changed tells that something else is wrong than at the last look.
+func (s *service) checkHealth(ctx context.Context) (changed bool, err error) {
 	disks, err := store.OptionalFact[[]knownDisk](ctx, s.Store, factDisks, nodeTarget)
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.health.mu.Lock()
 	defer s.health.mu.Unlock()
 	if s.health.last == nil {
 		if err := s.recallHealth(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
 	look := newLook(&s.health, time.Now())
@@ -155,10 +154,12 @@ func (s *service) checkHealth(ctx context.Context) error {
 		s.lookAtUsedDisks(ctx, &look), s.lookAtDisks(ctx, &look, disks), s.lookAtSpace(&look, disks), s.lookAtMemory(&look), s.lookAtStrain(ctx, &look), s.lookAtServices(ctx, &look),
 	)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
+	before := s.health.ailments
 	look.end()
-	return errors.Join(failures, s.rememberHealth(ctx, look.now))
+	changed = !slices.EqualFunc(before, s.health.ailments, func(a, b ailment) bool { return a.key == b.key && a.covered == b.covered })
+	return changed, errors.Join(failures, s.rememberHealth(ctx, look.now))
 }
 
 // recallHealth goes on where the agent was before it has started again.
@@ -760,31 +761,24 @@ func diskToProto(disk system.Disk, known knownDisk) *nodekeepv1.Disk {
 	return item
 }
 
-func (s *service) GetHealth(ctx context.Context, _ *connect.Request[nodekeepv1.GetHealthRequest]) (*connect.Response[nodekeepv1.GetHealthResponse], error) {
-	problems, err := s.healthNow(ctx)
+// healthNow looks at the node, and returns what is wrong with it, the worst first. changed
+// tells that something else is wrong than at the last look.
+func (s *service) healthNow(ctx context.Context) (problems []*nodekeepv1.HealthProblem, changed bool, err error) {
+	changed, err = s.checkHealth(ctx)
 	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&nodekeepv1.GetHealthResponse{Problems: problems}), nil
-}
-
-// healthNow looks at the node, and returns what is wrong with it, the worst first.
-func (s *service) healthNow(ctx context.Context) ([]*nodekeepv1.HealthProblem, error) {
-	if err := s.checkHealth(ctx); err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		}
 		slog.Warn("cannot find out everything about the health of the node", "error", err)
 	}
 	s.health.mu.Lock()
 	defer s.health.mu.Unlock()
-	var problems []*nodekeepv1.HealthProblem
 	for _, item := range s.health.ailments {
 		if !item.covered {
 			problems = append(problems, &nodekeepv1.HealthProblem{Kind: item.kind, Title: item.message.Title, Text: item.message.Text, Subjects: item.subjects})
 		}
 	}
-	return problems, nil
+	return problems, changed, nil
 }
 
 // kills is what Nodekeep knows about programs that the kernel has stopped, because no memory was

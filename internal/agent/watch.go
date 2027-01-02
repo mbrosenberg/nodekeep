@@ -17,6 +17,7 @@ import (
 	"github.com/mbrosenberg/nodekeep/internal/agent/platform"
 	"github.com/mbrosenberg/nodekeep/internal/agent/scan"
 	"github.com/mbrosenberg/nodekeep/internal/agent/store"
+	nodekeepv1 "github.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1"
 	"github.com/mbrosenberg/nodekeep/internal/text"
 )
 
@@ -151,7 +152,13 @@ type watch struct {
 // WatchNode looks at how the node does, and tells the user what has happened since the last
 // time.
 func (s *service) WatchNode(ctx context.Context) error {
-	return errors.Join(s.checkAnswers(ctx), s.checkHealth(ctx), s.tellNews(ctx, s.news))
+	answers := s.checkAnswers(ctx)
+	changed, health := s.checkHealth(ctx)
+	if changed {
+		// The overview keeps what it knows until it hears of a change.
+		s.Events.Publish(nodekeepv1.Topic_TOPIC_NODE)
+	}
+	return errors.Join(answers, health, s.tellNews(ctx, s.news))
 }
 
 // tellNews tells the user what a look has found.

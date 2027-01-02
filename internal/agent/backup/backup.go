@@ -109,18 +109,29 @@ type Failure struct {
 	Problem string    `json:"problem"`
 }
 
+// Contents is how much of what a backup of an app has. It also has the settings of the app.
+type Contents struct {
+	Volumes int `json:"volumes,omitempty"`
+	Folders int `json:"folders,omitempty"`
+	Secrets int `json:"secrets,omitempty"`
+}
+
 // Status is what the node knows about its backups without asking the target.
 type Status struct {
 	Backups []Backup `json:"backups"` // newest first
 	Stored  uint64   `json:"stored"`
-	Free    *uint64  `json:"free,omitempty"`
+	// Free and Total are the space at the target, if it says that.
+	Free  *uint64 `json:"free,omitempty"`
+	Total *uint64 `json:"total,omitempty"`
 	// Problem is why the target did not answer the last time.
 	Problem string `json:"problem,omitempty"`
 	// Failures are those of the last attempts by the name of the item, and Tests by the ID of
 	// the backup.
-	Failures  map[string]Failure `json:"failures,omitempty"`
-	Tests     map[string]Test    `json:"tests,omitempty"`
-	CleanedAt time.Time          `json:"cleaned_at"`
+	Failures map[string]Failure `json:"failures,omitempty"`
+	Tests    map[string]Test    `json:"tests,omitempty"`
+	// Contents say what the last backup of an app has, by its name.
+	Contents  map[string]Contents `json:"contents,omitempty"`
+	CleanedAt time.Time           `json:"cleaned_at"`
 }
 
 // Of returns the backups of an item, newest first.
@@ -145,6 +156,14 @@ func (b *Backups) Status(ctx context.Context) (Status, error) {
 }
 
 func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
+	return b.updateAll(ctx, func(status *Status, attempts []Attempt) []Attempt {
+		edit(status)
+		return attempts
+	})
+}
+
+// updateAll is update for an edit that also changes which attempts the node remembers.
+func (b *Backups) updateAll(ctx context.Context, edit func(*Status, []Attempt) []Attempt) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	status, err := b.Status(ctx)
@@ -157,8 +176,19 @@ func (b *Backups) update(ctx context.Context, edit func(*Status)) error {
 	if status.Tests == nil {
 		status.Tests = map[string]Test{}
 	}
-	edit(&status)
-	return b.Store.SaveFact(ctx, kind, first.status, status)
+	if status.Contents == nil {
+		status.Contents = map[string]Contents{}
+	}
+	known, err := store.OptionalFact[[]Attempt](ctx, b.Store, kind, attemptsName)
+	if err != nil {
+		return err
+	}
+	attempts := status.attempts(edit(&status, slices.Clone(known)), time.Now())
+	findings := []store.Finding{{Kind: kind, Name: first.status, Value: status}}
+	if !slices.EqualFunc(attempts, known, Attempt.same) {
+		findings = append(findings, store.Finding{Kind: kind, Name: attemptsName, Value: attempts})
+	}
+	return b.Store.SaveFacts(ctx, findings...)
 }
 
 // Target returns where the backups go, or ErrNoTarget.
@@ -372,9 +402,10 @@ func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error
 		}
 	}
 	return b.update(ctx, func(status *Status) {
-		if status.Problem, status.Backups, status.Free = "", backups, r.free(); measure {
+		if status.Problem, status.Backups = "", backups; measure {
 			status.Stored = stored
 		}
+		status.Free, status.Total = r.space()
 		maps.DeleteFunc(status.Tests, func(id string, _ Test) bool {
 			return !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == id })
 		})
@@ -384,11 +415,12 @@ func (b *Backups) refresh(ctx context.Context, r repository, measure bool) error
 // Save makes a backup of an item, and returns its ID. It has the parts in needed even if the
 // user wants no backup of them.
 func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log Log, needed ...string) (id string, err error) {
+	var contents Contents
 	err = b.with(ctx, func(r repository) error {
 		if item == Node {
 			id, err = b.saveNode(ctx, r, beforeChange, log)
 		} else {
-			id, err = b.saveApp(ctx, r, item, beforeChange, log, needed)
+			id, contents, err = b.saveApp(ctx, r, item, beforeChange, log, needed)
 		}
 		return err
 	})
@@ -401,7 +433,11 @@ func (b *Backups) Save(ctx context.Context, item string, beforeChange bool, log 
 			status.Failures[item] = Failure{At: time.Now().UTC(), Problem: err.Error()}
 		}))
 	}
-	return id, b.update(ctx, func(status *Status) { delete(status.Failures, item) })
+	return id, b.update(ctx, func(status *Status) {
+		if delete(status.Failures, item); item != Node {
+			status.Contents[item] = contents
+		}
+	})
 }
 
 // Finish removes backups that are too old, and reads which there are now. With clean, it also
@@ -587,22 +623,27 @@ func (b *Backups) Forget(ctx context.Context, actor, app string) error {
 	if err := b.Skip(ctx, actor, app, nil); err != nil {
 		return err
 	}
-	return b.update(ctx, func(status *Status) { delete(status.Failures, app) })
+	// Another app with this name did not fail.
+	return b.updateAll(ctx, func(status *Status, attempts []Attempt) []Attempt {
+		delete(status.Failures, app)
+		delete(status.Contents, app)
+		return slices.DeleteFunc(attempts, func(a Attempt) bool { return a.Item == app && a.Problem != "" })
+	})
 }
 
-func (b *Backups) saveApp(ctx context.Context, r repository, name string, beforeChange bool, log Log, needed []string) (string, error) {
+func (b *Backups) saveApp(ctx context.Context, r repository, name string, beforeChange bool, log Log, needed []string) (string, Contents, error) {
 	app, _, err := b.Apps.Load(ctx, name)
 	if err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	definition, err := b.Apps.Definition(ctx, name, app)
 	if err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	record := Record{Placement: definition.Placement, Name: name, App: app, Dir: b.Platform.Compose.Path(name)}
 	parts, err := b.Parts(ctx, name, definition)
 	if err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	paths := []string{record.Dir}
 	if _, err := os.Stat(record.Dir); errors.Is(err, os.ErrNotExist) {
@@ -626,44 +667,45 @@ func (b *Backups) saveApp(ctx context.Context, r repository, name string, before
 			record.Folders = append(record.Folders, part.Folder)
 		}
 		if host.Lost(part.Folder) {
-			return "", fault.Newf("The disk with %s is missing, so %s has no new backup. Connect the disk.", part.Folder, app.Title)
+			return "", Contents{}, fault.Newf("The disk with %s is missing, so %s has no new backup. Connect the disk.", part.Folder, app.Title)
 		}
 		paths = append(paths, part.Folder)
 	}
 	if record.Routes, err = b.Platform.RoutesOf(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if record.Access, err = b.Platform.Access(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if record.SignOn, _, err = b.Platform.SignOn(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if record.Outgoing, _, err = b.Platform.Outgoing(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if record.Email, _, err = b.Platform.Email(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if record.Secrets, err = b.Apps.Values(ctx, name); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	defer os.RemoveAll(b.dumpDir())
 	if record.Dumps, err = b.dump(ctx, log, name, definition, left); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	paths = append(paths, record.Dumps...)
 	data, err := json.Marshal(record)
 	if err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	if err := errors.Join(os.MkdirAll(filepath.Dir(b.recordFile()), 0o700), atomicfile.Write(b.recordFile(), string(data), 0o600)); err != nil {
-		return "", err
+		return "", Contents{}, err
 	}
 	defer os.Remove(b.recordFile())
 
 	excluded := append(foreignVolumes(record), filepath.Join(b.Platform.Compose.Path(name), ".env"))
-	return b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), excluded, func(c docker.Container) bool { return c.Stack == name })
+	id, err := b.save(ctx, r, log, name, beforeChange, append(paths, b.recordFile()), excluded, func(c docker.Container) bool { return c.Stack == name })
+	return id, Contents{Volumes: len(record.Volumes), Folders: len(record.Folders), Secrets: len(record.Secrets)}, err
 }
 
 // foreignVolumes returns the volumes that Nodekeep has brought to a folder of the app, because the

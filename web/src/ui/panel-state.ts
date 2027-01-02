@@ -25,7 +25,7 @@ export function usePanel() {
 }
 
 /** A form that the open page shows in the panel. */
-export interface OpenForm {
+interface OpenForm {
   /** Leaves the form without saving it. */
   leave: () => void
 }

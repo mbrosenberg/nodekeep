@@ -385,7 +385,7 @@ func (s *service) planStoredVersions(ctx context.Context, user store.User, name 
 	for _, item := range changes {
 		after.Images[item.to] = item.pin
 	}
-	plan, err := s.planSecrets(ctx, vault.App(name), "Update", func(now map[string]string) error {
+	plan, err := s.planSecrets(ctx, vault.App(name), "Update", false, func(now map[string]string) error {
 		clear(now)
 		maps.Copy(now, values)
 		return nil

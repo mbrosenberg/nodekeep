@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file nodekeep/v1/backup.proto.
  */
 export const file_nodekeep_v1_backup: GenFile = /*@__PURE__*/
-  fileDesc("Chhub2Rla2VlcC92MS9iYWNrdXAucHJvdG8SC25vZGVrZWVwLnYxIhMKEUdldEJhY2t1cHNSZXF1ZXN0IuYBChJHZXRCYWNrdXBzUmVzcG9uc2USKQoGdGFyZ2V0GAEgASgLMhkubm9kZWtlZXAudjEuQmFja3VwVGFyZ2V0EiYKBWl0ZW1zGAIgAygLMhcubm9kZWtlZXAudjEuQmFja3VwSXRlbRIUCgxzdG9yZWRfYnl0ZXMYAyABKAQSFwoKZnJlZV9ieXRlcxgEIAEoBEgAiAEBEg8KB3Byb2JsZW0YBSABKAkSLgoGc2Vjb25kGAYgASgLMh4ubm9kZWtlZXAudjEuU2Vjb25kQmFja3VwUGxhY2VCDQoLX2ZyZWVfYnl0ZXMipgEKEVNlY29uZEJhY2t1cFBsYWNlEikKBnRhcmdldBgBIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cFRhcmdldBItCgljb3B5X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YAyABKAkSFwoKZnJlZV9ieXRlcxgEIAEoBEgAiAEBQg0KC19mcmVlX2J5dGVzItQBCgxCYWNrdXBUYXJnZXQSKwoGZm9sZGVyGAEgASgLMhkubm9kZWtlZXAudjEuQmFja3VwRm9sZGVySAASKwoGc2VydmVyGAIgASgLMhkubm9kZWtlZXAudjEuQmFja3VwU2VydmVySAASKwoGYnVja2V0GAMgASgLMhkubm9kZWtlZXAudjEuQmFja3VwQnVja2V0SAASEgoIcmVzdF91cmwYBCABKAlIABINCgV0aXRsZRgFIAEoCRIRCgl3aXRoX2FwcHMYBiABKAhCBwoFcGxhY2UiKgoMQmFja3VwRm9sZGVyEgwKBGRpc2sYASABKAkSDAoEcGF0aBgCIAEoCSJGCgxCYWNrdXBTZXJ2ZXISDAoEaG9zdBgBIAEoCRIMCgRwb3J0GAIgASgFEgwKBHVzZXIYAyABKAkSDAoEcGF0aBgEIAEoCSJMCgxCYWNrdXBCdWNrZXQSEAoIZW5kcG9pbnQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZyZWdpb24YAyABKAkSDAoEcGF0aBgEIAEoCSLUAQoKQmFja3VwSXRlbRIMCgRuYW1lGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ByZXNlbnQYAyABKAgSJAoHYmFja3VwcxgEIAMoCzITLm5vZGVrZWVwLnYxLkJhY2t1cBIPCgdwcm9ibGVtGAUgASgJEjAKDHByb2JsZW1fdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHb3ZlcmR1ZRgHIAEoCBITCgZtaXNzZWQYCCABKAVIAIgBAUIJCgdfbWlzc2VkIrUBCgZCYWNrdXASCgoCaWQYASABKAkSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNpemVfYnl0ZXMYAyABKAQSFQoNYmVmb3JlX2NoYW5nZRgEIAEoCBItCgl0ZXN0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDHRlc3RfcHJvYmxlbRgGIAEoCSIZChdHZXRCYWNrdXBPcHRpb25zUmVxdWVzdCJWChhHZXRCYWNrdXBPcHRpb25zUmVzcG9uc2USEgoKcHVibGljX2tleRgBIAEoCRImCgVkaXNrcxgCIAMoCzIXLm5vZGVrZWVwLnYxLkJhY2t1cERpc2siOwoKQmFja3VwRGlzaxIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEIjQKCkJhY2t1cFBhdGgSCgoCaWQYASABKAkSDAoEcGFydBgCIAEoCRIMCgRwYXRoGAMgASgJIkEKFkxpc3RCYWNrdXBGaWxlc1JlcXVlc3QSJwoGZm9sZGVyGAEgASgLMhcubm9kZWtlZXAudjEuQmFja3VwUGF0aCJPChdMaXN0QmFja3VwRmlsZXNSZXNwb25zZRImCgVmaWxlcxgBIAMoCzIXLm5vZGVrZWVwLnYxLkJhY2t1cEZpbGUSDAoEbW9yZRgCIAEoCCKRAQoKQmFja3VwRmlsZRIMCgRuYW1lGAEgASgJEg4KBmZvbGRlchgCIAEoCBISCgpzaXplX2J5dGVzGAMgASgEEi8KC2NoYW5nZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRraW5kGAUgASgJEhIKCnJlc3RvcmFibGUYBiABKAgiPgoVRG93bmxvYWRCYWNrdXBSZXF1ZXN0EiUKBGZpbGUYASABKAsyFy5ub2Rla2VlcC52MS5CYWNrdXBQYXRoIikKFkRvd25sb2FkQmFja3VwUmVzcG9uc2USDwoHY29udGVudBgBIAEoDCKMAQoPU2V0QmFja3VwVGFyZ2V0EikKBnRhcmdldBgBIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cFRhcmdldBIMCgR1c2VyGAIgASgJEhUKCHBhc3N3b3JkGAMgASgJQgOAAQESGQoMcmVjb3Zlcnlfa2V5GAQgASgJQgOAAQESDgoGc2Vjb25kGAUgASgIIhMKEVN3YXBCYWNrdXBUYXJnZXRzIkAKD1NraXBCYWNrdXBQYXJ0cxILCgNhcHAYASABKAkSDAoEcGFydBgDIAEoCRIMCgRza2lwGAQgASgISgQIAhADIiUKBkJhY2tVcBINCgVpdGVtcxgBIAMoCRIMCgR0ZXN0GAIgASgIIhgKClRlc3RCYWNrdXASCgoCaWQYASABKAkiKAoKUmVzdG9yZUFwcBIKCgJpZBgBIAEoCRIOCgZiZXNpZGUYAiABKAgiNQoMUmVzdG9yZUZpbGVzEiUKBHdoYXQYASABKAsyFy5ub2Rla2VlcC52MS5CYWNrdXBQYXRoIjsKC1Jlc3RvcmVOb2RlEiwKBnNvdXJjZRgBIAEoCzIcLm5vZGVrZWVwLnYxLlNldEJhY2t1cFRhcmdldEJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chhub2Rla2VlcC92MS9iYWNrdXAucHJvdG8SC25vZGVrZWVwLnYxIhMKEUdldEJhY2t1cHNSZXF1ZXN0IpACChJHZXRCYWNrdXBzUmVzcG9uc2USKQoGdGFyZ2V0GAEgASgLMhkubm9kZWtlZXAudjEuQmFja3VwVGFyZ2V0EiYKBWl0ZW1zGAIgAygLMhcubm9kZWtlZXAudjEuQmFja3VwSXRlbRIUCgxzdG9yZWRfYnl0ZXMYAyABKAQSFwoKZnJlZV9ieXRlcxgEIAEoBEgAiAEBEg8KB3Byb2JsZW0YBSABKAkSLgoGc2Vjb25kGAYgASgLMh4ubm9kZWtlZXAudjEuU2Vjb25kQmFja3VwUGxhY2USGAoLdG90YWxfYnl0ZXMYByABKARIAYgBAUINCgtfZnJlZV9ieXRlc0IOCgxfdG90YWxfYnl0ZXMi5gEKEVNlY29uZEJhY2t1cFBsYWNlEikKBnRhcmdldBgBIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cFRhcmdldBItCgljb3B5X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB3Byb2JsZW0YAyABKAkSFwoKZnJlZV9ieXRlcxgEIAEoBEgAiAEBEhgKC3RvdGFsX2J5dGVzGAUgASgESAGIAQESFAoMc3RvcmVkX2J5dGVzGAYgASgEQg0KC19mcmVlX2J5dGVzQg4KDF90b3RhbF9ieXRlcyLUAQoMQmFja3VwVGFyZ2V0EisKBmZvbGRlchgBIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cEZvbGRlckgAEisKBnNlcnZlchgCIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cFNlcnZlckgAEisKBmJ1Y2tldBgDIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cEJ1Y2tldEgAEhIKCHJlc3RfdXJsGAQgASgJSAASDQoFdGl0bGUYBSABKAkSEQoJd2l0aF9hcHBzGAYgASgIQgcKBXBsYWNlIj0KDEJhY2t1cEZvbGRlchIMCgRkaXNrGAEgASgJEgwKBHBhdGgYAiABKAkSEQoJZGlza19uYW1lGAMgASgJIkYKDEJhY2t1cFNlcnZlchIMCgRob3N0GAEgASgJEgwKBHBvcnQYAiABKAUSDAoEdXNlchgDIAEoCRIMCgRwYXRoGAQgASgJIkwKDEJhY2t1cEJ1Y2tldBIQCghlbmRwb2ludBgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnJlZ2lvbhgDIAEoCRIMCgRwYXRoGAQgASgJIrECCgpCYWNrdXBJdGVtEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHcHJlc2VudBgDIAEoCBIkCgdiYWNrdXBzGAQgAygLMhMubm9kZWtlZXAudjEuQmFja3VwEg8KB3Byb2JsZW0YBSABKAkSMAoMcHJvYmxlbV90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdvdmVyZHVlGAcgASgIEhMKBm1pc3NlZBgIIAEoBUgAiAEBEiwKCGF0dGVtcHRzGAkgAygLMhoubm9kZWtlZXAudjEuQmFja3VwQXR0ZW1wdBItCghjb250ZW50cxgKIAEoCzIbLm5vZGVrZWVwLnYxLkJhY2t1cENvbnRlbnRzQgkKB19taXNzZWQipgEKDUJhY2t1cEF0dGVtcHQSKAoEdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNYmVmb3JlX2NoYW5nZRgCIAEoCBIPCgdwcm9ibGVtGAMgASgJEi0KCXRlc3RfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFAoMdGVzdF9wcm9ibGVtGAUgASgJIkMKDkJhY2t1cENvbnRlbnRzEg8KB3ZvbHVtZXMYASABKAUSDwoHZm9sZGVycxgCIAEoBRIPCgdzZWNyZXRzGAMgASgFIrUBCgZCYWNrdXASCgoCaWQYASABKAkSLwoLY3JlYXRlX3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCnNpemVfYnl0ZXMYAyABKAQSFQoNYmVmb3JlX2NoYW5nZRgEIAEoCBItCgl0ZXN0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDHRlc3RfcHJvYmxlbRgGIAEoCSIZChdHZXRCYWNrdXBPcHRpb25zUmVxdWVzdCJWChhHZXRCYWNrdXBPcHRpb25zUmVzcG9uc2USEgoKcHVibGljX2tleRgBIAEoCRImCgVkaXNrcxgCIAMoCzIXLm5vZGVrZWVwLnYxLkJhY2t1cERpc2siOwoKQmFja3VwRGlzaxIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpzaXplX2J5dGVzGAMgASgEIjQKCkJhY2t1cFBhdGgSCgoCaWQYASABKAkSDAoEcGFydBgCIAEoCRIMCgRwYXRoGAMgASgJIkEKFkxpc3RCYWNrdXBGaWxlc1JlcXVlc3QSJwoGZm9sZGVyGAEgASgLMhcubm9kZWtlZXAudjEuQmFja3VwUGF0aCJPChdMaXN0QmFja3VwRmlsZXNSZXNwb25zZRImCgVmaWxlcxgBIAMoCzIXLm5vZGVrZWVwLnYxLkJhY2t1cEZpbGUSDAoEbW9yZRgCIAEoCCKRAQoKQmFja3VwRmlsZRIMCgRuYW1lGAEgASgJEg4KBmZvbGRlchgCIAEoCBISCgpzaXplX2J5dGVzGAMgASgEEi8KC2NoYW5nZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRraW5kGAUgASgJEhIKCnJlc3RvcmFibGUYBiABKAgiPgoVRG93bmxvYWRCYWNrdXBSZXF1ZXN0EiUKBGZpbGUYASABKAsyFy5ub2Rla2VlcC52MS5CYWNrdXBQYXRoIikKFkRvd25sb2FkQmFja3VwUmVzcG9uc2USDwoHY29udGVudBgBIAEoDCKMAQoPU2V0QmFja3VwVGFyZ2V0EikKBnRhcmdldBgBIAEoCzIZLm5vZGVrZWVwLnYxLkJhY2t1cFRhcmdldBIMCgR1c2VyGAIgASgJEhUKCHBhc3N3b3JkGAMgASgJQgOAAQESGQoMcmVjb3Zlcnlfa2V5GAQgASgJQgOAAQESDgoGc2Vjb25kGAUgASgIIhMKEVN3YXBCYWNrdXBUYXJnZXRzIkAKD1NraXBCYWNrdXBQYXJ0cxILCgNhcHAYASABKAkSDAoEcGFydBgDIAEoCRIMCgRza2lwGAQgASgISgQIAhADIiUKBkJhY2tVcBINCgVpdGVtcxgBIAMoCRIMCgR0ZXN0GAIgASgIIhgKClRlc3RCYWNrdXASCgoCaWQYASABKAkiKAoKUmVzdG9yZUFwcBIKCgJpZBgBIAEoCRIOCgZiZXNpZGUYAiABKAgiNQoMUmVzdG9yZUZpbGVzEiUKBHdoYXQYASABKAsyFy5ub2Rla2VlcC52MS5CYWNrdXBQYXRoIjsKC1Jlc3RvcmVOb2RlEiwKBnNvdXJjZRgBIAEoCzIcLm5vZGVrZWVwLnYxLlNldEJhY2t1cFRhcmdldEJFWkNnaXRodWIuY29tL21icm9zZW5iZXJnL25vZGVrZWVwL2ludGVybmFsL2dlbi9ub2Rla2VlcC92MTtub2Rla2VlcHYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message nodekeep.v1.GetBackupsRequest
@@ -72,6 +72,13 @@ export type GetBackupsResponse = Message<"nodekeep.v1.GetBackupsResponse"> & {
    * @generated from field: nodekeep.v1.SecondBackupPlace second = 6;
    */
   second?: SecondBackupPlace | undefined;
+
+  /**
+   * How much space the target has in all. Absent if it does not say it.
+   *
+   * @generated from field: optional uint64 total_bytes = 7;
+   */
+  totalBytes?: bigint | undefined;
 };
 
 /**
@@ -112,6 +119,20 @@ export type SecondBackupPlace = Message<"nodekeep.v1.SecondBackupPlace"> & {
    * @generated from field: optional uint64 free_bytes = 4;
    */
   freeBytes?: bigint | undefined;
+
+  /**
+   * How much space the place has in all. Absent if it does not say it.
+   *
+   * @generated from field: optional uint64 total_bytes = 5;
+   */
+  totalBytes?: bigint | undefined;
+
+  /**
+   * How much space all copies need together. Zero if nobody has measured it yet.
+   *
+   * @generated from field: uint64 stored_bytes = 6;
+   */
+  storedBytes: bigint;
 };
 
 /**
@@ -198,6 +219,13 @@ export type BackupFolder = Message<"nodekeep.v1.BackupFolder"> & {
    * @generated from field: string path = 2;
    */
   path: string;
+
+  /**
+   * What the disk is called, such as "USB disk Example Portable". Only in answers, and empty if nobody knows it.
+   *
+   * @generated from field: string disk_name = 3;
+   */
+  diskName: string;
 };
 
 /**
@@ -339,6 +367,21 @@ export type BackupItem = Message<"nodekeep.v1.BackupItem"> & {
    * @generated from field: optional int32 missed = 8;
    */
   missed?: number | undefined;
+
+  /**
+   * Every backup of the last 31 days, and each one that has failed, the oldest first. It also has
+   * those that are gone because they were too old.
+   *
+   * @generated from field: repeated nodekeep.v1.BackupAttempt attempts = 9;
+   */
+  attempts: BackupAttempt[];
+
+  /**
+   * What the last backup of an app has. Absent for the node, and if nobody knows it yet.
+   *
+   * @generated from field: nodekeep.v1.BackupContents contents = 10;
+   */
+  contents?: BackupContents | undefined;
 };
 
 /**
@@ -347,6 +390,82 @@ export type BackupItem = Message<"nodekeep.v1.BackupItem"> & {
  */
 export const BackupItemSchema: GenMessage<BackupItem> = /*@__PURE__*/
   messageDesc(file_nodekeep_v1_backup, 7);
+
+/**
+ * BackupAttempt is a backup that was made, or one that has failed.
+ *
+ * @generated from message nodekeep.v1.BackupAttempt
+ */
+export type BackupAttempt = Message<"nodekeep.v1.BackupAttempt"> & {
+  /**
+   * @generated from field: google.protobuf.Timestamp time = 1;
+   */
+  time?: Timestamp | undefined;
+
+  /**
+   * Whether it was made before a change of the app.
+   *
+   * @generated from field: bool before_change = 2;
+   */
+  beforeChange: boolean;
+
+  /**
+   * Why there is no backup. Empty if there is one.
+   *
+   * @generated from field: string problem = 3;
+   */
+  problem: string;
+
+  /**
+   * When Nodekeep has tested that it can be restored. Absent if it has not.
+   *
+   * @generated from field: google.protobuf.Timestamp test_time = 4;
+   */
+  testTime?: Timestamp | undefined;
+
+  /**
+   * What the test has found. Empty if the backup works.
+   *
+   * @generated from field: string test_problem = 5;
+   */
+  testProblem: string;
+};
+
+/**
+ * Describes the message nodekeep.v1.BackupAttempt.
+ * Use `create(BackupAttemptSchema)` to create a new message.
+ */
+export const BackupAttemptSchema: GenMessage<BackupAttempt> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_backup, 8);
+
+/**
+ * BackupContents is what a backup of an app has, next to the settings of the app.
+ *
+ * @generated from message nodekeep.v1.BackupContents
+ */
+export type BackupContents = Message<"nodekeep.v1.BackupContents"> & {
+  /**
+   * @generated from field: int32 volumes = 1;
+   */
+  volumes: number;
+
+  /**
+   * @generated from field: int32 folders = 2;
+   */
+  folders: number;
+
+  /**
+   * @generated from field: int32 secrets = 3;
+   */
+  secrets: number;
+};
+
+/**
+ * Describes the message nodekeep.v1.BackupContents.
+ * Use `create(BackupContentsSchema)` to create a new message.
+ */
+export const BackupContentsSchema: GenMessage<BackupContents> = /*@__PURE__*/
+  messageDesc(file_nodekeep_v1_backup, 9);
 
 /**
  * @generated from message nodekeep.v1.Backup
@@ -394,7 +513,7 @@ export type Backup = Message<"nodekeep.v1.Backup"> & {
  * Use `create(BackupSchema)` to create a new message.
  */
 export const BackupSchema: GenMessage<Backup> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 8);
+  messageDesc(file_nodekeep_v1_backup, 10);
 
 /**
  * @generated from message nodekeep.v1.GetBackupOptionsRequest
@@ -407,7 +526,7 @@ export type GetBackupOptionsRequest = Message<"nodekeep.v1.GetBackupOptionsReque
  * Use `create(GetBackupOptionsRequestSchema)` to create a new message.
  */
 export const GetBackupOptionsRequestSchema: GenMessage<GetBackupOptionsRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 9);
+  messageDesc(file_nodekeep_v1_backup, 11);
 
 /**
  * @generated from message nodekeep.v1.GetBackupOptionsResponse
@@ -433,7 +552,7 @@ export type GetBackupOptionsResponse = Message<"nodekeep.v1.GetBackupOptionsResp
  * Use `create(GetBackupOptionsResponseSchema)` to create a new message.
  */
 export const GetBackupOptionsResponseSchema: GenMessage<GetBackupOptionsResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 10);
+  messageDesc(file_nodekeep_v1_backup, 12);
 
 /**
  * @generated from message nodekeep.v1.BackupDisk
@@ -464,7 +583,7 @@ export type BackupDisk = Message<"nodekeep.v1.BackupDisk"> & {
  * Use `create(BackupDiskSchema)` to create a new message.
  */
 export const BackupDiskSchema: GenMessage<BackupDisk> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 11);
+  messageDesc(file_nodekeep_v1_backup, 13);
 
 /**
  * BackupPath is something in a backup of an app.
@@ -499,7 +618,7 @@ export type BackupPath = Message<"nodekeep.v1.BackupPath"> & {
  * Use `create(BackupPathSchema)` to create a new message.
  */
 export const BackupPathSchema: GenMessage<BackupPath> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 12);
+  messageDesc(file_nodekeep_v1_backup, 14);
 
 /**
  * @generated from message nodekeep.v1.ListBackupFilesRequest
@@ -518,7 +637,7 @@ export type ListBackupFilesRequest = Message<"nodekeep.v1.ListBackupFilesRequest
  * Use `create(ListBackupFilesRequestSchema)` to create a new message.
  */
 export const ListBackupFilesRequestSchema: GenMessage<ListBackupFilesRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 13);
+  messageDesc(file_nodekeep_v1_backup, 15);
 
 /**
  * @generated from message nodekeep.v1.ListBackupFilesResponse
@@ -542,7 +661,7 @@ export type ListBackupFilesResponse = Message<"nodekeep.v1.ListBackupFilesRespon
  * Use `create(ListBackupFilesResponseSchema)` to create a new message.
  */
 export const ListBackupFilesResponseSchema: GenMessage<ListBackupFilesResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 14);
+  messageDesc(file_nodekeep_v1_backup, 16);
 
 /**
  * BackupFile is a file or a folder in a backup, or a part of it.
@@ -592,7 +711,7 @@ export type BackupFile = Message<"nodekeep.v1.BackupFile"> & {
  * Use `create(BackupFileSchema)` to create a new message.
  */
 export const BackupFileSchema: GenMessage<BackupFile> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 15);
+  messageDesc(file_nodekeep_v1_backup, 17);
 
 /**
  * @generated from message nodekeep.v1.DownloadBackupRequest
@@ -611,7 +730,7 @@ export type DownloadBackupRequest = Message<"nodekeep.v1.DownloadBackupRequest">
  * Use `create(DownloadBackupRequestSchema)` to create a new message.
  */
 export const DownloadBackupRequestSchema: GenMessage<DownloadBackupRequest> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 16);
+  messageDesc(file_nodekeep_v1_backup, 18);
 
 /**
  * @generated from message nodekeep.v1.DownloadBackupResponse
@@ -630,7 +749,7 @@ export type DownloadBackupResponse = Message<"nodekeep.v1.DownloadBackupResponse
  * Use `create(DownloadBackupResponseSchema)` to create a new message.
  */
 export const DownloadBackupResponseSchema: GenMessage<DownloadBackupResponse> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 17);
+  messageDesc(file_nodekeep_v1_backup, 19);
 
 /**
  * SetBackupTarget says where backups go, or that there are none.
@@ -681,7 +800,7 @@ export type SetBackupTarget = Message<"nodekeep.v1.SetBackupTarget"> & {
  * Use `create(SetBackupTargetSchema)` to create a new message.
  */
 export const SetBackupTargetSchema: GenMessage<SetBackupTarget> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 18);
+  messageDesc(file_nodekeep_v1_backup, 20);
 
 /**
  * SwapBackupTargets makes the second place the first one, for example because that one is
@@ -697,7 +816,7 @@ export type SwapBackupTargets = Message<"nodekeep.v1.SwapBackupTargets"> & {
  * Use `create(SwapBackupTargetsSchema)` to create a new message.
  */
 export const SwapBackupTargetsSchema: GenMessage<SwapBackupTargets> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 19);
+  messageDesc(file_nodekeep_v1_backup, 21);
 
 /**
  * SkipBackupParts chooses whether the backups of an app leave a part out.
@@ -728,7 +847,7 @@ export type SkipBackupParts = Message<"nodekeep.v1.SkipBackupParts"> & {
  * Use `create(SkipBackupPartsSchema)` to create a new message.
  */
 export const SkipBackupPartsSchema: GenMessage<SkipBackupParts> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 20);
+  messageDesc(file_nodekeep_v1_backup, 22);
 
 /**
  * BackUp makes backups.
@@ -756,7 +875,7 @@ export type BackUp = Message<"nodekeep.v1.BackUp"> & {
  * Use `create(BackUpSchema)` to create a new message.
  */
 export const BackUpSchema: GenMessage<BackUp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 21);
+  messageDesc(file_nodekeep_v1_backup, 23);
 
 /**
  * TestBackup restores a backup to a place that nobody uses, and compares its files.
@@ -777,7 +896,7 @@ export type TestBackup = Message<"nodekeep.v1.TestBackup"> & {
  * Use `create(TestBackupSchema)` to create a new message.
  */
 export const TestBackupSchema: GenMessage<TestBackup> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 22);
+  messageDesc(file_nodekeep_v1_backup, 24);
 
 /**
  * RestoreApp brings back an app from a backup.
@@ -803,7 +922,7 @@ export type RestoreApp = Message<"nodekeep.v1.RestoreApp"> & {
  * Use `create(RestoreAppSchema)` to create a new message.
  */
 export const RestoreAppSchema: GenMessage<RestoreApp> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 23);
+  messageDesc(file_nodekeep_v1_backup, 25);
 
 /**
  * RestoreFiles brings back a part of an app, or a file or a folder in it, and leaves the rest
@@ -824,7 +943,7 @@ export type RestoreFiles = Message<"nodekeep.v1.RestoreFiles"> & {
  * Use `create(RestoreFilesSchema)` to create a new message.
  */
 export const RestoreFilesSchema: GenMessage<RestoreFiles> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 24);
+  messageDesc(file_nodekeep_v1_backup, 26);
 
 /**
  * RestoreNode makes a new node from the backups of another one. Only root can do that, with
@@ -844,5 +963,5 @@ export type RestoreNode = Message<"nodekeep.v1.RestoreNode"> & {
  * Use `create(RestoreNodeSchema)` to create a new message.
  */
 export const RestoreNodeSchema: GenMessage<RestoreNode> = /*@__PURE__*/
-  messageDesc(file_nodekeep_v1_backup, 25);
+  messageDesc(file_nodekeep_v1_backup, 27);
 

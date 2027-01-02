@@ -63,7 +63,10 @@ test('says since when nobody knows the versions of an image, and leads to the to
   await expect(row).toContainText(/Not checked since today \d\d:\d\d/)
   await expect(row.getByRole('button', { name: /^Update/ })).toHaveCount(0)
   await row.getByRole('link', { name: /^Change/ }).click()
-  await expect(page).toHaveURL(/\/settings/)
+  await expect(page.getByLabel('Token for private images')).toBeVisible()
+  // Messages from before lead to the same place.
+  await page.goto('/settings#github')
+  await expect(page.getByLabel('Token for private images')).toBeVisible()
 
   await page.goto('/apps/poster/settings')
   await page.getByRole('checkbox', { name: /^Also remove its data/ }).check()

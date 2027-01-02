@@ -28,12 +28,12 @@ export function FactLine({ label, facts }: { label: string; facts: LineFact[] })
             <dt className="type-small text-bone-3">{label}</dt>
             <dd className="type-name min-w-0 break-words @min-[640px]:truncate">
               {href ? (
-                <a href={href} target="_blank" rel="noreferrer" className="underline-offset-3 hover:underline">
+                <a href={href} target="_blank" rel="noreferrer" className="target underline-offset-3 hover:underline">
                   {value}
                   <Icon name="out" size={12} className="text-bone-3 ml-2 inline @max-[640px]:hidden" />
                 </a>
               ) : link ? (
-                <Link {...link} className="underline-offset-3 hover:underline">
+                <Link {...link} className="target underline-offset-3 hover:underline">
                   {value}
                 </Link>
               ) : (

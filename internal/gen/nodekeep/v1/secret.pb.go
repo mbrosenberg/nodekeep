@@ -203,8 +203,10 @@ type Secret struct {
 	Editable bool `protobuf:"varint,8,opt,name=editable,proto3" json:"editable,omitempty"`
 	// When somebody or something has got its value the last time, and who or what that was: an app, whose
 	// containers get it when they are created, or a user who has looked at it. Absent if nobody knows.
-	ReadTime      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=read_time,json=readTime,proto3" json:"read_time,omitempty"`
-	ReadBy        string                 `protobuf:"bytes,10,opt,name=read_by,json=readBy,proto3" json:"read_by,omitempty"`
+	ReadTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=read_time,json=readTime,proto3" json:"read_time,omitempty"`
+	ReadBy   string                 `protobuf:"bytes,10,opt,name=read_by,json=readBy,proto3" json:"read_by,omitempty"`
+	// Names of the playbooks whose files name it. They read it while they run.
+	Playbooks     []string `protobuf:"bytes,11,rep,name=playbooks,proto3" json:"playbooks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -307,6 +309,13 @@ func (x *Secret) GetReadBy() string {
 		return x.ReadBy
 	}
 	return ""
+}
+
+func (x *Secret) GetPlaybooks() []string {
+	if x != nil {
+		return x.Playbooks
+	}
+	return nil
 }
 
 type GetSecretRequest struct {
@@ -463,7 +472,10 @@ type SecretUse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Container string                 `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
 	// Names of variables in the container, such as "POSTGRES_PASSWORD".
-	Variables     []string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
+	Variables []string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty"`
+	// Whether it is the password of a database there. The database gets another one at once, so the app
+	// has to start again with it.
+	SetsPassword  bool `protobuf:"varint,3,opt,name=sets_password,json=setsPassword,proto3" json:"sets_password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -510,6 +522,13 @@ func (x *SecretUse) GetVariables() []string {
 		return x.Variables
 	}
 	return nil
+}
+
+func (x *SecretUse) GetSetsPassword() bool {
+	if x != nil {
+		return x.SetsPassword
+	}
+	return false
 }
 
 type SecretVersion struct {
@@ -1034,9 +1053,11 @@ func (x *GetVaultResponse) GetReachableBy() []string {
 
 // SetSecrets stores new values, and starts the containers again that use them.
 type SetSecrets struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Values        []*SecretValue         `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Path   string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Values []*SecretValue         `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	// Whether the containers of an app keep the old values until they start the next time.
+	Later         bool `protobuf:"varint,3,opt,name=later,proto3" json:"later,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1083,6 +1104,13 @@ func (x *SetSecrets) GetValues() []*SecretValue {
 		return x.Values
 	}
 	return nil
+}
+
+func (x *SetSecrets) GetLater() bool {
+	if x != nil {
+		return x.Later
+	}
+	return false
 }
 
 // RemoveSecret removes a value, which OpenBao keeps for 7 days.
@@ -1143,8 +1171,11 @@ type RestoreSecret struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// Empty for all values of the path.
-	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Version       int32  `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	Name    string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Version int32  `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	// Whether the containers of an app keep the values that they have until they start the next time. An
+	// undo starts them again if the password of a database changes with it.
+	Later         bool `protobuf:"varint,4,opt,name=later,proto3" json:"later,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1198,6 +1229,13 @@ func (x *RestoreSecret) GetVersion() int32 {
 		return x.Version
 	}
 	return 0
+}
+
+func (x *RestoreSecret) GetLater() bool {
+	if x != nil {
+		return x.Later
+	}
+	return false
 }
 
 // ShowSecret shows a value once, to the user who has asked for it.
@@ -1514,7 +1552,7 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\vSecretOwner\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04only\x18\x03 \x01(\tR\x04only\"\xe4\x02\n" +
+	"\x04only\x18\x03 \x01(\tR\x04only\"\x82\x03\n" +
 	"\x06Secret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -1529,7 +1567,8 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\beditable\x18\b \x01(\bR\beditable\x127\n" +
 	"\tread_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\breadTime\x12\x17\n" +
 	"\aread_by\x18\n" +
-	" \x01(\tR\x06readBy\":\n" +
+	" \x01(\tR\x06readBy\x12\x1c\n" +
+	"\tplaybooks\x18\v \x03(\tR\tplaybooks\":\n" +
 	"\x10GetSecretRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"\xb7\x02\n" +
@@ -1540,10 +1579,11 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\x05reads\x18\x04 \x01(\x05R\x05reads\x12#\n" +
 	"\rrefused_reads\x18\x05 \x01(\x05R\frefusedReads\x12B\n" +
 	"\x0fread_start_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\rreadStartTime\x12*\n" +
-	"\x04uses\x18\a \x03(\v2\x16.nodekeep.v1.SecretUseR\x04uses\"G\n" +
+	"\x04uses\x18\a \x03(\v2\x16.nodekeep.v1.SecretUseR\x04uses\"l\n" +
 	"\tSecretUse\x12\x1c\n" +
 	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x1c\n" +
-	"\tvariables\x18\x02 \x03(\tR\tvariables\"|\n" +
+	"\tvariables\x18\x02 \x03(\tR\tvariables\x12#\n" +
+	"\rsets_password\x18\x03 \x01(\bR\fsetsPassword\"|\n" +
 	"\rSecretVersion\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x05R\aversion\x12;\n" +
 	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1577,18 +1617,20 @@ const file_nodekeep_v1_secret_proto_rawDesc = "" +
 	"\x04open\x18\x01 \x01(\bR\x04open\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x18\n" +
 	"\asecrets\x18\x03 \x01(\x05R\asecrets\x12!\n" +
-	"\freachable_by\x18\x04 \x03(\tR\vreachableBy\"R\n" +
+	"\freachable_by\x18\x04 \x03(\tR\vreachableBy\"h\n" +
 	"\n" +
 	"SetSecrets\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x120\n" +
-	"\x06values\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretValueR\x06values\"6\n" +
+	"\x06values\x18\x02 \x03(\v2\x18.nodekeep.v1.SecretValueR\x06values\x12\x14\n" +
+	"\x05later\x18\x03 \x01(\bR\x05later\"6\n" +
 	"\fRemoveSecret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"Q\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"g\n" +
 	"\rRestoreSecret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\aversion\x18\x03 \x01(\x05R\aversion\"4\n" +
+	"\aversion\x18\x03 \x01(\x05R\aversion\x12\x14\n" +
+	"\x05later\x18\x04 \x01(\bR\x05later\"4\n" +
 	"\n" +
 	"ShowSecret\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +

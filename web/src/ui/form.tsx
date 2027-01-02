@@ -106,8 +106,8 @@ export function DateField({ title, value, onChange, min, max }: { title: string;
   return <Field title={title}>{(props) => <input {...props} type="date" required min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }
 
-export function TimeField({ title, value, onChange, hint }: { title: string; value: string; onChange: (value: string) => void; hint?: ReactNode }) {
-  return <Field title={title} hint={hint}>{(props) => <input {...props} type="time" required value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
+export function TimeField({ title, value, onChange }: { title: string; value: string; onChange: (value: string) => void }) {
+  return <Field title={title}>{(props) => <input {...props} type="time" required value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
 }
 
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -276,13 +276,17 @@ interface CheckBoxProps {
   some?: boolean
   /** Tells that it chooses the row of a table around it. */
   choice?: boolean
+  className?: string
   onChange: (checked: boolean) => void
+  /** What is next to it, for a list that says so. */
+  children?: ReactNode
 }
 
 /** Chooses something in a list. */
-export function CheckBox({ label, checked, some = false, choice, onChange }: CheckBoxProps) {
+export function CheckBox({ label, checked, some = false, choice, className = '', onChange, children }: CheckBoxProps) {
   return (
-    <input
+    <label className={`target flex cursor-pointer items-center gap-3 ${className}`}>
+      <input
       type="checkbox"
       aria-label={label}
       ref={(box) => {
@@ -291,8 +295,10 @@ export function CheckBox({ label, checked, some = false, choice, onChange }: Che
       data-choice={choice}
       checked={checked}
       onChange={(event) => onChange(event.target.checked)}
-      className="max-md:size-5"
-    />
+        className="relative z-1 max-md:size-5"
+      />
+      {children}
+    </label>
   )
 }
 
@@ -391,7 +397,7 @@ interface SaveOrCancelProps {
 export function SaveOrCancel({ cancel, disabled = false, pending, word = 'Save' }: SaveOrCancelProps) {
   return (
     <div className="flex gap-2">
-      <Button word={word} submit kind="filled" disabled={disabled || pending} />
+      <Button word={word} submit kind="filled" disabled={disabled} busy={pending} />
       <Button word="Cancel" onClick={cancel} />
     </div>
   )

@@ -7,6 +7,7 @@ import type { Tab } from '../areas/area'
 import { useSession } from '../pages/use-session'
 import { Above } from './above'
 import { type About, useRunAbout } from '../runs'
+import { pressArrow } from './arrows'
 import { Button, LostDoings, Slot } from './action'
 import { LiveLine } from './live'
 import { LiveContext } from './live-context'
@@ -31,7 +32,7 @@ export function Path({ steps, children }: { steps: Step[]; children: ReactNode }
     <nav aria-label="Path" className="type-small -mt-1.5 -mb-4 flex flex-wrap items-center gap-x-2">
       {steps.map((step, index) => (
         <span key={index} className="text-bone-3 flex items-center gap-2">
-          <Link {...step.link} className="hover:text-bone-1 py-1.5 break-all">
+          <Link {...step.link} className="target hover:text-bone-1 py-1.5 break-all">
             {step.title}
           </Link>
           <Icon name="chevron" size={12} />
@@ -67,6 +68,10 @@ export interface PageProps {
   children: ReactNode
 }
 
+// On a phone, one button stands next to the title, and several have a line of their own below what the page says.
+const below = 'max-md:order-1 max-md:mt-3 max-md:w-full'
+const several = 'max-md:has-[>:nth-child(2)]:order-1 max-md:has-[>:nth-child(2)]:mt-3 max-md:has-[>:nth-child(2)]:w-full'
+
 export function Page({ title, tab, text, name, path, status, state, notices, about, actions, more, children }: PageProps) {
   const run = useRunAbout(about)
   const line = use(PhoneLine)
@@ -80,27 +85,27 @@ export function Page({ title, tab, text, name, path, status, state, notices, abo
           <Path steps={path}>{name ?? title}</Path>
         </div>
       )}
-      <header className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1 basis-60">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <header className="flex flex-wrap items-start gap-x-6 gap-y-3 max-md:items-center max-md:gap-y-0">
+        <div className="min-w-0 flex-1 basis-60 max-md:contents">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 max-md:flex-1 max-md:basis-40">
             <h1 className="type-title text-balance">{title}</h1>
             {state === undefined && (run ? <LiveLine run={run} /> : status)}
           </div>
           {state !== undefined && (
-            <div className="type-sentence text-bone-2 mt-1 flex min-h-5 flex-wrap items-baseline gap-x-4 gap-y-0.5">
+            <div className="type-sentence text-bone-2 mt-1 flex min-h-5 max-md:order-1 max-md:basis-full flex-wrap items-baseline gap-x-4 gap-y-0.5">
               {run && <LiveLine run={run} />}
               {state}
             </div>
           )}
           {notices && (
-            <div data-notices className="mt-2.5 flex flex-col gap-2 empty:hidden">
+            <div data-notices className="mt-2.5 flex max-md:order-1 max-md:basis-full flex-col gap-2 empty:hidden">
               {notices}
             </div>
           )}
-          {text && <p className="type-sentence text-bone-2 mt-1">{text}</p>}
+          {text && <p className="type-sentence text-bone-2 mt-1 max-md:order-1 max-md:basis-full">{text}</p>}
         </div>
         <LiveContext value={run !== undefined}>
-          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? 'relative' : ''} ${more ? 'max-md:w-full' : state !== undefined ? 'max-md:has-[>:nth-child(2)]:w-full' : ''}`}>
+          <Slot beside about={about} className={`flex flex-wrap items-center gap-2 empty:hidden ${more ? `relative ${below}` : several}`}>
             <LostDoings />
             {actions}
             {more && <More label={`More for ${title}`}>{more}</More>}
@@ -137,6 +142,9 @@ export function EntryPage({ entry, title = entries[entry].title, facts, counts, 
   )
 }
 
+/** The tab that somebody has opened with the keyboard. The page of it has tabs of its own, and they take the focus. */
+let pressed: string | undefined
+
 /**
  * The parts of a page that has several. current is the title of the open one, if that has more
  * addresses than its own. counts says how much there is in one, by its title, and markOf whether
@@ -150,16 +158,28 @@ export function Tabs({ label, tabs, current, counts = {}, markOf }: { label: str
     const open = list.current?.querySelector<HTMLElement>('[aria-current]')
     if (list.current && open) list.current.scrollLeft = open.offsetLeft - (list.current.clientWidth - open.offsetWidth) / 2
   }, [known])
+  useLayoutEffect(() => {
+    if (!pressed || pressed !== `${label} ${current}`) return
+    pressed = undefined
+    list.current?.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true })
+  }, [label, current])
+  const stop = Math.max(0, tabs.findIndex(({ title }) => title === current))
   return (
     <nav
       ref={list}
+      onKeyDown={pressArrow}
       aria-label={label}
       className="relative flex flex-none gap-x-6 overflow-x-auto md:-mt-1 shadow-[inset_0_-1px_0_var(--color-rule-2)] [scrollbar-width:none] max-md:-mx-4 max-md:mask-r-from-[calc(100%-24px)] max-md:pr-6 max-md:pl-4"
     >
-      {tabs.map((tab) => (
+      {tabs.map((tab, index) => (
         <Link
           key={tab.title}
           {...tab.link}
+          tabIndex={index === stop ? 0 : -1}
+          onClick={(event) => {
+            // Without a pointer, a click has no place.
+            if (event.detail === 0 && index !== stop) pressed = `${label} ${tab.title}`
+          }}
           activeOptions={{ exact: true, includeSearch: false }}
           aria-current={tab.title === current ? 'page' : undefined}
           className={`type-name hover:text-bone-1 border-b-2 pt-2.5 pb-2 whitespace-nowrap -outline-offset-2! ${tab.title === current ? 'border-bone-1 text-bone-1' : 'text-bone-2 border-transparent'}`}
@@ -248,11 +268,11 @@ export function Item({ title, action, children }: { title: ReactNode; action?: R
 }
 
 /** Things with a line between them. With a label, they are a list. */
-export function Rows({ id, label, children }: { id?: string; label?: string; children: ReactNode }) {
+export function Rows({ label, children }: { label?: string; children: ReactNode }) {
   const List = label === undefined ? 'div' : 'ul'
   return (
     <RowContext value>
-      <List id={id} aria-label={label} data-rows className="rows min-w-0">
+      <List aria-label={label} data-rows className="rows min-w-0">
         {children}
       </List>
     </RowContext>
@@ -297,21 +317,21 @@ export function Status({ mark, children }: { mark: MarkKind; children: ReactNode
 }
 
 /** A sentence with the sign of what it says. It wraps, unlike a state. */
-export function Line({ mark, turning, className = '', children }: { mark: MarkKind; turning?: boolean; className?: string; children: ReactNode }) {
+export function Line({ mark, className = '', children }: { mark: MarkKind; className?: string; children: ReactNode }) {
   return (
     <span className={`flex items-baseline gap-2.5 ${className}`}>
-      <Mark kind={mark} turning={turning} />
+      <Mark kind={mark} />
       <span className={`min-w-0 break-words ${calm.includes(mark) ? 'text-bone-2' : ''}`}>{children}</span>
     </span>
   )
 }
 
-/** How much of a limit is used, from 0 to 1. A mere share of something is never too much. A wide one takes the space that there is. */
-export function Meter({ value, label, share, wide }: { value: number; label: string; share?: boolean; wide?: boolean }) {
+/** How much of a limit is used, from 0 to 1. A wide one takes the space that there is. */
+export function Meter({ value, label, wide }: { value: number; label: string; wide?: boolean }) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
   return (
     <div role="meter" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className={`bg-ground-3 h-1.5 w-full overflow-hidden rounded-xs ${wide ? '' : 'max-w-24'}`}>
-      <div className={`h-full ${percent >= 90 && !share ? 'bg-orange' : 'bg-ash'}`} style={{ width: `${percent}%` }} />
+      <div className={`h-full ${percent >= 90 ? 'bg-orange' : 'bg-ash'}`} style={{ width: `${percent}%` }} />
     </div>
   )
 }
@@ -370,7 +390,7 @@ export function Note({ title, children, action, mark = 'wrong', inline, rest }: 
           {children}
           {inline && action && (
             <RowContext value>
-              <Slot className="ml-3 inline-flex gap-2">{action}</Slot>
+              <Slot className="ml-3 inline-flex gap-2 max-md:not-has-[.link]:mt-2 max-md:not-has-[.link]:ml-0 max-md:not-has-[.link]:flex max-md:has-[.link]:ml-2">{action}</Slot>
             </RowContext>
           )}
         </div>
@@ -394,7 +414,7 @@ export function Waiting() {
   )
 }
 
-interface Loaded<T> {
+export interface Loaded<T> {
   data: T | undefined
   error: unknown
   refetch: () => unknown
@@ -402,18 +422,19 @@ interface Loaded<T> {
 
 /**
  * Shows data once it is there, and what is wrong if it cannot be loaded. waiting stands there until then,
- * such as a table without rows.
+ * such as a table without rows. For a whole page, its head stands there, too.
  */
-export function Load<T>({ from, waiting = <Waiting />, children }: { from: Loaded<T>; waiting?: ReactNode; children: (data: T) => ReactNode }) {
+export function Load<T>({ from, waiting = <Waiting />, page, children }: { from: Loaded<T>; waiting?: ReactNode; page?: Pick<PageProps, 'title' | 'path'>; children: (data: T) => ReactNode }) {
   // What is gone must not look as if it was still there.
   const gone = from.error && ConnectError.from(from.error).code === Code.NotFound
   if (from.data !== undefined && !gone) return children(from.data)
+  const inPage = (content: ReactNode) => (page ? <Page {...page}>{content}</Page> : content)
   if (from.error) {
-    return (
+    return inPage(
       <Note title="This cannot be loaded" action={<Button word="Try again" onClick={() => from.refetch()} />}>
         {messageOf(from.error)}
-      </Note>
+      </Note>,
     )
   }
-  return waiting
+  return inPage(waiting)
 }

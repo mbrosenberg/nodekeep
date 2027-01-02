@@ -1,21 +1,19 @@
 import type { Patch, ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { ButtonLink, ChangeButton } from '../ui/action'
-import type { Then } from '../ui/way-back'
 import { linkToTarget } from './place-link'
 import { offered, stepFor, together } from './patches'
 import { totalOf } from './severity-names'
 
 interface PatchButtonProps {
   patch: Patch
-  then?: Then
   /** Tells that the page says what to think of before. */
   explained?: boolean
 }
 
 /** Applies a patch. If it may be from somebody else, only its open row does that, which says why. */
-export function PatchButton({ patch, then, explained }: PatchButtonProps) {
+export function PatchButton({ patch, explained }: PatchButtonProps) {
   if (patch.doubt && !explained) return <ButtonLink word="Show" label={`Show ${patch.title}`} to="/security/patches" search={{ open: patch.id }} />
-  return <ChangeButton then={then} word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
+  return <ChangeButton word={totalOf(patch) > 0 ? 'Apply patch' : 'Update'} subject={patch.title} change={{ case: 'applyPatches', value: { patchIds: [patch.id] } }} />
 }
 
 export function ScanButton({ target }: { target: ScanTarget }) {

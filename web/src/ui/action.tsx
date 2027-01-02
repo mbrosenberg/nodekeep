@@ -1,8 +1,9 @@
 import { Link, type LinkProps } from '@tanstack/react-router'
-import { type ComponentProps, type ReactNode, type Ref, use, useId, useLayoutEffect, useRef } from 'react'
+import { type ComponentProps, type MouseEvent, type ReactNode, type Ref, use, useId, useLayoutEffect, useRef } from 'react'
 import type { Change } from '../api'
 import type { Run } from '../gen/nodekeep/v1/change_pb'
 import { type About, useRunAbout } from '../runs'
+import { pressArrow } from './arrows'
 import { number } from './format'
 import { Icon } from './icons'
 import { LiveContext } from './live-context'
@@ -16,12 +17,12 @@ import { RowContext } from './row-context'
 import type { Then } from './way-back'
 import { doingOf, type Kind, styleOf, type Word } from './words'
 
-const base = 'type-cell inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md disabled:cursor-not-allowed max-md:min-h-10'
+const base = 'type-cell inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md disabled:cursor-not-allowed'
 const kinds: Record<Kind, string> = {
   filled: 'border border-bone-1 bg-bone-1 font-semibold text-ground-1 not-disabled:hover:border-filled-hover not-disabled:hover:bg-filled-hover not-disabled:active:border-filled-pressed not-disabled:active:bg-filled-pressed disabled:border-rule-2 disabled:bg-transparent disabled:text-bone-4',
   outlined: 'border border-edge font-medium text-bone-1 not-disabled:hover:bg-ground-3 not-disabled:active:bg-ground-2 aria-pressed:bg-ground-3 disabled:border-rule-2 disabled:text-bone-4',
   plain: 'font-medium text-bone-2 not-disabled:hover:bg-ground-3 not-disabled:active:bg-ground-2 aria-pressed:bg-ground-3 disabled:text-bone-4',
-  link: 'link disabled:text-bone-4',
+  link: 'link target disabled:text-bone-4',
 }
 
 // A plain button has no edge, so its word is in line with the edge of the table.
@@ -38,8 +39,9 @@ function useLook(word: Word, wanted?: Kind) {
   if (inMenu) return `${entry} ${word === 'Remove' ? lastEntry : ''}`
   const usual = styleOf(word).kind ?? 'outlined'
   const kind = wanted ?? (inRow && usual === 'filled' ? 'outlined' : usual)
+  const height = `${inRow ? 'min-h-7' : 'min-h-8'} ${kind === 'link' ? 'max-md:min-h-0' : 'max-md:min-h-10'}`
   const space = kind === 'link' ? '' : kind === 'plain' ? `px-2 ${inRow ? hanging : ''}` : inRow ? 'px-2.5 max-md:px-3.5' : 'px-3 max-md:px-3.5'
-  return `${base} ${kinds[kind]} ${space} ${inRow ? 'min-h-7' : 'min-h-8'}`
+  return `${base} ${kinds[kind]} ${space} ${height}`
 }
 
 /** What a button is in a menu. */
@@ -64,6 +66,8 @@ interface ButtonProps {
   label?: string
   onClick?: () => void
   disabled?: boolean
+  /** Whether a press of it is on its way, so that another one does nothing. It keeps the keyboard meanwhile, which a disabled one loses. */
+  busy?: boolean
   pressed?: boolean
   /** Another look than the word has elsewhere. */
   kind?: Kind
@@ -71,9 +75,11 @@ interface ButtonProps {
   ref?: Ref<HTMLButtonElement>
 }
 
-export function Button({ ref, word, submit, label, onClick, disabled, pressed, kind, className = '' }: ButtonProps) {
+const ignore = (event: MouseEvent) => event.preventDefault()
+
+export function Button({ ref, word, submit, label, onClick, disabled, busy, pressed, kind, className = '' }: ButtonProps) {
   return (
-    <button ref={ref} role={useRole()} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={onClick} disabled={disabled} aria-pressed={pressed}>
+    <button ref={ref} role={useRole()} type={submit ? 'submit' : 'button'} aria-label={label} className={`${useLook(word, kind)} ${className}`} onClick={busy ? ignore : onClick} disabled={disabled} aria-disabled={busy || undefined} aria-pressed={pressed}>
       <Face word={word} />
     </button>
   )
@@ -121,12 +127,12 @@ export function ChangeButton({ word, change, subject, kind, then }: ChangeButton
   const isLive = use(LiveContext)
   // The line of the run says what the page is for now.
   if (isLive && (kind ?? styleOf(word).kind) === 'filled') return null
-  return <Button word={word} label={`${word} ${subject}`} kind={kind} disabled={propose.isPending} onClick={() => propose.mutate(change)} />
+  return <Button word={word} label={`${word} ${subject}`} kind={kind} busy={propose.isPending} onClick={() => propose.mutate(change)} />
 }
 
 /** Looks like a link, but shows something on the page or next to it. */
 export function LinkButton({ className = '', ...button }: Omit<ComponentProps<'button'>, 'type'>) {
-  return <button type="button" {...button} className={`link text-left ${className}`} />
+  return <button type="button" {...button} className={`link target text-left ${className}`} />
 }
 
 interface UndoButtonProps {
@@ -137,13 +143,13 @@ interface UndoButtonProps {
 /** Takes back what a run has done. */
 export function UndoButton({ run, kind }: UndoButtonProps) {
   const undo = useUndo()
-  return <Button word="Undo" label={`Undo ${run.title}`} kind={kind} disabled={undo.isPending} onClick={() => undo.mutate(run)} />
+  return <Button word="Undo" label={`Undo ${run.title}`} kind={kind} busy={undo.isPending} onClick={() => undo.mutate(run)} />
 }
 
 /** Tries once more what a run, given by its ID, could not do. */
 export function RetryButton({ run, subject, kind }: { run: string; subject: string; kind?: Kind }) {
   const retry = useRetry()
-  return <Button word="Try again" label={`Try again: ${subject}`} kind={kind} disabled={retry.isPending} onClick={() => retry.mutate(run)} />
+  return <Button word="Try again" label={`Try again: ${subject}`} kind={kind} busy={retry.isPending} onClick={() => retry.mutate(run)} />
 }
 
 /** A quick action that goes on, in the place of its button. */
@@ -256,14 +262,15 @@ interface FiltersProps {
 /** Shows a part of a list, or the same in another way. One of them is always chosen. */
 export function Filters({ label, filters, chosen, onChoose }: FiltersProps) {
   return (
-    <div role="group" aria-label={label} className="border-rule-2 inline-flex flex-wrap gap-px rounded-md border p-px">
+    <div role="group" aria-label={label} onKeyDown={pressArrow} className="border-rule-2 inline-flex flex-wrap gap-px rounded-md border p-px">
       {filters.map(({ title, count }, index) => (
         <button
           key={title}
           type="button"
           aria-pressed={index === chosen}
+          tabIndex={index === Math.max(chosen, 0) ? 0 : -1}
           onClick={() => onChoose(index)}
-          className="text-bone-2 hover:bg-ground-2 aria-pressed:bg-ground-3 aria-pressed:text-bone-1 min-h-6 rounded-[3px] px-2.5 font-medium whitespace-nowrap max-md:min-h-9"
+          className="text-bone-2 hover:bg-ground-2 aria-pressed:bg-ground-3 aria-pressed:text-bone-1 min-h-6 rounded-[3px] px-2.5 font-medium whitespace-nowrap max-md:min-h-10"
         >
           {title}
           {count !== undefined && <span className="type-small text-bone-3 ml-0.5 font-normal"> {number(count)}</span>}

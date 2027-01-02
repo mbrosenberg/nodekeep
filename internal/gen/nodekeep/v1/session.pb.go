@@ -497,7 +497,6 @@ func (x *GetSessionResponse) GetWaitingRun() *WaitingRun {
 type WaitingRun struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -535,13 +534,6 @@ func (*WaitingRun) Descriptor() ([]byte, []int) {
 func (x *WaitingRun) GetId() string {
 	if x != nil {
 		return x.Id
-	}
-	return ""
-}
-
-func (x *WaitingRun) GetTitle() string {
-	if x != nil {
-		return x.Title
 	}
 	return ""
 }
@@ -610,12 +602,10 @@ func (x *User) GetAdmin() bool {
 
 // Node is a server that Nodekeep manages.
 type Node struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// For example "Debian GNU/Linux 13 (trixie)".
-	OperatingSystem string `protobuf:"bytes,2,opt,name=operating_system,json=operatingSystem,proto3" json:"operating_system,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Node) Reset() {
@@ -651,13 +641,6 @@ func (*Node) Descriptor() ([]byte, []int) {
 func (x *Node) GetName() string {
 	if x != nil {
 		return x.Name
-	}
-	return ""
-}
-
-func (x *Node) GetOperatingSystem() string {
-	if x != nil {
-		return x.OperatingSystem
 	}
 	return ""
 }
@@ -698,18 +681,16 @@ const file_nodekeep_v1_session_proto_rawDesc = "" +
 	"\x04node\x18\x02 \x01(\v2\x11.nodekeep.v1.NodeR\x04node\x12\x18\n" +
 	"\aversion\x18\x03 \x01(\tR\aversion\x128\n" +
 	"\vwaiting_run\x18\x04 \x01(\v2\x17.nodekeep.v1.WaitingRunR\n" +
-	"waitingRun\"2\n" +
+	"waitingRun\"\"\n" +
 	"\n" +
 	"WaitingRun\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\"F\n" +
+	"\x02id\x18\x01 \x01(\tR\x02idJ\x04\b\x02\x10\x03\"F\n" +
 	"\x04User\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x14\n" +
-	"\x05admin\x18\x03 \x01(\bR\x05admin\"E\n" +
+	"\x05admin\x18\x03 \x01(\bR\x05admin\" \n" +
 	"\x04Node\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
-	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystemBEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
+	"\x04name\x18\x01 \x01(\tR\x04nameJ\x04\b\x02\x10\x03BEZCgithub.com/mbrosenberg/nodekeep/internal/gen/nodekeep/v1;nodekeepv1b\x06proto3"
 
 var (
 	file_nodekeep_v1_session_proto_rawDescOnce sync.Once

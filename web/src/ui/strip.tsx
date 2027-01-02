@@ -9,7 +9,8 @@ export function Strip({ facts = [], note }: { facts?: ReactNode[]; note?: ReactN
   if (shown.length === 0 && !note) return null
   return (
     <div className="border-rule-1 text-bone-2 flex min-h-[50px] flex-wrap items-center justify-between gap-x-8 gap-y-2 mt-5 border-t py-3.5 @min-[640px]:mt-6">
-      <ul className="divide-rule-2 flex flex-wrap gap-y-1 @max-[640px]:flex-col @min-[640px]:divide-x @min-[640px]:[&>li]:pr-3.5 @min-[640px]:[&>li+li]:pl-3.5">
+      {/* Each fact has a line in front of it. The list cuts off the one at the start of a row. */}
+      <ul className="flex flex-wrap gap-y-1 @max-[640px]:flex-col @min-[640px]:-ml-[15px] @min-[640px]:[clip-path:inset(0_0_0_1px)] @min-[640px]:[&>li]:border-rule-2 @min-[640px]:[&>li]:border-l @min-[640px]:[&>li]:px-3.5">
         {shown.map((fact, index) => (
           <li key={index}>{fact}</li>
         ))}

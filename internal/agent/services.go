@@ -168,7 +168,7 @@ func (s *service) serviceKeptUntil(id string) *timestamppb.Timestamp {
 func serviceToProto(daemon daemons.Daemon, state firewallState, report scan.Report) *nodekeepv1.NodeService {
 	item := &nodekeepv1.NodeService{
 		Name: daemon.Name, Description: daemon.Description, State: serviceStates[daemon.State], MemoryBytes: daemon.Memory,
-		CanRestart: daemon.CanRestart(), CanStop: daemon.CanStop(), StartsWithNode: daemon.StartsWithNode,
+		CanRestart: daemon.CanRestart(), CanStop: daemon.CanStop(),
 		Purpose: daemon.Purpose, About: daemon.About, Package: daemon.Package.Name, PackageVersion: daemon.Package.Version,
 		Verdict: serviceVerdicts[daemon.Verdict], Reason: daemon.Reason, NeededBy: daemon.Users,
 		PortsUnknown: daemon.PortsUnknown, PackageUnknown: daemon.PackageUnknown,

@@ -526,8 +526,9 @@ func TestBrokenAppIsInterrupted(t *testing.T) {
 		s, b := admin(t)
 		b.must(stop("photos", ""))
 		app := b.app("photos")
-		id := b.killDuring(editApp(app, app.GetCompose()+"# new\n"), after(before(composeUp)))
-		b.photosRun() // The edit has started it.
+		// The edit has started it. The next call after the one of Compose can also come from somewhere else,
+		// before Compose has done anything.
+		id := b.killDuring(editApp(app, app.GetCompose()+"# new\n"), func(string) bool { return s.Engine.Runs("photos-web") && s.Engine.Runs("photos-db") })
 		b.restart(func(event string) error {
 			if strings.Contains(event, "--project-name photos ") && (strings.Contains(event, composeUp) || strings.Contains(event, " create ")) {
 				return errors.New("the registry does not answer")

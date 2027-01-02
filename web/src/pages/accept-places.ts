@@ -1,7 +1,7 @@
 import type { Vulnerability } from '../gen/nodekeep/v1/security_pb'
 
 /** A vulnerability with the places where somebody accepts it. */
-export interface InPlaces {
+interface InPlaces {
   id: string
   title: string
   targets: string[]

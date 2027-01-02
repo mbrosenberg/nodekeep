@@ -1,16 +1,10 @@
 import { inUnit, units } from './format'
+import type { Tick } from './scale'
 
 /** A length that divides a scale into parts that are easy to count. */
 const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500]
 /** How many numbers a scale has after its 0 at most. */
 const numbers = 5
-
-interface Tick {
-  /** Where it is, from 0 to 1. */
-  at: number
-  /** What it says. Most of them say nothing. */
-  text?: string
-}
 
 /** The ticks of a scale from 0 to so many bytes: five for each number. */
 export function ticksOf(total: number): Tick[] {

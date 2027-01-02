@@ -15,7 +15,7 @@ import { type Switch, useNodeTerminal, useTerminalSwitch } from './use-node-term
 
 export function NodeTerminalPage() {
   const change = useTerminalSwitch()
-  const button = (word: Switch) => <Button word={word} disabled={change.isPending} onClick={() => change.mutate(word)} />
+  const button = (word: Switch) => <Button word={word} busy={change.isPending} onClick={() => change.mutate(word)} />
   return (
     <NodeFrame tab="Terminal">
       <Load from={useNodeTerminal()}>

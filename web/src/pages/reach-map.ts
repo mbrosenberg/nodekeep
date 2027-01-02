@@ -6,7 +6,7 @@ import { Access } from '../gen/nodekeep/v1/route_pb'
 import { Reach, type ScanTarget } from '../gen/nodekeep/v1/security_pb'
 import { type GetVpnResponse, VpnState } from '../gen/nodekeep/v1/vpn_pb'
 import type { ListWorkloadsResponse, Workload } from '../gen/nodekeep/v1/workload_pb'
-import { count, listOf } from '../ui/format'
+import { asStart, count, listOf } from '../ui/format'
 import type { MarkKind } from '../ui/mark'
 import { stateOfAddress } from './network-states'
 import { isAdded, openTo } from './routes'
@@ -174,7 +174,7 @@ function stopOf(addresses: Address[], workloads: Workload[], isOpen: boolean, ri
   return {
     key: `to ${route?.host}`,
     title,
-    text: isUnasked ? 'Everyone, without a sign-in' : problem ? problem.text.replace(/^./, (letter) => letter.toUpperCase()) : who,
+    text: isUnasked ? 'Everyone, without a sign-in' : problem ? asStart(problem.text) : who,
     who,
     link: route?.app ? { to: '/apps/$name', params: { name: route.app } } : isAdded(route) ? { to: '/network/address', search: { host: route?.host } } : { to: '/network/domain' },
     risk: risk || undefined,
